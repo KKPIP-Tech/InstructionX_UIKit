@@ -25,7 +25,7 @@ from InstructionX_UIKit.components import BallastFlowDiagram
 from InstructionX_UIKit.layouts.chat_conversation import ChatConversation
 from InstructionX_UIKit.theme import ThemeManager, build_qss
 from demo.main_window import MainWindow
-from tests.perf.qt_window_check import wait_for_scene, wait_for_worker
+from tests.perf.qt_window_check import gui_thread_gc, wait_for_scene, wait_for_worker
 
 app = QApplication.instance() or QApplication(sys.argv)
 _RULE = 'QWidget[role="code"] QLabel { background-color: transparent; }'
@@ -109,6 +109,7 @@ def _close(window):
     app.processEvents()
 
 
+@gui_thread_gc()
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--settle", type=int, default=300)
@@ -185,8 +186,8 @@ def main():
                 compared.append({"mode": mode, "page": key})
                 _close(window)
                 window = None
-                if key.startswith("medical_"):
-                    # 已销毁窗口的 Python 循环引用应在界面线程回收，不能留给下一页的数据线程。
+                if key.startswith("medical_") or len(compared) % 16 == 0:
+                    # 医疗页会连续启动读取任务，其余页面分批释放已销毁窗口的循环引用。
                     gc.collect()
                 if len(compared) % 20 == 0:
                     print(f"  已逐像素比较 {len(compared)} 个页面状态", flush=True)

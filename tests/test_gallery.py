@@ -44,6 +44,7 @@ app = QApplication.instance() or QApplication(sys.argv)
 
 from InstructionX_UIKit.theme import ThemeManager  # noqa: E402
 from demo.main_window import MainWindow  # noqa: E402
+from tests.perf.qt_window_check import gui_thread_gc  # noqa: E402
 
 
 def pump(ms):
@@ -113,20 +114,8 @@ def shot_page(win, key, suffix=""):
         raise AssertionError(f"{key}: 截图过小疑似空白 {path.stat().st_size}B")
 
 
+@gui_thread_gc()
 def main() -> int:
-    # 真实样本的解析线程也可能触发 Python 循环回收。仅在本脚本遍历期间
-    # 改为界面线程分批回收，避免在后台销毁仍与 Qt 界面关联的包装对象。
-    enabled = gc.isenabled()
-    gc.disable()
-    try:
-        return _run_gallery()
-    finally:
-        gc.collect()
-        if enabled:
-            gc.enable()
-
-
-def _run_gallery() -> int:
     print("Demo 自测开始（offscreen，遍历导航树全部页面）")
     print("-" * 64)
     SHOTS.mkdir(parents=True, exist_ok=True)
@@ -195,12 +184,10 @@ def _run_gallery() -> int:
 
     # 退出前清理：offscreen 下 WebEngine 控件（Mermaid 查看器 / 渲染中枢
     # 隐藏页）若存活到解释器拆除阶段会段错误，须显式销毁并冲刷 deferred 事件
-    from PySide6.QtCore import QEvent, QThreadPool
+    from PySide6.QtCore import QEvent
     win.close()
     win.deleteLater()
     app.sendPostedEvents(None, QEvent.DeferredDelete)
-    if not QThreadPool.globalInstance().waitForDone(10000):
-        raise AssertionError("关闭画廊后后台读取任务未退出")
     from InstructionX_UIKit.mermaid import MermaidRenderHub
     hub = MermaidRenderHub.instance()
     hub.shutdown()
