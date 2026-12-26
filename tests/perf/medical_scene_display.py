@@ -85,10 +85,15 @@ class Region:
     def verify(self, metadata):
         view = self.view
         size = (view.size()*view.devicePixelRatioF()).toTuple()
-        if not view.isVisible() or size[0] < 1 or size[1] < 1 or (view if self.paints else view._surface).visibleRegion().isEmpty():
+        if not view.isVisible() or size[0] < 1 or size[1] < 1:
             raise RuntimeError(self.name+" 目标不可见")
         if self.paints:
+            # 容器的可见区会扣除覆盖它的不透明子控件，按实际着色目标核验。
+            if not any(w.isVisible() and not w.visibleRegion().isEmpty() for w in self.paints):
+                raise RuntimeError(self.name+" 没有实际可见的绘制区")
             return dict(backend="QWidget", target_pixels=size, count=len(self.paints))
+        if view._surface.visibleRegion().isEmpty():
+            raise RuntimeError(self.name+" 设备视口不可见")
         device = check_view(view, size, metadata)
         if self.companions:
             others = []
