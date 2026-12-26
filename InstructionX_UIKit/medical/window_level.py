@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """范围、直方图、灰阶、数值和预设共用一份显示窗。"""
 
-from math import isfinite
+from math import ceil, isfinite
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, QSignalBlocker, QSize, Qt, Signal
-from PySide6.QtGui import QLinearGradient, QPainter
+from PySide6.QtGui import QLinearGradient, QPainter, QPixmap
 from PySide6.QtWidgets import QWidget
 
 from ..components import Button, CheckBox, DoubleSpinBox, SegmentedControl, Slider
@@ -39,9 +39,54 @@ class _Distribution(QWidget):
         super().__init__(owner)
         self.setFocusPolicy(Qt.StrongFocus)
         self._held = None
+        self._invalidate()
         self._part = 1
         self.setMinimumHeight(102)
         self.setCursor(Qt.SizeHorCursor)
+
+    def _invalidate(self):
+        self._bar_key = self._bar_cache = None
+
+    @staticmethod
+    def _columns(p, bars, rect, color):
+        base = rect.bottom()
+        span = rect.width()/len(bars)
+        width = max(.7, span-.65)
+        data = [QRectF(rect.x()+i*span, base-height, width, height)
+                for i, height in enumerate(rect.height()*bars*.94) if height > 0.]
+        p.save()
+        p.setPen(Qt.NoPen)
+        p.setBrush(color)
+        p.drawRects(data)
+        p.restore()
+
+    def _bars(self, p, bars, rect):
+        """只缓存直方图列。保持物理像素和子像素偏移，拖动时仍逐次绘制窗口和手柄。"""
+        color = ink("medical.check", .42)
+        transform = p.deviceTransform()
+        dpr = p.device().devicePixelRatioF()
+        if (not transform.isAffine() or transform.m11() != dpr or transform.m22() != dpr
+                or transform.m12() or transform.m21() or p.opacity() != 1.
+                or p.compositionMode() != QPainter.CompositionMode_SourceOver):
+            return self._columns(p, bars, rect, color)
+        dx, dy = transform.dx() % 1, transform.dy() % 1
+        w, h = ceil(self.width()*dpr+dx), ceil(self.height()*dpr+dy)
+        key = self.size(), dpr, dx, dy, color.rgba(), p.renderHints()
+        if key != self._bar_key:
+            self._invalidate()
+            if w*h > 4 << 20:
+                return self._columns(p, bars, rect, color)
+            cache = QPixmap(w, h)
+            if cache.isNull():
+                return self._columns(p, bars, rect, color)
+            cache.setDevicePixelRatio(dpr)
+            cache.fill(Qt.transparent)
+            with QPainter(cache) as painter:
+                painter.setRenderHints(p.renderHints())
+                painter.translate(dx/dpr, dy/dpr)
+                self._columns(painter, bars, rect, color)
+            self._bar_key, self._bar_cache = key, cache
+        p.drawPixmap(QPointF(-dx/dpr, -dy/dpr), self._bar_cache)
 
     def _region(self):
         return QRectF(12, 8, max(1, self.width()-24), max(1, self.height()-55))
@@ -81,12 +126,7 @@ class _Distribution(QWidget):
         for i in range(11):
             x = r.left()+r.width()*i/10
             line(p, x, base, x, r.y())
-        bars = editor._heights
-        span = r.width()/len(bars)
-        for i, height in enumerate(bars):
-            if height > 0:
-                h = r.height()*height*.94
-                p.fillRect(QRectF(r.left()+i*span, base-h, max(.7, span-.65), h), ink("medical.check", .42))
+        self._bars(p, editor._heights, r)
         p.setPen(pen("primary", 1.5))
         low, high = (r.top(), base) if editor._inverted else (base, r.top())
         c, w = plane_window(*editor._window)
@@ -260,6 +300,7 @@ class WindowLevelEditor(Panel):
             plane_window(center, width)
             custom[k] = (str(title), center, width)
         self._hist._held = None
+        self._hist._invalidate()
         self._domain = a, b
         self._unit = str(unit)
         self._scope.setText(str(scope))
@@ -294,6 +335,7 @@ class WindowLevelEditor(Panel):
 
     def clear(self):
         """移除分布、预设和单位，并禁用编辑。"""
+        self._hist._invalidate()
         self._window = self._domain = self._defaults = self._heights = self._counts = None
         self._custom = {}
         self._preset = "original"
