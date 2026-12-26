@@ -110,6 +110,8 @@ class Paging:
             if self.selection and self.selection.object_id in self._pages:
                 self.clear_selection()
             self._reset_pages()
+            self._feedback_pages()
+            self._update_feedback()
             self._refresh()
             return
         if not isinstance(index, SceneIndex) or policy is not None and not isinstance(policy, PagingPolicy):
@@ -138,6 +140,7 @@ class Paging:
             self._ready.clear()
             self._pages.clear()
         self._plan_pages()
+        self._update_feedback()
         self._refresh()
 
     def _endpoints(self):
@@ -278,6 +281,7 @@ class Paging:
         if index is self._index:
             if self._refine is not None:
                 self._finish_refinement()
+            self._feedback_pages()
             if plan != old or self._page_uploads() or new or expired:
                 self._refresh()
 

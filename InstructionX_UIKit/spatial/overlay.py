@@ -134,21 +134,26 @@ def telemetry(view, p, frame):
         p.setBrush(ink(role))
         p.drawPolygon(QPolygonF([center+tip*7, center-tip*4+side*4, center-tip*4-side*4]))
     _intent(view, p, camera)
-    if not view.runtime_policy.show_status or not view._states:
+    status = view._status_key()
+    if not view.runtime_policy.show_status or not (view._states or status or view._loop_revision is not None):
         return
     states = view._states
-    mode = view._text(view.runtime_policy.mode)
-    stale = any(not s.current and s.sample_ns is not None for s in states.values())
-    if stale:
-        mode = view._text("expired")
-    labels = [mode]
+    stale = bool(status)
+    labels = [view._text(status or view.runtime_policy.mode)]
+    if not status and view._loop_revision is not None:
+        labels.append(view._text("loop", revision=view._loop_revision))
+    if status:
+        details = view._status_details()
+        if details and details[0] != labels[0]:
+            labels.append(details[0])
     for state in states.values():
         if state.sample_ns is not None and state.age_ns is not None:
             labels.append(view._text(state.channel+"Age", value=str(max(0, round(state.age_ns/1.e6)))))
-    w = min(camera.width-24, 370)
+    w = min(camera.width-(96 if view.layer_visible("axes") else 24), 620 if status else 370)
     if w <= 0:
         return
-    box = QRectF((camera.width-w)/2, 14, w, 28)
+    box = QRectF(min((camera.width-w)/2, camera.width-w-76) if view.layer_visible("axes")
+                 else (camera.width-w)/2, 14, w, 28)
     p.setPen(Qt.NoPen)
     p.setBrush(ink("danger.subtle" if stale else "bg.base", .94))
     p.drawRoundedRect(box, 6, 6)

@@ -53,6 +53,7 @@ class Realtime:
         self._frame = self._pose = None
         self._scans = self._routes = ()
         self._states = {}
+        self._was_present = set()
         self._received = {}
         self._external_time = self._source_time = None
         self._last_signal = 0
@@ -80,6 +81,8 @@ class Realtime:
             self.clear_selection()
         self._history = deque(self._history, maxlen=policy.history)
         self.refresh_sources()
+        self._status_transition()
+        self._update_feedback()
         self._refresh()
 
     def _close_inbox(self):
@@ -118,7 +121,10 @@ class Realtime:
             self._close_inbox()
             self._resync = True
             self.revoke_intents()
-            self.resync_requested.emit("overflow." + ".".join(faults))
+            self._sync_reason = "overflow." + ".".join(faults)
+            self._update_feedback()
+            self._refresh()
+            self.resync_requested.emit(self._sync_reason)
         elif frame is not None and not self._resync:
             self.set_frame(frame)
 
@@ -145,6 +151,10 @@ class Realtime:
         changed = tuple((k, v.quality, v.reason) for k, v in states.items()) != tuple(
             (k, v.quality, v.reason) for k, v in self._states.items())
         self._states = states
+        if changed:
+            self._was_present.update(k for k, state in states.items() if state.sample_ns is not None)
+            self._status_transition()
+            self._update_feedback()
         if (self.selection and self.selection.dynamic) or any(s and s.dynamic for s in self._endpoints()):
             def expired(hit):
                 return hit and hit.dynamic and (not states["scan"].current or not any(
@@ -155,6 +165,7 @@ class Realtime:
             if any(expired(s) for s in self._endpoints()):
                 self._anchor = self._measurement = None
                 self._hide_preview()
+                self._update_feedback()
         self._guard_intent()
         if self._states is not states:
             return
@@ -184,6 +195,8 @@ class Realtime:
                 self._resync = True
                 self.revoke_intents()
                 previous = self.frame
+                self._sync_reason = "clock"
+                self._update_feedback()
                 self.resync_requested.emit("clock")
                 if self.frame is not previous or not self._resync:
                     return
@@ -239,7 +252,11 @@ class Realtime:
             pose, scans, routes, parts = self._prepare_dynamic(frame)
         except ValueError as error:
             self._rejected += 1
-            self.frame_rejected.emit(str(error))
+            self._rejection_reason = str(error)
+            self.revoke_intents(self._rejection_reason)
+            self._update_feedback()
+            self._refresh()
+            self.frame_rejected.emit(self._rejection_reason)
             return False
         wall = monotonic_ns()
         if now_ns is None and self._external_time is not None:
@@ -253,6 +270,9 @@ class Realtime:
             if old is None or old.sample(k) != frame.sample(k):
                 self._received[k] = wall
         self._frame, self._external_time, self._source_time = frame, now_ns, now
+        if self._rejection_reason:
+            self._rejection_reason = ""
+            self._update_feedback()
         states = {k: source_state(frame, k, self._policy, self._received[k], wall, now) for k in ("pose", "scan")}
         if old is not None and old.scans != frame.scans and old.sample("scan") == frame.sample("scan"):
             previous = {b.block_id: b for b in old.scans}
@@ -266,6 +286,7 @@ class Realtime:
             if any(replaced(s) for s in self._endpoints()):
                 self._anchor = self._measurement = None
                 self._hide_preview()
+                self._update_feedback()
         self._scans, self._routes = scans, routes
         if states["pose"].current or pose is None and not any(e.tracked for e in self.scene.entities):
             self._parts = parts
