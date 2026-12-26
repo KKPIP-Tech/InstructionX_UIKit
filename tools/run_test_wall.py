@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import json
 import os
 from pathlib import Path
@@ -54,6 +55,36 @@ def _test_cases(root: Path, tests: Sequence[Path]) -> Iterator[tuple[str, Path, 
             yield name, path, ()
 
 
+def _jobs(jobs: int | None, fail_fast: bool) -> int:
+    """默认使用当前进程可用的逻辑核心数，首错即停不得提前运行后续用例。"""
+    if jobs is not None and jobs < 1:
+        raise ValueError("并行数必须为正整数")
+    if fail_fast:
+        return 1
+    return jobs or os.process_cpu_count() or os.cpu_count() or 1
+
+
+def _collect(
+    process: subprocess.Popen[str], name: str, started: float, timeout: float | None,
+) -> tuple[TestResult, str]:
+    """子进程独立计时，超时后回收进程并保留截止时已经写出的完整日志。"""
+    timed_out = False
+    try:
+        remaining = None if timeout is None else max(0.0, timeout - (time.monotonic() - started))
+        stdout, stderr = process.communicate(timeout=remaining)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        process.kill()
+        stdout, stderr = process.communicate()
+    code = 124 if timed_out else process.returncode
+    reason = None
+    lines = stdout.strip().splitlines()
+    if code == 0 and len(lines) == 1 and lines[0].startswith("[跳过] "):
+        reason = lines[0].removeprefix("[跳过] ").strip() or None
+    output = "\n".join(s.rstrip("\n") for s in (stdout, stderr) if s)
+    return TestResult(name, code, time.monotonic() - started, timed_out, reason), output
+
+
 def run_test_wall(
     root: Path,
     *,
@@ -62,8 +93,9 @@ def run_test_wall(
     pattern: str = "test_*.py",
     fail_fast: bool = False,
     timeout_seconds: float | None = 300.0,
+    jobs: int | None = None,
 ) -> list[TestResult]:
-    """运行测试墙并返回每个脚本的退出结果。"""
+    """并行运行独立脚本，始终按发现顺序返回结果。"""
 
     tests = discover_tests(root, pattern)
     if not tests:
@@ -79,64 +111,61 @@ def run_test_wall(
     if font_dir:
         environment["QT_QPA_FONTDIR"] = font_dir
 
-    results: list[TestResult] = []
-    for name, test_path, arguments in _test_cases(root, tests):
-        started = time.monotonic()
-        timed_out = False
-        skip_reason = None
-        print(f"START {name}", file=sys.stderr, flush=True)
+    cases = list(_test_cases(root, tests))
+    workers = min(_jobs(jobs, fail_fast), len(cases))
+    if workers > 1:
+        # 每份脚本已独占一个进程，避免各自再申请整机的数值计算线程。
+        for key in ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "OMP_NUM_THREADS"):
+            environment.setdefault(key, "1")
+    print(f"[调度] {workers} 路并行，共 {len(cases)} 项", file=sys.stderr, flush=True)
+
+    order = list(range(len(cases)))
+    if workers > 1:
+        # 全页对照与画廊耗时最长，先启动，让其他脚本在它们等待布局时并行运行。
+        order.sort(key=lambda i: cases[i][1].name not in {"test_visual_compat.py", "test_gallery.py"})
+    pending = iter(order)
+    results: dict[int, TestResult] = {}
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        running = {}
         try:
-            # 原生异常可能在 Python 正常退出前发生。逐条写出进度，并保留故障时的线程栈。
-            completed = subprocess.run(
-                [sys.executable, "-X", "faulthandler", "-u", str(test_path), *arguments],
-                cwd=root,
-                env=environment,
-                check=False,
-                timeout=timeout_seconds,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-            )
-            returncode = completed.returncode
-            # 仅当整份标准输出是一条明确的脚本级跳过通知时才算跳过。
-            lines = completed.stdout.strip().splitlines()
-            if returncode == 0 and len(lines) == 1 and lines[0].startswith("[跳过] "):
-                skip_reason = lines[0].removeprefix("[跳过] ").strip() or None
-            if completed.stdout:
-                print(completed.stdout, file=sys.stderr, end="")
-            if completed.stderr:
-                print(completed.stderr, file=sys.stderr, end="")
-        except subprocess.TimeoutExpired as exc:
-            timed_out = True
-            returncode = 124
-            for stream in (exc.stdout, exc.stderr):
-                if stream:
-                    if isinstance(stream, bytes):
-                        stream = stream.decode("utf-8", errors="replace")
-                    print(stream, file=sys.stderr, end="")
-            print(
-                f"TIMEOUT {name} after {timeout_seconds:g}s",
-                file=sys.stderr,
-            )
-        results.append(
-            TestResult(
-                name=name,
-                returncode=returncode,
-                duration_seconds=time.monotonic() - started,
-                timed_out=timed_out,
-                skip_reason=skip_reason,
-            )
-        )
-        print(
-            f"END {name} exit={returncode} "
-            f"seconds={results[-1].duration_seconds:.3f}",
-            file=sys.stderr,
-            flush=True,
-        )
-        if fail_fast and returncode != 0:
-            break
-    return results
+            while True:
+                while len(running) < workers:
+                    index = next(pending, None)
+                    if index is None:
+                        break
+                    name, test_path, arguments = cases[index]
+                    print(f"START {name}", file=sys.stderr, flush=True)
+                    started = time.monotonic()
+                    process = subprocess.Popen(
+                        [sys.executable, "-X", "faulthandler", "-u", str(test_path), *arguments],
+                        cwd=root, env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                        text=True, encoding="utf-8", errors="replace",
+                    )
+                    future = pool.submit(_collect, process, name, started, timeout_seconds)
+                    running[future] = (index, process)
+                if not running:
+                    break
+                completed, _ = wait(running, return_when=FIRST_COMPLETED)
+                for future in completed:
+                    index, _ = running.pop(future)
+                    result, output = future.result()
+                    results[index] = result
+                    # 只有调度线程写日志，每个脚本的两条输出流与退出状态保持在一起。
+                    if output:
+                        print(f"OUTPUT {result.name}", file=sys.stderr)
+                        print(output.rstrip("\n"), file=sys.stderr)
+                    if result.timed_out:
+                        print(f"TIMEOUT {result.name} after {timeout_seconds:g}s", file=sys.stderr)
+                    print(f"END {result.name} exit={result.returncode} seconds={result.duration_seconds:.3f}",
+                          file=sys.stderr, flush=True)
+                    if fail_fast and result.returncode:
+                        return [results[i] for i in sorted(results)]
+        finally:
+            # 用户中断或调度失败时，先停止仍在运行的子进程，再等线程回收管道。
+            for _, process in running.values():
+                if process.poll() is None:
+                    process.kill()
+    return [results[i] for i in range(len(cases))]
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -145,7 +174,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--platform", default=None, help="传给 QT_QPA_PLATFORM 的值")
     parser.add_argument("--font-dir", default=None, help="传给 QT_QPA_FONTDIR 的系统字体目录")
     parser.add_argument("--pattern", default="test_*.py", help="tests 目录中的 glob 模式")
-    parser.add_argument("--fail-fast", action="store_true", help="首个失败后停止")
+    parser.add_argument("-j", "--jobs", type=int, help="并行进程数，默认使用当前可用的逻辑核心数")
+    parser.add_argument("--fail-fast", action="store_true", help="按发现顺序串行运行，首个失败后立即停止")
     parser.add_argument(
         "--timeout",
         type=float,
@@ -160,8 +190,13 @@ def _build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     """命令行入口。"""
 
-    args = _build_parser().parse_args(argv)
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    if args.jobs is not None and args.jobs < 1:
+        parser.error("--jobs 必须为正整数")
     root = args.root.resolve()
+    started = time.monotonic()
+    jobs = _jobs(args.jobs, args.fail_fast)
     results = run_test_wall(
         root,
         platform=args.platform,
@@ -169,10 +204,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         pattern=args.pattern,
         fail_fast=args.fail_fast,
         timeout_seconds=None if args.timeout == 0 else args.timeout,
+        jobs=jobs,
     )
     failed = [result for result in results if result.returncode != 0]
     skipped = [result for result in results if result.skip_reason]
     payload = {
+        "jobs": min(jobs, len(results)),
+        "elapsed_seconds": time.monotonic() - started,
         "total": len(results),
         "failed": len(failed),
         "skipped": len(skipped),
