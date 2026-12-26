@@ -15,6 +15,7 @@
 - 任何页面构造异常即失败，退出码 1；全部通过退出码 0。
 """
 
+import gc
 import os
 import sys
 import time
@@ -30,7 +31,6 @@ if str(ROOT) not in sys.path:
 SHOTS = ROOT / "tests" / "shots"
 
 _FAILURES = []
-_SHOTS = {}  # key -> 亮主题 QImage，供暗色比对
 
 # 暗色主题重拍的代表页（>= 10，覆盖全部分类）
 DARK_PAGES = [
@@ -105,16 +105,28 @@ def grab_current(win):
 
 def shot_page(win, key, suffix=""):
     pm = grab_current(win)
-    img = _assert_shot(pm, key)
+    _assert_shot(pm, key)
     path = SHOTS / f"gallery_{key}{suffix}.png"
     if not pm.save(str(path)):
         raise AssertionError(f"{key}: 截图保存失败 {path}")
     if path.stat().st_size < 200:
         raise AssertionError(f"{key}: 截图过小疑似空白 {path.stat().st_size}B")
-    return img
 
 
 def main() -> int:
+    # 真实样本的解析线程也可能触发 Python 循环回收。仅在本脚本遍历期间
+    # 改为界面线程分批回收，避免在后台销毁仍与 Qt 界面关联的包装对象。
+    enabled = gc.isenabled()
+    gc.disable()
+    try:
+        return _run_gallery()
+    finally:
+        gc.collect()
+        if enabled:
+            gc.enable()
+
+
+def _run_gallery() -> int:
     print("Demo 自测开始（offscreen，遍历导航树全部页面）")
     print("-" * 64)
     SHOTS.mkdir(parents=True, exist_ok=True)
@@ -132,12 +144,16 @@ def main() -> int:
     print(f"导航树叶子页共 {len(leaves)} 个")
 
     # 1) 亮色：遍历每一页并截图
-    for key, title, item in leaves:
+    for index, (key, title, item) in enumerate(leaves, 1):
         @case(f"[亮] {key}（{title}）")
         def _(key=key, item=item):
             win.select_leaf(item)
             pump(120)
-            _SHOTS[key] = shot_page(win, key)
+            # 亮暗对照会重新抓取同一页，落盘后即可释放本次像素。
+            shot_page(win, key)
+
+        if index % 16 == 0:
+            gc.collect()
 
     # 2) 暗色：重拍代表页并比对亮暗差异
     @case("切换暗色主题")
@@ -179,10 +195,12 @@ def main() -> int:
 
     # 退出前清理：offscreen 下 WebEngine 控件（Mermaid 查看器 / 渲染中枢
     # 隐藏页）若存活到解释器拆除阶段会段错误，须显式销毁并冲刷 deferred 事件
-    from PySide6.QtCore import QEvent
+    from PySide6.QtCore import QEvent, QThreadPool
     win.close()
     win.deleteLater()
     app.sendPostedEvents(None, QEvent.DeferredDelete)
+    if not QThreadPool.globalInstance().waitForDone(10000):
+        raise AssertionError("关闭画廊后后台读取任务未退出")
     from InstructionX_UIKit.mermaid import MermaidRenderHub
     hub = MermaidRenderHub.instance()
     hub.shutdown()
