@@ -1,0 +1,92 @@
+# -*- coding: utf-8 -*-
+"""医疗验收定位表。列出应执行的脚本，不把覆盖关系或脚本存在当作通过证据。"""
+
+# 按开发计划的编号定位。波形连续显示另用 medical_wave_display 验证。
+COMPONENT_TESTS = {
+    "I01": "image series texture plane_grid",
+    "I02": "series index",
+    "I03": "level level_cache",
+    "I04": "navigator frame_track highres_navigation video_demo",
+    "I05": "dimension_selector dimensions",
+    "V01": "mpr sections mpr_volume preview_orbit",
+    "V02": "volume volume_curve volume_range volume_orbit ray_pick block_index",
+    "V03": "transfer_editor transfer orbit_examples",
+    "V04": "fusion attachments",
+    "V05": "arch curved curved_shader dentvoxel",
+    "A01": "crosshair mpr",
+    "A02": "orientation view_cube",
+    "A03": "annotation measurement",
+    "A04": "segmentation mask_pass mask_edit",
+    "A05": "landmark_layer landmarks spatial_reg",
+    "A06": "report_view references fhir_view",
+    "D01": "odontogram teeth",
+    "D02": "mesh mesh_device mesh_feed mesh_orbit mesh_preparation mesh_zoom",
+    "D03": "surface_measure surface_marks surface_tasks surface_geometry tool_capture",
+    "D04": "dental_grid oral_inputs",
+    "D05": "periodontal periodontal_demo",
+    "W01": "wave ring wave_device wave_events wave_overview wave_notify",
+    "W02": "ecg sync_blocks wave_device demo",
+    "W03": "caliper edf",
+    "W04": "electrodes monitor_inputs",
+    "W05": "metric readings monitor_inputs",
+    "H01": "patient_banner display_feed",
+    "H02": "clinical_edit",
+    "H03": "results instrument_results",
+    "H04": "bands band_grid",
+    "H05": "bed tile_icons",
+    "H06": "call_tile first_integration tile_icons",
+    "H07": "body_site",
+    "X01": "elements first_integration",
+    "X02": "web_parts dicomweb",
+    "X03": "hl7_view hl7",
+    "X04": "fhir_view fhir",
+    "X05": "wst_view wst_catalog",
+    "X06": "vendor_view vendor acquisition",
+}
+
+# 每行一组格式。第一列是接收相关数据的组件，后续各项依次对应 .01、.02 等子项。
+FORMAT_TESTS = {
+    "F01": ("I01 I02 I03 V01 V02 X01", (
+        "index", "index", "index", "index", "index texture", "index image level",
+        "index sections mpr", "volume rays ray_pick orbit_examples")),
+    "F02": ("I01 I02 X01", ("index", "media")),
+    "F03": ("I04 I05 V01 V02 X01", ("enhanced cbct", "enhanced", "enhanced mpr_volume")),
+    "F04": ("I01 X01", ("rle", "baseline", "jpeg_lossless", "jpeg_ls", "jpeg_ls",
+                         "jpeg2000", "jpeg2000", "htj2k")),
+    "F05": ("V01 V02 V05 D02", ("cbct", "cbct", "cbct", "cbct sections", "arch curved dentvoxel")),
+    "F06": ("I01 D01 D04", ("projection", "projection", "projection dental_grid",
+                             "projection oral_inputs", "projection")),
+    "F07": ("I01 I04 A03", ("photo", "photo", "photo", "cine dicom_color", "cine frame_track",
+                             "dicom_video video_index", "dicom_video video_reader video_demo")),
+    "F08": ("I05 V01 V02 A04", ("nifti", "nifti", "nifti", "nifti dimensions")),
+    "F09": ("V01 V02 A04", ("nrrd", "nrrd")),
+    "F10": ("V01 V02 A04", ("metaimage", "metaimage")),
+    "F11": ("D02 D03", ("mesh_io", "mesh_io oral_inputs")),
+    "F12": ("D02 D03", ("mesh_io ply", "ply", "ply", "ply")),
+    "F13": ("D02 D03", ("mesh_io obj", "obj", "materials material_view")),
+    "F14": ("D02 D03 A05 X01", ("encapsulated_model", "encapsulated_model", "spatial_reg")),
+    "F15": ("W01 W02 W03 X01", ("dicom_wave first_integration", "dicom_wave ecg")),
+    "F16": ("W01 W02 W03", ("wfdb", "wfdb_layout", "wfdb_layout", "wfdb wave_events")),
+    "F17": ("W01 W02 W03", ("edf", "edf", "edf caliper")),
+    "F18": ("W02 W03 X06", ("scp vendor", "scp")),
+    "F19": ("W01 W02 W05 X06", ("table", "table", "first_integration table", "device_xml vendor")),
+    "F20": ("A03 D03 W03", ("caliper", "caliper", "measurement annotation",
+                             "measurement annotation", "surface_marks", "surface_measure")),
+    "F21": ("A06 A03 A04", ("sr", "sr references report_view", "dicom_output sr_output")),
+    "F22": ("A04 V01 V02", ("seg", "seg", "seg mask_edit", "references", "dicom_output seg_output")),
+    "F23": ("I01 I03 A03", ("gsps presentation", "gsps presentation", "dicom_output gsps_output")),
+    "F24": ("X03 H03", ("hl7", "hl7", "hl7", "hl7 hl7_view", "hl7", "hl7 hl7_view")),
+    "F25": ("X04 H03 A06", ("fhir exchange_json", "fhir", "fhir fhir_view", "fhir_view")),
+    "F26": ("X02 X01 I02 I01", ("dicomweb", "dicomweb web_parts", "dicomweb", "dicomweb web_parts")),
+    "F27": ("X05 X06", ("wst wst_view", "wst wst_catalog") + ("wst_catalog",)*10),
+    "F28": ("X01 X06 I01", ("index elements", "vendor vendor_view", "private_decoder")),
+    "F29": ("X06 D02 W01 V01 H03", ("mesh_io extensions", "vendor", "scan_project", "signal_packet",
+                                     "instrument_results", "isolation reconstruction")),
+    "F30": ("X06 I01 V01", ("acquisition", "acquisition", "acquisition", "reconstruction")),
+}
+
+
+def profile_tests():
+    """按明确的分项编号返回测试脚本后缀。"""
+    return {f"{key}.{i:02d}": group for key, (_, entries) in FORMAT_TESTS.items()
+            for i, group in enumerate(entries, 1)}
