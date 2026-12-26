@@ -28,7 +28,47 @@ def _line(p, cam, points, kind):
     p.drawPolyline(projected(cam, points))
 
 
+def parts(view, p, frame):
+    for part in frame.parts:
+        entity = part.entity
+        center = part.transform[:3, 3]
+        if part.missing:
+            # 明确显示缺失资产的空间范围，禁止使用占位盒做精确测量。
+            lo, hi = part.bounds
+            p.setPen(pen("instrument.uncovered", 1.4, dashed=True))
+            for axis in range(3):
+                for i in (0, 1):
+                    for j in (0, 1):
+                        a = np.array(lo)
+                        for k, upper in zip(((axis+1)%3, (axis+2)%3), (i, j)):
+                            if upper:
+                                a[k] = hi[k]
+                        b = a.copy()
+                        b[axis] = hi[axis]
+                        p.drawLine(QPointF(*frame.camera.project(a)), QPointF(*frame.camera.project(b)))
+        sensor = entity.sensor
+        if sensor and view.layer_visible("sensors"):
+            state = view._states.get(sensor.channel)
+            if state and state.current:
+                m = part.transform @ sensor.offset.matrix()
+                start = m[:3, 3]
+                angle = np.linspace(-sensor.aperture*.5, sensor.aperture*.5, 64)
+                arc = np.column_stack((np.cos(angle), np.sin(angle))) * sensor.distance
+                polygon = projected(frame.camera, np.vstack((start, arc @ m[:3, :2].T + start)))
+                p.setBrush(ink("instrument.actual", .12))
+                p.setPen(pen("instrument.actual", 1., opacity=.7))
+                p.drawPolygon(polygon)
+        if entity.label and view.layer_visible("labels"):
+            x, y = frame.camera.project(center)
+            box = QRectF(x+14, y-39, 116, 24)
+            p.setBrush(ink("bg.base", .92))
+            p.setPen(pen("instrument.selected", 1.))
+            p.drawRoundedRect(box, 5, 5)
+            label(p, box.adjusted(4, 0, -4, 0), entity.label, "text.primary", "sm")
+
+
 def telemetry(view, p, frame):
+    parts(view, p, frame)
     camera = frame.camera
     if view.layer_visible("actual"):
         for _, group in groupby(view._history, key=lambda row: row[0]):

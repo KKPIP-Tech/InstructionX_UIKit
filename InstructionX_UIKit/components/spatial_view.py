@@ -17,6 +17,8 @@ from .._viewport_activity import ViewportActivity
 from ..i18n import bind_text, tr, watch
 from ..spatial import Camera, SceneDelta, SpatialScene, TransformTree
 from ..spatial.model import _key
+from ..spatial.twin import _transform_parts
+from ..spatial.mesh import pick_parts
 from ..spatial.guides import compass, legend, ruler
 from ..spatial.navigation import Navigation
 from ..spatial.overlay import telemetry
@@ -71,7 +73,7 @@ class SpatialView(Navigation, Realtime, QWidget):
         self._init_realtime()
         self._read_only = True
         self._last_submit_ns = None
-        self._draws = ()
+        self._draws = self._parts = ()
         self.setFocusPolicy(Qt.StrongFocus)
         self.setMouseTracking(True)
         self.setAttribute(Qt.WA_OpaquePaintEvent)
@@ -146,6 +148,7 @@ class SpatialView(Navigation, Realtime, QWidget):
                     camera_revision=self._camera_revision, revision=self.scene.revision,
                     version=self._version, active=self._active, dpr=self.devicePixelRatioF(),
                     resync=self._resync, submitted_ns=self._last_submit_ns, scope=self.scene.scope,
+                    parts=len(self._parts), missing_meshes=tuple(p.entity.entity_id for p in self._parts if p.missing),
                     points=sum(len(c.xyz) for c in self.scene.clouds),
                     invalid_points=sum(c.invalid_count for c in self.scene.clouds))
         info.update(mode=self._policy.mode, quality=self._policy.quality, rejected=self._rejected,
@@ -212,7 +215,7 @@ class SpatialView(Navigation, Realtime, QWidget):
         self._anchor = self._measurement = None
         self._camera = self.camera.with_pin(None)
         self._scene = SpatialScene(fixed_frame=self._fixed)
-        self._draws = ()
+        self._draws = self._parts = ()
         self._resync = False
         self._generation += 1
         self._refresh()
@@ -228,7 +231,8 @@ class SpatialView(Navigation, Realtime, QWidget):
             pose = transforms.matrix(block.frame_id, scene.stamp_ns)
             if len(block.xyz):
                 output.append(CloudDraw.make(block, pose))
-        return tuple(output)
+        parts = _transform_parts(scene, None, transforms, scene.stamp_ns, {}, {})
+        return tuple(output), parts
 
     def set_scene(self, scene):
         self._check_thread()
@@ -238,8 +242,9 @@ class SpatialView(Navigation, Realtime, QWidget):
             raise ValueError("scope")
         if scene.revision < self.scene.revision or scene.stamp_ns < self.scene.stamp_ns:
             raise ValueError("revision")
-        draws = self._prepare_scene(scene)
+        draws, parts = self._prepare_scene(scene)
         previous = self.scene
+        self._parts = parts
         self._scene, self._draws, self._session = scene, draws, scene.scope
         if scene is not previous:
             if self._frame is not None and (self._frame.revision != scene.revision or self._frame.stamp_ns < scene.stamp_ns):
@@ -277,6 +282,9 @@ class SpatialView(Navigation, Realtime, QWidget):
     def layer_visible(self, layer):
         return layer not in self._hidden
 
+    def _draw_parts(self):
+        return tuple(part for part in self._parts if self.layer_visible(part.entity.layer))
+
     def _draw_clouds(self):
         items = tuple(item for item in self._draws if self.layer_visible(item.block.layer))
         if self._scans and self.layer_visible("scan") and self._states["scan"].current:
@@ -284,7 +292,7 @@ class SpatialView(Navigation, Realtime, QWidget):
         return items
 
     def fit_scene(self):
-        bounds = extent(self._draw_clouds())
+        bounds = extent(self._draw_clouds() + self._draw_parts())
         if bounds is None:
             return False
         self.set_camera(self.camera.fitted(*bounds))
@@ -295,7 +303,7 @@ class SpatialView(Navigation, Realtime, QWidget):
             if camera not in ("orbit", "top", "follow"):
                 raise ValueError("camera")
             camera = self.camera.view(("orbit", "top", "follow").index(camera))
-            bounds = extent(self._draw_clouds())
+            bounds = extent(self._draw_clouds() + self._draw_parts())
             if bounds is not None and camera.camera != 2:
                 camera = camera.fitted(*bounds)
         if not isinstance(camera, Camera):
@@ -352,7 +360,9 @@ class SpatialView(Navigation, Realtime, QWidget):
             raise ValueError("position")
         if not (0 <= x < self.width() and 0 <= y < self.height()):
             return None
-        return pick_clouds(self.scene, snapshot(self), (x, y), radius, self.devicePixelRatioF())
+        frame = snapshot(self)
+        cloud = pick_clouds(self.scene, frame, (x, y), radius, self.devicePixelRatioF())
+        return pick_parts(self.scene, frame, (x, y), cloud)
 
     def _click(self, pos, middle):
         self._hint = ""
@@ -389,7 +399,7 @@ class SpatialView(Navigation, Realtime, QWidget):
             ruler(self, painter, frame)
         if self.layer_visible("legend") and self.layer_visible("cloud"):
             legend(self, painter, frame)
-        if not self._draws and not self._frame:
+        if not self._draws and not self._frame and not self._parts:
             label(painter, QRectF(self.rect()), self._text("empty"), "text.secondary")
         cam = frame.camera
         painter.setPen(pen("instrument.selected", 2))

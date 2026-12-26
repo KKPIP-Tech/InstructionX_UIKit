@@ -142,6 +142,8 @@ class PointBuffer(Resources):
 class DeviceState(Resources):
     def __init__(self):
         super().__init__()
+        from .mesh_gpu import MeshPass
+        self.meshes = MeshPass()
         self.blocks = {}
         self.pipelines = {}
         self.key = self.quad = self.grid_pipe = None
@@ -150,6 +152,7 @@ class DeviceState(Resources):
 
     def release(self):
         super().release()
+        self.meshes.release()
         for block in self.blocks.values():
             block.release()
         self.blocks.clear()
@@ -159,7 +162,8 @@ class DeviceState(Resources):
         self.key = self.quad = self.grid_pipe = None
 
     def info(self):
-        return dict(resident_bytes=self.nbytes + sum(b.nbytes for b in self.blocks.values()),
+        meshes = self.meshes.info()
+        return dict(**meshes, resident_bytes=self.nbytes + meshes["mesh_resident_bytes"] + sum(b.nbytes for b in self.blocks.values()),
                     uploaded_bytes=self.uploads, dynamic_uploaded_bytes=self.dynamic_uploads,
                     frames=self.frames, capabilities=self.caps.copy(), resident_blocks=len(self.blocks))
 
@@ -201,6 +205,7 @@ class DeviceState(Resources):
             if d.isYUpInNDC():
                 xy[..., 1] *= -1
             batch.updateDynamicBuffer(self.grid_vertex, 0, xy.astype(np.float32).tobytes())
+        self.meshes.prepare(d, target, frame, batch, self.caps)
         for item in frame.clouds:
             block = item.block
             k = item.dynamic, block.layer, block.block_id
@@ -225,6 +230,7 @@ class DeviceState(Resources):
             cb.setShaderResources(self.grid_srb)
             cb.setVertexInput(0, [(self.grid_vertex, 0)])
             cb.draw(len(frame.grid)*2)
+        self.meshes.draw(cb, size)
         if self.visible:
             cb.setGraphicsPipeline(self.pipe)
             cb.setViewport(QRhiViewport(0, 0, *size.toTuple()))
