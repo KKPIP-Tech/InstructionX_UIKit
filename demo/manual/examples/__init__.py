@@ -163,6 +163,8 @@ class Lesson:
             code += "\n\n\n" + getsource(medical._periodontal_public).rstrip()
         if self.build.__module__ == medical.__name__ and "_file_example(" in code:
             code += "\n\n\n" + getsource(medical._file_example).rstrip()
+        if self.build.__module__ == medical.__name__ and "_demo_reply(" in code:
+            code += "\n\n\n" + getsource(medical._demo_reply).rstrip()
         view = f"{self.build.__name__}()"
         if self.framed:
             view = f"_frame({view})"

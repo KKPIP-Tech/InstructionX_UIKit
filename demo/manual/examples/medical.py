@@ -389,22 +389,36 @@ def _imsure(root=None):
                 url="https://figshare.com/articles/dataset/ImSURE_Anisotropic_Phantom/16669222")
 
 
+def _demo_reply(callback):
+    """后台读取只保留弱引用，窗口可在任务完成前关闭。"""
+    from functools import partial
+    from weakref import WeakMethod
+    from PySide6.QtCore import QCoreApplication, QTimer
+    from shiboken6 import isValid
+
+    method = WeakMethod(callback)
+
+    def deliver(args):
+        slot = method()
+        if slot is not None and isValid(slot.__self__):
+            slot(*args)
+
+    def post(*args):
+        app = QCoreApplication.instance()
+        if app is not None and not QCoreApplication.closingDown():
+            QTimer.singleShot(0, app, partial(deliver, args))
+
+    return post
+
+
 def _file_example(parent, build, load, apply, *, directory=False, prompt="选择本地文件",
                   sample=None, gpu=False):
     """Demo 管理文件选择与在途读取。关窗时撤销任务，不记录本地路径或原文。"""
-    from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal, Qt
+    from PySide6.QtCore import QRunnable, QThreadPool, Qt
     from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QVBoxLayout, QWidget
     from InstructionX_UIKit.components import Button
     from InstructionX_UIKit.medical import CancelToken, SourceSet, SourceToken
     from InstructionX_UIKit.theme import T, set_font, set_property
-
-    class Bridge(QObject):
-        done = Signal(object, object, object)
-
-        def publish(self, *args):
-            from shiboken6 import isValid
-            if isValid(self):
-                self.done.emit(*args)
 
     class Job(QRunnable):
         def __init__(self, path, token, cancel, bridge, selected):
@@ -421,17 +435,16 @@ def _file_example(parent, build, load, apply, *, directory=False, prompt="选择
             except Exception:
                 message = ("示例文件校验或解析失败，请重新获取发布方原始文件。" if self.path is None else
                            "无法读取。请核对文件格式、完整性及访问权限。")
-                self.bridge.publish(self.token, None, message)
+                self.bridge(self.token, None, message)
             else:
-                self.bridge.publish(self.token, result, "")
+                self.bridge(self.token, result, "")
 
     class Example(QWidget):
         def __init__(self, parent):
             super().__init__(parent)
             self.epoch = 0
             self.task = None
-            self.bridge = Bridge()
-            self.bridge.done.connect(self.finish, Qt.QueuedConnection)
+            self.bridge = _demo_reply(self.finish)
             self.view = build(self)
             body = QVBoxLayout(self)
             body.setContentsMargins(0, 0, 0, 0)
@@ -620,14 +633,10 @@ def medical_series(parent=None, *, root=None):
 
 def _series_reader(parent, *, controls=True):
     """Demo 按最新图像请求解码，最多一个任务在途，等待队列只保留末项。"""
-    from PySide6.QtCore import QObject, QRunnable, QThreadPool, Qt, Signal
-    from shiboken6 import isValid
+    from PySide6.QtCore import QRunnable, QThreadPool
     from InstructionX_UIKit.medical import (
         CancelToken, DocumentRef, ImageViewport, read_dicom_frame,
     )
-
-    class Results(QObject):
-        ready = Signal(int, object)
 
     class Read(QRunnable):
         def __init__(self, request, doc, cancel, results):
@@ -640,14 +649,12 @@ def _series_reader(parent, *, controls=True):
                 frame = read_dicom_frame(self.doc, ref.token, index=ref.fields[0]-1, cancel=self.cancel)
             except Exception:
                 frame = None
-            if isValid(self.results):
-                self.results.ready.emit(self.request["ticket"], frame)
+            self.results(self.request["ticket"], frame)
 
     class Preview(ImageViewport):
         def __init__(self, parent):
             super().__init__(parent, controls=controls)
-            self.results = Results()
-            self.results.ready.connect(self.done, Qt.QueuedConnection)
+            self.results = _demo_reply(self.done)
             self.frame_requested.connect(self.request)
             self.sources = ()
             self.pending = self.current = None
@@ -907,12 +914,8 @@ def medical_annotations(parent=None, *, root=None):
     from InstructionX_UIKit.medical import (
         AnnotationLayer, ImageViewport, MedicalError, Limits, SourceSet, read_dicom, read_gsps,
     )
-    from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal, Qt
-    from shiboken6 import isValid
+    from PySide6.QtCore import QRunnable, QThreadPool
     from InstructionX_UIKit.theme import T, set_font
-
-    class Ready(QObject):
-        loaded = Signal(object, object)
 
     class ReadDisplay(QRunnable):
         def __init__(self, path, frame, ready):
@@ -925,8 +928,7 @@ def medical_annotations(parent=None, *, root=None):
                 state = read_gsps(read_dicom(data), self.frame.ref.token, self.frame)
             except Exception:
                 state = None
-            if isValid(self.ready):
-                self.ready.loaded.emit(self.frame.ref, state)
+            self.ready(self.frame.ref, state)
 
     class Editor(QWidget):
         def __init__(self, parent):
@@ -935,8 +937,7 @@ def medical_annotations(parent=None, *, root=None):
             body.setContentsMargins(0, 0, 0, 0)
             body.setSpacing(T("layout.inline.gap"))
             self.view = ImageViewport(self)
-            self.ready = Ready(self)
-            self.ready.loaded.connect(self.accept_state, Qt.QueuedConnection)
+            self.ready = _demo_reply(self.accept_state)
             self.layer = AnnotationLayer(self.view)
             self.layer.text_requested.connect(self.annotate)
             self.layer.edit_rejected.connect(self.failed)
@@ -1768,12 +1769,8 @@ def medical_call_tile(parent=None, *, root=None):
 
 def _plane_loader(owner, done):
     """读盘与显示分离。只保留一项在途和一项最新请求，换源或离页撤销。"""
-    from PySide6.QtCore import QObject, QRunnable, QThreadPool, Qt, Signal
-    from shiboken6 import isValid
+    from PySide6.QtCore import QObject, QRunnable, QThreadPool
     from InstructionX_UIKit.medical import CancelToken
-
-    class Mail(QObject):
-        ready = Signal(object, object, object)
 
     class Job(QRunnable):
         def __init__(self, mail, cancel, request, read):
@@ -1787,15 +1784,13 @@ def _plane_loader(owner, done):
                 self.cancel.check()
             except Exception:
                 frame = None
-            if isValid(self.mail):
-                self.mail.ready.emit(self.cancel, self.request, frame)
+            self.mail(self.cancel, self.request, frame)
 
     class Loader(QObject):
         def __init__(self):
             super().__init__(owner)
             self.current = self.pending = self.latest = None
-            self.mail = Mail()
-            self.mail.ready.connect(self.finish, Qt.QueuedConnection)
+            self.mail = _demo_reply(self.finish)
 
         def clear(self):
             self.pending = self.latest = None
