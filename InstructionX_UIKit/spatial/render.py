@@ -37,6 +37,11 @@ class CloudDraw:
     def world(self, index):
         return self.rotation @ self.block.xyz[index] + self.origin
 
+    def same_geometry(self, other):
+        """源行号和世界坐标都不变时，已有命中才可沿用。"""
+        return self is other or (other is not None and self.block is other.block
+                and np.array_equal(self.origin, other.origin) and np.array_equal(self.rotation, other.rotation))
+
 
 def extent(items):
     items = tuple(p for p in items if not hasattr(p, "mesh") or p.entity.mesh_id is not None)

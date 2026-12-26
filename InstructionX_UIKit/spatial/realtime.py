@@ -307,12 +307,14 @@ class Realtime:
             self._rejection_reason = ""
             self._update_feedback()
         states = {k: source_state(frame, k, self._policy, self._received[k], wall, now) for k in channels}
-        if old is not None and old.scans != frame.scans and old.sample("scan") == frame.sample("scan"):
-            previous = {b.block_id: b for b in old.scans}
-            current = {b.block_id: b for b in frame.scans}
+        if (old is not None and old.sample("scan") == frame.sample("scan")
+                and (old.scans != frame.scans or old.transforms != frame.transforms)
+                and any(hit and hit.dynamic for hit in (self.selection, *self._endpoints()))):
+            previous = {c.block.block_id: c for c in self._scans}
 
             def replaced(hit):
-                return hit and hit.dynamic and previous.get(hit.object_id) is not current.get(hit.object_id)
+                return hit and hit.dynamic and not any(
+                    c.same_geometry(previous.get(hit.object_id)) for c in scans)
 
             if replaced(self.selection):
                 self.clear_selection()
