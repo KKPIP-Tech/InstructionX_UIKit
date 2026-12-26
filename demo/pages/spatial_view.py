@@ -4,7 +4,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from math import cos, sin
-from time import monotonic
+from time import monotonic, monotonic_ns
 from xml.etree.ElementTree import ParseError
 
 from PySide6.QtCore import QSignalBlocker, QTimer, Qt, QUrl
@@ -70,6 +70,10 @@ class SpatialWorkbench(Card):
         self._robot_timer = QTimer(self)
         self._robot_timer.setInterval(33)
         self._robot_timer.timeout.connect(self._robot_tick)
+        self._ack_timer = QTimer(self)
+        self._ack_timer.setSingleShot(True)
+        self._ack_timer.timeout.connect(self._observed_robot)
+        self._proposed = None
         self.view = SpatialView(self)
         self.replay = StationReplay(self.view, _IO)
         for layer in ("ground", "axes", "scale", "legend"):
@@ -103,6 +107,8 @@ class SpatialWorkbench(Card):
         self.view.tool_changed.connect(self._tool_changed)
         self.view.selection_changed.connect(self._selection)
         self.view.measurement_finished.connect(self._measure)
+        self.view.pose_requested.connect(self._simulate_target)
+        self.view.intent_changed.connect(self._intent_status)
         self.view.backend_changed.connect(self._backend)
         self._reload()
 
@@ -131,8 +137,15 @@ class SpatialWorkbench(Card):
         self.layout().addWidget(self.playrow)
         self.robot_play = _button(self, "暂停关节", self._robot_toggle)
         self.variant = _choices(self, "模型", ["Burger", "Waffle Pi"], self._load, 1)
+        self.target = _button(self, "仿真目标", self._edit_target)
+        self.confirm = _button(self, "确认", self._submit_target, "primary")
+        self.discard = _button(self, "取消", self._discard_target)
+        self.confirm.setFocusPolicy(Qt.NoFocus)
+        self.discard.setFocusPolicy(Qt.NoFocus)
+        self.outcome = _choices(self, "模拟宿主回复", ["接受", "拒绝", "超时"], self._simulation_policy)
         self.robotrow = QWidget(self)
-        self.robotrow.setLayout(_row(self.variant, self.robot_play, None))
+        self.robotrow.setLayout(_row(self.variant, self.robot_play, self.outcome,
+                                     self.target, self.confirm, self.discard, None))
         self.layout().addWidget(self.robotrow)
         self.replay.changed.connect(self._update_player)
         self._was_loaded = None
@@ -317,7 +330,7 @@ class SpatialWorkbench(Card):
         if self.robot is None:
             return
         angle = self._robot_seconds*.37
-        pose = Pose(rotation=(0., 0., sin(angle*.5), cos(angle*.5)))
+        pose = self._robot_origin or Pose(rotation=(0., 0., sin(angle*.5), cos(angle*.5)))
         self._robot_sequence += 1
         frame = SpatialFrame(FrameMeta(source="model", session=str(self._serial), sequence=self._robot_sequence),
                              round(self._robot_seconds*1.e9), 1, pose=pose,
@@ -325,8 +338,69 @@ class SpatialWorkbench(Card):
         self.view.set_frame(frame)
         self._update_states()
 
+    def _edit_target(self):
+        if self.robot is None:
+            return
+        if self._robot_playing:
+            self._robot_toggle()
+        self.view.setFocus(Qt.OtherFocusReason)
+        self.view.set_config(read_only=False)
+        root = next(e.entity_id for e in self.robot.entities if e.tracked)
+        if self.view.authorize_intents("demo", root, valid_until_ns=monotonic_ns()+60_000_000_000,
+                                       timeout_ns=2_000_000_000,
+                                       footprint=((-.2, -.16), (.12, -.16), (.12, .16), (-.2, .16))):
+            self.view.set_tool("target", plane_z=0.)
+            self.status.setText("本地仿真 · 点击地面放置目标，再点击指定朝向。回车确认，Esc 撤销。")
+
+    def _simulation_policy(self, *_):
+        self._discard_target()
+
+    def _discard_target(self):
+        self.view.set_config(read_only=True)
+
+    def _submit_target(self):
+        self.view.submit_intent()
+
+    def _intent_status(self, state):
+        self.confirm.setEnabled(state.phase == "editing")
+        self.discard.setEnabled(state.phase in ("editing", "ready"))
+        if state.phase in ("ready", "editing", "pending", "accepted"):
+            return
+        self._ack_timer.stop()
+        self._proposed = None
+        if self.robot is not None:
+            self.status.setText({"rejected": "仿真宿主已拒绝，保留原位置",
+                                 "applied": "已由新的仿真观测确认，继续播放可恢复旋转",
+                                 "timeout": "仿真宿主未及时回复，已结束等待"}.get(state.phase, "已停止目标编辑"))
+
+    def _simulate_target(self, request):
+        if self.robot is None or request.mode != "simulation" or request.context != "demo":
+            return
+        if self.outcome.current() == 1:
+            self.view.resolve_request(request, "rejected", reason="仿真示例")
+        elif self.outcome.current() == 0 and self.view.resolve_request(request, "accepted"):
+            self._proposed = request
+            self._ack_timer.start(450)
+
+    def _observed_robot(self):
+        request, self._proposed = self._proposed, None
+        if request is None or self.robot is None or self.view.pending_intent != request:
+            return
+        self._robot_sequence += 1
+        self._robot_seconds += .001
+        frame = SpatialFrame(FrameMeta(source="model", session=str(self._serial), sequence=self._robot_sequence),
+                             round(self._robot_seconds*1.e9), 1, pose=request.target,
+                             joint_values=self.robot.joints(self._robot_seconds), track=False,
+                             observed_request=request.request_id, observed_object=request.object_id)
+        if self.view.resolve_request(request, "applied", snapshot=frame):
+            self._robot_origin = frame.pose
+            self.view.set_tool("select")
+
     def _show_robot(self, robot):
         self.robot = robot
+        self._robot_origin = None
+        self.target.setEnabled(True)
+        self.outcome.setEnabled(True)
         self._robot_seconds = 0.
         self._robot_sequence = 0
         self._robot_wall = monotonic()
@@ -345,6 +419,8 @@ class SpatialWorkbench(Card):
         self.status.setText("仿真 · 转动轮组和传感器范围均由 Demo 演示。可点击网格表面测量。")
 
     def _robot_toggle(self):
+        self._discard_target()
+        self._robot_origin = None
         self._robot_playing = not self._robot_playing
         self._robot_wall = monotonic()
         self.robot_play.setText("暂停关节" if self._robot_playing else "播放关节")
@@ -378,6 +454,9 @@ class SpatialWorkbench(Card):
 
     def _load(self, *_):
         self._stop_job()
+        self._discard_target()
+        self._ack_timer.stop()
+        self._proposed = None
         self.replay.clear()
         self.faults.set_current(0, animate=False, emit=False)
         self.sequence = None
@@ -399,7 +478,8 @@ class SpatialWorkbench(Card):
         self.view.set_layer_visible("pose", not robot and self.layers["pose"].isChecked())
         if robot:
             path = self.root / spatial_robot.FILE
-            self.robot_play.setEnabled(False)
+            for control in (self.robot_play, self.target, self.confirm, self.discard, self.outcome):
+                control.setEnabled(False)
             if not path.is_file():
                 self.status.setText(f"将 {path.name} 放入 data/spatial/，然后重新读取。")
                 self.view.set_texts({"empty": "下载模型后即可查看关节与传感器"})
@@ -471,7 +551,8 @@ class SpatialWorkbench(Card):
         self.view.setFocus()
 
     def _tool_changed(self, key):
-        self.tools.set_current(("select", "measure", "ground").index(key), emit=False)
+        if key != "target":
+            self.tools.set_current(("select", "measure", "ground").index(key), emit=False)
 
     def _color(self, index):
         self.view.set_config(color_mode=("height", "intensity", "mono")[index])
