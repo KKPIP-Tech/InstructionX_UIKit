@@ -288,8 +288,11 @@ class SpatialSurface(QRhiWidget):
 
     def __init__(self, parent):
         super().__init__(parent)
+        from .gaussian_gpu import GaussianPass
         self.state = DeviceState()
+        self.gaussians = GaussianPass()
         self.destroyed.connect(self.state.release)
+        self.destroyed.connect(self.gaussians.release)
         self.renderFailed.connect(self._fail)
         self.failure = ""
         self.painted = None
@@ -301,6 +304,7 @@ class SpatialSurface(QRhiWidget):
 
     def releaseResources(self):
         self.state.release()
+        self.gaussians.release()
         self.painted = None
         owner = self.parentWidget()
         if owner is not None and getattr(owner, "_surface", None) is self:
@@ -335,19 +339,33 @@ class SpatialSurface(QRhiWidget):
             if size.isEmpty():
                 return
             frame = snapshot(self.parentWidget())
-            self.parentWidget()._gaussian_stats = ({"failure": "compute", "path": "unsupported"}
-                                                    if frame.gaussians else {})
-            driver = self._overlay(cb, target, frame)
             device = self.rhi()
             batch = device.nextResourceUpdateBatch()
             try:
-                self.state.prepare(device, target, frame, batch)
+                gs = self.gaussians
+                active = bool(frame.gaussians) and gs.prepare(device, target, frame, batch)
+                if not frame.gaussians and gs.key is not None:
+                    gs.release()
+                self.parentWidget()._gaussian_stats = gs.status
+                driver = self._overlay(cb, target, frame)
+                self.state.prepare(device, gs.target if active else target, frame, batch)
             except Exception:
                 batch.release()
                 raise
+            if active:
+                cb.beginPass(gs.target, ink("instrument.scope"), QRhiDepthStencilClearValue(1., 0), batch)
+                try:
+                    self.state.draw(cb, size, frame)
+                finally:
+                    cb.endPass()
+                gs.dispatch(device, cb, frame.version)
+                batch = None
             cb.beginPass(target, ink("instrument.scope"), QRhiDepthStencilClearValue(1., 0), batch)
             try:
-                self.state.draw(cb, size, frame)
+                if active:
+                    gs.resolve(cb, size)
+                else:
+                    self.state.draw(cb, size, frame)
                 driver.renderPaint()
             finally:
                 cb.endPass()

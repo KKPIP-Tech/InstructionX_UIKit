@@ -56,7 +56,10 @@ def _with_bytecode(tool, source, options, target, existing, fxc):
 
 
 def _compile(tool, source, target, options, fxc):
-    subprocess.run([str(tool), "--qt6", *options, "-o", str(target), str(source)],
+    # 计算阶段显式选择支持存储缓冲与可写纹理的版本，图形阶段沿用 Qt 通用目标。
+    versions = (["--glsl", "310 es,430", "--hlsl", "50", "--msl", "12"]
+                if source.suffix == ".comp" else ["--qt6"])
+    subprocess.run([str(tool), *versions, *options, "-o", str(target), str(source)],
                    check=True, timeout=30)
     existing = source.parent / target.name
     data = (_with_bytecode(tool, source, options, target, existing, fxc)
@@ -90,7 +93,8 @@ def main() -> int:
     outputs = {}
     with tempfile.TemporaryDirectory(dir=directory) as temp:
         # 声呐和雷达共用 echo.vert，声呐只替换片段着色器。
-        groups = {"spatial": ("cloud.vert", "cloud.frag", "grid.vert", "grid.frag", "entity.vert"),
+        groups = {"spatial": ("cloud.vert", "cloud.frag", "grid.vert", "grid.frag", "entity.vert",
+                              "splat.comp", "resolve.vert", "resolve.frag"),
                   "sonar": ("sonar.frag",),
                   "medical": ("wave.vert", "wave.frag", "surface.vert", "surface.frag",
                               "sections.vert", "sections.frag",
