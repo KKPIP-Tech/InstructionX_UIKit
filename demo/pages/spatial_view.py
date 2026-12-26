@@ -18,6 +18,7 @@ from InstructionX_UIKit.spatial import (
     FrameMeta, GaussianBlock, GaussianPolicy, PagingPolicy, Pose, RuntimePolicy, SpatialFrame, SpatialScene, upright,
 )
 from .spatial_replay import StationReplay
+from .spatial_controls import AdaptiveControls, Bar, ObjectInspector, zoom_button
 from . import spatial_gallery, spatial_pages, spatial_robot
 from InstructionX_UIKit.theme import T, set_property
 
@@ -53,7 +54,7 @@ def _choices(parent, name, values, change, current=0):
     return group
 
 
-class SpatialWorkbench(Card):
+class SpatialWorkbench(AdaptiveControls, Card):
     """读取本地公开数据。页面离开后取消后台工作并停止绘图。"""
 
     def __init__(self, parent=None, *, root=None):
@@ -83,7 +84,9 @@ class SpatialWorkbench(Card):
         self._ack_timer.setSingleShot(True)
         self._ack_timer.timeout.connect(self._observed_robot)
         self._proposed = None
+        self._panel_choice = None
         self.view = SpatialView(self)
+        self.view.installEventFilter(self)
         self.replay = StationReplay(self.view, _IO)
         self.pages = spatial_pages.PageReader(self.view, _IO)
         self.pages.changed.connect(self._page_stats)
@@ -101,12 +104,16 @@ class SpatialWorkbench(Card):
         self.download = _button(self, "下载数据", self._download, "link")
         self.fit = _button(self, "全图", self.view.fit_scene)
         self.restore = _button(self, "复位", self._reset)
-        self.layout().addWidget(flow_row(self.assets, self.angles, self.tools, self.restore, self.fit, self.panel_btn))
-        body = QHBoxLayout()
+        self.closer = zoom_button(self, "+", "放大", self._zoom)
+        self.farther = zoom_button(self, "−", "缩小", self._zoom)
+        self.toolbar = flow_row(self.assets, self.angles, self.tools, self.farther, self.closer,
+                                self.restore, self.fit, self.panel_btn)
+        self.layout().addWidget(self.toolbar)
+        self.body = body = QHBoxLayout()
         body.setSpacing(T("layout.gutter"))
         body.addWidget(self.view, 1)
         self.panel = QWidget(self)
-        self.panel.setFixedWidth(T("layout.control.h.md")*9)
+        self.panel.setMaximumWidth(T("layout.sidebar.w"))
         set_property(self.panel, "role", "plain")
         body.addWidget(self.panel)
         self.layout().addLayout(body)
@@ -114,7 +121,12 @@ class SpatialWorkbench(Card):
         self._make_timeline()
         self.status = label(self, "", "sm", role="secondary", wrap=True)
         self.status.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
-        self.layout().addLayout(_row(self.status, self.download, self.reload))
+        self.footer = Bar(self, (self.status, self.download, self.reload), ((0, 0, 2), (1, 0, 1), (1, 1, 1)),
+                          stretch=0)
+        self.layout().addWidget(self.footer)
+        self._adapt(0)
+        QWidget.setTabOrder(self.panel_btn, self.view)
+        QWidget.setTabOrder(self.view, self.tabs)
         self.view.camera_changed.connect(self._angle_changed)
         self.view.tool_changed.connect(self._tool_changed)
         self.view.selection_changed.connect(self._selection)
@@ -143,9 +155,8 @@ class SpatialWorkbench(Card):
         self.station = label(self, "", "sm", role="secondary")
         self.station.setMinimumWidth(T("layout.control.h.md")*3)
         self.station.setAlignment(Qt.AlignCenter)
-        self.playrow = QWidget(self)
-        self.playrow.setLayout(_row(self.prev, self.play, self.next, self.clock, self.timeline,
-                                    self.station, self.speed))
+        self.playrow = Bar(self, (self.prev, self.play, self.next, self.clock, self.timeline, self.station, self.speed),
+                           ((1, 0, 1), (1, 1, 1), (1, 2, 1), (0, 0, 1), (0, 1, 2), (0, 3, 1), (1, 3, 1)), stretch=4)
         self.layout().addWidget(self.playrow)
         self.robot_play = _button(self, "暂停关节", self._robot_toggle)
         self.variant = _choices(self, "模型", ["Burger", "Waffle Pi"], self._load, 1)
@@ -155,9 +166,9 @@ class SpatialWorkbench(Card):
         self.confirm.setFocusPolicy(Qt.NoFocus)
         self.discard.setFocusPolicy(Qt.NoFocus)
         self.outcome = _choices(self, "模拟宿主回复", ["接受", "拒绝", "超时"], self._simulation_policy)
-        self.robotrow = QWidget(self)
-        self.robotrow.setLayout(_row(self.variant, self.robot_play, self.outcome,
-                                     self.target, self.confirm, self.discard, None))
+        self.robotrow = Bar(self, (self.variant, self.robot_play, self.outcome,
+                                   self.target, self.confirm, self.discard),
+                            ((0, 0, 2), (0, 2, 1), (1, 0, 3), (2, 0, 1), (2, 1, 1), (2, 2, 1)))
         self.layout().addWidget(self.robotrow)
         self._make_gallery()
         self.replay.changed.connect(self._update_player)
@@ -166,18 +177,17 @@ class SpatialWorkbench(Card):
         self._update_player()
 
     def _make_gallery(self):
-        self.artrow = QWidget(self)
-        self.gallery_mode = _choices(self.artrow, "藏品浏览", ["单件", "展墙"], self._load)
-        self.art = ComboBox(parent=self.artrow, placeholder="选择文件")
+        self.gallery_mode = _choices(self, "藏品浏览", ["单件", "展墙"], self._load)
+        self.art = ComboBox(parent=self, placeholder="选择文件")
         self.art.setAccessibleName("本地高斯模型")
         self.art.currentIndexChanged.connect(self._pick_art)
-        self.turn = _button(self.artrow, "自动旋转", self._toggle_spin)
-        self.alpha = Slider(minimum=1, maximum=100, parent=self.artrow)
+        self.turn = _button(self, "自动旋转", self._toggle_spin)
+        self.alpha = Slider(minimum=1, maximum=100, parent=self)
         self.alpha.setAccessibleName("高斯不透明度，百分比")
         self.alpha.setValue(100)
         self.alpha.valueChanged.connect(self._opacity)
-        self.artrow.setLayout(_row(self.gallery_mode, self.art, self.turn, label(self.artrow, "不透明度", "sm"),
-                                   self.alpha))
+        self.artrow = Bar(self, (self.gallery_mode, self.art, self.turn, label(self, "不透明度", "sm"),
+                                 self.alpha), ((0, 0, 1), (0, 1, 2), (1, 0, 1), (1, 1, 1), (1, 2, 1)), stretch=4)
         self.layout().addWidget(self.artrow)
 
     def _opacity(self, value):
@@ -254,6 +264,7 @@ class SpatialWorkbench(Card):
         self.alpha.setEnabled(True)
         self.status.setText("展墙 · 下拉选择文件定位，右键平移，滚轮缩放" if collection
                             else "外观重建 · 拖动旋转或启动自动旋转，滚轮缩放。模型无可靠物理尺度。")
+        self.objects.populate()
         self._backend()
 
     def _speed(self, index):
@@ -377,12 +388,14 @@ class SpatialWorkbench(Card):
         panel.setContentsMargins(0, 0, 0, 0)
         panel.setSpacing(T("layout.card.gap"))
         stack = QStackedWidget(self.panel)
-        self.tabs = _choices(self.panel, "检查器分组", ["实时与容量", "图层与对象"], stack.setCurrentIndex, 1)
+        self.tabs = _choices(self.panel, "检查器分组", ["实时与容量", "图层", "对象"], stack.setCurrentIndex, 1)
         panel.addWidget(self.tabs)
         panel.addWidget(stack)
         stack.addWidget(self._live_panel())
         page = QWidget(stack)
         stack.addWidget(page)
+        self.objects = ObjectInspector(self)
+        stack.addWidget(self.objects)
         stack.setCurrentIndex(1)
         panel = QVBoxLayout(page)
         panel.setContentsMargins(0, 0, 0, 0)
@@ -513,6 +526,7 @@ class SpatialWorkbench(Card):
         self.view.activate_session(meta.source, meta.session)
         self.view.set_scene(SpatialScene(meta, revision=1, meshes=robot.meshes, entities=robot.entities))
         self._robot_pose()
+        self.objects.populate()
         self.view.set_texts({})
         self.view.set_config(ground_z=0., height_range=())
         self._reset()
@@ -574,6 +588,7 @@ class SpatialWorkbench(Card):
         self._discard_target()
         self._ack_timer.stop()
         self._proposed = None
+        self.objects.clear()
         self.replay.clear()
         self.faults.set_current(0, animate=False, emit=False)
         self.sequence = None
@@ -671,6 +686,7 @@ class SpatialWorkbench(Card):
         if self.color.current() == 1 and not intensity:
             self.color.set_current(0)
         self._reset()
+        self.objects.populate()
         self._backend()
 
     def _page_stats(self):
@@ -726,18 +742,17 @@ class SpatialWorkbench(Card):
         self.diameter_text.setText(f"{size} px")
         self.view.set_config(point_size=size)
 
-    def _toggle_panel(self):
-        self.panel.setVisible(self.panel.isHidden())
-
     def _navigation(self, *_):
         self.view.set_navigation(sensitivity=self.sensitivity.current(), reverse_wheel=self.reverse.isChecked())
 
     def _selection(self, item):
+        self.objects.show_hit(item)
         if item is None:
             self.inspect.setText("点选地图查看原始索引和坐标")
         else:
             coords = "  ·  ".join(f"{n:.2f}" for n in item.point)
-            self.inspect.setText(f"{item.object_id}  /  {item.source_id}\n{coords} m")
+            name = item.object_id if item.source_id is None else f"{item.object_id}  /  {item.source_id}"
+            self.inspect.setText(f"{name}\n{coords} m")
 
     def _measure(self, result):
         self.inspect.setText(f"空间 {result.distance:.2f} m   平面 {result.horizontal:.2f} m\n高差 {result.delta_z:+.2f} m")
