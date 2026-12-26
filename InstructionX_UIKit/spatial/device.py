@@ -91,15 +91,22 @@ class Resources:
         return self.create(pipe)
 
 
-def point_data(block, rows=slice(None)):
-    xyz = block.xyz[rows]
-    data = np.zeros((len(xyz), 7), np.float32)
-    data[:, :3] = xyz
-    if block.intensity is not None:
-        data[:, 3] = block.intensity[rows]
-    if block.rgb is not None:
-        data[:, 4:] = block.rgb[rows]
-    return data
+def _point_layout(block):
+    """按实际列数分配显存。未提供的顶点属性绑定有效的坐标区，着色器不会使用其值。"""
+    count = len(block.xyz)
+    rgb = 12*count if block.rgb is not None else 0
+    intensity = (12*count+rgb) if block.intensity is not None else 0
+    stride = 12 + (12 if rgb else 0) + (4 if intensity else 0)
+    return stride, rgb, intensity
+
+
+def _point_planes(block, first, end, rgb, intensity):
+    """坐标、颜色与强度各自连续，部分上传始终沿用整块的起始偏移。"""
+    yield 12*first, block.xyz[first:end]
+    if rgb:
+        yield rgb+12*first, np.asarray(block.rgb[first:end], dtype=np.float32)
+    if intensity:
+        yield intensity+4*first, np.asarray(block.intensity[first:end], dtype=np.float32)
 
 
 def _point_params(frame, size, y_up, zero_to_one):
@@ -141,31 +148,35 @@ def _point_params(frame, size, y_up, zero_to_one):
 class PointBuffer(Resources):
     def __init__(self):
         super().__init__()
-        self.block = None
-        self.capacity = 0
-
-        self.partial = None
-        self.offset = 0
+        self.block = self.partial = None
+        self.capacity = self.offset = 0
+        self.inputs = ()
 
     def upload(self, d, batch, b, limit=None):
-        if self.capacity < len(b.xyz):
-            self.release()
-            self.capacity = len(b.xyz)
-            self.uniform = self.buffer(d, Usage.UniformBuffer, 176, dynamic=True)
-            self.vertex = self.buffer(d, Usage.VertexBuffer, 28*self.capacity)
-            self.srb = self.bindings(d, [Binding.uniformBuffer(0, Binding.StageFlag.VertexStage, self.uniform)])
-            self.block = None
         if self.block is b:
             return 0
+        stride, rgb, intensity = _point_layout(b)
+        size = stride*len(b.xyz)
+        # 分页按当前块预约容量，同名块缩小时归还旧显存。实时流复用已分配的峰值。
+        if self.capacity < size or (limit is not None and self.capacity > size):
+            self.release()
+            self.capacity = size
+            self.uniform = self.buffer(d, Usage.UniformBuffer, 176, dynamic=True)
+            self.vertex = self.buffer(d, Usage.VertexBuffer, size)
+            self.srb = self.bindings(d, [Binding.uniformBuffer(0, Binding.StageFlag.VertexStage, self.uniform)])
         if self.partial is not b:
             self.partial, self.offset, self.block = b, 0, None
-        end = min(len(b.xyz), self.offset+limit//28) if limit is not None else len(b.xyz)
-        data = point_data(b, slice(self.offset, end))
-        batch.uploadStaticBuffer(self.vertex, self.offset*28, data.tobytes())
+        end = min(len(b.xyz), self.offset+limit//stride) if limit is not None else len(b.xyz)
+        if end == self.offset:
+            return 0
+        for offset, column in _point_planes(b, self.offset, end, rgb, intensity):
+            batch.uploadStaticBuffer(self.vertex, offset, column.tobytes())
+        uploaded = (end-self.offset)*stride
         self.offset = end
         if end == len(b.xyz):
             self.block, self.partial = b, None
-        return data.nbytes
+            self.inputs = ((self.vertex, 0), (self.vertex, rgb), (self.vertex, intensity))
+        return uploaded
 
 
 class DeviceState(Resources):
@@ -205,11 +216,13 @@ class DeviceState(Resources):
         if quad not in self.pipelines:
             if quad and not self.caps["Instancing"]:
                 raise RuntimeError("instancing")
-            streams = [Stream(28, Stream.Classification.PerInstance) if quad else Stream(28)]
-            attrs = [Attribute(0, 0, Attribute.Format.Float4, 0), Attribute(0, 1, Attribute.Format.Float3, 16)]
+            streams = [Stream(n, Stream.Classification.PerInstance) if quad else Stream(n)
+                       for n in (12, 12, 4)]
+            attrs = [Attribute(0, 0, Attribute.Format.Float3, 0), Attribute(1, 1, Attribute.Format.Float3, 0),
+                     Attribute(2, 2, Attribute.Format.Float, 0)]
             if quad:
                 streams.append(Stream(8))
-                attrs.append(Attribute(1, 2, Attribute.Format.Float2, 0))
+                attrs.append(Attribute(3, 3, Attribute.Format.Float2, 0))
                 self.quad = self.buffer(device, Usage.VertexBuffer, 32)
                 batch.uploadStaticBuffer(self.quad, 0, np.array([-1, -1, 1, -1, -1, 1, 1, 1], np.float32).tobytes())
             self.pipelines[quad] = self.pipeline(
@@ -290,9 +303,9 @@ class DeviceState(Resources):
                 if remaining < 4:
                     break
                 continue
-            if remaining < 28:
-                break
             block = item.block
+            if remaining < _point_layout(block)[0]:
+                break
             k = False, block.layer, block.block_id
             if k not in self.blocks:
                 self.blocks[k] = PointBuffer()
@@ -321,10 +334,10 @@ class DeviceState(Resources):
                 cb.setShaderResources(state.srb)
                 count = len(state.block.xyz)
                 if frame.diameter > 1:
-                    cb.setVertexInput(0, [(state.vertex, 0), (self.quad, 0)])
+                    cb.setVertexInput(0, (*state.inputs, (self.quad, 0)))
                     cb.draw(4, count)
                 else:
-                    cb.setVertexInput(0, [(state.vertex, 0)])
+                    cb.setVertexInput(0, state.inputs)
                     cb.draw(count)
 
 
