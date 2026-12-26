@@ -84,7 +84,11 @@ class SpatialWorkbench(AdaptiveControls, Card):
         self._ack_timer.setSingleShot(True)
         self._ack_timer.timeout.connect(self._observed_robot)
         self._proposed = None
-        self._panel_choice = None
+        self._panel_choice = self._previous_mode = None
+        self._observing = QTimer(self)
+        self._observing.setSingleShot(True)
+        self._observing.setInterval(200)
+        self._observing.timeout.connect(self._update_metrics)
         self.view = SpatialView(self)
         self.view.installEventFilter(self)
         self.replay = StationReplay(self.view, _IO)
@@ -125,6 +129,8 @@ class SpatialWorkbench(AdaptiveControls, Card):
                           stretch=0)
         self.layout().addWidget(self.footer)
         self._adapt(0)
+        # 固定紧凑排版的最小宽度，避免单行布局上一次的宽度阻断跨断点缩小。
+        self.setMinimumWidth(max(T("layout.sidebar.w"), self.minimumSizeHint().width()))
         QWidget.setTabOrder(self.panel_btn, self.view)
         QWidget.setTabOrder(self.view, self.tabs)
         self.view.camera_changed.connect(self._angle_changed)
@@ -134,6 +140,8 @@ class SpatialWorkbench(AdaptiveControls, Card):
         self.view.pose_requested.connect(self._simulate_target)
         self.view.intent_changed.connect(self._intent_status)
         self.view.backend_changed.connect(self._backend)
+        self.view.frame_submitted.connect(self._observe_frame)
+        self.tabs.currentChanged.connect(self._update_metrics)
         self._reload()
 
     def _make_timeline(self):
@@ -333,16 +341,27 @@ class SpatialWorkbench(AdaptiveControls, Card):
         box = QVBoxLayout(page)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(T("layout.card.gap"))
-        box.addWidget(label(page, "时效模拟", "md", "semibold"))
+        self.fault_group = QWidget(page)
+        live = QVBoxLayout(self.fault_group)
+        live.setContentsMargins(0, 0, 0, 0)
+        live.setSpacing(T("layout.card.gap"))
+        live.addWidget(label(page, "时效模拟", "md", "semibold"))
         self.faults = _choices(page, "时效模拟", ["正常", "积压", "断流"], self.replay.set_fault)
-        box.addWidget(self.faults)
+        live.addWidget(self.faults)
         self.pose_state = label(page, "—", "sm", "medium")
         self.scan_state = label(page, "—", "sm", "medium")
         self.freshness = label(page, "等待本地数据", "sm", role="secondary")
-        box.addLayout(_row(label(page, "位姿  ·  100 Hz", "sm"), None, self.pose_state))
-        box.addLayout(_row(label(page, "扫描  ·  10 Hz", "sm"), None, self.scan_state))
-        box.addWidget(self.freshness)
-        box.addSpacing(T("layout.card.gap"))
+        live.addLayout(_row(label(page, "位姿  ·  100 Hz", "sm"), None, self.pose_state))
+        live.addLayout(_row(label(page, "扫描  ·  10 Hz", "sm"), None, self.scan_state))
+        live.addWidget(self.freshness)
+        box.addWidget(self.fault_group)
+        self.device_title = label(page, "渲染设备", "md", "semibold")
+        self.device = label(page, "", "sm", role="secondary", wrap=True)
+        self.metrics = label(page, "", "sm", wrap=True)
+        box.addWidget(self.device_title)
+        box.addWidget(self.device)
+        box.addWidget(self.metrics)
+        box.addSpacing(T("layout.inline.gap"))
         box.addWidget(label(page, "显存估算", "md", "semibold"))
         self.format = _choices(page, "属性格式", ["点云", "紧凑 GS", "SH3"], self._estimate, 2)
         box.addWidget(self.format)
@@ -354,7 +373,7 @@ class SpatialWorkbench(AdaptiveControls, Card):
             box.addLayout(_row(label(page, title, "sm", role="secondary"), None, control))
         self.capacity = label(page, "", "sm", role="primary", wrap=True)
         box.addWidget(self.capacity)
-        box.addWidget(label(page, "仅估属性与排序，不改变地图负载。", "xs", role="secondary", wrap=True))
+        box.addWidget(label(page, "估算仅供对照，不改变当前负载。", "xs", role="secondary", wrap=True))
         self._estimate()
         box.addStretch(1)
         return page
@@ -374,17 +393,86 @@ class SpatialWorkbench(AdaptiveControls, Card):
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(T("layout.inline.gap"))
         self.layers = {}
-        for i, (key, text) in enumerate((("cloud", "点云地图"), ("pose", "位置"),
-                                         ("actual", "已过路径"), ("planned", "后续路径"),
-                                         ("scan", "单站扫描"), ("ground", "地面网格"))):
-            switch = Switch(parent=parent, checked=key != "scan", size="sm")
+        self.layer_rows = {}
+        self.layer_grid = box
+        for key, text in (("cloud", "点云地图"), ("pose", "位置"), ("actual", "已过路径"),
+                          ("planned", "后续路径"), ("scan", "单站扫描"), ("ground", "地面网格"),
+                          ("robot", "实体网格"), ("sensors", "传感范围"), ("labels", "对象标注"),
+                          ("scale", "标尺"), ("axes", "方向方片"), ("gaussian", "高斯外观")):
+            row = QWidget(parent)
+            switch = Switch(parent=row, checked=key != "scan", size="sm")
             switch.setAccessibleName(text)
             switch.setProperty("spatialLayer", key)
             switch.toggled.connect(self._layer)
             self.view.set_layer_visible(key, switch.isChecked())
             self.layers[key] = switch
-            box.addLayout(_row(label(parent, text, "sm"), None, switch), i//2, i%2)
+            line = _row(label(row, text, "sm"), None, switch)
+            line.setContentsMargins(0, 0, 0, 0)
+            row.setLayout(line)
+            self.layer_rows[key] = row
         return box
+
+    def _context(self, index):
+        keys = (("cloud", "pose", "actual", "planned", "scan", "ground", "axes", "scale"),
+                ("robot", "sensors", "labels", "ground", "axes", "scale"), ("gaussian", "axes"))[index]
+        for key, row in self.layer_rows.items():
+            self.layer_grid.removeWidget(row)
+            row.setVisible(key in keys)
+            self.view.set_layer_visible(key, key in keys and self.layers[key].isChecked())
+        for i, key in enumerate(keys):
+            self.layer_grid.addWidget(self.layer_rows[key], i//2, i%2)
+        self.layer_title.setText(("点云图层", "数字孪生", "外观图层")[index])
+        self.inspect_title.setText("浏览藏品" if index == 2 else "选区与测量")
+        self._inspect_hint = ("点选地图查看原始索引和坐标", "点击部件或选择对象树中的条目",
+                              "选择文件定位藏品，按 R 复位。外观没有可靠物理尺度。")[index]
+        self.inspect.setText(self._inspect_hint)
+        mapping = index == 0
+        for control in (self.dataset, self.resolution, self.color, self.diameter,
+                        self.diameter_text, self.point_title, self.fault_group):
+            control.setVisible(mapping)
+        for control in (self.device_title, self.device, self.metrics):
+            control.setVisible(not mapping)
+        self.tools.setVisible(index != 2)
+        self.fit.setEnabled(index != 2 or bool(self.artworks))
+        self.view.set_layer_visible("legend", mapping)
+        self.clip.set_current(0, emit=False)
+        self.view.set_depth_range(None)
+        if self._previous_mode != index:
+            self.tabs.set_current(2 if index == 1 else 1, animate=False)
+            self._previous_mode = index
+        self._update_metrics()
+
+    def _depth(self, index):
+        if not index:
+            self.view.set_depth_range(None)
+        else:
+            span = max(self.view.camera.span)
+            self.view.set_depth_range((0., span*4) if index == 1 else (-span*4, 0.))
+
+    def _update_metrics(self, *_):
+        if self.assets.currentIndex() == 0:
+            return
+        d = self.view.diagnostics()
+        caps = d.get("capabilities", {})
+        api = caps.get("api", self.view.backend)
+        adapter = caps.get("adapter", d.get("failure") or "等待首帧")
+        self.device.setText(f"{adapter}  ·  {api}")
+        if self.gallery is not None:
+            info = d["gaussians"]
+            self.metrics.setText(f"源总量 N   {info['N']:,}     驻留 R   {info['R']:,}\n"
+                                 f"参与 V   {info.get('V', 0):,}     分区记录 K   {info.get('K', 0):,}\n"
+                                 f"最长列表   {info.get('longest', 0):,}   ·   "
+                                 f"缓冲 {info.get('device_bytes', 0)/(1 << 20):.1f} MiB")
+        elif self.robot is not None:
+            self.metrics.setText(f"部件   {d['parts']}    实例   {d.get('mesh_instances', 0)}\n"
+                                 f"三角形   {d.get('mesh_triangles', 0):,}    缺失   {len(d['missing_meshes'])}")
+        else:
+            self.metrics.clear()
+
+    def _observe_frame(self, *_):
+        if self.tabs.current() == 0 and self.panel.isVisible() and self.assets.currentIndex() != 0:
+            if not self._observing.isActive():
+                self._observing.start()
 
     def _layer(self, visible):
         key = self.sender().property("spatialLayer")
@@ -430,15 +518,20 @@ class SpatialWorkbench(AdaptiveControls, Card):
         panel.addWidget(self.resolution)
         panel.addWidget(self.stats)
         panel.addSpacing(T("layout.card.gap"))
-        panel.addWidget(label(self.panel, "点云图层", "md", "semibold"))
+        self.layer_title = label(self.panel, "点云图层", "md", "semibold")
+        panel.addWidget(self.layer_title)
         panel.addLayout(self._layers(page))
         panel.addWidget(self.color)
-        panel.addLayout(_row(label(self.panel, "点径", "sm"), self.diameter, self.diameter_text))
+        self.point_title = label(self.panel, "点径", "sm")
+        panel.addLayout(_row(self.point_title, self.diameter, self.diameter_text))
+        self.clip = _choices(page, "以视图中心为界裁剪", ["全部深度", "近半部", "远半部"], self._depth)
+        panel.addWidget(self.clip)
         panel.addWidget(label(self.panel, "Blender 转台", "md", "semibold"))
         panel.addWidget(self.sensitivity)
         panel.addLayout(_row(label(self.panel, "反转滚轮", "sm"), None, self.reverse))
         panel.addStretch(1)
-        panel.addWidget(label(self.panel, "选区与测量", "md", "semibold"))
+        self.inspect_title = label(self.panel, "选区与测量", "md", "semibold")
+        panel.addWidget(self.inspect_title)
         panel.addWidget(self.inspect)
 
     def _asset_mode(self, mode):
@@ -618,15 +711,8 @@ class SpatialWorkbench(AdaptiveControls, Card):
         self.tools.setEnabled(not gallery)
         if gallery:
             self.view.set_tool("select")
-        for item in (self.dataset, self.resolution, self.color, self.diameter, self.diameter_text):
-            item.setEnabled(mapping)
-        for key in ("actual", "planned", "cloud", "scan", "pose"):
-            self.layers[key].setEnabled(mapping)
-        self.layers["ground"].setEnabled(not gallery)
-        self.view.set_layer_visible("ground", not gallery and self.layers["ground"].isChecked())
-        self.view.set_layer_visible("legend", mapping)
-        self.view.set_layer_visible("scale", not gallery)
-        self.view.set_layer_visible("pose", mapping and self.layers["pose"].isChecked())
+        self._context(self.assets.currentIndex())
+        self.target.setEnabled(False)
         if gallery:
             self._load_gallery()
             return
@@ -765,7 +851,7 @@ class SpatialWorkbench(AdaptiveControls, Card):
     def _selection(self, item):
         self.objects.show_hit(item)
         if item is None:
-            self.inspect.setText("点选地图查看原始索引和坐标")
+            self.inspect.setText(self._inspect_hint)
         else:
             coords = "  ·  ".join(f"{n:.2f}" for n in item.point)
             name = item.object_id if item.source_id is None else f"{item.object_id}  /  {item.source_id}"
@@ -794,6 +880,7 @@ class SpatialWorkbench(AdaptiveControls, Card):
     def hideEvent(self, event):
         self._robot_timer.stop()
         self.replay.activate(False)
+        self._observing.stop()
         self._turn.stop()
         self.pages.timer.stop()
         if self._job is not None:
