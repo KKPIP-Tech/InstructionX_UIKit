@@ -2,6 +2,9 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "spatial.gsOverflow": ("高斯排序已超出容量", "Splat sorting capacity exceeded"),
+    "spatial.gsUnavailable": ("当前设备无法合成高斯层", "Splat layer unavailable on this device"),
+    "spatial.gsApproximate": ("外观重建 · 无精确测量几何", "Appearance only · No measurement geometry"),
     "spatial.pageLoading": ("正在载入可见分块", "Loading visible blocks"),
     "spatial.pageError": ("分块缺失或超出预算", "Unavailable blocks or over budget"),
     "spatial.partial": ("粗略预览 · 等待精确几何", "Preview · Awaiting exact geometry"),

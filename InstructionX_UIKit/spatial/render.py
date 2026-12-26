@@ -88,13 +88,16 @@ class DrawFrame:
     grid: np.ndarray | None
     uploads: tuple = ()
     limits: tuple = ()
+    gaussians: tuple = ()
+    gaussian_policy: object = None
 
 
 def snapshot(view):
     cam = view.camera
     items = view._draw_clouds()
     parts = view._draw_parts()
-    bounds = extent(items+parts)
+    splats = view._draw_gaussians()
+    bounds = extent(items+parts+splats)
     depth = 1.
     z = (0., 1.)
     if bounds is not None:
@@ -112,7 +115,8 @@ def snapshot(view):
                      view._height_range or z, depth, view.frame.stamp_ns if view.frame else scene.stamp_ns, scene.revision,
                      view._camera_revision, view._version,
                      grid(cam, view._ground) if view.layer_visible("ground") else None,
-                     view._page_uploads(), (view.paging_policy.upload_bytes, view.paging_policy.upload_ns))
+                     view._page_uploads(), (view.paging_policy.upload_bytes, view.paging_policy.upload_ns),
+                     tuple(b for b in splats if visible(cam, b.bounds, 4)), view.gaussian_policy)
 
 
 def point_colors(frame, item, ids):
@@ -163,7 +167,7 @@ def _points(frame, size, depth, pixels):
                     pixels[k[front], :3] = colors[keep][front]
 
 
-def software_image(frame, size):
+def software_image(frame, size, gaussian_stats=None):
     """按物理像素光栅化，与真实窗口的提交、呈现指标完全分开。"""
     w, h = size
     image = QImage(w, h, QImage.Format_RGBA8888)
@@ -181,4 +185,10 @@ def software_image(frame, size):
         from .mesh import draw_meshes
         draw_meshes(frame, size, depth, pixels)
     _points(frame, size, depth, pixels)
+    if frame.gaussians:
+        from .splat import build_tiles, compose
+        tiles = build_tiles(frame.camera, frame.gaussians, size, frame.far, frame.gaussian_policy)
+        info = compose(tiles, depth, pixels, frame.gaussian_policy)
+        if gaussian_stats is not None:
+            gaussian_stats.update(info)
     return image
