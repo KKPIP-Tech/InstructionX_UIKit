@@ -211,7 +211,10 @@ class PageReader(QObject):
             except (CancelledError, OSError, ValueError, KeyError, EOFError, TypeError, data.BadZipFile) as error:
                 self.view.fail_block(request, str(error))
         if deliveries:
-            self.view.submit_cloud_blocks(deliveries)
+            if deliveries[0][0].info.kind == "gaussian":
+                self.view.submit_gaussian_blocks(deliveries)
+            else:
+                self.view.submit_cloud_blocks(deliveries)
         info = self.view.diagnostics()["pages"]
         current = (info.get("visible"), info.get("resident"))
         if current != self._last:
