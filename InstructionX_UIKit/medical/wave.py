@@ -5,12 +5,14 @@ from __future__ import annotations
 
 from collections import defaultdict
 from math import isfinite
+from threading import Lock
 from time import monotonic_ns
 
 from PySide6.QtCore import QTimer, Qt, Signal
 from shiboken6 import isValid
 
 from ._render.controls import ActionView
+from ._reply import ui_reply
 from ._signals import SECOND, SignalRing, aligned_traces, traces
 from ._wave_scene import WaveScene
 from .models import ClockMap, SignalBlock, SignalWindow, SourceToken
@@ -19,15 +21,41 @@ from .models import ClockMap, SignalBlock, SignalWindow, SourceToken
 class _Input:
     """可由工作线程持有的入口，销毁后拒收，不调用任何 Qt 绘制接口。"""
 
-    def __init__(self, clock):
+    def __init__(self, clock, callback):
         self.clock = clock
         self.ring = None
+        self._post = ui_reply(callback)
+        self._lock = Lock()
+        self._active = self._pending = False
+        self._next = 0
+
+    def listen(self, active):
+        with self._lock:
+            self._active = active
+
+    def ready(self):
+        with self._lock:
+            self._pending = False
+            return self._active
 
     def push(self, block):
         ring = self.ring
-        return ring.submit(block, self.clock()) if ring is not None else False
+        if ring is None or not ring.submit(block, self.clock()):
+            return False
+        # 同一入口只保留一个待处理通知。不让短块或多路单样本输入淹没事件队列。
+        with self._lock:
+            if not self._active or self._pending or ring is not self.ring:
+                return True
+            stamp = monotonic_ns()
+            if stamp < self._next:
+                return True
+            self._next = stamp + 5_000_000
+            self._pending = True
+        self._post()
+        return True
 
     def close(self):
+        self.listen(False)
         old, self.ring = self.ring, None
         if old is not None:
             old.close()
@@ -43,7 +71,7 @@ class WaveformView(WaveScene, ActionView):
 
     def __init__(self, parent=None, *, clock=monotonic_ns, backend="auto"):
         super().__init__(parent, backend=backend)
-        self._input = _Input(clock)
+        self._input = _Input(clock, self._incoming)
         self.destroyed.connect(self._input.close)
         self._clock = clock
         self._timer = QTimer(self)
@@ -223,6 +251,10 @@ class WaveformView(WaveScene, ActionView):
         if follow and self._window is not None:
             self._start = self._window.end_ns - self._duration
 
+    def _incoming(self):
+        if self._input.ready() and self._running():
+            self._tick()
+
     def _tick(self):
         now = self._clock()
         ring = self._input.ring
@@ -246,15 +278,21 @@ class WaveformView(WaveScene, ActionView):
             self._changed()
 
     def _sync_timer(self):
-        if self._running() and (self._playing is not None or self._input.ring is not None and not self._offline):
-            if not self._timer.isActive():
-                self._timer.start(12)
+        active = self._running()
+        live = active and self._input.ring is not None and not self._offline
+        self._input.listen(live and self._watch == "live")
+        if live or (active and self._playing is not None):
+            # 实时由数据到达唤醒。保留定时检查以发现断流、延迟和最后一个被合并的块。
+            period = 20 if live else 12
+            if not self._timer.isActive() or self._timer.interval() != period:
+                self._timer.start(period)
         else:
             self._timer.stop()
 
     def on_ui_deactivated(self):
         super().on_ui_deactivated()
         if (timer := getattr(self, "_timer", None)) is not None and isValid(timer):
+            self._input.listen(False)
             timer.stop()
 
     def on_ui_activated(self):
