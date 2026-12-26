@@ -1,0 +1,43 @@
+#version 450
+// 每个计算组覆盖 16×16 像素。跨块排序完成后按深度截断并从前向后累加。
+layout(local_size_x=16, local_size_y=16, local_size_z=1) in;
+layout(std140, binding=0) uniform Controls {
+    ivec4 grid; // 宽、高、横向区块数、纹理原点方向
+    vec4 params; // 支撑范围平方、门限、透射率、保留
+} view;
+layout(std430, binding=1) readonly buffer Ellipses { vec4 e[]; };
+layout(std430, binding=2) readonly buffer Offsets { uint offsets[]; };
+layout(std430, binding=3) readonly buffer Indices { uint order[]; };
+layout(binding=4) uniform sampler2D opaque;
+layout(binding=5) uniform sampler2D surfaceDepth;
+layout(rgba32f, binding=6) writeonly uniform image2D resolved;
+layout(std430, binding=7) buffer Stats { uint stats[]; };
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= view.grid.x || p.y >= view.grid.y) return;
+    uint tile = gl_WorkGroupID.x + gl_WorkGroupID.y*uint(view.grid.z);
+    ivec2 src = view.grid.w == 0 ? p : ivec2(p.x, view.grid.y - 1 - p.y);
+    vec3 bg = texelFetch(opaque, src, 0).rgb;
+    float z = 2.0 * texelFetch(surfaceDepth, src, 0).x - 1.0;
+    vec3 accumulation = vec3(0.0);
+    float trans = 1.0;
+    uint count = 0u;
+    uint last = offsets[tile+1u];
+    for (uint i = offsets[tile]; i < last; ++i) {
+        uint row = order[i]*3u;
+        vec4 point = e[row];
+        if (point.z >= z || trans <= view.params.z) break;
+        vec2 d = vec2(p)+vec2(0.5)-point.xy;
+        vec3 q = e[row+1u].xyz;
+        float power = q.x*d.x*d.x + (2.0*q.y*d.x + q.z*d.y)*d.y;
+        if (power > view.params.x) continue;
+        float a = min(0.99, point.w*exp(-0.5*max(0.0, power)));
+        if (a < view.params.y) continue;
+        accumulation += (trans*a)*e[row+2u].rgb;
+        trans *= 1.0-a;
+        ++count;
+    }
+    if (count != 0u) atomicAdd(stats[tile], count);
+    imageStore(resolved, p, vec4(accumulation+trans*bg, 1.0));
+}
