@@ -80,6 +80,7 @@ button = HoldToButton(
     duration=1000,
 )
 button.confirmed.connect(theme.toggle)
+button.setMinimumWidth(280)
 button.show()
 app.exec()
 ```
@@ -90,7 +91,7 @@ Hold the button or <kbd>Space</kbd> for one second to switch themes. Release ear
 
 ## Gallery
 
-These screenshots show the running guide. Select an image to view it at full resolution.
+These screenshots show the guide running on Windows with PySide6 6.12.0 and 150% display scaling. Select an image to view it at full resolution.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview_dark.png">
@@ -102,12 +103,24 @@ These screenshots show the running guide. Select an image to view it at full res
   <a href="docs/screenshots/overview_dark.png">Dark theme</a>
 </p>
 
+### Experimental features in action
+
+| Primary flight display · `B02` | Marine radar · `R02` |
+| --- | --- |
+| [![Attitude, speed, altitude and heading on the primary flight display](docs/screenshots/primary_light.png)](docs/screenshots/primary_light.png) | [![Marine radar with targets, echoes and a measurement line](docs/screenshots/radar_dark.png)](docs/screenshots/radar_dark.png) |
+| **Whole-body shark CT · `VolumeView`** | **225 objects in one gallery · `SpatialView`** |
+| [![Volume rendering of a 529-slice shark CT with orientation faces and clipping controls](docs/screenshots/medical_volume_dark.png)](docs/screenshots/medical_volume_dark.png) | [![All 225 objects in the Gaussian gallery after selecting Show all](docs/screenshots/gallery_dark.png)](docs/screenshots/gallery_dark.png) |
+
+See the [live instrument overview](docs/screenshots/flight_dark.png) and [multiplanar reconstruction of the same shark CT](docs/screenshots/medical_mpr_light.png). The instruments run offline out of the box. The bottom row uses public CC0 samples. See [Experimental features](#experimental-features) and [sample credits](THIRD-PARTY.md#demo-screenshots).
+
+### Common controls and developer tools
+
 | Try button sizes and states | Look up a toolbar method |
 | --- | --- |
 | [![Button variants, icons, sizes and Python example](docs/screenshots/button_light.png)](docs/screenshots/button_light.png) | [![Search result for AttachmentComposer.set_tool_widget](docs/screenshots/api_dark.png)](docs/screenshots/api_dark.png) |
 | **Browse advanced components** | **Customize UI text** |
-| [![Charts, node graphs, editors, composite inputs and task tools](docs/screenshots/advanced_light.png)](docs/screenshots/advanced_light.png) | [![Customize an empty state and a character count without clearing input](docs/screenshots/i18n_dark.png)](docs/screenshots/i18n_dark.png) |
-| **Build a responsive dashboard** | **Find a failed span in a trace** |
+| [![SpatialView, charts, node graphs and editors in Advanced Components](docs/screenshots/advanced_light.png)](docs/screenshots/advanced_light.png) | [![Text field, character count and empty state in the localization example](docs/screenshots/i18n_dark.png)](docs/screenshots/i18n_dark.png) |
+| **Build a responsive dashboard** | **Inspect a failed span in a trace** |
 | [![Dashboard with a width selector, metrics and trends](docs/screenshots/layout_dashboard_light.png)](docs/screenshots/layout_dashboard_light.png) | [![Nested calls, durations and errors in TraceWaterfall](docs/screenshots/trace_waterfall_dark.png)](docs/screenshots/trace_waterfall_dark.png) |
 
 <details>
@@ -151,7 +164,7 @@ Search for `EXP` in the guide to find two experimental categories and SpatialVie
 | [Medical data visualization and HIS (EXP)](docs/USAGE.md#medical-demo) · 39 components and one data source page | Search for `PTB-XL` to switch ECG leads and time ranges, or open `VolumeView` to rotate a whole-body shark CT scan. | Download the [original datasets](THIRD-PARTY.md#medical-data) and follow the [guide](docs/USAGE.md#medical-demo) to place the files in the appropriate subdirectories of `data/medical/`. |
 | [SpatialView (EXP)](docs/SpatialView.en.md) · Advanced Components | Step through point cloud scans, inspect robot joints and sensors, or select **查看全部** (Show all) in the 3D Gaussian gallery. | Follow the [spatial asset instructions](THIRD-PARTY.md#spatial-demo) to save scans, robot descriptions or models in `data/spatial/`. |
 
-Medical and spatial datasets are optional downloads. Once the files are in place, select **重新读取** (Reload) to preview them offline. Git ignores `data/`. Applications supply their own maps, measurements, reference ranges and alert rules. The experimental examples are for UI development and demonstrations only.
+Medical and spatial datasets are optional downloads. After placing the files, select **读取示例** (Load example) on an imaging page or **重新读取** (Reload) on the ECG data source page or in SpatialView. Git ignores `data/`. Applications supply their own maps, measurements, reference ranges and alert rules. The experimental examples are for UI development and demonstrations only.
 
 ### Integrating the toolkit
 
