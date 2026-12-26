@@ -5,6 +5,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from numbers import Integral
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .gaussian import GaussianBlock
 import numpy as np
 
 from .._instruments.model import FrameMeta, freeze
@@ -155,6 +159,7 @@ class SpatialScene:
     transforms: tuple[TransformSample, ...] = ()
     meshes: tuple[MeshAsset, ...] = ()
     entities: tuple[Entity, ...] = ()
+    gaussians: tuple[GaussianBlock, ...] = ()
 
     def __post_init__(self):
         if not isinstance(self.meta, FrameMeta):
@@ -166,6 +171,10 @@ class SpatialScene:
         TransformTree(self.transforms, root=self.fixed_frame)
         object.__setattr__(self, "meshes", _unique(self.meshes, MeshAsset, "mesh_id"))
         object.__setattr__(self, "entities", ordered(self.entities))
+        from .gaussian import GaussianBlock
+        object.__setattr__(self, "gaussians", _unique(self.gaussians, GaussianBlock, "block_id"))
+        if any(g.frame_id != self.fixed_frame for g in self.gaussians):
+            raise ValueError("gaussian_frame")
         _key(self.clock_id)
         object.__setattr__(self, "clouds", _unique(self.clouds, CloudBlock, "block_id"))
 
@@ -190,6 +199,7 @@ class SceneDelta:
     transforms: tuple[TransformSample, ...] | None = None
     entities: tuple[Entity, ...] | None = None
     meshes: tuple[MeshAsset, ...] | None = None
+    gaussians: tuple[GaussianBlock, ...] | None = None
 
     def __post_init__(self):
         if not isinstance(self.meta, FrameMeta):
@@ -198,6 +208,9 @@ class SceneDelta:
             _integer(v)
         _key(self.clock_id)
         object.__setattr__(self, "clouds", _unique(self.clouds, CloudBlock, "block_id"))
+        if self.gaussians is not None:
+            from .gaussian import GaussianBlock
+            object.__setattr__(self, "gaussians", _unique(self.gaussians, GaussianBlock, "block_id"))
         if self.entities is not None:
             object.__setattr__(self, "entities", ordered(self.entities))
         if self.meshes is not None:
@@ -230,4 +243,5 @@ class SceneDelta:
                        transforms=scene.transforms if self.transforms is None else self.transforms,
                        entities=scene.entities if self.entities is None else self.entities,
                        meshes=scene.meshes if self.meshes is None else self.meshes,
+                       gaussians=scene.gaussians if self.gaussians is None else self.gaussians,
                        clouds=tuple(blocks.values()))

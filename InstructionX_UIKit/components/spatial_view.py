@@ -20,6 +20,7 @@ from ..spatial.model import _key
 from ..spatial.twin import _transform_parts
 from ..spatial.mesh import pick_parts
 from ..spatial.guides import compass, legend, ruler
+from ..spatial.gaussian import GaussianPolicy
 from ..spatial.intent import Intents
 from ..spatial.navigation import Navigation
 from ..spatial.overlay import telemetry
@@ -78,6 +79,8 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
         self._plane_z = 0.
         self._selection = self._anchor = self._measurement = None
         self._init_navigation()
+        self._gaussian_policy = GaussianPolicy()
+        self._gaussian_stats = {}
         self._init_paging()
         self._init_intents()
         self._init_realtime()
@@ -169,6 +172,13 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
                     inbox=self._inbox.status() if self._inbox is not None else None)
         if self._surface is not None:
             info.update(self._surface.state.info())
+        gs = dict(self._gaussian_stats)
+        count = sum(len(b.centers) for b in self.scene.gaussians)
+        gs.update(N=count + (sum(b.count for b in self._index.blocks if b.kind == "gaussian" and
+                                  not self._index.children[b.block_id]) if self._index is not None else 0),
+                  R=count+sum(len(p.payload.centers) for p in self._pages.values()
+                              if hasattr(p.payload, "centers")))
+        info["gaussians"] = gs
         return info
 
     def set_texts(self, texts):
@@ -224,6 +234,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
         self.revoke_intents()
         self._intent_state = type(self._intent_state)()
         self._reset_pages()
+        self._gaussian_stats = {}
         self._session = None
         self._close_inbox()
         self._clear_dynamic()
@@ -262,10 +273,12 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
         draws, parts = self._prepare_scene(scene)
         previous = self.scene
         if self._index is not None and (scene.scope != previous.scope or
-                any(b.block_id in self._index.by_id for b in scene.clouds)):
+                any(b.block_id in self._index.by_id for b in (*scene.clouds, *scene.gaussians))):
             raise ValueError("index")
         self._parts = parts
         self._scene, self._draws, self._session = scene, draws, scene.scope
+        if previous.gaussians != scene.gaussians:
+            self._gaussian_stats = {}
         if scene is not previous:
             if self._frame is not None and (self._frame.revision != scene.revision or self._frame.stamp_ns < scene.stamp_ns):
                 self._clear_dynamic(reset_history=False)
@@ -310,6 +323,26 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
     def layer_visible(self, layer):
         return layer not in self._hidden
 
+    def set_gaussian_policy(self, policy):
+        """设置透明合成阈值和容量。所有阈值变更都触发完整重绘。"""
+        self._check_thread()
+        if not isinstance(policy, GaussianPolicy):
+            raise TypeError("policy")
+        if self._gaussian_policy != policy:
+            self._gaussian_policy = policy
+            self._gaussian_stats = {}
+            self._refresh()
+
+    @property
+    def gaussian_policy(self):
+        return self._gaussian_policy
+
+    def _draw_gaussians(self):
+        items = tuple(g for g in self.scene.gaussians if self.layer_visible(g.layer))
+        return items + tuple(self._pages[k].payload for k in self._plan.display if k in self._pages
+                             and hasattr(self._pages[k].payload, "centers")
+                             and self.layer_visible(self._pages[k].payload.layer))
+
     def _draw_parts(self):
         return tuple(part for part in self._parts if self.layer_visible(part.entity.layer))
 
@@ -320,7 +353,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
         return items + self._indexed_clouds()
 
     def _bounds(self):
-        bounds = extent(self._draw_clouds() + self._draw_parts())
+        bounds = extent(self._draw_clouds() + self._draw_parts() + self._draw_gaussians())
         pages = self._index.bounds(self._hidden) if self._index is not None else None
         if pages is None:
             return bounds
@@ -482,7 +515,16 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
                 box = QRectF(12, 48, min(270, max(0, self.width()-24)), 26)
                 painter.fillRect(box, ink("bg.base", .92))
                 label(painter, box, self._text(status), "text.primary", "sm")
-        if not self._draws and not self._frame and not self._parts and self._index is None:
+        if frame.gaussians:
+            status = ("gsOverflow" if self._gaussian_stats.get("overflow") else "gsUnavailable"
+                      if self._gaussian_stats.get("failure") else "gsApproximate" if not frame.clouds
+                      and not any(p.mesh is not None for p in frame.parts) else "")
+            if status:
+                box = QRectF(12, self.height()-38, min(322, max(0, self.width()-24)), 26)
+                painter.fillRect(box, ink("bg.base", .92))
+                label(painter, box, self._text(status), "text.primary", "sm")
+        if (not self._draws and not self._frame and not self._parts and self._index is None
+                and not self.scene.gaussians):
             label(painter, QRectF(self.rect()), self._text("empty"), "text.secondary")
         cam = frame.camera
         painter.setPen(pen("instrument.selected", 2))
@@ -575,7 +617,8 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
             return
         frame = snapshot(self)
         dpr = self.devicePixelRatioF()
-        image = software_image(frame, (round(self.width()*dpr), round(self.height()*dpr)))
+        self._gaussian_stats = {}
+        image = software_image(frame, (round(self.width()*dpr), round(self.height()*dpr)), self._gaussian_stats)
         image.setDevicePixelRatio(dpr)
         p = QPainter(self)
         try:

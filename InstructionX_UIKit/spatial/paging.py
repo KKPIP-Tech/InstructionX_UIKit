@@ -10,6 +10,7 @@ from time import monotonic_ns
 from PySide6.QtCore import QTimer, Qt
 
 from .camera import _vector
+from .gaussian import GaussianBlock
 from .index import BlockRequest, PagePlan, PagingPolicy, SceneIndex, _contains
 from .model import CloudBlock
 from .render import CloudDraw
@@ -115,7 +116,7 @@ class Paging:
             raise TypeError("index")
         previous = self._index
         if (self._session is None or index.frame_id != self._fixed
-                or any(b.block_id in index.by_id for b in self.scene.clouds)
+                or any(b.block_id in index.by_id for b in (*self.scene.clouds, *self.scene.gaussians))
                 or previous is not None and previous is not index and index.version <= previous.version):
             raise ValueError("scope/version")
         if previous is not None and previous is not index:
@@ -220,6 +221,8 @@ class Paging:
         old = self._plan
         if self._surface is None:
             self._ready.update(self._pages)
+        else:
+            self._ready.update(k for k, p in self._pages.items() if isinstance(p.payload, GaussianBlock))
         pinned = {s.object_id for s in (self.selection, *self._endpoints()) if s and not s.approximate}
         hot = self._hotspots
         if self.pose is not None and policy.near_distance:
@@ -284,6 +287,10 @@ class Paging:
         """按 (BlockRequest, CloudBlock) 对提交。返回通过校验的页数。"""
         return self._accept_pages(deliveries, "cloud")
 
+    def submit_gaussian_blocks(self, deliveries):
+        """按 (BlockRequest, GaussianBlock) 提交已解码的高斯块。"""
+        return self._accept_pages(deliveries, "gaussian")
+
     def _accept_pages(self, deliveries, kind):
         self._check_thread()
         accepted = 0
@@ -301,7 +308,10 @@ class Paging:
                     continue
                 count, size = len(block.xyz), max(block.nbytes, len(block.xyz)*28)
             else:
-                count, size = self._gaussian_size(block)
+                if not isinstance(block, GaussianBlock):
+                    self._page_fail(key, "format")
+                    continue
+                count, size = len(block.centers), block.nbytes
             if (key != block.block_id or info.revision != block.revision or count != info.count
                     or block.frame_id != self._fixed or block.layer != info.layer
                     or info.origin is not None and info.origin != block.origin

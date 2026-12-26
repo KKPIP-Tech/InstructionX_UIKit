@@ -335,6 +335,8 @@ class SpatialSurface(QRhiWidget):
             if size.isEmpty():
                 return
             frame = snapshot(self.parentWidget())
+            self.parentWidget()._gaussian_stats = ({"failure": "compute", "path": "unsupported"}
+                                                    if frame.gaussians else {})
             driver = self._overlay(cb, target, frame)
             device = self.rhi()
             batch = device.nextResourceUpdateBatch()
