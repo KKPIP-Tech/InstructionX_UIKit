@@ -380,7 +380,9 @@ class SpatialWorkbench(AdaptiveControls, Card):
         if collection:
             self.pages.sequence = asset
             budget = min(768 << 20, max(128 << 20, (16 << 20)+asset.index.count*56))
-            self.view.set_scene_index(asset.index, policy=PagingPolicy(max_pending=6, resident_bytes=budget))
+            policy = PagingPolicy(max_pending=12, resident_bytes=budget,
+                                  upload_bytes=16 << 20, upload_ns=7_000_000)
+            self.view.set_scene_index(asset.index, policy=policy)
         self.turn.setEnabled(not collection)
         self.alpha.setEnabled(True)
         self.status.setText("展墙 · 点击“查看全部”总览，选择藏品定位，右键平移，滚轮缩放" if collection

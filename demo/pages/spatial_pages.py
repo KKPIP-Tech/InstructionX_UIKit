@@ -159,6 +159,10 @@ class PageReader(QObject):
         self.executor = executor
         self.sequence = None
         self.pending = {}
+        self._released = {}
+        self._release = QTimer(self)
+        self._release.setSingleShot(True)
+        self._release.timeout.connect(self._discard)
         self._last = None
         self.timer = QTimer(self)
         self.timer.setInterval(12)
@@ -171,6 +175,8 @@ class PageReader(QObject):
     def clear(self):
         self.sequence = self._last = None
         self.timer.stop()
+        self._release.stop()
+        self._discard()
         for _, future in self.pending.values():
             future.cancel()
         self.pending.clear()
@@ -185,33 +191,43 @@ class PageReader(QObject):
             return
         for request in requests:
             info = request.info
-            old = self.pending.get(info.block_id)
-            if old is not None and not old[1].cancelled():
-                self.pending[info.block_id] = request, old[1]
-            else:
-                self.pending[info.block_id] = request, self.executor.submit(self.sequence.read, info)
-        self.timer.start()
+            old = self.pending.pop(info.block_id, None) or self._released.pop(info.block_id, None)
+            if old is not None:
+                previous, future = old
+                if (previous.scope == request.scope and previous.index_version == request.index_version
+                        and previous.info == info and not future.cancelled()):
+                    self.pending[info.block_id] = request, future
+                    continue
+                future.cancel()
+            self.pending[info.block_id] = request, self.executor.submit(self.sequence.read, info)
+        if not self.timer.isActive():
+            self.timer.start()
 
     def _cancel(self, requests):
+        # 旧令牌立即作废。等本次视锥规划结束再释放文件读取，保留同页已完成的解码。
         for request in requests:
             key = request.info.block_id
             old = self.pending.get(key)
             if old and old[0] == request:
-                if old[1].cancel() or old[1].done():
-                    self.pending.pop(key)
-                else:
-                    self.pending[key] = None, old[1]
-        if not any(req for req, _ in self.pending.values()):
-            self.timer.stop()
+                unused = self._released.pop(key, None)
+                if unused:
+                    unused[1].cancel()
+                self._released[key] = self.pending.pop(key)
+        if self._released and not self._release.isActive():
+            self._release.start(0)
+
+    def _discard(self):
+        for _, future in self._released.values():
+            future.cancel()
+        self._released.clear()
 
     def _drain(self):
         deliveries = []
+        revision = self.view.diagnostics()["camera_revision"]
         for key, (request, future) in tuple(self.pending.items()):
-            if not future.done():
+            if not future.done() or request.camera_revision != revision:
                 continue
             self.pending.pop(key)
-            if request is None:
-                continue
             try:
                 deliveries.append((request, future.result()))
             except (CancelledError, OSError, ValueError, KeyError, EOFError, TypeError, data.BadZipFile) as error:
