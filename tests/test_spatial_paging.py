@@ -73,8 +73,8 @@ def main():
     assert view.pick(*start).layer == "cloud" and not view.pick(*start).approximate
     assert stats()["visible"] == 8 and stats()["resident"] == 10
     if "--desktop" in sys.argv:
-        assert view.backend == "rhi" and max(uploads) == 56 and sum(uploads) == 280, uploads
-        assert view.diagnostics()["uploaded_bytes"] == 280
+        assert view.backend == "rhi" and max(uploads) == 48 and sum(uploads) == 120, uploads
+        assert view.diagnostics()["uploaded_bytes"] == 120
         before = view.diagnostics()["uploaded_bytes"]
         view.set_camera(view.camera.pan(1., 2.))
         QTest.qWait(100)

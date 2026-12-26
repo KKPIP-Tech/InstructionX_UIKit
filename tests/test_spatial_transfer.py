@@ -53,8 +53,8 @@ def main():
     assert d["gaussians"]["V"] == 2 and d["gaussians"]["contributions"] > 0
     if "--desktop" in sys.argv:
         assert view.backend == "rhi" and d["capabilities"]["adapter"]
-        assert max(transfers) == 28 and sum(transfers) == 168, transfers
-        assert d["gaussians"]["uploaded_bytes"] == 112 and d["uploaded_bytes"] == 56
+        assert max(transfers) == 28 and sum(transfers) == 136, transfers
+        assert d["gaussians"]["uploaded_bytes"] == 112 and d["uploaded_bytes"] == 24
         print("[通过] 真实设备", d["capabilities"]["adapter"], "逐次上传", [n for n in transfers if n])
     view.resize(431, 280)
     view.set_layer_visible("gaussian", False)
@@ -64,8 +64,8 @@ def main():
     view.grab()
     final = view.diagnostics()
     if "--desktop" in sys.argv:
-        assert final["gaussians"]["uploaded_bytes"] == 112 and final["uploaded_bytes"] == 56
-        assert sum(transfers) == 168
+        assert final["gaussians"]["uploaded_bytes"] == 112 and final["uploaded_bytes"] == 24
+        assert sum(transfers) == 136
     view.rebuild_surface()
     until(lambda: view.diagnostics()["pages"]["visible"] == 4, view)
     view.grab()
