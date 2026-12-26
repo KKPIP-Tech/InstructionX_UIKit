@@ -148,3 +148,92 @@ def curved(scene):
 
 
 builders = {"I01": image_stack, "V01": mpr, "V02": volume, "V05": curved}
+
+
+def _place(scene, widget, w, h):
+    widget.setGeometry((scene.window.width()-w)//2, (scene.window.height()-h)//2, w, h)
+    return widget
+
+
+def series(scene):
+    from PySide6.QtGui import QImage
+
+    v = _place(scene, m.SeriesStrip(scene.window, cache_size=60), 2040, 226)
+    scene.parameters = dict(items=2000, cache=60, provider="async")
+    scene.description = "两千项连续滚动并异步核对回填缩略图"
+    rows = [m.SeriesEntry(str(i), str(i), i, str(i % 2)) for i in range(2000)]
+
+    def provider(entry, size, cancel):
+        cancel.check()
+        image = QImage(size, QImage.Format_RGB32)
+        image.fill(0xff000000 | (int(entry.key)*101123) % 0x1000000)
+        return image
+
+    v.set_entries(rows, provider=provider)
+
+    def move(i):
+        v._scroll.setValue(i*179 % (v._scroll.maximum()+1))
+
+    def read():
+        keys = []
+        for j in v._range():
+            entry = v._rows[j]
+            key = v._job(entry)
+            if key in v._cache:
+                image = v._cache[key]
+                assert image is not None and (image.pixel(0, 0) & 0xffffff) == (j*101123) % 0x1000000
+                keys.append(j)
+        assert len(v._cache) <= 60
+        return dict(x=v._scroll.value(), visible=keys)
+
+    scene.move = move
+    scene.register(scene.target, v, read, (v._line,))
+
+
+def frame_track(scene):
+    v = _place(scene, m.FrameNavigator(scene.window), 2100, 310)
+    points = [m.FramePoint(m.DocumentRef(TOKEN, str(i)), i, None, None) for i in range(1, 10001)]
+    v.frame_requested.connect(lambda e: v.present_frame(e["ticket"], e["ref"]))
+    v.set_document(points)
+    scene.description = "一万帧无时间记录的轨道连续定位并回读确认帧"
+    scene.parameters = dict(points=len(points), timed=False, stride=37)
+
+    def move(i):
+        v.seek(i*37 % 10000+1)
+
+    def read():
+        s = v.state()
+        pos = scene.index*37 % 10000
+        assert s["displayed"] == points[pos] and not s["timed"] and s["cursor"] == pos+1
+        return dict(cursor=s["cursor"], ref=s["displayed"].ref.key)
+
+    scene.move = move
+    scene.register(scene.target, v, read)
+
+
+def dimension(scene):
+    v = _place(scene, m.DimensionSelector(scene.window), 610, 488)
+    dims = (40, 5, 4, 50)
+    axes = [m.DimensionAxis(name, [str(i+1) for i in range(n)], title=name, spatial=name == "z")
+            for name, n in zip(("time", "echo", "b", "z"), dims)]
+    records = [(key, m.DocumentRef(TOKEN, "scan", fields=key)) for key in np.ndindex(dims)]
+    v.set_document(m.DimensionIndex(axes, records, revision=12))
+    scene.description = "四维索引四万组合跨维度快速切换"
+    scene.parameters = dict(dimensions=dims, records=len(records), stride=1237)
+
+    def move(i):
+        previous = v.selection()
+        assert v.select(records[i*1237 % 40000][0])
+        assert i == 0 or not v.accepts(previous)
+
+    def read():
+        selection = v.selection()
+        key, ref = records[scene.index*1237 % 40000]
+        assert selection["ref"] == ref and v.accepts(selection)
+        return dict(indices=key, revision=selection["revision"])
+
+    scene.move = move
+    scene.register(scene.target, v, read, (v._matrix,))
+
+
+builders.update(I02=series, I04=frame_track, I05=dimension)
