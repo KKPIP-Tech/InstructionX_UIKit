@@ -78,6 +78,7 @@ class WaveformView(WaveScene, ActionView):
         self._timer.setTimerType(Qt.PreciseTimer)
         self._timer.timeout.connect(self._tick)
         self._window = self._clock_map = None
+        self._last_drawn = None
         self._series = {}
         self._serial = 0
         self._style = "scroll"
@@ -152,6 +153,7 @@ class WaveformView(WaveScene, ActionView):
 
     def _reset(self):
         self._input.close()
+        self._last_drawn = None
         self._window = self._playing = self._cursor = self._drag = None
         self._duration = self._requested_duration
         self._clock_map = None
@@ -417,9 +419,34 @@ class WaveformView(WaveScene, ActionView):
         self._sync_timer()
         self._tick()
 
+    def _remember_window(self):
+        if self._input.ring is not None and self._window is not None:
+            # 仅保留上一幅已绘窗口的不可变块引用，绝不从生产端再取一份更新覆盖它。
+            self._last_drawn = self._serial, self._window, self._start, self._duration
+
+    def _submitted(self):
+        if self.sender() is self._surface and self._surface is not None and self._surface.painted == self._version:
+            self._remember_window()
+        super()._submitted()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self._surface is None:
+            self._remember_window()
+
     def freeze(self):
+        """锁定最后一次绘制的实时窗口，后台输入和失联计时继续。"""
         if self._watch == "live":
-            self._take()
+            if self._last_drawn is None:
+                # 首帧尚未绘制时仍支持宿主先灌入历史块，再冻结并显示。
+                self._take()
+            else:
+                serial, window, self._start, self._duration = self._last_drawn
+                self._requested_duration = self._duration
+                if self._window is not window:
+                    self._window = window
+                    self._serial = serial
+                    self._series = aligned_traces(window)
         self._playing = None
         self._watch = "frozen"
         self._sync_timer()

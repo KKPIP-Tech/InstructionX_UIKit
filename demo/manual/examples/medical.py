@@ -301,7 +301,7 @@ def medical_ecg(parent=None, *, root=None):
                 self.next_index = end
             if end >= len(record.raw):
                 self.clock.stop()
-                self.view.freeze()
+                # 跟随时接收最后的样本，用户已冻结或回看时保持屏幕上的区间。
                 self.view.disconnect_source()
                 self.detail.setText("已到文件末尾。切换到心电纸后可再次回放。")
 
