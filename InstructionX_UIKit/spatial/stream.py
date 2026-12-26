@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 from threading import Lock
+from time import monotonic_ns
 from types import MappingProxyType
 from typing import Mapping
 
@@ -221,6 +222,13 @@ class SpatialInbox:
         self._closed = False
         self._overflow = set()
         self.superseded = 0
+        self._notify = None
+        self._scheduled = False
+        self._received = {}
+
+    def _bind(self, notify):
+        # 仅由 GUI 在把收件箱交给工作线程前设置。通知对象不持有控件。
+        self._notify = notify
 
     def publish(self, item):
         """返回 False 表示宿主应处理背压、过期或重同步；不会自动重试。"""
@@ -228,6 +236,7 @@ class SpatialInbox:
             raise TypeError("item")
         if item.scope != self.scope or not self._lock.acquire(blocking=False):
             return False
+        notify = None
         try:
             if self._closed:
                 return False
@@ -238,6 +247,12 @@ class SpatialInbox:
                 self._last_order = order
                 self.superseded += int(self._frame is not None)
                 self._frame = item
+                stamp = monotonic_ns()
+                for key in ("pose", "scan", "parts"):
+                    sample = item.sample(key)
+                    previous = self._received.get(key)
+                    if previous is None or previous[0] != sample:
+                        self._received[key] = (sample, stamp)
                 return True
             reliable = isinstance(item, SpatialEvent)
             queue = self._events if reliable else self._deltas
@@ -258,11 +273,23 @@ class SpatialInbox:
             queue.append(item)
             return True
         finally:
+            if (self._notify is not None and not self._scheduled
+                    and (self._frame is not None or self._deltas or self._events or self._overflow)):
+                self._scheduled = True
+                notify = self._notify
             self._lock.release()
+            if notify is not None:
+                notify()
 
     def drain(self):
+        return self._take()[:4]
+
+    def _take(self):
         with self._lock:
-            result = self._frame, tuple(self._deltas), tuple(self._events), tuple(sorted(self._overflow))
+            self._scheduled = False
+            received = {k: v[1] for k, v in self._received.items()}
+            result = (self._frame, tuple(self._deltas), tuple(self._events),
+                      tuple(sorted(self._overflow)), received)
             self._frame = None
             self._deltas.clear()
             self._events.clear()
@@ -271,6 +298,8 @@ class SpatialInbox:
     def close(self):
         with self._lock:
             self._closed = True
+            self._notify = None
+            self._received.clear()
             self._frame = None
             self._deltas.clear()
             self._events.clear()

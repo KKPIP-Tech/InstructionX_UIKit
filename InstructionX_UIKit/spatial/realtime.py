@@ -6,7 +6,7 @@ from dataclasses import replace
 from time import monotonic_ns
 
 import numpy as np
-from PySide6.QtCore import QThread, QTimer, Qt
+from PySide6.QtCore import QObject, QThread, QTimer, Qt, Signal
 
 from .model import _integer
 from .render import CloudDraw
@@ -15,13 +15,24 @@ from .transform import Pose, TransformTree
 from .twin import _transform_parts
 
 
+class _Wakeup(QObject):
+    """每次从空到非空至多排入一条通知，不把控件传给生产者。"""
+
+    ready = Signal()
+
+    def post(self):
+        self.ready.emit()
+
+
 class Realtime:
     """只在 GUI 线程发布。工作线程从 open_inbox 获取不持有控件的入口。"""
 
     def _init_realtime(self):
         self._timer = QTimer(self)
         self._timer.setTimerType(Qt.PreciseTimer)
+        self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._tick)
+        self._wakeup = None
         self._policy = RuntimePolicy()
         self._inbox = self._stream_connection = None
         self._history = deque(maxlen=self._policy.history)
@@ -89,6 +100,7 @@ class Realtime:
         if self._inbox is not None:
             self.destroyed.disconnect(self._stream_connection)
             self._inbox.close()
+            self._wakeup = None
             self._inbox = self._stream_connection = None
 
     def open_inbox(self, *, capacity=128):
@@ -99,6 +111,9 @@ class Realtime:
         self._close_inbox()
         inbox = self._inbox = SpatialInbox(self._session, capacity=capacity)
         self._stream_connection = self.destroyed.connect(inbox.close)
+        self._wakeup = _Wakeup()
+        self._wakeup.ready.connect(self._available, Qt.QueuedConnection)
+        inbox._bind(self._wakeup.post)
         self._sync_timer()
         return inbox
 
@@ -107,7 +122,7 @@ class Realtime:
         current = self._inbox
         if current is None:
             return
-        frame, deltas, events, faults = current.drain()
+        frame, deltas, events, faults, received = current._take()
         for event in events:
             if self._inbox is not current:
                 return
@@ -126,25 +141,37 @@ class Realtime:
             self._refresh()
             self.resync_requested.emit(self._sync_reason)
         elif frame is not None and not self._resync:
-            self.set_frame(frame)
+            self._apply_frame(frame, None, received)
 
     def _sync_timer(self):
-        if not self._active:
+        if not self._active or self._frame is None:
             self._timer.stop()
             return
-        needs_age = self._frame is not None and (
-            self._external_time is None and self._policy.synchronized or
-            self._frame.meta.ttl_s is not None or
-            self._frame.scan_meta is not None and self._frame.scan_meta.ttl_s is not None)
-        interval = 8 if self._inbox is not None else (16 if needs_age else 0)
-        if not interval:
+        wall = monotonic_ns()
+        deadlines = []
+        timed = self._external_time is None and self._policy.synchronized
+        for key, state in self._states.items():
+            if not state.current:
+                continue
+            if timed and state.sample_ns is not None:
+                limit = self._policy.scan_age_ns if key == "scan" else self._policy.pose_age_ns
+                if limit is not None:
+                    deadlines.append(state.sample_ns+limit+1)
+                if self._policy.show_status:
+                    deadlines.append(self._last_signal+100_000_000)
+            meta = (self._frame.scan_meta or self._frame.meta) if key == "scan" else self._frame.meta
+            if meta.ttl_s is not None:
+                received = self._received[key] if meta.received_at is None else round(meta.received_at*1e9)
+                deadlines.append(received+round(meta.ttl_s*1e9))
+        if not deadlines:
             self._timer.stop()
-        elif self._timer.interval() != interval or not self._timer.isActive():
-            self._timer.start(interval)
+            return
+        delay = max(1, min(2147483647, (min(deadlines)-wall+999999)//1000000))
+        if self._timer.remainingTime() != delay:
+            self._timer.start(delay)
 
     def _tick(self):
-        self.drain_inbox()
-        if self._frame is not None:
+        if self._active:
             self.refresh_sources()
 
     def _notify(self, states, now):
@@ -233,6 +260,9 @@ class Realtime:
 
     def set_frame(self, frame, *, now_ns=None):
         """替换动态层。返回 False 表示会话、修订、时钟、顺序或坐标链不匹配。"""
+        return self._apply_frame(frame, now_ns, {})
+
+    def _apply_frame(self, frame, now_ns, received):
         self._check_thread()
         if not isinstance(frame, SpatialFrame):
             raise TypeError("frame")
@@ -271,7 +301,7 @@ class Realtime:
             frame.part_poses or frame.joint_values or "parts" in self._received) else ("pose", "scan")
         for k in channels:
             if k not in self._received or old is None or old.sample(k) != frame.sample(k):
-                self._received[k] = wall
+                self._received[k] = received.get(k, wall)
         self._frame, self._external_time, self._source_time = frame, now_ns, now
         if self._rejection_reason:
             self._rejection_reason = ""

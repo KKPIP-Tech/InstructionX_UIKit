@@ -158,6 +158,11 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         self._update_feedback()
         self._refresh()
 
+    @Slot()
+    def _available(self):
+        if self._active and self._wakeup is not None and self.sender() is self._wakeup:
+            self.drain_inbox()
+
     def _submitted(self):
         if self._surface is None or self.sender() is not self._surface or self._surface.painted is None:
             return
