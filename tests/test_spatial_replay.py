@@ -50,6 +50,11 @@ def main():
             sleep(.01)
             app.processEvents()
         assert board.view.frame.scans
+        board.layers["scan"].setChecked(False)
+        assert board.view.source_states()["scan"].quality == "missing"
+        assert not board.view._status_key() and not board.view._status_details()
+        board.layers["scan"].setChecked(True)
+        assert board.view.frame.scans and board.view.source_states()["scan"].current
         board.tabs.set_current(0)
         board.faults.set_current(1)
         assert not board.view.source_states()["pose"].current
