@@ -100,6 +100,10 @@ class RayBox:
         out[8:11, :3] = self._axis
         out[11, 0] = len(self.nodes)
         out[11, 1:3] = self.offset
+        # 只跳过曲线从原点起连续完全透明的区间。阶梯曲线沿用相同保守界限。
+        active = np.flatnonzero(self.nodes[:, 4])
+        first = int(active[0]) if len(active) else len(self.nodes)
+        out[11, 3] = self.nodes[first-1, 0] if first else -1.
 
     def _range(self, x, y):
         off = (x[..., None]-.5-self.offset[0])*self.u+(y[..., None]-.5-self.offset[1])*self.v

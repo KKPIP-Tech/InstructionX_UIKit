@@ -56,6 +56,16 @@ vec4 slab(int k, vec2 uv)
 
 vec4 transferColor(float g, int n, float style)
 {
+    // 常用五节点线性曲线不需要每个样本都动态索引均匀缓冲区。
+    if (n == 5 && style == 0.0) {
+        vec3 x = vec3(params.nodes[2].x, params.nodes[4].x, params.nodes[6].x);
+        if (g <= x.y) {
+            if (g <= x.x) return mix(params.nodes[1], params.nodes[3], g/x.x);
+            return mix(params.nodes[3], params.nodes[5], (g-x.x)/(x.y-x.x));
+        }
+        if (g <= x.z) return mix(params.nodes[5], params.nodes[7], (g-x.y)/(x.z-x.y));
+        return mix(params.nodes[7], params.nodes[9], (g-x.z)/(1.0-x.z));
+    }
     int first = 0;
     int last = n-1;
     for (int i = 0; i < 6; ++i) {
@@ -66,8 +76,9 @@ vec4 transferColor(float g, int n, float style)
     }
     float low = params.nodes[first*2].x;
     float high = params.nodes[last*2].x;
+    // 直接比较阶梯节点，避免设备除法把最后一个端点舍入到 1 的下侧。
+    if (style == 1.0) return params.nodes[(g >= high ? last : first)*2+1];
     float t = clamp((g-low)/(high-low), 0.0, 1.0);
-    if (style == 1.0) t = floor(t);
     if (style == 2.0) t = t*t*(3.0-2.0*t);
     return mix(params.nodes[first*2+1], params.nodes[last*2+1], t);
 }
@@ -111,6 +122,8 @@ vec4 traceVolume(int k, vec2 uv)
     bool have = false;
     float best = 0.0;
     float depth = -1.0;
+    float transparent = params.regions[k+11].w;
+    int nodeCount = int(params.regions[k+11].x);
     for (int i = 0; i < count; ++i) {
         float travel = start + float(i)*stepSize;
         float ds = clamp(end-travel, 0.0, stepSize);
@@ -120,8 +133,12 @@ vec4 traceVolume(int k, vec2 uv)
         if (projection > 0.0) {
             if (!have || (projection == 1.0 ? value > best : value < best)) best = value;
             have = true;
+            if ((projection == 1.0 ? best-params.windowing.x : params.windowing.x-best)
+                    >= 0.5*params.windowing.y) break;
         } else {
-            vec4 rgba = transferColor(grey(value), int(params.regions[k+11].x), options.y);
+            float g = grey(value);
+            if (g <= transparent) continue;
+            vec4 rgba = transferColor(g, nodeCount, options.y);
             float weight = (1.0-result.a)*(1.0-pow(max(0.0, 1.0-rgba.a*options.x), ds/options.w));
             result += vec4(rgba.rgb, 1.0)*weight;
             if (result.a >= 0.1 && depth < 0.0) depth = distance;
