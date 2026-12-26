@@ -16,7 +16,7 @@
 
 ## 快速上手
 
-使用 **Python 3.14+** 和 **PySide6 6.11.1+**。安装 Git 和 uv 后，运行以下命令打开交互式开发手册。本文演示的预览版位于 `uniform_style` 分支。
+使用 **Python 3.14+** 和 **PySide6 6.12.0**。安装 Git 和 uv 后，运行以下命令打开交互式开发手册。本文演示的预览版位于 `uniform_style` 分支。
 
 ```bash
 git clone -b uniform_style https://github.com/KKPIP-Tech/InstructionX_UIKit.git
@@ -27,7 +27,7 @@ uv run --locked main.py
 <details>
 <summary>用 pip 安装或复用现有环境</summary>
 
-CI 使用 `uv.lock` 锁定依赖。要复现相同环境，请用上面的 `uv run --locked`。以下 pip 命令按 `requirements.txt` 的兼容范围安装，可能选择更新的 PySide6 版本。请先激活 Python 3.14+ 虚拟环境。
+CI 使用 `uv.lock` 锁定依赖。要复现相同环境，请用上面的 `uv run --locked`。`requirements.txt` 同样固定了 PySide6 和 Addons 的版本，其他依赖按兼容范围安装。请先激活 Python 3.14+ 虚拟环境。
 
 ```bash
 python -m pip install -r requirements.txt

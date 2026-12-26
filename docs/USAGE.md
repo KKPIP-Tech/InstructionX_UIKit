@@ -32,11 +32,11 @@ uv sync --locked --no-install-project
 uv run --no-sync python tools/check_qt_lock.py
 ```
 
-`requirements.txt` 列出了兼容范围。直接执行 `python -m pip install -r requirements.txt` 时，pip 可以选择高于下限的版本。需要复现仓库的版本组合时请使用上面的 uv 命令。
+`pyproject.toml`、`requirements.txt` 和 `uv.lock` 都固定使用 PySide6 6.12.0。使用 `python -m pip install -r requirements.txt` 时，其他直接依赖按兼容范围安装。要复现完整的测试环境，请使用上面的 uv 命令。
 
 ```
-PySide6>=6.11.1
-PySide6-Addons>=6.6
+PySide6==6.12.0
+PySide6-Addons==6.12.0
 qrcode[pil]>=7.4
 matplotlib>=3.11.1
 numpy>=2.0
