@@ -2,6 +2,7 @@
 """附加到 MeshView 的三维锚点、源空间测量和沿面比较。"""
 
 from collections import deque
+from dataclasses import dataclass
 
 from PySide6.QtCore import QPointF, Qt, Signal
 
@@ -11,6 +12,22 @@ from ._surface_scene import SurfaceScene
 from ._surface_tasks import SurfaceTasks
 from .annotations import decode_annotations, encode_annotations
 from .source import MedicalError
+
+
+@dataclass(slots=True)
+class _AnchorDrag:
+    """在按下时固定来源与相机版本，预览结果不作为最终落点。"""
+
+    key: str
+    index: int
+    start: QPointF
+    ticket: int
+    generation: int
+    hit: dict | None = None
+    preview: dict | None = None
+
+    def current(self, view):
+        return self.ticket == view._ticket and self.generation == view._feed.generation
 
 
 class SurfaceMeasureLayer(SurfaceScene, Layer):
@@ -327,7 +344,8 @@ class SurfaceMeasureLayer(SurfaceScene, Layer):
                 _, key, index = nearest
                 if self._selected != key:
                     self.select(key)
-                self._drag = key, index, None, None
+                view = self.parent()
+                self._drag = _AnchorDrag(key, index, pt, view._ticket, view._feed.generation)
                 return True
         hit = self.parent().pick(pt)
         if not hit:
@@ -342,13 +360,18 @@ class SurfaceMeasureLayer(SurfaceScene, Layer):
     def _move(self, pt):
         if not self._drag or not self._editable():
             return
-        key, i, _ = self._drag[:3]
-        hit = self.parent().pick(pt)
+        drag = self._drag
+        view = self.parent()
+        if not drag.current(view):
+            self._drag = None
+            self._reject(MedicalError("surface.stale"))
+            return
+        hit = view.pick(pt)
         preview = None
         if hit:
-            item = self._records[key]
+            item = self._records[drag.key]
             anchors = list(item.anchors)
-            anchors[i] = from_pick(hit)
+            anchors[drag.index] = from_pick(hit)
             try:
                 preview = self._binding.read(self._binding.create(item.kind[8:], anchors, previous=item))
             except MedicalError as exc:
@@ -356,23 +379,29 @@ class SurfaceMeasureLayer(SurfaceScene, Layer):
                 hit = None
             else:
                 self._message = ""
-        self._drag = key, i, hit, preview
+        drag.hit, drag.preview = hit, preview
         self._refresh()
 
     def _release(self, pt):
-        if self._drag:
-            key, i, hit = self._drag[:3]
-            if hit:
-                hit = self.parent().pick(pt) if hit["ticket"] == self.parent()._ticket else hit
-            self._drag = None
-            if hit and self._editable():
-                try:
-                    if hit["ticket"] != self.parent()._ticket or hit["generation"] != self.parent()._feed.generation:
-                        raise MedicalError("surface.stale")
-                    self.replace_anchor(key, i, from_pick(hit))
-                except MedicalError as exc:
-                    self._reject(exc)
+        if not self._drag:
+            return
+        drag = self._drag
+        self._drag = None
+        view = self.parent()
+        if pt == drag.start or not self._editable():
             self._refresh()
+            return
+        # 移动事件可能被合并，或上一次预览在模型外。只在按下时的同一视图上重拾松手点。
+        if not drag.current(view):
+            self._reject(MedicalError("surface.stale"))
+            return
+        hit = view.pick(pt)
+        if hit:
+            try:
+                self.replace_anchor(drag.key, drag.index, from_pick(hit))
+            except MedicalError as exc:
+                self._reject(exc)
+        self._refresh()
 
     def _step(self, delta):
         keys = list(self._records)

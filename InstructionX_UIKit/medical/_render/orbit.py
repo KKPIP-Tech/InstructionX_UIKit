@@ -59,20 +59,34 @@ def navigation_tool(event, left="rotate"):
 
 
 class CameraInput:
-    """只在三维手势期间接管取消。保持拖出绘图区后的正常松手。"""
+    """追踪最先按下的键。其他键松开不影响手势，失去捕获时中断。"""
+
+    def _begin_tool(self, event, *args):
+        self._tool_button = event.button()
+        self._tool_point = event.position()
+        self._drag = args
+        event.accept()
+
+    def _cancel_drag(self):
+        self._drag = None
 
     def event(self, event):
-        kind = event.type()
-        if isinstance(getattr(self, "_drag", None), CameraDrag):
+        drag = getattr(self, "_drag", None)
+        if drag is not None:
+            kind = event.type()
+            button = drag.button if isinstance(drag, CameraDrag) else self._tool_button
             if kind in (QEvent.UngrabMouse, QEvent.WindowDeactivate, QEvent.Hide, QEvent.EnabledChange):
-                self._drag = None
+                self._cancel_drag()
             elif kind == QEvent.KeyPress and event.key() == Qt.Key_Escape:
-                self._drag = None
+                self._cancel_drag()
                 event.accept()
                 return True
-            elif kind == QEvent.MouseMove and not event.buttons() & self._drag.button:
+            elif kind == QEvent.MouseButtonRelease and event.button() != button:
+                event.accept()
+                return True
+            elif kind == QEvent.MouseMove and not event.buttons() & button:
                 # 失去系统捕获后可能没有松手事件，后续悬停不得继续移动模型。
-                self._drag = None
+                self._cancel_drag()
         return super().event(event)
 
 

@@ -46,7 +46,6 @@ class MeshView(MeshSceneUI, CameraInput, ActionView):
         self._limited = self._side = False
         self._tracks = {}
         self._scroll = 0
-        self._press_point = None
         self._initial = (0., 0., 0.)
         self._style = "solid"
         self._tool = "rotate"
@@ -320,7 +319,7 @@ class MeshView(MeshSceneUI, CameraInput, ActionView):
 
     def reset_view(self):
         """以可见分区的包围盒重新适配相机。"""
-        self._drag = None
+        self._cancel_drag()
         self._fit()
         self.set_camera(angles=self._initial, zoom=1., pan=(0., 0.))
 
@@ -534,6 +533,11 @@ class MeshView(MeshSceneUI, CameraInput, ActionView):
         else:
             self.set_opacity(key[6:], t)
 
+    def _cancel_drag(self):
+        drag, self._drag = self._drag, None
+        if drag == ("measure",) and self._has_layer() and self._layer_tool._drag:
+            self._layer_tool.cancel()
+
     def mousePressEvent(self, event):
         if self._drag:
             event.accept()
@@ -543,21 +547,21 @@ class MeshView(MeshSceneUI, CameraInput, ActionView):
         if event.button() == Qt.LeftButton:
             for key, rect in self._tracks.items():
                 if rect.contains(pt):
-                    self._drag = ("track", key)
+                    self._begin_tool(event, "track", key)
                     self._focus = key
                     self._slide(key, pt)
                     return
         if self._hit(pt) or not self._region().contains(pt) or not self._feed.display:
             return super().mousePressEvent(event)
         if event.button() == Qt.LeftButton and self._has_layer() and self._layer_tool._press(pt):
-            self._drag = ("measure",)
+            self._begin_tool(event, "measure")
             return
         tool = "pan" if event.button() == Qt.RightButton else navigation_tool(event, self._tool)
         if tool in ("rotate", "pan"):
             self._drag = CameraDrag(event, tool, self._region())
             self._focus = None
         elif tool == "cut":
-            self._drag = (tool, pt, self._fraction())
+            self._begin_tool(event, tool, pt, self._fraction())
         else:
             return super().mousePressEvent(event)
         event.accept()
@@ -570,6 +574,7 @@ class MeshView(MeshSceneUI, CameraInput, ActionView):
             self._drag.update(pt, self.set_camera, self._angles, self._pan)
             event.accept()
             return
+        self._tool_point = pt
         if self._drag[0] == "track":
             self._slide(self._drag[1], pt)
             return
@@ -577,7 +582,10 @@ class MeshView(MeshSceneUI, CameraInput, ActionView):
             if self._has_layer():
                 self._layer_tool._move(pt)
             return
-        _, start, clip = self._drag
+        self._move_clip(self._drag, pt)
+
+    def _move_clip(self, drag, pt):
+        _, start, clip = drag
         dx = pt.x()-start.x()
         self._axis_clip(self._axis(), np.clip(clip+dx/max(1., self._region().width()), 0., 1.))
 
@@ -595,8 +603,13 @@ class MeshView(MeshSceneUI, CameraInput, ActionView):
         pt = event.position()
         if drag[0] == "measure" and self._has_layer():
             self._layer_tool._release(pt)
-        elif drag[0] == "cut" and (pt-drag[1]).manhattanLength() < 4.:
-            self.accept_pick(self.pick(pt))
+        elif drag[0] == "cut":
+            if self._tool_point == drag[1] and (pt-drag[1]).manhattanLength() < 4.:
+                self.accept_pick(self.pick(pt))
+            elif pt != self._tool_point:
+                self._move_clip(drag, pt)
+        elif drag[0] == "track" and pt != self._tool_point:
+            self._slide(drag[1], pt)
         event.accept()
 
     def wheelEvent(self, event):
@@ -641,5 +654,5 @@ class MeshView(MeshSceneUI, CameraInput, ActionView):
 
     def on_ui_deactivated(self):
         self._preparation.cancel()
-        self._drag = None
+        self._cancel_drag()
         super().on_ui_deactivated()
