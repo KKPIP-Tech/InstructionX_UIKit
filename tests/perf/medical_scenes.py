@@ -1093,3 +1093,116 @@ def result_table(scene):
 
 
 builders.update(H01=banner, H02=clinical_edit, H03=result_table)
+
+
+def bed_cards(scene):
+    from PySide6.QtWidgets import QWidget
+    host = _place(scene, QWidget(scene.window), min(scene.window.width(), 2480),
+                  min(scene.window.height(), 1360))
+    cards = [m.BedTile(host) for _ in range(128)]
+    for k, card in enumerate(cards):
+        values = dict(room="S", label=str(k), suffix="U", occupancy=dict(text="A", icon="bed", tone="teal"),
+                      link=dict(text="B", icon="link", tone="accent"), device="D")
+        card.set_document(m.DisplayEvent(m.DocumentRef(TOKEN, str(k), 0), values))
+    cards[2].set_selected(True)
+    cards[2].setFocus()
+    scene.description = "百二十八个位置同步刷新与重排，依据稳定键保留当前单元和焦点"
+    scene.parameters = dict(cards=128, columns=13, rows=10, selected=2)
+    width, height = host.width()//13, host.height()//10
+
+    def move(i):
+        for k, w in enumerate(cards):
+            n = (k+i) % 128
+            w.setGeometry(n % 13*width, n//13*height, width-2, height-2)
+            updated = w.apply_event(m.DisplayEvent(m.DocumentRef(TOKEN, str(k), i+1),
+                                    dict(device=f"D{i}"), full=False))
+            assert updated
+
+    def read():
+        i = scene.index
+        state = cards[2].displayed_state()
+        assert state["label"] == "2" and state["device"] == f"D{i}" and state["selected"]
+        if host.isVisible():
+            assert host.focusWidget() is cards[2] and host.rect().contains(cards[2].geometry())
+            assert all(host.rect().contains(w.geometry()) for w in cards)
+        return dict(selected=state["label"], value=state["device"], x=cards[2].x(), y=cards[2].y())
+
+    scene.move = move
+    scene.register(scene.target, host, read, paints=cards)
+
+
+def call_cards(scene):
+    from PySide6.QtWidgets import QWidget, QScrollArea
+    scroll = _place(scene, QScrollArea(scene.window), min(scene.window.width(), 2370),
+                    min(scene.window.height(), 1260))
+    host = QWidget(scroll)
+    host.resize(2310, 16*228)
+    cards = [m.CallTile(host) for _ in range(128)]
+    for k, card in enumerate(cards):
+        values = dict(location=str(k), category="A", wait="00:02", call=dict(text="BUSY", tone="primary"),
+                      talk=dict(text="ACTIVE", active=True, tone="success"),
+                      actions=[dict(key="end", text="E", variant="danger")])
+        card.set_document(m.DisplayEvent(m.DocumentRef(TOKEN, str(k), 0), values))
+        card.setGeometry(k % 8*288, k//8*228, 286, 226)
+    scroll.setWidget(host)
+    scene.description = "百二十八路呼叫卡连续滚动与通话状态更新，呼叫状态独立核验"
+    scene.parameters = dict(cards=128, rows=16, columns=8, call="BUSY")
+
+    def move(i):
+        for k, w in enumerate(cards):
+            active = bool((i+k) % 2)
+            values = dict(talk=dict(text="ACTIVE" if active else "ENDED", active=active),
+                          wait=str(i))
+            updated = w.apply_event(m.DisplayEvent(m.DocumentRef(TOKEN, str(k), i+1), values, full=False))
+            assert updated
+        bar = scroll.verticalScrollBar()
+        bar.setValue(round(bar.maximum()*(1+sin(.04*i))*.5))
+
+    def read():
+        bar = scroll.verticalScrollBar()
+        k = (bar.value()//228+1)*8
+        state = cards[k].displayed_state()
+        if scroll.isVisible():
+            assert not cards[k].visibleRegion().isEmpty()
+        assert state["wait"] == str(scene.index) and state["call"] == "BUSY"
+        assert state["talk"] == ("ACTIVE" if scene.index % 2 else "ENDED")
+        return dict(row=k//8, wait=state["wait"], talk=state["talk"], scroll=bar.value())
+
+    scene.move = move
+    scene.register(scene.target, scroll, read, paints=cards)
+
+
+def body_map(scene):
+    w = m.BodySiteMap(scene.window)
+    w.setGeometry(scene.window.rect())
+    regions, markers = [], []
+    for k in range(500):
+        x, y = (k % 20)*.05, (k//20)*.04
+        side = "right" if k % 20 < 10 else "left"
+        regions.append(m.BodyRegion(str(k), str(k), "front", side,
+                        ((x, y), (x+.038, y), (x+.038, y+.038), (x, y+.038))))
+        for j in range(2):
+            markers.append(m.BodyMarker(f"{k}-{j}", str(k), (x+.006+j*.006, y+.007)))
+    w.set_document(m.DocumentRef(TOKEN, "body"), regions, markers=markers, aspect=1.)
+    scene.description = "五百区域和一千标记，连续平移、缩放、镜像和点选，核对数据侧别"
+    scene.parameters = dict(regions=500, markers=1000)
+
+    def move(i):
+        k = 249+i % 2
+        w.set_view(view="front", mirrored=bool(i//16 % 2), zoom=1.32+.3*sin(.07*i),
+                   pan=(.08*sin(.04*i), .04*sin(.06*i)))
+        at = w.view_point("front", ((k % 20)*.05+.027, .508))
+        _drag_left(w, at, at)
+
+    def read():
+        k = 249+scene.index % 2
+        field, = w.selection()
+        assert field["key"] == str(k) and field["side"] == regions[k].side
+        state = w.view_state()
+        return dict(key=k, side=field["side"], mirror=state["mirrored"], zoom=state["zoom"], pan=state["pan"])
+
+    scene.move = move
+    scene.register(scene.target, w, read)
+
+
+builders.update(H05=bed_cards, H06=call_cards, H07=body_map)
