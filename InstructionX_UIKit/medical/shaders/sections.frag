@@ -62,15 +62,18 @@ vec4 slab(int k, vec2 uv)
 
 vec4 transferColor(float g, int n, float style)
 {
-    // 常用五节点线性曲线不需要每个样本都动态索引均匀缓冲区。
-    if (n == 5 && style == 0.0) {
+    // 短线性曲线用静态索引，避免每个样本都在均匀缓冲区内二分查找。
+    if ((n == 5 || n == 6) && style == 0.0) {
         vec3 x = vec3(params.nodes[2].x, params.nodes[4].x, params.nodes[6].x);
         if (g <= x.y) {
             if (g <= x.x) return mix(params.nodes[1], params.nodes[3], g/x.x);
             return mix(params.nodes[3], params.nodes[5], (g-x.x)/(x.y-x.x));
         }
         if (g <= x.z) return mix(params.nodes[5], params.nodes[7], (g-x.y)/(x.z-x.y));
-        return mix(params.nodes[7], params.nodes[9], (g-x.z)/(1.0-x.z));
+        if (n == 5) return mix(params.nodes[7], params.nodes[9], (g-x.z)/(1.0-x.z));
+        float fourth = params.nodes[8].x;
+        if (g <= fourth) return mix(params.nodes[7], params.nodes[9], (g-x.z)/(fourth-x.z));
+        return mix(params.nodes[9], params.nodes[11], (g-fourth)/(1.0-fourth));
     }
     int first = 0;
     int last = n-1;
