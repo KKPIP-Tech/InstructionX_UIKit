@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import time
 from dataclasses import asdict, dataclass
 from typing import Iterator, Sequence
@@ -121,11 +122,14 @@ def run_test_wall(
 
     order = list(range(len(cases)))
     if workers > 1:
+        # 交错取不同位置的脚本，避免相邻的原生 Canvas 测试同时争用图形设备。
+        stride = (len(cases) + workers - 1) // workers
+        order = [i for offset in range(stride) for i in range(offset, len(cases), stride)]
         # 全页对照与画廊耗时最长，先启动，让其他脚本在它们等待布局时并行运行。
         order.sort(key=lambda i: cases[i][1].name not in {"test_visual_compat.py", "test_gallery.py"})
     pending = iter(order)
     results: dict[int, TestResult] = {}
-    with ThreadPoolExecutor(max_workers=workers) as pool:
+    with TemporaryDirectory(prefix="uik-") as scratch, ThreadPoolExecutor(max_workers=workers) as pool:
         running = {}
         try:
             while True:
@@ -134,11 +138,15 @@ def run_test_wall(
                     if index is None:
                         break
                     name, test_path, arguments = cases[index]
+                    # 不改工作目录。QSS 图标、Mermaid 页面和临时文件不能跨进程共用写入路径。
+                    folder = Path(scratch) / str(index)
+                    folder.mkdir()
+                    env = dict(environment, TMPDIR=str(folder), TEMP=str(folder), TMP=str(folder))
                     print(f"START {name}", file=sys.stderr, flush=True)
                     started = time.monotonic()
                     process = subprocess.Popen(
                         [sys.executable, "-X", "faulthandler", "-u", str(test_path), *arguments],
-                        cwd=root, env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                        cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                         text=True, encoding="utf-8", errors="replace",
                     )
                     future = pool.submit(_collect, process, name, started, timeout_seconds)
