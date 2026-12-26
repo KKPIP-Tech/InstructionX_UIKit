@@ -19,6 +19,13 @@ class Feedback:
         self._update_feedback()
         self._refresh()
 
+    def _status_channels(self):
+        # 宿主可以主动停用扫描图层。仅省略该通道的空状态，保留真实异常及独立诊断。
+        for channel, state in self._states.items():
+            if channel == "scan" and state.quality == "missing" and not self.layer_visible("scan"):
+                continue
+            yield channel, state
+
     def _status_key(self):
         if self._resync:
             return "resync"
@@ -28,7 +35,7 @@ class Feedback:
         for quality, key in (("invalid", "unusable"), ("stale", "expired"), ("missing", "missing"),
                              ("suspect", "suspect")):
             if any(s.quality == quality and (k in self._was_present or k == "pose" and self.camera.camera == 2)
-                   for k, s in self._states.items()):
+                   for k, s in self._status_channels()):
                 return key
         if self._follow_warning:
             return "followLost"
@@ -40,7 +47,7 @@ class Feedback:
             result.append(self._text("resyncDetail", revision=self.scene.revision, reason=self._sync_reason))
         if self._rejection_reason:
             result.append(self._text("rejection", reason=self._rejection_reason))
-        for key, state in self._states.items():
+        for key, state in self._status_channels():
             if state.quality == "valid" or state.sample_ns is None and key not in self._was_present:
                 continue
             reason = state.reason
