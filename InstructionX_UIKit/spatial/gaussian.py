@@ -53,6 +53,11 @@ class GaussianPolicy:
                 or not 0 < self.support <= 4 or not 0 <= self.opacity <= 1):
             raise ValueError("gaussian_policy")
 
+    def _screen_pad(self, dpr):
+        # 世界包围盒已覆盖三维尺度。投影后还要增加最小方差的屏幕支撑范围。
+        # 目标尺寸按物理像素取整，向边缘保守扩展半个像素。
+        return (self.support*sqrt(self.min_variance)+.5)/dpr
+
 
 def _f32(values, cols, count):
     values = _array(values, cols, count=count).astype(np.float32, copy=False)

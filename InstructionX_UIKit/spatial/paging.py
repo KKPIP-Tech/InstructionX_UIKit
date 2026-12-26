@@ -257,9 +257,13 @@ class Paging:
             hot += (self.pose.translation,)
         if self._refine is not None:
             hot += (self._refine[0].point,)
-        plan = index.plan(self.camera, self._ready, dpr=self.devicePixelRatioF(), policy=policy,
+        dpr = self.devicePixelRatioF()
+        pad = self._diameter
+        if index._has_gaussians:
+            pad = max(pad, self.gaussian_policy._screen_pad(dpr))
+        plan = index.plan(self.camera, self._ready, dpr=dpr, policy=policy,
                           hidden=self._hidden, refined=old.refined, pinned=pinned, hotspots=hot,
-                          pad=self._diameter, realtime=self._policy.quality == "realtime", pressure=self._pressure)
+                          pad=pad, realtime=self._policy.quality == "realtime", pressure=self._pressure)
         self._plan = plan
         needed = set(plan.wanted)
         necessary = needed.union(plan.target, plan.refined, plan.protected)
