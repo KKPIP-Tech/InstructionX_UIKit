@@ -3,8 +3,9 @@
 
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from threading import Event
-from math import cos, sin
+from math import cos, sin, pi
 from time import monotonic, monotonic_ns
 from xml.etree.ElementTree import ParseError
 
@@ -13,9 +14,11 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
 
 from InstructionX_UIKit.components import Button, ComboBox, SegmentedControl, Slider, SpatialView, Switch
-from InstructionX_UIKit.spatial import FrameMeta, Pose, RuntimePolicy, SpatialFrame, SpatialScene
+from InstructionX_UIKit.spatial import (
+    FrameMeta, GaussianBlock, GaussianPolicy, PagingPolicy, Pose, RuntimePolicy, SpatialFrame, SpatialScene, upright,
+)
 from .spatial_replay import StationReplay
-from . import spatial_pages, spatial_robot
+from . import spatial_gallery, spatial_pages, spatial_robot
 from InstructionX_UIKit.theme import T, set_property
 
 from ..manual.primitives import label
@@ -57,7 +60,12 @@ class SpatialWorkbench(Card):
         super().__init__(parent=parent)
         self.root = data.DATA if root is None else root
         self.sequence = None
-        self.paths = ()
+        self.paths = self.artworks = ()
+        self.gallery = None
+        self._turning = False
+        self._turn = QTimer(self)
+        self._turn.setInterval(24)
+        self._turn.timeout.connect(self._spin)
         self._job = None
         self._stop = None
         self._poll = QTimer(self)
@@ -83,7 +91,7 @@ class SpatialWorkbench(Card):
         for layer in ("ground", "axes", "scale", "legend"):
             self.view.set_layer_visible(layer, True)
         self.view.setMinimumHeight(T("layout.control.h.md") * 14)
-        self.assets = ComboBox(["激光地图", "数字孪生"], parent=self)
+        self.assets = ComboBox(["激光地图", "数字孪生", "高斯外观"], parent=self)
         self.assets.setAccessibleName("场景类型")
         self.assets.currentIndexChanged.connect(self._asset_mode)
         self.angles = _choices(self, "观察视角", ["自由视角", "俯视", "跟随"], self._angle)
@@ -151,10 +159,102 @@ class SpatialWorkbench(Card):
         self.robotrow.setLayout(_row(self.variant, self.robot_play, self.outcome,
                                      self.target, self.confirm, self.discard, None))
         self.layout().addWidget(self.robotrow)
+        self._make_gallery()
         self.replay.changed.connect(self._update_player)
         self._was_loaded = None
         self.replay.warning.connect(self._load_error)
         self._update_player()
+
+    def _make_gallery(self):
+        self.artrow = QWidget(self)
+        self.gallery_mode = _choices(self.artrow, "藏品浏览", ["单件", "展墙"], self._load)
+        self.art = ComboBox(parent=self.artrow, placeholder="选择文件")
+        self.art.setAccessibleName("本地高斯模型")
+        self.art.currentIndexChanged.connect(self._pick_art)
+        self.turn = _button(self.artrow, "自动旋转", self._toggle_spin)
+        self.alpha = Slider(minimum=1, maximum=100, parent=self.artrow)
+        self.alpha.setAccessibleName("高斯不透明度，百分比")
+        self.alpha.setValue(100)
+        self.alpha.valueChanged.connect(self._opacity)
+        self.artrow.setLayout(_row(self.gallery_mode, self.art, self.turn, label(self.artrow, "不透明度", "sm"),
+                                   self.alpha))
+        self.layout().addWidget(self.artrow)
+
+    def _opacity(self, value):
+        self.view.set_gaussian_policy(replace(self.view.gaussian_policy, opacity=value/100.))
+
+    def _pick_art(self, index):
+        if index < 0 or not self.artworks:
+            return
+        if isinstance(self.gallery, spatial_gallery.Gallery):
+            block = self.gallery.index.by_id[self.artworks[index].stem]
+            self.view.set_camera(replace(self.view.camera, basis=upright(pi, 0), pin=None, camera=0,
+                                         zoom=1., span=(2.2, 2.2), target=block.origin))
+        else:
+            self._load()
+
+    def _toggle_spin(self):
+        self._turning = not self._turning
+        self._spin_time = monotonic()
+        self.turn.setText("暂停旋转" if self._turning else "自动旋转")
+        if self._turning:
+            self._turn.start()
+        else:
+            self._turn.stop()
+
+    def _spin(self):
+        if not self._turning or self.gallery is None:
+            return
+        now = monotonic()
+        elapsed = min(.1, now-self._spin_time)
+        self._spin_time = now
+        self._spinning = True
+        try:
+            self.view.set_camera(self.view.camera.orbit(45*elapsed, 0.))
+        finally:
+            self._spinning = False
+
+    def _load_gallery(self):
+        self.gallery_mode.set_item_enabled(1, len(self.artworks)>1)
+        if len(self.artworks)<2:
+            self.gallery_mode.set_current(0, emit=False, animate=False)
+        for control in (self.turn, self.alpha):
+            control.setEnabled(False)
+        if not self.artworks:
+            self.view.set_texts({"empty": "下载 PLY 后可旋转查看三维外观"})
+            self.status.setText("将下载的 PLY 文件放入 data/spatial/，然后重新读取。")
+            return
+        self.view.set_texts({"empty": "正在准备三维高斯…"})
+        self.status.setText("本地读取中")
+        if self.gallery_mode.current():
+            self._stop = Event()
+            stop = self._stop
+            self._cancel_connection = self.destroyed.connect(lambda *_: stop.set())
+            self._job = _IO.submit(spatial_gallery.gallery, self.artworks, cancelled=stop.is_set)
+        else:
+            self._job = _IO.submit(spatial_gallery.load, self.artworks[self.art.currentIndex()])
+        if self.isVisible():
+            self._poll.start()
+
+    def _show_gallery(self, asset):
+        self.gallery = asset
+        meta = FrameMeta(source="appearance", session=str(self._serial))
+        self.view.set_texts({})
+        self.view.set_runtime_policy(RuntimePolicy(mode="simulation"))
+        self.view.activate_session(meta.source, meta.session)
+        collection = isinstance(asset, spatial_gallery.Gallery)
+        self.view.set_gaussian_policy(GaussianPolicy(opacity=self.alpha.value()/100.,
+                                                     record_limit=(12 if collection else 4) << 20))
+        self.view.set_scene(SpatialScene(meta, revision=1, gaussians=() if collection else (asset,)))
+        self._reset()
+        if collection:
+            self.pages.sequence = asset
+            self.view.set_scene_index(asset.index, policy=PagingPolicy(max_pending=4, resident_bytes=256 << 20))
+        self.turn.setEnabled(not collection)
+        self.alpha.setEnabled(True)
+        self.status.setText("展墙 · 下拉选择文件定位，右键平移，滚轮缩放" if collection
+                            else "外观重建 · 拖动旋转或启动自动旋转，滚轮缩放。模型无可靠物理尺度。")
+        self._backend()
 
     def _speed(self, index):
         self.replay.speed = (.5, 1., 2., 4.)[index]
@@ -434,6 +534,9 @@ class SpatialWorkbench(Card):
             self._robot_timer.stop()
 
     def _download(self):
+        if self.assets.currentIndex() == 2:
+            QDesktopServices.openUrl(QUrl(spatial_gallery.COLLECTION if self.artworks else spatial_gallery.DOWNLOAD))
+            return
         if self.assets.currentIndex() == 1:
             QDesktopServices.openUrl(QUrl(spatial_robot.DOWNLOAD))
             return
@@ -451,6 +554,10 @@ class SpatialWorkbench(Card):
     def _reload(self):
         self._stop_job()
         self.paths = data.sources(self.root)
+        self.artworks = spatial_gallery.sources(self.root)
+        with QSignalBlocker(self.art):
+            self.art.clear()
+            self.art.addItems([p.name for p in self.artworks])
         with QSignalBlocker(self.dataset):
             self.dataset.clear()
             self.dataset.addItems([p.stem.split("_", 1)[0].replace("stairs", "室内楼梯") for p in self.paths])
@@ -458,7 +565,11 @@ class SpatialWorkbench(Card):
 
     def _load(self, *_):
         self._stop_job()
+        self._resume_load = False
         self.pages.clear()
+        self.gallery = None
+        if self._turning:
+            self._toggle_spin()
         self._progress = deque(maxlen=1)
         self._discard_target()
         self._ack_timer.stop()
@@ -473,15 +584,27 @@ class SpatialWorkbench(Card):
         self._robot_playing = False
         self._robot_timer.stop()
         robot = self.assets.currentIndex() == 1
-        self.playrow.setVisible(not robot)
+        gallery = self.assets.currentIndex() == 2
+        mapping = not (robot or gallery)
+        self.playrow.setVisible(mapping)
         self.robotrow.setVisible(robot)
-        self.angles.set_item_enabled(2, not robot)
+        self.artrow.setVisible(gallery)
+        self.angles.set_item_enabled(2, mapping)
+        self.tools.setEnabled(not gallery)
+        if gallery:
+            self.view.set_tool("select")
         for item in (self.dataset, self.resolution, self.color, self.diameter, self.diameter_text):
-            item.setEnabled(not robot)
-        for key in ("actual", "planned", "cloud", "scan"):
-            self.layers[key].setEnabled(not robot)
-        self.view.set_layer_visible("legend", not robot)
-        self.view.set_layer_visible("pose", not robot and self.layers["pose"].isChecked())
+            item.setEnabled(mapping)
+        for key in ("actual", "planned", "cloud", "scan", "pose"):
+            self.layers[key].setEnabled(mapping)
+        self.layers["ground"].setEnabled(not gallery)
+        self.view.set_layer_visible("ground", not gallery and self.layers["ground"].isChecked())
+        self.view.set_layer_visible("legend", mapping)
+        self.view.set_layer_visible("scale", not gallery)
+        self.view.set_layer_visible("pose", mapping and self.layers["pose"].isChecked())
+        if gallery:
+            self._load_gallery()
+            return
         if robot:
             path = self.root / spatial_robot.FILE
             for control in (self.robot_play, self.target, self.confirm, self.discard, self.outcome):
@@ -527,8 +650,11 @@ class SpatialWorkbench(Card):
         try:
             sequence = job.result()
         except (ValueError, OSError, KeyError, EOFError, RuntimeError, ParseError, data.BadZipFile) as exc:
-            self.view.set_texts({"empty": "本地地图不可用"})
+            self.view.set_texts({"empty": "本地数据不可用"})
             self.status.setText(f"读取失败 · {exc}")
+            return
+        if isinstance(sequence, (spatial_gallery.Gallery, GaussianBlock)):
+            self._show_gallery(sequence)
             return
         if isinstance(sequence, spatial_robot.Robot):
             self.robot_play.setEnabled(True)
@@ -552,7 +678,11 @@ class SpatialWorkbench(Card):
             self._backend()
 
     def _backend(self, *_):
-        if self.sequence is not None:
+        if self.gallery is not None:
+            info = self.view.diagnostics()["gaussians"]
+            self.stats.setText(f"{info['N']:,} 个高斯  ·  {len(self.artworks)} 件本地藏品\n"
+                               f"驻留 {info['R']:,}  ·  {self.view.backend}")
+        elif self.sequence is not None:
             info = self.view.diagnostics()
             api = info.get("capabilities", {}).get("api", self.view.backend)
             if (pages := info["pages"]):
@@ -562,11 +692,20 @@ class SpatialWorkbench(Card):
             self.status.setText("模拟回放 · 站间插值    中键旋转    Shift + 中键平移    滚轮定点缩放")
 
     def _angle(self, mode):
+        if self.gallery is not None and mode == 0:
+            group = isinstance(self.gallery, spatial_gallery.Gallery)
+            span = 3.8 if group else 1.24
+            self.view.set_camera(replace(self.view.camera, basis=upright(pi, 0.) if group else upright(2.7, .2),
+                                         target=self.gallery.first if group else (0., 0., 0.), pin=None,
+                                         camera=0, zoom=1., span=(span, span)))
+            return
         self.view.set_camera(("orbit", "top", "follow")[mode])
         if self.sequence and mode != 2:
             self.view.set_camera(self.view.camera.fitted(*self.sequence.bounds))
 
     def _angle_changed(self, camera):
+        if self._turning and not getattr(self, "_spinning", False):
+            self._toggle_spin()
         self.angles.set_current(camera.camera, emit=False)
 
     def _reset(self):
@@ -606,6 +745,9 @@ class SpatialWorkbench(Card):
     def showEvent(self, event):
         super().showEvent(event)
         self.replay.activate(True)
+        if self._turning:
+            self._spin_time = monotonic()
+            self._turn.start()
         if self.pages.pending:
             self.pages.timer.start()
         if self._robot_playing and self.robot:
@@ -620,6 +762,7 @@ class SpatialWorkbench(Card):
     def hideEvent(self, event):
         self._robot_timer.stop()
         self.replay.activate(False)
+        self._turn.stop()
         self.pages.timer.stop()
         if self._job is not None:
             self._stop_job()
