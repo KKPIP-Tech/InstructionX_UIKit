@@ -55,7 +55,8 @@ def pick_parts(scene, frame, pos, point_hit):
                 point = np.asarray(ray) + nearest*np.asarray(front)
                 result = Selection.at(scene, frame, part.entity.layer, part.entity.entity_id,
                                       mesh.revision, start+n, tuple(map(float, point)), "triangle",
-                                      (("mesh", mesh.mesh_id), ("barycentric", (1-s[n]-t[n], s[n], t[n]))))
+                                      (("mesh", mesh.mesh_id), ("barycentric", (1-s[n]-t[n], s[n], t[n]))),
+                                      stamp_ns=part.stamp_ns)
     return result
 
 
