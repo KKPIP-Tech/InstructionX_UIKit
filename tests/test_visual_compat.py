@@ -90,6 +90,9 @@ def _settle_chat(window):
                 return False
             if view._pending_diagrams or view._overlay_sync_pending:
                 return False
+            # 命中缓存的图表也会在视口变宽后延迟重排，重排完成前滚动条可能已在旧底部。
+            if view._fit_timer.isActive():
+                return False
         return not chat._follow_pending and bar.value() == bar.maximum()
 
     wait_for_worker(ready, "对话公式、图表和末条消息就位", timeout_ms=35000)
