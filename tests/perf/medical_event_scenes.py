@@ -215,3 +215,132 @@ def patches(scene):
 
 
 scenarios.update(D02=patches, D03=patches)
+
+
+def cards(scene):
+    """128 个不同键在同一批次到达。全体单元都必须在客户区内完整可见。"""
+    calls = scene.target == "H06"
+    keys = tuple(map(str, range(128)))
+    cols, rows = 13, 10
+    width, height = scene.window.width()//cols, scene.window.height()//rows
+    items = []
+
+    def value(k, serial):
+        if calls:
+            live = (serial+int(k)) % 2 == 0
+            return dict(location=k, category="A", wait=str(serial), call=dict(text="BUSY", tone="primary"),
+                        talk=dict(text="LIVE" if live else "END", active=live, tone="success"),
+                        actions=[dict(key="end", text="E", variant="danger")])
+        return dict(label=k, room="S", suffix="U", device=str(serial),
+                    occupancy=dict(text="A", icon="bed", tone="teal"),
+                    link=dict(text="B", icon="link", tone="accent"))
+
+    def document(k, serial):
+        return m.DisplayEvent(m.DocumentRef(TOKEN, k, serial), value(k, serial))
+
+    for j, key in enumerate(keys):
+        card = (m.CallTile if calls else m.BedTile)(scene.window)
+        card.set_document(document(key, 0))
+        card.setGeometry(j % cols*width, j//cols*height, width, height)
+        hint = card.minimumSizeHint()
+        if card.width() < hint.width() or card.height() < hint.height():
+            raise ValueError("当前缩放不足以容纳 128 个完整单元，请在物理 4K、DPR 1 下采集")
+        items.append(card)
+
+    def move(serial):
+        batch = [document(k, serial) for k in keys]
+        arrival = now()
+        for card, event in zip(items, batch):
+            if not card.apply_event(event):
+                raise ValueError("单元拒收")
+        return keys, arrival, arrival
+
+    def read():
+        shown = []
+        for key, card in zip(keys, items):
+            info = card.displayed_state()
+            assert card.source_status()["ref"] == m.DocumentRef(TOKEN, key, scene.serial)
+            assert scene.window.rect().contains(card.geometry())
+            if calls:
+                assert info["location"] == key and info["call"] == "BUSY"
+                assert info["talk"] == ("LIVE" if (scene.serial+int(key)) % 2 == 0 else "END")
+                assert info["wait"] == str(scene.serial)
+                shown.append([info["wait"], info["talk"]])
+            else:
+                assert info["label"] == key and info["device"] == str(scene.serial)
+                shown.append(info["device"])
+        return dict(cells=shown)
+
+    scene.register(scene.window, read, move, "event", 10**9, keys, paints=items,
+                   parameters=dict(count=len(items), grid=[cols, rows], size=[width, height]))
+
+
+def results(scene):
+    """四张并列表各显 32 行，数值和标志必须在本轮确实经委托绘制。"""
+    from PySide6.QtWidgets import QTableView
+    from PySide6.QtCore import Qt
+
+    keys = tuple(map(str, range(128)))
+    panels = []
+    painted = set()
+    count = 32
+
+    class Delegate(m.ResultCellDelegate):
+        def paint(self, p, option, index):
+            super().paint(p, option, index)
+            cell = self._item(index)
+            if cell is not None:
+                event, role, status = cell
+                if event.ref.revision == scene.serial and status == "valid":
+                    painted.add((event.ref.key, role))
+
+    def row(key, serial):
+        return m.DisplayEvent(m.DocumentRef(TOKEN, key, serial),
+                              dict(name=key, value=str(serial), flag="A" if serial % 2 else "B", tone="accent"))
+
+    width = scene.window.width()//4
+    fields = ("name", "value", "flag")
+    for j in range(4):
+        table = QTableView(scene.window)
+        table.setGeometry(j*width, 0, width, scene.window.height())
+        table.verticalHeader().hide()
+        table.verticalHeader().setDefaultSectionSize(min(46, (scene.window.height()-96)//count))
+        table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        model = m.ResultTableModel(table)
+        model.set_columns([(field, field) for field in fields])
+        model.set_document(TOKEN, [row(k, 0) for k in keys[j*count:(j+1)*count]])
+        table.setModel(model)
+        for col in range(len(fields)):
+            table.setColumnWidth(col, (width-12)//len(fields))
+        panels.append((table, model, Delegate(table)))
+
+    def move(serial):
+        batch = [row(k, serial) for k in keys]
+        painted.clear()
+        arrival = now()
+        for i, event in enumerate(batch):
+            if not panels[i//count][1].apply_event(event):
+                raise ValueError("结果表拒收")
+        return keys, arrival, arrival
+
+    def read():
+        values = []
+        for i, k in enumerate(keys):
+            table, model, delegate = panels[i//count]
+            assert model.status(k)["ref"].revision == scene.serial
+            value, flag = (model.index_for(k, field) for field in fields[1:])
+            if table.isVisible():
+                for index, name in ((value, "value"), (flag, "flag")):
+                    assert (k, name) in painted and table.itemDelegateForIndex(index) is delegate
+                    assert table.viewport().rect().contains(table.visualRect(index))
+            assert value.data() == str(scene.serial) and flag.data() == ("A" if scene.serial % 2 else "B")
+            values.append([value.data(), flag.data()])
+        return dict(rows=values)
+
+    scene.register(scene.window, read, move, "event", 10**9, keys,
+                   paints=[table.viewport() for table, _, _ in panels],
+                   parameters=dict(panels=4, rows=count, columns=fields))
+
+
+scenarios.update(H03=results, H05=cards, H06=cards)
