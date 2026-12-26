@@ -7,10 +7,10 @@ from math import hypot
 from uuid import uuid4
 
 from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, Signal
-from shiboken6 import isValid
 
 from ._annotation_scene import AnnotationScene
 from ._layer import Layer
+from ._reply import ui_reply
 from .annotations import decode_annotations, encode_annotations
 from .measurement import (
     _COUNTS, _ROI, image_annotation, measure_image, migrate_image_annotation,
@@ -20,10 +20,9 @@ from .source import CancelToken, MedicalError
 
 
 class _Results(QObject):
-    done = Signal(object, object)
-
-    def __init__(self):
-        super().__init__()
+    def __init__(self, owner):
+        super().__init__(owner)
+        self.reply = ui_reply(owner._finish)
         self.cancel = None
 
     def stop(self):
@@ -34,7 +33,7 @@ class _Results(QObject):
 class _Statistic(QRunnable):
     def __init__(self, channel, frame, item):
         super().__init__()
-        self.channel, self.frame, self.item = channel, frame, item
+        self.reply, self.frame, self.item = channel.reply, frame, item
         self.token = channel.cancel
 
     def run(self):
@@ -42,8 +41,7 @@ class _Statistic(QRunnable):
             data = measure_image(self.frame, self.item, cancel=self.token)
         except Exception:
             data = None
-        if isValid(self.channel):
-            self.channel.done.emit(self.item, data)
+        self.reply(self.item, data)
 
 
 class AnnotationLayer(AnnotationScene, Layer):
@@ -72,8 +70,7 @@ class AnnotationLayer(AnnotationScene, Layer):
         self._all_values = {}
         self._offset = 0
         self._page_size = 1
-        self._results = _Results()
-        self._results.done.connect(self._finish, Qt.QueuedConnection)
+        self._results = _Results(self)
         self.destroyed.connect(self._results.stop)
         self._waiting = {}
         self._job = self._origin = None
