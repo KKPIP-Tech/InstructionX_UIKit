@@ -50,7 +50,8 @@ class VolumeView(VolumeSceneUI, ActionView):
         self._visible_box = True
         self._mode = "composite"
         self._crop = ((0., 1.),)*3
-        self._focus = self._step = None
+        self._target = self._step = None
+        self._focus = self._press = self._hover = None
         self._curve = None
         self._curve_mode = "linear"
         self._shading = self._linear = True
@@ -139,7 +140,7 @@ class VolumeView(VolumeSceneUI, ActionView):
             if (not self._grid or focus.shape != (3,) or not np.isfinite(focus).all() or
                     np.any(np.abs(self._grid.texture(focus)-.5) > .5)):
                 raise ValueError("volume.focus")
-            self._focus = tuple(focus)
+            self._target = tuple(map(float, focus))
         self._angles, self._zoom, self._fov = angles, zoom, fov
         if perspective is not None:
             self._perspective = bool(perspective)
@@ -148,7 +149,7 @@ class VolumeView(VolumeSceneUI, ActionView):
     def camera(self):
         """报告相机、投影、采样步长和版本。步长在交互期间不变。"""
         return dict(angles=self._angles, zoom=self._zoom, fov=self._fov, perspective=self._perspective,
-                    focus=self._focus, mode=self._mode, opacity=self._opacity, step=self._step,
+                    focus=self._target, mode=self._mode, opacity=self._opacity, step=self._step,
                     linear=self._linear, shade=self._shading, version=self._version,
                     ref=self.volume.ref if self._grid else None)
 
@@ -237,7 +238,7 @@ class VolumeView(VolumeSceneUI, ActionView):
                           perspective=self._perspective, fov=self._fov, crop=self._crop,
                           opacity=self._opacity, mode=self._mode, step=self._step,
                           curve=self._curve, interpolation=self._curve_mode, shade=self._shading,
-                          focus=self._focus)
+                          focus=self._target)
             invert = self._invert != (self.volume.dimensions.get("photometric") == "MONOCHROME1")
             self._scene = VolumeScene(self.volume, (part,), (self.width(), self.height()),
                                       self._center, self._width, self._linear, invert)
