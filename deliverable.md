@@ -6,7 +6,8 @@
 |---|---|
 | 在应用中接入 | [中文手册](docs/SpatialView.md) · [English guide](docs/SpatialView.en.md) |
 | 查看交互与用法 | 在仓库根目录运行 `uv run --locked main.py`，进入「高级组件 → 图形与节点 → SpatialView 空间视图（EXP）」 |
-| 查看本地样本下载途径、许可与引用 | [第三方说明](THIRD-PARTY.md) |
+| 在本地复现点云、机器人与展墙 | [下载与存放指南](docs/DEMO-DATA.md#spatial) · [English](docs/DEMO-DATA.en.md#spatial) · [225 件展墙](docs/DEMO-DATA.md#gallery) |
+| 查看样本许可与引用 | [第三方说明](THIRD-PARTY.md#spatial-demo) |
 | 核对功能与提交 | [交付计划](docs/superpowers/plans/2026-12-26-spatial-view.md) · [分阶段记录](docs/superpowers/plans/spatial-progress.md) |
 | 核对环境、脚本、失败轮次和未覆盖平台 | [交付核验报告](docs/superpowers/reports/2026-12-26-spatial-delivery.md) |
 

@@ -7,6 +7,8 @@
 
 - [1. 安装](#1-安装)
 - [2. 快速开始](#2-快速开始)
+  - [使用开发手册](#21-使用开发手册) · [下载与存放 Demo 示例数据](DEMO-DATA.md)
+  - [SpatialView 空间视图（EXP）](#spatial-view)
 - [3. 主题系统](#3-主题系统)
   - [3.6 国际化与界面文案](#36-国际化与界面文案)
 - [4. 组件用法](#4-组件用法)
@@ -15,10 +17,12 @@
   - [4.3 导航与反馈](#43-导航与反馈)
   - [4.4 飞行与航行仪表（EXP）](#44-飞行与航行仪表)
   - [4.5 医疗数据可视化与HIS系统（EXP）](#medical-demo)
+  - [医疗适配契约与接口示例](#medical-contract)
 - [5. 布局用法](#5-布局用法)
 - [6. 动画用法](#6-动画用法)
 - [7. 图表用法（InstructionX_UIKit.charts 原生引擎）](#7-图表用法instructionx_uikitcharts-原生引擎)
 - [8. 大数据与实时渲染（图表引擎进阶）](#8-大数据与实时渲染图表引擎进阶)
+  - [8.7 独立测试墙与 CI](#87-独立测试墙与-ci)
 - [9. 蓝图模式（InstructionX_UIKit.blueprint 节点图）](#9-蓝图模式instructionx_uikitblueprint-节点图)
 - [10. 代码编辑器（InstructionX_UIKit.code_editor，仿 VS Code）](#10-代码编辑器instructionx_uikitcode_editor仿-vs-code)
 - [11. 常见问题](#11-常见问题)
@@ -49,6 +53,8 @@ numpy>=2.0
 ### 2.1 使用开发手册
 
 在仓库根目录使用已安装依赖的 Python 运行 `python main.py`。已有 uv 环境可执行 `uv run --no-sync main.py`。入口创建 `QApplication`，调用 `ThemeManager.instance().apply(app)`，再显示手册主窗口。初始尺寸为 1440 × 900 逻辑像素，空间不足时按所在屏幕调整。
+
+手册可以直接离线浏览。要复现 README 的[仪表、鲨鱼 CT 与博物馆展墙](DEMO-DATA.md#quick)，按[示例数据指南](DEMO-DATA.md)创建与 `main.py` 同级的 `data/`。指南提供逐文件下载、目录层级、解压要求和页面操作。[English](DEMO-DATA.en.md)
 
 #### 从一个按钮开始
 
@@ -86,7 +92,7 @@ numpy>=2.0
 
 [完整接入指南](SpatialView.md) · [English](SpatialView.en.md) · [验证记录](superpowers/plans/spatial-progress.md)
 
-在「高级组件 → 图形与节点」打开独立空间视图。使用 [第三方数据说明](../THIRD-PARTY.md#spatial-demo) 中的下载链接，将原始 ZIP 放在 `data/spatial/` 后点击「重新读取」。不用联网也能打开空态。用户的应用只需要调用组件接口，运行时没有样本路径依赖。
+在「高级组件 → 图形与节点」打开独立空间视图。按[空间数据指南](DEMO-DATA.md#spatial)将楼梯点云或机器人 ZIP 放在 `data/spatial/`，将[展墙的 PLY 模型](DEMO-DATA.md#gallery)放在 `data/spatial/splats32k/`。选好场景后点击「重新读取」。没有文件时会显示空态。应用只需调用组件接口，运行时没有样本路径依赖。[样本来源](../THIRD-PARTY.md#spatial-demo)
 
 ```python
 from InstructionX_UIKit.components import SpatialView
@@ -2890,6 +2896,8 @@ def publish_scene(provider, state, revision, projected_outline, registration):
 
 ### 4.5 医疗数据可视化与HIS系统（EXP）
 
+按组件名查看[全部 39 个组件的示例下载与存放方法](DEMO-DATA.md#medical)。可分别准备[心电和监护](DEMO-DATA.md#signals)、[CT](DEMO-DATA.md#ct)、[磁共振与视频](DEMO-DATA.md#mri)、[结构化测量](DEMO-DATA.md#qin)、[口腔](DEMO-DATA.md#dental)或 [HIS](DEMO-DATA.md#his)。使用自有数据时请参阅[医疗适配契约](#medical-contract)。
+
 在手册里搜索 `HIS` 进入实验分类，搜索 `PTB-XL` 或 `WFDB` 可直达数据来源条目。使用系统浏览器打开 [PhysioNet 的 PTB-XL v1.0.3 下载目录](https://physionet.org/content/ptb-xl/1.0.3/records500/00000/#files)，也可复制同一链接。打开手册和切换主题不会发起下载。
 
 1. 在 Files 列表中分别下载 `00001_hr.hea` 和 `00001_hr.dat`。前者是头文件，后者是信号文件。这对文件对应 12 导联、500 Hz、10 秒的同一条记录。
@@ -2909,9 +2917,9 @@ def publish_scene(provider, state, revision, projected_outline, registration):
 影像示例还可选用 Bettinelli 等在 *Scientific Data* (2022) 发表的 ImSURE 各向异性体模。详见[论文、数据 DOI、许可与文件摘要](../THIRD-PARTY.md#medical-data)。
 
 1. 从 [Figshare 发布页](https://figshare.com/articles/dataset/ImSURE_Anisotropic_Phantom/16669222) 下载 v1 原始 `ImSURE_Anisotropic_Phantom.zip`，原样放入 `data/medical/imsure/v1/`。无需解压。
-2. 搜索 `ImSURE` 进入二维影像视口并选择「ImSURE 体模」，或进入序列、DICOM 元素、调窗、方向、标注、重建、十字线或体绘制条目。首次显示会核验本地包，后续可点击「读取示例」。此体模初始为第 146 层，重建视图初始定位在三个切面均含体模的位置。体模中有保留为零值的背景。
+2. 搜索 `ImageViewport` 进入二维影像视口并选择「各向异性体模」，或进入序列、DICOM 元素、调窗、方向、标注、重建、十字线或体绘制条目。首次显示会核验本地包，后续可点击「读取示例」。此体模初始为第 146 层，重建视图初始定位在三个切面均含体模的位置。体模中有保留为零值的背景。
 3. 「下载页」仅在点击时打开外部浏览器。没有本地文件时可直接选择其他获授权的数据，状态栏会标明「自选文件」。整套体数据预览使用 QRhi 设备，离屏软件环境可用小体进行验证。
-4. 发布时排除整个 `data/` 目录，勿把下载文件、解压结果或带内容的截图纳入代码包。
+4. 发布时排除整个 `data/` 目录，勿将下载文件、解压结果或患者影像纳入代码包。文档中的 CC0 示例窗口见[截图来源与范围](../THIRD-PARTY.md#demo-screenshots)。
 
 [完整组件规划与验收范围](superpowers/plans/2026-12-25-medical.md)单独跟踪。数据来源条目不计作已经交付的医疗组件。
 
@@ -4270,7 +4278,7 @@ uv run --no-sync python tools/run_test_wall.py --pattern "test_core.py" --json
 
 摘要分列 `passed`、`skipped`、`failed`，三者之和为 `total`。仅输出单行 `[跳过] 原因` 并以 0 退出的脚本会保留 `skip_reason`。脚本内跳过某个非必需的历史对照不会改变该脚本的通过状态。默认允许离屏环境跳过原生窗口脚本。需要全部执行时添加 `--require-all`，出现跳过或失败都会返回非零退出码。JSON 还会记录并行数 `jobs`、整轮耗时 `elapsed_seconds`、Qt 平台和字体目录。
 
-`.github/workflows/test-matrix.yml` 仅接受手动触发（`workflow_dispatch`），推送和拉取请求不会启动测试。默认分支包含该工作流后，具有写入权限的开发者可在 GitHub 的 **Actions → UIKit test matrix → Run workflow** 中选择 `uniform_test` 并运行。测试脚本只在测试分支上维护。
+`.github/workflows/test-matrix.yml` 仅接受手动触发（`workflow_dispatch`），推送和拉取请求不会启动测试。默认分支包含该工作流后，具有写入权限的开发者可在 GitHub 的 **Actions → UIKit test matrix → Run workflow** 中选择与源码配套的测试分支。`uniform_style` 对应 `uniform_test`，`dev` 对应 `test`。测试脚本只在测试分支上维护。CI 无需下载[可选样本](DEMO-DATA.md)，本地已有文件时相关脚本会追加实样检查。
 
 工作流在 Ubuntu 上执行静态审计，在 Windows 和 Ubuntu 上分别运行测试墙。三个任务都通过 `.github/actions/setup-project` 读取 `.python-version`，按 `uv.lock` 同步依赖，并检查 PySide6、Addons、Essentials、shiboken6 以及实际加载的 Qt 版本。锁文件需要更新或版本核对失败时，当前任务会在审计或测试前停止。真实窗口、原生输入、PresentMon 和 4K 性能仍需单独验收。
 
@@ -5011,7 +5019,7 @@ w = MyWidget(); w.resize(400, 300); w.show()
 w.grab().save("shot.png")                     # 离屏下 grab() 可用
 ```
 
-仓库 `tests/` 下的 `test_*.py` 均可直接 `python tests/test_xxx.py` 运行，截图输出到 `tests/shots/`。
+在 `uniform_test` 或 `test` 分支可直接用 `python tests/test_xxx.py` 运行单个脚本，并行运行见[独立测试墙与 CI](#87-独立测试墙与-ci)。本地截图目录 `tests/shots/` 不提交。
 
 **Q3：动画一闪而过 / 根本没动？**
 动画对象被 Python 垃圾回收。`InstructionX_UIKit.anim.property` 的所有预设已把动画 parent 到目标控件，正常不会失效；如果你自己 new `QPropertyAnimation`，请保存引用：
@@ -5052,7 +5060,10 @@ from InstructionX_UIKit.theme import set_property
 set_property(label, "role", "secondary")   # secondary / tertiary / hint
 ```
 
+<a id="medical-contract"></a>
 ## 医疗适配契约（EXP）
+
+需要先看本地预览时，可按[组件与公开样本对照表](DEMO-DATA.md#medical)选择数据。以下接口供宿主接入自己的授权数据。
 
 通过 `InstructionX_UIKit.medical` 导入。读取方把单文件或目录交给 `SourceSet.local(path, limits=...)`，也可用 `SourceSet({name: bytes_or_handle})` 显式提供同组资源。句柄提供 `size` 和 `read_at(offset, length)`。文件只允许相同授权目录的相对关联项。调用者负责授权、传输和存储。
 

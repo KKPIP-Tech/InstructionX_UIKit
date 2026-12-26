@@ -1,25 +1,31 @@
 # <a name="readme-top"></a>![InstructionX UIKit](docs/assets/instructionx-uikit.svg)
 
 <p align="center">
-  <a href="README.md">简体中文</a> · <strong>English</strong>
-  &nbsp; / &nbsp;
-  <a href="CHANGELOG.md">alpha v1.0.5</a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/dynamic/regex?url=https://raw.githubusercontent.com/KKPIP-Tech/InstructionX_UIKit/dev/InstructionX_UIKit/__init__.py&amp;search=__version__%20%3D%20%22%28%5Cw%2B%29-%28v%5B0-9.%5D%2B%29&amp;replace=%241%20%242&amp;label=version" alt="InstructionX UIKit alpha v1.0.5"></a>
+  <a href="pyproject.toml"><img src="https://img.shields.io/python/required-version-toml?tomlFilePath=https://raw.githubusercontent.com/KKPIP-Tech/InstructionX_UIKit/dev/pyproject.toml&amp;logo=python" alt="Python 3.14+"></a>
+  <a href="requirements.txt"><img src="https://img.shields.io/badge/dynamic/regex?url=https://raw.githubusercontent.com/KKPIP-Tech/InstructionX_UIKit/dev/requirements.txt&amp;search=PySide6%3D%3D%28%5B0-9.%5D%2B%29&amp;replace=%241&amp;label=PySide6&amp;logo=qt" alt="PySide6 6.12.0"></a>
+  <a href="#quick-start"><img src="https://img.shields.io/static/v1?label=platform&amp;message=Windows%20%7C%20macOS%20%7C%20Linux" alt="Windows, macOS, Linux"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/KKPIP-Tech/InstructionX_UIKit" alt="GPL-3.0-only"></a>
 </p>
 
-**InstructionX UIKit** is a PySide6 toolkit for building desktop apps on Windows, macOS and Linux. Add a single control to an existing Qt window or build a workspace with dockable panels, live charts and a node editor.
+<p align="center">
+  <a href="README.md">简体中文</a> · <strong>English</strong>
+</p>
 
-Explore **197 QWidget components**, **13 responsive layouts** and **52 animation presets**. The interactive guide lets you try examples, look up APIs and copy complete Python scripts.
+**InstructionX UIKit** is a PySide6 toolkit for desktop apps on Windows, macOS and Linux. Add a single control to an existing Qt window or build a workspace with dockable panels, live charts and a node editor. Widgets handle rendering and interaction. Your application supplies the data, labels and business logic.
+
+`InstructionX_UIKit.components` exports **197 QWidget components**. The project also includes **13 responsive layouts**, **52 animation presets** and a separate medical visualization module. The interactive guide lets you try examples, look up APIs and copy complete Python scripts.
 
 <p align="center">
-  <a href="#quick-start">Start</a> · <a href="#first-widget">Example</a> · <a href="#gallery">Gallery</a> · <a href="#guides">Guides</a>
+  <a href="#quick-start">Quick start</a> · <a href="#first-widget">First widget</a> · <a href="#gallery">Gallery</a> · <a href="#guides">Guides</a> · <a href="#experimental-features">Experimental features</a> · <a href="#demo-data">Demo data</a> · <a href="#testing-and-validation">Testing</a>
 </p>
 
 ## Quick start
 
-Use **Python 3.14+** and **PySide6 6.12.0**. With Git and uv installed, run the following commands to open the interactive guide. The `uniform_style` branch contains the preview shown here.
+Use **Python 3.14+** and **PySide6 6.12.0**. With Git and uv installed, start the interactive guide from the `dev` branch. On the first run, uv installs the dependencies in [uv.lock](uv.lock). You can open the guide without downloading any sample datasets.
 
 ```bash
-git clone -b uniform_style https://github.com/KKPIP-Tech/InstructionX_UIKit.git
+git clone -b dev https://github.com/KKPIP-Tech/InstructionX_UIKit.git
 cd InstructionX_UIKit
 uv run --locked main.py
 ```
@@ -38,13 +44,13 @@ If uv has already synced this environment, `uv run --no-sync main.py` starts the
 
 </details>
 
-The guide covers **275 topics in 17 categories**. Search for `EXP` to find the two experimental categories and [SpatialView (EXP)](docs/SpatialView.en.md) under Advanced Components. The interface is in Chinese, and search accepts English class, method and signal names. Search for `advanced` to browse [advanced components](docs/USAGE.md#高级组件), including charts, node graphs, editors, composite inputs and task tools.
+The guide covers **275 topics in 17 categories**. The interface is in Chinese, and search accepts English class, method and signal names. Search for `advanced` to browse [advanced components](docs/USAGE.md#高级组件), including charts, node graphs, editors, composite inputs and task tools.
 
 1. Select **快速开始** (Quick start), then **运行示例** (Run example). Click **保存** (Save) to see the button enter and leave its loading state.
 2. Press <kbd>Ctrl</kbd> + <kbd>K</kbd> or <kbd>⌘</kbd> + <kbd>K</kbd> on macOS. Search for `AttachmentComposer.set_tool_widget` and press Enter to see how to replace a toolbar control.
 3. Search for `CheckDraw`, change the duration and switch to **完整脚本** (Full script). Copy the updated Python code. Press <kbd>Esc</kbd> in the search field to clear the filter.
 
-[Navigation and shortcuts](docs/USAGE.md#21-使用开发手册) · [Recently added components](docs/USAGE.md#本轮新增界面类)
+[Navigation and shortcuts](docs/USAGE.md#21-使用开发手册) · [Recently added components](docs/USAGE.md#本轮新增界面类) · [Get the data used in the screenshots](#demo-data)
 
 ## First widget
 
@@ -74,6 +80,7 @@ button = HoldToButton(
     duration=1000,
 )
 button.confirmed.connect(theme.toggle)
+button.setMinimumWidth(280)
 button.show()
 app.exec()
 ```
@@ -84,7 +91,7 @@ Hold the button or <kbd>Space</kbd> for one second to switch themes. Release ear
 
 ## Gallery
 
-These screenshots show the running guide. Select an image to view it at full resolution.
+These screenshots show the guide running on Windows with PySide6 6.12.0 and 150% display scaling. Select an image to view it at full resolution.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview_dark.png">
@@ -96,12 +103,24 @@ These screenshots show the running guide. Select an image to view it at full res
   <a href="docs/screenshots/overview_dark.png">Dark theme</a>
 </p>
 
+### Experimental features in action
+
+| Primary flight display · `B02` | Marine radar · `R02` |
+| --- | --- |
+| [![Attitude, speed, altitude and heading on the primary flight display](docs/screenshots/primary_light.png)](docs/screenshots/primary_light.png) | [![Marine radar with targets, echoes and a measurement line](docs/screenshots/radar_dark.png)](docs/screenshots/radar_dark.png) |
+| **Whole-body shark CT · `VolumeView`** | **225 objects in one gallery · `SpatialView`** |
+| [![Volume rendering of a 529-slice shark CT with orientation faces and clipping controls](docs/screenshots/medical_volume_dark.png)](docs/screenshots/medical_volume_dark.png) | [![All 225 objects in the Gaussian gallery after selecting Show all](docs/screenshots/gallery_dark.png)](docs/screenshots/gallery_dark.png) |
+
+See the [live instrument overview](docs/screenshots/flight_dark.png) and [multiplanar reconstruction of the same shark CT](docs/screenshots/medical_mpr_light.png). The instruments run offline out of the box. The bottom row uses public CC0 samples. See [download and setup instructions](#demo-data) and [sample credits](THIRD-PARTY.md#demo-screenshots).
+
+### Common controls and developer tools
+
 | Try button sizes and states | Look up a toolbar method |
 | --- | --- |
 | [![Button variants, icons, sizes and Python example](docs/screenshots/button_light.png)](docs/screenshots/button_light.png) | [![Search result for AttachmentComposer.set_tool_widget](docs/screenshots/api_dark.png)](docs/screenshots/api_dark.png) |
 | **Browse advanced components** | **Customize UI text** |
-| [![Charts, node graphs, editors, composite inputs and task tools](docs/screenshots/advanced_light.png)](docs/screenshots/advanced_light.png) | [![Customize an empty state and a character count without clearing input](docs/screenshots/i18n_dark.png)](docs/screenshots/i18n_dark.png) |
-| **Build a responsive dashboard** | **Find a failed span in a trace** |
+| [![SpatialView, charts, node graphs and editors in Advanced Components](docs/screenshots/advanced_light.png)](docs/screenshots/advanced_light.png) | [![Text field, character count and empty state in the localization example](docs/screenshots/i18n_dark.png)](docs/screenshots/i18n_dark.png) |
+| **Build a responsive dashboard** | **Inspect a failed span in a trace** |
 | [![Dashboard with a width selector, metrics and trends](docs/screenshots/layout_dashboard_light.png)](docs/screenshots/layout_dashboard_light.png) | [![Nested calls, durations and errors in TraceWaterfall](docs/screenshots/trace_waterfall_dark.png)](docs/screenshots/trace_waterfall_dark.png) |
 
 <details>
@@ -131,11 +150,21 @@ The [API guide](docs/USAGE.md) and design documents are in Chinese. The links be
 ### Data and editors
 
 - **[Tables and tasks](docs/USAGE.md#4-组件用法)** · Connect a model to `DataGrid`, append spans with `TraceWaterfall.append_spans` or update a step with `DotFlow.set_progress`.
-- **[Flight and marine instruments (EXP)](docs/USAGE.md#44-飞行与航行仪表)** · Switch between live flight, marine, radar and sonar previews on the category page. Search for `B01` or `B02` to pause the simulation and compare the six-pack with the primary flight display at the same instant. Choose **完整脚本** (full script) to copy a standalone example with the same live inputs. Try `B03` for a positioning outage or `R03` and `R04` for target and measurement overlays on marine radar. Examples run offline with [open data for a small part of San Francisco Bay](THIRD-PARTY.md#6-demo-地理数据). Applications supply their own map providers and operational data.
-- **[Medical data visualization and HIS (EXP)](docs/USAGE.md#medical-demo)** · Search for `VolumeView` for the whole-body shark CT or `PTB-XL` for ECG leads and time ranges. Download the original files for offline previews. The repository includes no medical data.
 - **[Charts](docs/USAGE.md#71-快速上手)** · Explore 27 examples covering 21 series types. Configure the chart with `set_option` and use [`chart.stream()`](docs/USAGE.md#83-实时数据接入) for continuous input.
 - **[Node graphs](docs/USAGE.md#91-核心概念)** · Connect typed pins on a `BlueprintCanvas` and [serialize the graph](docs/USAGE.md#98-序列化).
 - **[Code editing](docs/USAGE.md#104-查找替换)** · Add search and replace, display [diagnostics](docs/USAGE.md#105-诊断断点与折叠) or give a Markdown editor a [live preview](docs/USAGE.md#1010-markdowneditor-源码与预览).
+
+### Experimental features
+
+Search for `EXP` in the guide to find two experimental categories and SpatialView under **高级组件 → 图形与节点** (Advanced Components → Graphics and Nodes).
+
+| Guide entry | Try it | Sample data |
+| --- | --- | --- |
+| [Flight and marine instruments (EXP)](docs/USAGE.md#44-飞行与航行仪表) · 126 topics | Pause the simulation to compare the six-pack (`B01`) with the primary flight display (`B02`). Try a positioning outage in `B03` or radar targets and measurement tools in `R03` and `R04`. | The demo simulates live inputs and uses [open data for part of San Francisco Bay](THIRD-PARTY.md#6-demo-地理数据). |
+| [Medical data visualization and HIS (EXP)](docs/USAGE.md#medical-demo) · 39 components and one data source page | Search for `PTB-XL` to switch ECG leads and time ranges, or open `VolumeView` to rotate a whole-body shark CT scan. | Follow the [setup guide](#demo-data) to place [medical samples](THIRD-PARTY.md#medical-data) in the appropriate subdirectories of `data/medical/`. |
+| [SpatialView (EXP)](docs/SpatialView.en.md) · Advanced Components | Step through point cloud scans, inspect robot joints and sensors, or select **查看全部** (Show all) in the 3D Gaussian gallery. | Follow the [setup guide](#demo-data) to save [spatial assets](THIRD-PARTY.md#spatial-demo) in `data/spatial/`. |
+
+The experimental examples are for UI development and demonstrations only. Applications supply their own maps, measurements, reference ranges and alert rules.
 
 ### Integrating the toolkit
 
@@ -145,25 +174,81 @@ Pass in your own data and connect signals to your application. For example, `Att
 
 Standard controls use Qt Widgets, QSS and QPainter. Charts and blueprints default to `QCanvasPainterWidget` and QRhi in desktop windows. Qt selects the graphics API. WebEngine is confined to Mermaid diagrams in Markdown.
 
-**Preview status** · [Windows mixed-DPI checks](docs/superpowers/reports/2026-12-21-mixed-dpi.md) and [guide tests](docs/superpowers/reports/2026-12-21-manual.md) document the scenarios tested. Mixed-DPI setups on physical macOS and Wayland displays remain unverified. The toolkit has yet to pass the [4K performance tests](docs/USAGE.md#86-rhi缩放与真实验收).
-
 [Design tokens](docs/Design.md) · [Component guidelines](docs/COMPONENT-DESIGN-CONTRACT.md) · [API deprecation policy](docs/DEPRECATION.md) · [Changelog](CHANGELOG.md)
+
+## Demo data
+
+**[Full download and setup guide](docs/DEMO-DATA.en.md)** · [简体中文](docs/DEMO-DATA.md)
+
+Create `data/` next to `main.py` and the subdirectories you need below. Click each file to download it. If the browser opens plain text, choose **Save link as**. Run `uv run --locked main.py` at the repository root and follow the last column.
+
+| Preview | Files to download | Destination | In the guide |
+| --- | --- | --- | --- |
+| Twelve-lead ECG · 121 KB | Get both [00001_hr.hea](https://physionet.org/files/ptb-xl/1.0.3/records500/00000/00001_hr.hea) and [00001_hr.dat](https://physionet.org/files/ptb-xl/1.0.3/records500/00000/00001_hr.dat) | `data/medical/ptb-xl/1.0.3/` | `PTB-XL` → **重新读取** (Reload) |
+| Shark CT · 143 MB | [RMNH.PISC.34025 Halaelurus boesemani.zip](https://ndownloader.figshare.com/files/7350949). Keep the ZIP intact | `data/medical/shark/v1/` | `VolumeView` or `MprView` → **鲨鱼全身 CT** → **读取示例** (Load example) |
+| Museum gallery · 501 MB | Try [22860.ply](https://huggingface.co/datasets/cfahlgren1/met-splats-ply/resolve/20715946bd3db099180d3acf2a56513e64c22f8e/splats32k/22860.ply) and [200.ply](https://huggingface.co/datasets/cfahlgren1/met-splats-ply/resolve/20715946bd3db099180d3acf2a56513e64c22f8e/splats32k/200.ply), or use the guide to download [all 225 objects in the screenshot](docs/samples/spatial-gallery-225.txt) | `data/spatial/splats32k/` | `SpatialView` → **高斯外观** → **重新读取** → **展墙** → **查看全部** (Show all) |
+
+The full guide covers files, extraction and verification for point clouds, robots, EEG, MRI, dental and HIS examples. The instruments work without extra downloads. Git ignores `data/`. The Demo and tests never download these assets automatically.
+
+## Testing and validation
+
+**Choose a test branch first.** The source branches contain the toolkit, demo and documentation. Only their matching test branches include the standalone scripts under `tests/`.
+
+| Purpose | Source branch | Test branch |
+| --- | --- | --- |
+| Use integrated features or make maintenance changes | [`dev`](https://github.com/KKPIP-Tech/InstructionX_UIKit/tree/dev) | [`test`](https://github.com/KKPIP-Tech/InstructionX_UIKit/tree/test/tests) |
+| Develop and validate larger changes | [`uniform_style`](https://github.com/KKPIP-Tech/InstructionX_UIKit/tree/uniform_style) | [`uniform_test`](https://github.com/KKPIP-Tech/InstructionX_UIKit/tree/uniform_test/tests) |
+
+### Run locally
+
+If you cloned the repository in Quick start, switch to `test` and run the offscreen suite from the repository root. Each script runs in a separate process. By default the runner starts one worker per available logical CPU. The `[调度]` line at the start of the log shows the actual worker count.
+
+**Windows · PowerShell**
+
+```powershell
+git switch test
+uv run --locked python tools/run_test_wall.py --platform offscreen --font-dir "$env:WINDIR\Fonts"
+```
+
+**Linux · Bash**
+
+On Ubuntu, install the [Qt runtime libraries, fonts and Xvfb listed in the workflow](.github/workflows/test-matrix.yml) first. Some scripts open native windows and need a display server.
+
+```bash
+git switch test
+xvfb-run -a -s "-screen 0 1920x1080x24 -nolisten tcp" \
+  uv run --locked python tools/run_test_wall.py \
+  --platform offscreen --font-dir /usr/share/fonts/truetype/dejavu
+```
+
+| Task | Command or option |
+| --- | --- |
+| Run only the Markdown scripts | Append `--pattern "test_markdown_*.py"` |
+| Use up to four workers and print a JSON report | Append `--jobs 4 --json` |
+| Stop at the first failure | Append `--fail-fast` to run scripts sequentially and stop on failure |
+| Check the theme and design tokens | Run `uv run --locked python tests/test_core.py` directly without pytest |
+
+Medical and spatial tests can use local samples when available and run offline without them. [More test options](docs/USAGE.md#87-独立测试墙与-ci)
+
+### GitHub Actions
+
+Run [UIKit test matrix](https://github.com/KKPIP-Tech/InstructionX_UIKit/actions/workflows/test-matrix.yml) manually on `test` or `uniform_test`. The workflow installs dependencies from `uv.lock`, verifies the PySide6 and Qt versions, runs static checks on Ubuntu and runs the suite on Windows and Ubuntu.
+
+[Actions #49](https://github.com/KKPIP-Tech/InstructionX_UIKit/actions/runs/52014680491) (December 26, 2026, [`test@c158a05c`](https://github.com/KKPIP-Tech/InstructionX_UIKit/commit/c158a05cd59bd9031773db1a019031ca906be948)) ran **584 checks** with four workers on each platform. On each platform, **555 passed, 29 were skipped in the offscreen environment and 0 failed**. The suite contained 583 scripts. The visual comparison script ran twice, once per theme, checking 275 guide pages each time.
+
+**Hardware validation** · See the [Windows mixed-DPI checks](docs/superpowers/reports/2026-12-21-mixed-dpi.md), [guide tests](docs/superpowers/reports/2026-12-21-manual.md) and [SpatialView display measurements](docs/superpowers/reports/2026-12-26-spatial-delivery.md) for hardware and coverage. Mixed-DPI setups on physical macOS and Wayland displays remain unverified. The toolkit as a whole has yet to pass the [4K performance tests](docs/USAGE.md#86-rhi缩放与真实验收).
 
 ## Contributing
 
-[![CI for uniform_test](https://github.com/KKPIP-Tech/InstructionX_UIKit/actions/workflows/test-matrix.yml/badge.svg?branch=uniform_test)](https://github.com/KKPIP-Tech/InstructionX_UIKit/actions/workflows/test-matrix.yml?query=branch%3Auniform_test)
-
 To [report a bug](https://github.com/KKPIP-Tech/InstructionX_UIKit/issues), include a minimal example, expected and actual behavior, OS, display scale, Python version and PySide6 version. For rendering issues, include the theme and a screenshot.
 
-Submit toolkit, demo and documentation changes to `uniform_style`. Tests live on [`uniform_test`](https://github.com/KKPIP-Tech/InstructionX_UIKit/tree/uniform_test/tests). After committing your changes, run the following commands from the repository root to merge and test them in the same checkout.
+For larger changes, commit toolkit, guide or documentation updates on `uniform_style`, then merge them into `uniform_test` in the same checkout. Commit test scripts only on the test branch. For a README change, the last command below checks relative links and runs the first widget example in both languages.
 
 ```bash
 git switch uniform_test
 git merge --no-ff uniform_style
-uv run --locked tests/test_core.py
+uv run --locked python tests/test_readme.py
 ```
-
-If you installed the dependencies with pip, run `python tests/test_core.py` instead. Each test runs as a standalone script without pytest. See [testing and CI](docs/USAGE.md#87-独立测试墙与-ci) for the full suite, offscreen fonts and timeouts.
 
 ## License
 
