@@ -72,7 +72,7 @@ class Realtime:
         mode_changed = self._policy.mode != policy.mode
         self._policy = policy
         if policy.quality == "fixed":
-            self._pressure = self._pressure_begin = 0
+            self._set_pressure(0)
         self._schedule_pages()
         if mode_changed:
             self._close_inbox()

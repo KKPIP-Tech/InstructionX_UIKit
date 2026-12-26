@@ -90,9 +90,11 @@ class Feedback:
             details.append(text("measured", distance=f"{m.distance:.3f}", horizontal=f"{m.horizontal:.3f}",
                                 dz=f"{m.delta_z:+.3f}"))
         details.extend(self._status_details())
-        for key in (self._page_status, self._surface_warning, self._hint):
+        for key in dict.fromkeys((self._page_status, self._surface_warning, self._hint)):
             if key:
                 details.append(text(key))
+        if self._index is not None and self._pressure:
+            details.append(text("adjusted", level=self._pressure))
         if self.intent_state.phase != "idle":
             details.extend((text(self.intent_state.phase), self.intent_state.reason))
         details.append(text("help"))
