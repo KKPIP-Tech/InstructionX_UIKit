@@ -88,6 +88,7 @@ class Intents:
 
     def _phase(self, name, reason="", request=None):
         self._intent_state = IntentState(name, str(reason), request.request_id if request else "", monotonic_ns())
+        self._update_feedback()
         self._refresh()
         self.intent_changed.emit(self._intent_state)
 
@@ -106,6 +107,7 @@ class Intents:
     def _can_propose(self):
         pose = self._states.get("pose")
         return (self._active and self.isEnabled() and not self._read_only and not self._resync
+                and not self._rejection_reason
                 and self._policy.mode != "playback" and pose is not None and pose.quality == "valid"
                 and self._frame is not None and self._pose is not None
                 and (self._policy.mode != "live" or self._frame.meta.ttl_s is not None

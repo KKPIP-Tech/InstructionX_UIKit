@@ -14,7 +14,8 @@ from shiboken6 import isValid
 
 from .._instruments.drawing import disc, ink, label, pen
 from .._viewport_activity import ViewportActivity
-from ..i18n import bind_text, tr, watch
+from ..i18n import tr, watch
+from ..spatial.feedback import Feedback
 from ..spatial import Camera, SceneDelta, SpatialScene, TransformTree
 from ..spatial.model import _key
 from ..spatial.twin import _transform_parts
@@ -31,7 +32,7 @@ from ..spatial.render import CloudDraw, extent, snapshot, software_image
 from ..theme import ThemeManager
 
 
-class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
+class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
     """实验性原生空间视口。只读空态可直接嵌入，地图与相机分别修订。"""
 
     backend_changed = Signal(str)
@@ -91,10 +92,9 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
         self.setMouseTracking(True)
         self.setAttribute(Qt.WA_OpaquePaintEvent)
         ThemeManager.instance().theme_changed.connect(self._refresh)
-        bind_text(self, "spatial.name", "accessibleName")
-        bind_text(self, "spatial.help", "accessibleDescription")
-        watch(self, "_refresh")
         self._setup_surface()
+        self._init_feedback()
+        watch(self)
 
     def _setup_surface(self):
         if self._backend == "raster" or QGuiApplication.platformName() in ("minimal", "minimalegl", "offscreen"):
@@ -144,12 +144,14 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
             self._unlink()
             self._failure = reason
             self.backend_changed.emit(self.backend)
+            self._update_feedback()
             self._refresh()
 
     def rebuild_surface(self):
         self._unlink()
         self._setup_surface()
         self.backend_changed.emit(self.backend)
+        self._update_feedback()
         self._refresh()
 
     def _submitted(self):
@@ -157,13 +159,15 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
             return
         self._last_submit_ns = monotonic_ns()
         self._surface.check_gaussian_status()
+        self._feedback_surface(self._gaussian_warning())
         self.frame_submitted.emit((self._surface.painted, self._last_submit_ns))
 
     def diagnostics(self):
         info = dict(backend=self.backend, generation=self._generation, failure=self._failure,
                     camera_revision=self._camera_revision, revision=self.scene.revision,
                     version=self._version, active=self._active, dpr=self.devicePixelRatioF(),
-                    resync=self._resync, submitted_ns=self._last_submit_ns, scope=self.scene.scope,
+                    resync=self._resync, sync_reason=self._sync_reason, rejection=self._rejection_reason,
+                    loop_revision=self._loop_revision, submitted_ns=self._last_submit_ns, scope=self.scene.scope,
                     parts=len(self._parts), missing_meshes=tuple(p.entity.entity_id for p in self._parts if p.missing),
                     points=sum(len(c.xyz) for c in self.scene.clouds),
                     invalid_points=sum(c.invalid_count for c in self.scene.clouds))
@@ -187,7 +191,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
 
     def set_texts(self, texts):
         self._custom_text = dict(texts or {})
-        self._refresh()
+        self._retranslate()
 
     def _text(self, key, **values):
         if key in self._custom_text:
@@ -251,6 +255,10 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
         self._draws = self._parts = ()
         self._resync = False
         self._generation += 1
+        self._sync_reason = self._rejection_reason = self._page_status = self._surface_warning = self._hint = ""
+        self._loop_revision = None
+        self._status_transition()
+        self._update_feedback()
         self._refresh()
 
     def _prepare_scene(self, scene):
@@ -310,10 +318,14 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
                     self._selection = replace(hit, revision=scene.revision)
                     self.selection_changed.emit(self._selection)
         self._resync = False
+        self._sync_reason = self._rejection_reason = ""
+        self._loop_revision = None
         self._guard_intent()
         self._refine = None
         self._schedule_pages()
         self._refresh()
+        self._status_transition()
+        self._update_feedback()
         self.scene_changed.emit(scene.revision)
 
     def apply_delta(self, delta):
@@ -325,9 +337,14 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
             self.set_scene(delta.apply(self.scene))
             if delta.loop_closure:
                 self._segment += 1
+                self._loop_revision = delta.revision
+                self._update_feedback()
         except ValueError as error:
             self._resync = True
             self.revoke_intents()
+            self._sync_reason = str(error)
+            self._update_feedback()
+            self._refresh()
             self.resync_requested.emit(str(error))
             return False
         return True
@@ -345,6 +362,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
                 if any(affected(s) for s in self._endpoints()):
                     self._anchor = self._measurement = None
             self._refine = None
+            self._update_feedback()
             self._schedule_pages()
             self._refresh()
 
@@ -369,6 +387,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
                 z = self.camera.depth(self.selection.point)-self.camera.depth(self.camera.center)
                 if not pair[0] <= z <= pair[1]:
                     self.clear_selection()
+            self._update_feedback()
             self._refresh()
 
     @property
@@ -438,6 +457,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
             self._refine = None
             self._schedule_pages()
             self._refresh()
+            self._status_transition()
             self.camera_changed.emit(current)
 
     def set_tool(self, tool, *, plane_z=0.):
@@ -454,6 +474,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
         self._plane_z = float(plane_z)
         self._anchor = self._measurement = None
         self._hint = ""
+        self._update_feedback()
         self.tool_changed.emit(tool)
         self._refresh()
         return True
@@ -481,6 +502,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
         self._schedule_pages()
         if self._selection is not None:
             self._selection = None
+            self._update_feedback()
             self.selection_changed.emit(None)
             self._refresh()
 
@@ -496,6 +518,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
             return False
         self._selection = Selection.at(self.scene, snapshot(self), part.entity.layer, object_id, rev, None,
                                        point, "object", approximate=True)
+        self._update_feedback()
         self.selection_changed.emit(self._selection)
         if focus:
             self.focus_selection()
@@ -580,7 +603,13 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
             self._measurement = Measurement(self._anchor, hit)
             self._anchor = None
             self.measurement_finished.emit(self._measurement)
+        self._update_feedback()
         self._refresh()
+
+    def _gaussian_warning(self):
+        if self._gaussian_stats.get("overflow") or self._gaussian_stats.get("invalid"):
+            return "gsOverflow"
+        return "gsUnavailable" if self._gaussian_stats.get("failure") else ""
 
     def _overlay(self, painter, frame):
         telemetry(self, painter, frame)
@@ -598,9 +627,8 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
                 painter.fillRect(box, ink("bg.base", .92))
                 label(painter, box, self._text(status), "text.primary", "sm")
         if frame.gaussians:
-            status = ("gsOverflow" if self._gaussian_stats.get("overflow") or self._gaussian_stats.get("invalid") else "gsUnavailable"
-                      if self._gaussian_stats.get("failure") else "gsApproximate" if not frame.clouds
-                      and not any(p.mesh is not None for p in frame.parts) else "")
+            status = self._gaussian_warning() or ("gsApproximate" if not frame.clouds
+                                                   and not any(p.mesh is not None for p in frame.parts) else "")
             if status:
                 box = QRectF(12, self.height()-38, min(322, max(0, self.width()-24)), 26)
                 painter.fillRect(box, ink("bg.base", .92))
@@ -631,8 +659,12 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
                          max(0., min(self.height()-26, mid.y()-34)), 110, 26)
             painter.fillRect(box, ink("bg.base"))
             label(painter, box, self._text("distance", value=f"{dist(start, end):.2f}"), "instrument.selected")
-        if self._hint:
-            label(painter, QRectF(0, 12, self.width(), 28), self._text(self._hint), "text.primary")
+        if self._hint and self._hint != self._page_status:
+            label(painter, QRectF(0, 78, self.width(), 28), self._text(self._hint), "text.primary")
+        if self._failure:
+            box = QRectF(12, self.height()-78, max(0, min(self.width()-24, 380)), 26)
+            painter.fillRect(box, ink("bg.base", .94))
+            label(painter, box, self._text("fallback", reason=self._failure), "text.primary", "sm")
 
     def sizeHint(self):
         return QSize(960, 540)
@@ -691,6 +723,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
             return True
         if event.type() == QEvent.DevicePixelRatioChange and hasattr(self, "_index"):
             self._refine = None
+            self._update_feedback()
             self._schedule_pages()
             self._refresh()
         return super().event(event)
@@ -709,6 +742,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
         dpr = self.devicePixelRatioF()
         self._gaussian_stats = {}
         image = software_image(frame, (round(self.width()*dpr), round(self.height()*dpr)), self._gaussian_stats)
+        self._feedback_surface(self._gaussian_warning())
         image.setDevicePixelRatio(dpr)
         p = QPainter(self)
         try:
