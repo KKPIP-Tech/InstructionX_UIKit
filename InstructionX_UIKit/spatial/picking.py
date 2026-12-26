@@ -81,8 +81,22 @@ def pick_clouds(scene, frame, pos, radius, dpr):
         rotation = axes @ item.rotation
         shift = axes @ (item.origin-camera.center)
         shift[:2] -= xy
+        # 先投影一条横轴。保守余量覆盖坐标、方向与点积的单精度舍入，
+        # 候选仍按双精度重新检验两轴和深度，保留同像素深度及原始行号。
+        reach = np.max(np.abs(np.asarray(b.bounds)-b.origin), axis=0).sum()+abs(shift[0])
+        limit = pad/camera.scale + (1.+reach)*1.e-6
+        right = rotation[0].astype(np.float32)
         for start in range(0, len(b.xyz), 65536):
-            points = b.xyz[start:start+65536] @ rotation.T + shift
+            chunk = b.xyz[start:start+65536]
+            rows = None
+            if len(chunk) >= 512 and reach < 1.e37:
+                horizontal = chunk @ right
+                horizontal += np.float32(shift[0])
+                rows = np.flatnonzero(np.abs(horizontal) <= limit)
+                if not len(rows):
+                    continue
+                chunk = chunk[rows]
+            points = chunk @ rotation.T + shift
             dx = points[:, 0]*camera.scale
             dy = points[:, 1]*camera.scale
             ids = np.flatnonzero((np.abs(dx) <= pad) & (np.abs(dy) <= pad)
@@ -95,7 +109,7 @@ def pick_clouds(scene, frame, pos, radius, dpr):
             inside = np.maximum(abs(dx[ids]), abs(dy[ids])) <= diameter*.5
             rank = np.where(inside, 0., dist)
             i = np.lexsort((ids, dist, -depth, rank))[0]
-            row = int(ids[i])+start
+            row = int(ids[i] if rows is None else rows[ids[i]])+start
             score = float(rank[i]), -float(depth[i]), float(dist[i]), b.block_id, b.source_id(row)
             if best is not None and best <= score:
                 continue
