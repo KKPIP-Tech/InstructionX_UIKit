@@ -67,8 +67,17 @@ def camera_matrix(camera, rotation, origin, far, middle=0.):
 
 def palette(custom):
     if custom:
-        return tuple(QColor(value) for value in custom)
-    return tuple(ink(name) for name in ("instrument.sky", "instrument.actual", "instrument.draft"))
+        result = tuple(QColor(value) for value in custom)
+        if len(result) == 5:
+            return result
+        a, b, c = result
+
+        def halfway(x, y):
+            return QColor.fromRgbF(*((lo+hi)*.5 for lo, hi in zip(x.getRgbF(), y.getRgbF())))
+
+        return a, halfway(a, b), b, halfway(b, c), c
+    return tuple(ink(name) for name in ("primary", "instrument.actual", "instrument.echo.1",
+                                         "instrument.draft", "instrument.echo.3"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +104,7 @@ class DrawFrame:
     retained_gaussians: frozenset = frozenset()
     middle: float = 0.
     selected: str | None = None
+    intensity_range: tuple = (0., 1.)
 
 
 def snapshot(view):
@@ -128,7 +138,8 @@ def snapshot(view):
                      tuple(b for b in splats if visible(cam, b.bounds, 4)), view.gaussian_policy,
                      frozenset(scene.gaussians).union(p.payload for p in view._pages.values()
                                                      if not isinstance(p.payload, CloudBlock)), middle,
-                     view.selection.object_id if view.selection and view.selection.snap in ("triangle", "object") else None)
+                     view.selection.object_id if view.selection and view.selection.snap in ("triangle", "object") else None,
+                     view._intensity_range)
 
 
 def point_colors(frame, item, ids):
@@ -137,15 +148,16 @@ def point_colors(frame, item, ids):
         return np.rint(b.rgb[ids]*255).astype(np.uint8)
     shades = np.asarray([color.getRgb()[:3] for color in frame.colors], np.float32)
     if frame.mode == "intensity" and b.intensity is not None:
-        t = b.intensity[ids]
+        lo, hi = frame.intensity_range
+        t = (b.intensity[ids]-lo)/(hi-lo)
     elif frame.mode == "height":
         lo, hi = frame.height_range
         t = (b.xyz[ids] @ item.rotation[2] + (item.origin[2]-lo))/(hi-lo)
     else:
-        return np.broadcast_to(shades[1].astype(np.uint8), (len(ids), 3))
-    t = np.clip(t, 0, 1).astype(np.float32)[:, None]*2
-    return np.rint(shades[0] + (shades[1]-shades[0])*np.minimum(t, 1)
-                   + (shades[2]-shades[1])*np.maximum(t-1, 0)).astype(np.uint8)
+        return np.broadcast_to(shades[2].astype(np.uint8), (len(ids), 3))
+    t = np.clip(t, 0, 1).astype(np.float32)*4
+    j = np.minimum(t.astype(np.int32), 3)
+    return np.rint(shades[j]+(shades[j+1]-shades[j])*(t-j)[:, None]).astype(np.uint8)
 
 
 def _points(frame, size, depth, pixels):

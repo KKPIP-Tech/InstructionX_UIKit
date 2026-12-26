@@ -9,9 +9,7 @@ layout(std140, binding=0) uniform Scene {
     mat4 clip;
     vec4 height;
     vec4 sizeMode;
-    vec4 low;
-    vec4 mid;
-    vec4 high;
+    vec4 palette[5];
 } scene;
 
 void main()
@@ -20,10 +18,11 @@ void main()
 #ifdef QUAD
     gl_Position.xy += corner * scene.sizeMode.xy;
 #endif
-    float t = scene.sizeMode.z == 1.0 ? point.w : dot(scene.height, vec4(point.xyz, 1.0));
-    float weight = clamp(t, 0.0, 1.0) * 2.0;
-    rgb = mix(mix(scene.low.rgb, scene.mid.rgb, min(weight, 1.0)),
-              scene.high.rgb, max(weight - 1.0, 0.0));
-    if (scene.sizeMode.z == 2.0) rgb = scene.mid.rgb;
+    float t = scene.sizeMode.z == 1.0 ? point.w*scene.height.x+scene.height.y
+                                      : dot(scene.height, vec4(point.xyz, 1.0));
+    float weight = clamp(t, 0.0, 1.0) * 4.0;
+    int j = min(int(weight), 3);
+    rgb = mix(scene.palette[j].rgb, scene.palette[j+1].rgb, weight - float(j));
+    if (scene.sizeMode.z == 2.0) rgb = scene.palette[2].rgb;
     if (scene.sizeMode.z == 3.0) rgb = colour;
 }

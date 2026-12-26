@@ -92,12 +92,16 @@ def legend(view, p, frame):
     label(p, QRectF(x+4, y+4, 52, 28), view._text(frame.mode), "text.primary", "sm")
     colors = np.array([c.getRgbF()[:3] for c in frame.colors])
     for i in range(32):
-        t = i*2/31
-        j = int(t >= 1)
+        t = i*4/31
+        j = min(int(t), 3)
         rgb = colors[j] + (t-j)*(colors[j+1]-colors[j])
         p.fillRect(QRectF(x+56+i*4, y+8, 4.1, 4), QColor.fromRgbF(*rgb))
-    lo, hi = frame.height_range if frame.mode == "height" else (0., 1.)
-    label(p, QRectF(x+56, y+13, 62, 20), f"{lo:.2f}", "text.secondary", "xs",
+    height = frame.mode == "height"
+    lo, hi = frame.height_range if height else frame.intensity_range
+    values = [view._text("distance", value=f"{n:.2f}") if height else f"{n:g}" for n in (lo, hi)]
+    if not height or view._height_range:
+        values = [view._text(k, value=x) for k, x in zip(("floor", "ceiling"), values)]
+    label(p, QRectF(x+56, y+13, 62, 20), values[0], "text.secondary", "xs",
           align=Qt.AlignLeft | Qt.AlignVCenter)
-    label(p, QRectF(x+120, y+13, 64, 20), f"{hi:.2f}", "text.secondary", "xs",
+    label(p, QRectF(x+120, y+13, 64, 20), values[1], "text.secondary", "xs",
           align=Qt.AlignRight | Qt.AlignVCenter)
