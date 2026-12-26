@@ -88,3 +88,26 @@ class CameraDrag:
     def finish(self, event, apply):
         self.update(event.position(), apply)
         return self.button == Qt.LeftButton and not self.moved
+
+
+def pan_pair(value):
+    """相机平移始终用逻辑像素，保留跨屏幕小数位置。"""
+    xy = tuple(map(float, value))
+    if len(xy) != 2 or not np.isfinite(xy).all():
+        raise ValueError("camera.pan")
+    return xy
+
+
+def wheel_zoom(event, apply, rect, zoom, pan, *, minimum=.05, maximum=64.):
+    """滚轮或触控板围绕光标位置缩放。旋转中心相对于图像保持不变。"""
+    pixels = event.pixelDelta().y()
+    steps = pixels/100. if pixels else event.angleDelta().y()/120.
+    if not steps:
+        event.ignore()
+        return
+    target = min(maximum, max(minimum, zoom*1.15**max(-6., min(6., steps))))
+    if target != zoom:
+        offset = event.position()-rect.center()
+        anchor = offset-(offset-QPointF(*pan))*(target/zoom)
+        apply(zoom=target, pan=anchor.toTuple())
+    event.accept()

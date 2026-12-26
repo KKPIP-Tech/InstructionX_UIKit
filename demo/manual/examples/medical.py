@@ -1098,7 +1098,7 @@ def medical_crosshair(parent=None, *, root=None):
 def medical_volume(parent=None, *, root=None):
     """三维显示一个已标定体，联动相机、裁剪和传递函数。
 
-    拖动旋转，滚轮缩放，右键调窗。拖动裁剪角点或右侧双滑块。Shift 拖动角点控制深度。
+    左键或中键拖动旋转，Shift 或 Ctrl 加中键平移，滚轮围绕光标缩放，右键调窗。拖动裁剪角点或右侧双滑块。Shift 拖动角点控制深度。
 
     单击查询当前射线的采样值。透明射线不报告深度。导入时只使用获准的规则体。
     """
@@ -2521,7 +2521,7 @@ def medical_dimension_selector(parent=None, *, root=None):
 def medical_transfer_function(parent=None, *, root=None):
     """在直方图上调整不透明度和颜色，实时观察三维体绘制。
 
-    双击曲线区或颜色条添加节点，拖动已有手柄，按 Delete 删除内点。翻页键选择前后节点。按 Ctrl+Z 撤销一次完整拖动。
+    双击曲线区或颜色条添加节点，拖动已有手柄，按 Delete 删除内点。翻页键选择前后节点。按 Ctrl+Z 撤销一次完整拖动。三维预览可用中键旋转、Shift 或 Ctrl 加中键平移，滚轮围绕光标缩放。
 
     示例使用首回波原始体，直方图显示非零信号。也可选择自有三维标量 NIfTI、NRRD 或 MetaImage 文件。
     """

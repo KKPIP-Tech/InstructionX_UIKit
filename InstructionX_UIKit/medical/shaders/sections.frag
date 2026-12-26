@@ -87,7 +87,7 @@ vec4 traceVolume(int k, vec2 uv)
     vec4 v = params.regions[k+3];
     vec4 forward = params.regions[k+4];
     vec3 dir = forward.xyz;
-    vec2 xy = uv - 0.5;
+    vec2 xy = uv - 0.5 - params.regions[k+11].yz;
     vec3 delta = xy.x*u.xyz + xy.y*v.xyz;
     if (forward.w > 0.0) {
         vec2 physical = xy * vec2(u.w, v.w) / forward.w;

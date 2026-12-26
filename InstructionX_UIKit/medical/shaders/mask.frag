@@ -42,7 +42,7 @@ float codeFor(int k, vec2 uv)
     if (origin.w != 4.0) return codeAt(origin.xyz + uv.x*u.xyz + uv.y*v.xyz);
     vec4 aim = params.regions[k+4];
     vec3 dir = aim.xyz;
-    vec2 xy = uv-0.5;
+    vec2 xy = uv - 0.5 - params.regions[k+11].yz;
     vec3 delta = xy.x*u.xyz+xy.y*v.xyz;
     vec3 eye = origin.xyz;
     if (aim.w > 0.0) {
