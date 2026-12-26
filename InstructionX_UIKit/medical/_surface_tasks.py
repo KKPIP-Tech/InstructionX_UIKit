@@ -2,18 +2,17 @@
 """曲面工作单。每个测量层只运行一项计算，并保留最后一次新请求。"""
 
 import numpy as np
-from PySide6.QtCore import QObject, QRunnable, QThreadPool, Qt, Signal
-from shiboken6 import isValid
+from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
 
+from ._reply import ui_reply
 from ._surface_geometry import SurfaceIndex, section
 from .source import CancelToken, MedicalError
 
 
 class _Channel(QObject):
-    done = Signal(object)
-
-    def __init__(self):
-        super().__init__()
+    def __init__(self, owner):
+        super().__init__(owner)
+        self.reply = ui_reply(owner._receive)
         self.token = None
 
     def stop(self):
@@ -24,7 +23,7 @@ class _Channel(QObject):
 class _Work(QRunnable):
     def __init__(self, channel, mesh, result, ticket, graph, limit):
         super().__init__()
-        self.channel, self.mesh, self.result = channel, mesh, result
+        self.reply, self.mesh, self.result = channel.reply, mesh, result
         self.token, self.ticket = channel.token, ticket
         self.index, self.limit = graph, limit
 
@@ -50,8 +49,7 @@ class _Work(QRunnable):
         except (MemoryError, ValueError, ArithmeticError, IndexError):
             self.result.update(reason="surface.limit", value=None, segments=None, path=None)
         finally:
-            if isValid(self.channel):
-                self.channel.done.emit((self.ticket, self.result, self.index))
+            self.reply((self.ticket, self.result, self.index))
 
 
 class SurfaceTasks(QObject):
@@ -61,8 +59,7 @@ class SurfaceTasks(QObject):
         super().__init__(parent)
         self._limit = limit
         self._index = self._next = None
-        self._channel = _Channel()
-        self._channel.done.connect(self._receive, Qt.QueuedConnection)
+        self._channel = _Channel(self)
         self.destroyed.connect(self._channel.stop)
         self._ticket = 0
 

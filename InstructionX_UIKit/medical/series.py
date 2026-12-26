@@ -13,6 +13,7 @@ from .._draw import draw_arc
 from ..i18n import watch
 from ..theme import T, ThemeManager
 from ._panel import caption, layout
+from ._reply import ui_reply
 from ._render.controls import box
 from ._render.view import ink, label, pen
 from ._wave_scene import line
@@ -37,10 +38,9 @@ class SeriesEntry:
 
 
 class _Queue(QObject):
-    ready = Signal(object, object)
-
-    def __init__(self):
-        super().__init__()
+    def __init__(self, owner):
+        super().__init__(owner)
+        self.reply = ui_reply(owner._loaded)
         self.jobs = {}
 
     def abort(self):
@@ -51,7 +51,7 @@ class _Queue(QObject):
 class _Read(QRunnable):
     def __init__(self, queue, job, entry, provider, size):
         super().__init__()
-        self.queue, self.job = queue, job
+        self.reply, self.job = queue.reply, job
         self.entry, self.provider, self.shape = entry, provider, size
         self.cancel = queue.jobs[job]
 
@@ -65,8 +65,7 @@ class _Read(QRunnable):
             image = result.scaled(self.shape, Qt.KeepAspectRatio, Qt.SmoothTransformation)
         except Exception:
             image = None
-        if isValid(self.queue):
-            self.queue.ready.emit(self.job, image)
+        self.reply(self.job, image)
 
 
 class _Row(QWidget):
@@ -104,9 +103,8 @@ class SeriesStrip(QWidget):
         if not 1 <= cache_size <= 1024 or not 1 <= concurrency <= 16:
             raise ValueError("series.capacity")
         self._capacity, self._parallel = cache_size, concurrency
-        self._queue = _Queue()
+        self._queue = _Queue(self)
         self.destroyed.connect(self._queue.abort)
-        self._queue.ready.connect(self._loaded, Qt.QueuedConnection)
         self._cache = OrderedDict()
         self._all, self._rows, self._by_key = (), (), {}
         self._provider = self._group = self._current = None
