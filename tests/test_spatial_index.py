@@ -46,6 +46,14 @@ def prefetch():
     linked = SceneIndex((a, b, replace(c, dependencies=("table",)), d, dep))
     assert linked.plan(camera, policy=tight).wanted == ("r0", "c0")
     assert linked.plan(camera, policy=p).wanted == ("r0", "c0", "table", "r1")
+    # 递归依赖不得把整轮计划拖到下一次循环回收。此检查不改变进程回收策略。
+    if sys.implementation.name == "cpython" and hasattr(sys, "getrefcount"):
+        import gc
+        gc.collect()
+        before = sys.getrefcount(index)
+        for _ in range(120):
+            index.plan(camera, plan.wanted, policy=p)
+        assert sys.getrefcount(index) == before
     for n in (-1, 1., True, p.available+1):
         try:
             replace(p, prefetch_bytes=n)
