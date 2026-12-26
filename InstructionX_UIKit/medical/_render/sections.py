@@ -39,6 +39,7 @@ class Grid:
             raise MedicalError("volume.geometry")
         self.volume = volume
         self.bounds = None
+        self._span_cells = None
         geo = volume.geometry
         basis = geo.affine[:3, :3]
         self.shape = np.array(volume.voxels.shape[::-1])
@@ -195,7 +196,7 @@ class VolumeScene:
                 return None
         return bounds
 
-    def uniforms(self, d, encoding, *, blocks=False):
+    def uniforms(self, d, encoding, *, blocks=False, spans=False):
         a = np.zeros((_ROWS, 4), dtype=np.float32)
         a[0] = (1. if d.isYUpInNDC() else -1., 32768. if self.samples.dtype.kind == "i" else 0.,
                 self.source.slope, self.source.intercept)
@@ -209,6 +210,8 @@ class VolumeScene:
         for i, part in enumerate(self.parts):
             part.uniforms(a[4+i*_STRIDE:4+(i+1)*_STRIDE], scale)
             if hasattr(part, "nodes"):
+                if spans:
+                    a[3, 3] = part.focal
                 a[4+i*_STRIDE+8:4+i*_STRIDE+11, 3] = part.grid.shape
                 nodes = a[-128:].reshape(64, 2, 4)[:len(part.nodes)]
                 nodes[:, 0, 0] = part.nodes[:, 0]

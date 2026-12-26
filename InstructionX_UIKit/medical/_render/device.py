@@ -18,6 +18,7 @@ from shiboken6 import isValid
 
 from ..._instruments.drawing import ink
 from .layers import SurfaceMesh, normalized16
+from .screen_spans import SPAN_BYTES, screen_spans
 
 
 @lru_cache(maxsize=12)
@@ -47,7 +48,7 @@ class Resources:
         self.vertex = self.indices = self.texture = self.sampler = self.uniform = None
         self.bindings = self.pipeline = self.uploaded = self.key = None
         self.block_data = self.block_bindings = self.block_texture = self.block_sampler = None
-        self.block_pipeline = None
+        self.block_pipeline = self.span_buffer = None
         self.blocks_active = self.blocks_unavailable = False
         self.block_bytes = 0
         self.upload_count = self.upload_bytes = self.resident_bytes = 0
@@ -58,7 +59,7 @@ class Resources:
             self.group = None
         self.blocks_active = self.blocks_unavailable = False
         self.block_data = None
-        for name in ("pipeline", "block_pipeline", "block_bindings", "block_texture", "block_sampler",
+        for name in ("pipeline", "block_pipeline", "block_bindings", "block_texture", "block_sampler", "span_buffer",
                      "bindings", "texture", "sampler", "vertex", "indices", "uniform"):
             item = getattr(self, name)
             if item is not None and isValid(item):
@@ -210,14 +211,16 @@ class Resources:
         sampler = d.newSampler(filt, filt, QRhiSampler.Filter.None_, mode, mode, mode)
         srb = d.newShaderResourceBindings()
         pipeline = d.newGraphicsPipeline()
+        spans = d.newBuffer(QRhiBuffer.Type.Dynamic, QRhiBuffer.UsageFlag.UniformBuffer, SPAN_BYTES)
         try:
-            if not tex.create() or not sampler.create():
+            if not tex.create() or not sampler.create() or not spans.create():
                 return False
             b = QRhiShaderResourceBinding
             frag = b.StageFlag.FragmentStage
             srb.setBindings([b.uniformBuffer(0, b.StageFlag.VertexStage | frag, self.uniform),
                              b.sampledTexture(1, frag, self.texture, self.sampler),
-                             b.sampledTexture(2, frag, tex, sampler)])
+                             b.sampledTexture(2, frag, tex, sampler),
+                             b.uniformBuffer(3, frag, spans)])
             if not srb.create():
                 return False
             pipeline.setShaderStages([
@@ -235,7 +238,8 @@ class Resources:
             self.block_pipeline = pipeline
             self.block_bindings = srb
             self.block_texture, self.block_sampler = tex, sampler
-            self.resident_bytes += values.size*2
+            self.span_buffer = spans
+            self.resident_bytes += values.size*2+SPAN_BYTES
             return True
         finally:
             if self.block_texture is None:
@@ -243,6 +247,7 @@ class Resources:
                 srb.deleteLater()
                 tex.deleteLater()
                 sampler.deleteLater()
+                spans.deleteLater()
 
     def _blocks(self, d, batch, values):
         self.blocks_active = False
@@ -281,7 +286,10 @@ class Resources:
             if self.uploaded is not source:
                 self.block_data = None
             self._blocks(d, batch, layer.block_values())
-            params = layer.uniforms(d, encoding, blocks=self.blocks_active)
+            spans = screen_spans(layer) if self.blocks_active else None
+            if spans is not None:
+                batch.updateDynamicBuffer(self.span_buffer, 0, spans.tobytes())
+            params = layer.uniforms(d, encoding, blocks=self.blocks_active, spans=spans is not None)
         elif hasattr(layer, "uniforms"):
             params = layer.uniforms(d, encoding)
         else:
