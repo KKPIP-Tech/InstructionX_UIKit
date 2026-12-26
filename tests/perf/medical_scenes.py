@@ -520,3 +520,194 @@ def orientation(scene):
 
 
 builders.update(A01=crosshair, A02=orientation)
+
+
+def _drag_left(view, start, end):
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication
+
+    for kind, point in ((QEvent.MouseButtonPress, start), (QEvent.MouseMove, end), (QEvent.MouseButtonRelease, end)):
+        event = QMouseEvent(kind, point, view.mapToGlobal(point),
+                            Qt.NoButton if kind == QEvent.MouseMove else Qt.LeftButton,
+                            Qt.NoButton if kind == QEvent.MouseButtonRelease else Qt.LeftButton, Qt.NoModifier)
+        QApplication.sendEvent(view, event)
+
+
+def annotation(scene):
+    view = m.ImageViewport(scene.window, controls=False)
+    view.setGeometry(scene.window.rect())
+    view.set_document(next(frames()))
+    layer = m.AnnotationLayer(view)
+    scene.description = "一千条折线、两万源坐标顶点，缩放时连续拖动末条折线手柄并验证命中和长度"
+    scene.parameters = dict(count=1000, vertices=20000, kind="polyline", labels=True, gesture="left")
+
+    def strip(j):
+        x, y = 34+(j % 40)*11, 36+(j//40)*18
+        return tuple((x+i*.45, y+2.*sin(i*.43)) for i in range(20))
+
+    items = tuple(m.image_annotation(view.frame, str(i), "polyline", strip(i)) for i in range(1000))
+    layer.set_annotations(items)
+    key = items[-1].key
+    layer.select(key)
+    base = items[-1].anchors[0]
+    last = base
+
+    def move(i):
+        nonlocal last
+        view.set_view(zoom=.84+.085*sin(i*.011))
+        point = base[0]-1.8+.7*sin(.04*i), base[1]-2.+1.1*sin(.06*i)
+        start, end = (view.image_to_view(*p) for p in (last, point))
+        assert layer.hit_test(start) == (key, 0)
+        _drag_left(view, start, end)
+        assert layer.selection() == key
+        last = point
+
+    def read():
+        data = layer._items[key]
+        assert len(layer._items) == 1000 and len(data.anchors) == 20
+        assert max(abs(a-b) for a, b in zip(data.anchors[0], last)) < 1.e-7
+        length = float(np.linalg.norm(np.diff(np.asarray(data.anchors), axis=0), axis=1).sum())
+        assert abs(layer.measurement(key)["value"]-length) < 1.e-6
+        return dict(handle=last, length=length, zoom=view.view_state()["zoom"])
+
+    scene.move = move
+    scene.register(scene.target, view, read)
+
+
+def landmark(scene):
+    from PySide6.QtCore import QPointF
+
+    views = _image_regions(scene, 2)
+    a, b = (v.frame for v in views)
+    review = m.LandmarkReview(scene.window)
+    layers = [m.LandmarkLayer(view, side=side, review=review) for side, view in zip(("left", "right"), views)]
+    mapping = m.SpatialMapping(a.ref, b.ref, np.eye(4), 1, True)
+    points = tuple(m.LandmarkPair(str(i), (32+i % 25*18, 42+i//25*21, 0),
+                                 (34+i % 25*18, 44+i//25*21, 0)) for i in range(500))
+    review.set_document(a, b, points, mapping)
+    layers[1].set_display("vectors", factor=1.)
+    scene.description = "双视口五百对标志点，逐次拾取并修订一侧，核对两侧位置和原空间残差"
+    scene.parameters = dict(count=500, panes=2, gesture="left", mapping="identity")
+    last = None
+
+    def move(i):
+        nonlocal last
+        key = str(i % 500)
+        side = (i//500) % 2
+        direction = 1 if (i//1000) % 2 == 0 else -1
+        state = review.result(key)
+        chosen = ("left", "right")[side]
+        point = views[side].image_to_view(*state[chosen][:2])
+        end = point+QPointF(3.*direction, 2.*direction)
+        _drag_left(views[side], point, end)
+        last = review.result(key)
+        assert review.selected == key and state["revision"] < last["revision"]
+        assert state[("right", "left")[side]] == last[("right", "left")[side]]
+        assert (views[side].image_to_view(*last[chosen][:2])-end).manhattanLength() < 1.e-6
+
+    def read():
+        distance = float(np.linalg.norm(np.subtract(last["left"], last["right"])))
+        assert abs(last["residual"]["distance"]-distance) < 1.e-7
+        return dict(key=last["key"], revision=last["revision"], distance=distance)
+
+    scene.move = move
+    scene.register(scene.target, views[0], read, companions=(views[1],))
+
+
+builders.update(A03=annotation, A05=landmark)
+
+
+def segmentation(scene):
+    view = m.MprView(scene.window, layout="axial")
+    view.setGeometry(scene.window.rect())
+    vol = volume512()
+    view.set_document(vol)
+    view.set_window(0, 4096)
+    z, y, x = np.ogrid[:512, :512, :512]
+    raw = np.empty((512,)*3, np.uint8)
+    raw[:] = (x//32+(y//32) % 2*16+z//16) % 32+1
+    mask = m.Volume(m.DocumentRef(TOKEN, "labels"), raw, SPACE)
+    labels = m.Segmentation(mask, tuple(m.Segment(i, str(i)) for i in range(1, 33)))
+    layer = m.SegmentationLayer(view)
+    layer.set_document(labels, m.SpatialMapping(vol.ref, mask.ref, np.eye(4), 1, True))
+    layer.set_display("fill", opacity=.6)
+    edits = layer.edits
+    scene.description = "五百一十二立方体离散标签，逐层翻片、局部笔刷编辑并核对标签中心与边界"
+    scene.parameters = dict(dimensions=[512]*3, labels=32, discrete=True, brush=[9, 9], projection="axial")
+    sample = np.stack(np.meshgrid(np.arange(9), np.arange(9)), axis=-1).reshape(-1, 2)
+    stroke = np.zeros((81, 3), dtype=np.int32)
+    last = None
+
+    def move(i):
+        nonlocal last
+        k = i % 512
+        stroke[:, :2] = sample+(35+k*17 % 426, 34+k*13 % 428)
+        stroke[:, 2] = k
+        point = tuple(map(int, stroke[40]))
+        value = 1+int(edits.value(point)) % 32
+        revision = edits.revision
+        view.set_position(point, space="index")
+        patch = edits.paint(stroke, value, expected=revision)
+        assert patch.revision == revision+1 and len(patch.indices) <= 81
+        layer.refresh(patch)
+        last = point, value, revision+1
+
+    def read():
+        p, value, revision = last
+        assert layer.available and edits.value(p) == value and edits.revision == revision
+        assert layer.index_at(view.world_to_view("axial", p)) == p
+        x, y, z = p
+        assert int(mask.voxels[z, y, x]) == (x//32+y//32 % 2*16+z//16) % 32+1
+        return dict(xyz=p, label=value, revision=revision)
+
+    scene.move = move
+    scene.register(scene.target, view, read)
+
+
+def report(scene):
+    from dataclasses import replace
+
+    view = m.MeasurementReportView(scene.window)
+    view.setGeometry(scene.window.rect())
+    refs = tuple(replace(f, ref=m.DocumentRef(TOKEN, "1.2.77", parser="DICOM", fields=(i+1,)),
+                         dimensions=dict(frame=i+1, frames=3, storage="1.2.840.10008.5.1.4.1.1.2",
+                                         reference="1.2.4", modality="CT")) for i, f in enumerate(frames(3)))
+    root = m.ReportItem((1,), "CONTAINER")
+    items = [m.ReportItem((1, j), "IMAGE", m.ReportCode(str(j)),
+                          targets=(m.ReportTarget("1.2.77" if j % 83 else "1.2.99", frames=(j % 3+1,)),))
+             for j in range(1, 10001)]
+    doc = m.MeasurementReport(m.DocumentRef(TOKEN, "report"), (root, *items))
+    view.set_document(doc, m.ReportReferences(refs))
+    view._expand.click()
+    scene.description = "一万条结构化报告节点滚动与反查帧，穿插无法定位的悬空引用"
+    scene.parameters = dict(items=len(items), frames=3, missing_every=83)
+    selected = None
+    target = [None]
+    view.reference_activated.connect(lambda event: target.__setitem__(0, event["target"]))
+
+    def move(i):
+        nonlocal selected
+        j = (i*131+82) % len(items)+1
+        view.select((1, j))
+        target[0] = None
+        located = view.activate_reference()
+        assert bool(located) == bool(j % 83)
+        selected = j
+
+    def read():
+        j = selected
+        assert view.selected == (1, j)
+        if j % 83:
+            assert target[0] == refs[j % 3].ref and view._preview.frame is refs[j % 3]
+        else:
+            assert view._preview.frame is target[0] is None and view.issue == "report.missing"
+        if view.isVisible():
+            assert view._tree.visualRect(view._tree.currentIndex()).intersects(view._tree.viewport().rect())
+        return dict(selected=j, frame=j % 3 if j % 83 else None, issue=view.issue)
+
+    scene.move = move
+    scene.register(scene.target, view._tree, read, (view._tree.viewport(),))
+
+
+builders.update(A04=segmentation, A06=report)
