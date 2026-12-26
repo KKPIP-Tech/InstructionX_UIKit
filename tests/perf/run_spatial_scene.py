@@ -1,0 +1,294 @@
+# -*- coding: utf-8 -*-
+"""原生空间视图压力执行器。在测试分支从仓库根目录运行 python -m tests.perf.run_spatial_scene。"""
+
+from __future__ import annotations
+
+from argparse import ArgumentParser
+from dataclasses import replace
+from hashlib import sha256
+from math import cos, pi, sin
+from pathlib import Path
+import sys
+from time import perf_counter_ns as now
+from uuid import uuid4
+
+import numpy as np
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtTest import QTest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from InstructionX_UIKit import ThemeManager
+from InstructionX_UIKit.components import SpatialView
+from InstructionX_UIKit.spatial import Camera, FrameMeta, RuntimePolicy, SpatialScene, upright
+from tests.perf.medical_capture import expose, screen4k
+from tests.perf.medical_display import NS, UHD, save
+from tests.perf.qt_window_check import checked_callbacks
+from tests.perf.qt_workspace import dispose
+from tests.perf.spatial_capture import Recorder, device, environment, observe
+from tests.perf.spatial_freshness import MS, age_stats, new_content, periods, responsiveness, table
+from tests.perf.spatial_inputs import COUNTS, Inputs
+
+
+SCENES = ("S1", "L1")
+
+
+def trace_camera(camera, case, t):
+    """60 秒回路。全量俯视段也持续改变位置，不能用静止画面提高计数。"""
+    t = t % 60.
+    if case == "L1" and t < 15:
+        return replace(camera, target=(.2*sin(t), .08*cos(t), 1.65), basis=upright(.06*sin(t), pi/2))
+    if t < 15:
+        return camera.orbit(68*t, 55*sin(t*.45))
+    if t < 30:
+        f = (t-15)/15
+        return replace(camera, zoom=1+2.6*sin(pi*f)**2, target=(4*sin(2*pi*f), .4*cos(pi*f), 1.4))
+    if t < 45:
+        return replace(camera.view(2), robot_xy=(4*cos(t*.34), 3*sin(t*.34)),
+                       robot_z=.5, basis=upright(.2*t, .57))
+    return camera.orbit(36*(60-t), 45*sin((60-t)*.56))
+
+
+def trace_hash(home, case):
+    """固定时间格点的计划轨迹摘要独立于每轮实测输入数量和时钟原点。"""
+    digest = sha256()
+    for tick in range(600):
+        cam = trace_camera(home, case, tick*.1)
+        digest.update(np.asarray((cam.width, cam.height, cam.zoom, *cam.center, *cam.span), "<f8"))
+        digest.update(np.asarray(cam.basis, "<f8"))
+    return digest.hexdigest()
+
+
+def coverage(cam, blocks):
+    """在计时区间外逐行验证显示过的峰值候选相机，避免以整块包围盒冒充入锥点数。"""
+    n = 0
+    matrix = np.array(cam.basis[:2])
+    half = np.array((cam.width, cam.height))/(2*cam.scale)
+    for block in blocks:
+        xy = matrix @ (np.asarray(block.origin)-cam.center)
+        n += np.count_nonzero(np.all(np.abs(block.xyz @ matrix.T+xy) <= half, axis=1))
+    return int(n)
+
+
+class Scene:
+    def __init__(self, app, screen, case, args, source):
+        self.app, self.case, self.args, self.source = app, case, args, source
+        self.view = self.window = SpatialView()
+        self.view.set_runtime_policy(RuntimePolicy(mode="simulation", synchronized=True, quality=args.quality))
+        self.view.set_config(color_mode="height", point_size=2, height_range=(0, 4))
+        for key in ("axes", "ground", "scale", "legend"):
+            self.view.set_layer_visible(key, True)
+        self.meta = FrameMeta(source="benchmark", session=uuid4().hex)
+        self.inputs, self.cameras, self.actions = [], {}, []
+        self.source_blocks, self.digest = source.static()
+        self.view.set_scene(SpatialScene(self.meta, revision=1, clouds=self.source_blocks))
+        self.timer = QTimer(self.view)
+        self.timer.setSingleShot(True)
+        self.timer.setTimerType(Qt.PreciseTimer)
+        self.timer.timeout.connect(self.step)
+        self.view.frame_submitted.connect(self.submitted)
+        expose(self.window, screen)
+        self.home = Camera(self.view.width(), self.view.height())
+        self.view.set_camera(self.home.view(1))
+        QTest.qWait(200)
+        self.view.set_camera(self.home)
+        QTest.qWait(250)
+        self.device = device(self.view)
+        self.start_uploads = 0
+        self.last = None
+        self.serial = 0
+
+    def state(self):
+        d = self.view.diagnostics()
+        record = d["last_submission"].copy()
+        pages, gs = d["pages"], d["gaussians"]
+        record.update(upload=d["uploaded_bytes"], dynamic_upload=d["dynamic_uploaded_bytes"],
+                      mesh_upload=d["mesh_upload_bytes"], mesh_triangles=d["mesh_triangles"],
+                      mesh_instances=d["mesh_instances"], page_bytes=d["page_upload_bytes"],
+                      resident_bytes=d["resident_bytes"]+gs.get("device_bytes", 0),
+                      resident=pages.get("resident"), target=pages.get("target"), visible=pages.get("visible"),
+                      holes=len(pages.get("holes", ())), coarse=len(pages.get("coarse", ())),
+                      exhausted=pages.get("exhausted", False), failures=len(pages.get("failures", {})),
+                      pressure=pages.get("pressure", 0), levels=pages.get("levels"), pending=pages.get("pending"),
+                      rejected=d["rejected"], resync=d["resync"], quality=d["quality"],
+                      gs_upload=gs.get("uploaded_bytes"), gs_error=gs.get("failure"))
+        record.update({k: gs.get(k) for k in ("N", "R", "V", "K", "longest", "contributions", "contribution_version",
+                                              "overflow", "invalid", "path", "device_bytes")})
+        return record
+
+    def submitted(self, pair):
+        if self.app.rows is None:
+            return
+        row = self.state()
+        if (row["version"], row["submitted_ns"]) != pair:
+            self.app.errors.append("提交标识不一致")
+        # 只有相机、世界内容或有效观测变化才算新内容。更新文字、年龄或重绘同一快照不计数。
+        key = tuple(row[k] for k in ("camera_revision", "revision", "pose_ns", "scan_ns", "visible"))
+        if key != self.last:
+            self.serial += 1
+            self.last = key
+        self.app.submit("spatial", self.serial, state=row)
+        if self.timer.remainingTime() != 0:
+            self.timer.start(0)
+
+    def launch(self, origin, start, stop):
+        self.start_ns, self.stop_ns = start, stop
+        self.inputs.clear()
+        self.actions.clear()
+        self.cameras.clear()
+        self.last = None
+        self.serial = 0
+        self.start_uploads = self.view.diagnostics()["uploaded_bytes"]
+        self.timer.start(0)
+
+    def step(self):
+        stamp = now()
+        if stamp > self.stop_ns+600*MS:
+            return
+        t = (stamp-self.start_ns)/NS
+        duration = (self.stop_ns-self.start_ns)/NS
+        # 短轮仅验证采集链路，完整轮保持各段原始时间。
+        t = t*(60/duration if duration < 60 and t >= 0 else 1)
+        camera = trace_camera(self.home, self.case, t)
+        self.view.set_camera(camera)
+        revision = self.view._camera_revision
+        self.inputs.append(dict(input_ns=stamp, camera_revision=revision, scope=self.view.scene.scope, seconds=t))
+        self.cameras[revision] = camera
+        if 30 <= t < 60 and self.case != "L1":
+            self.interact(t)
+        # 覆盖窗口暂时停绘后的恢复，用超时重试而非连续产生积压输入。
+        self.timer.start(250)
+
+    def interact(self, t):
+        if (self.actions and t-self.actions[-1]["seconds"] < 3.) or t >= 54:
+            return
+        start = now()
+        x, y = self.view.width()*.5, self.view.height()*.5
+        if t < 45:
+            self.view.set_tool("select")
+            self.view._click((x, y), False)
+            hit = self.view.selection
+            kind = "pick"
+        else:
+            self.view.set_tool("ground")
+            self.view._click((x-50, y), False)
+            self.view._click((x+50, y), False)
+            hit = self.view.measurement
+            kind = "measure"
+        self.actions.append(dict(seconds=t, kind=kind, success=hit is not None, elapsed_ms=(now()-start)/MS))
+
+    def conclude(self):
+        self.timer.stop()
+
+    def close(self):
+        self.conclude()
+        dispose(self.window)
+
+    def run(self, folder, env):
+        folder.mkdir(parents=True, exist_ok=False)
+        save(folder/"environment.json", dict(env, scene=self.case, device=self.device, n=self.source.count,
+                                          data_hash=self.digest, dpi=self.view.devicePixelRatioF(), diameter=2,
+                                          quality=self.args.quality, input="scripted camera", warmup=self.args.warmup))
+        info, rows, shown, clock = observe(self.app, self.window, folder, self, self.args.seconds, self.args.warmup,
+                                          external=not self.args.qt_only)
+        start, stop = clock["start_ns"], clock["stop_ns"]
+        table(folder/"inputs.csv", self.inputs)
+        table(folder/"actions.csv", self.actions)
+        table(folder/"quality_changes.csv", [dict(at_ns=start, quality=self.args.quality, pressure=0)])
+        observed = [s["targets"]["spatial"]["state"] for s in rows if "spatial" in s["targets"]
+                    and start <= s["begin"] < stop]
+        errors = info["issues"]
+        if not observed:
+            errors.append("缺少有效视口提交")
+        first_upload = observed[0]["upload"] if observed else None
+        last_upload = observed[-1]["upload"] if observed else None
+        fixed = self.case in ("S1", "L1")
+        if fixed and first_upload != last_upload:
+            errors.append("纯相机运动重传静态块")
+        if self.case != "S4" and any(s["physical"] != UHD for s in observed):
+            errors.append("渲染目标未保持物理 4K")
+        info.update(case=self.case, duration_s=(stop-start)/NS, qt_submissions=len(observed),
+                    qt_submit_rate=len(observed)*NS/(stop-start), quality=self.args.quality,
+                    bytes_after_warmup=(last_upload-first_upload if observed else None),
+                    render_record=periods([r["recorded_ns"]-r["start_ns"] for r in observed]),
+                    update=periods([s["end"]-s["begin"] for s in rows if start <= s["begin"] < stop]),
+                    actions=self.actions, source_n=self.source.count, source=self.source.source)
+        if not shown:
+            info["passed"] = False
+            save(folder/"summary.json", info)
+            return info
+        data, tail, stats = new_content(rows, shown, start, stop)
+        table(folder/"display_joined.csv", data)
+        info["display"] = stats
+        if not stats["initial_available"] or not stats["frames"]:
+            errors.append("缺少首帧或完整显示区间")
+        active = [r for r in data if r["camera_revision"] in self.cameras]
+        if active and fixed:
+            candidates = [self.cameras[r["camera_revision"]] for r in active]
+            center = max(candidates, key=lambda c: (c.basis[2][2], -c.zoom, -abs(c.basis[0][1])))
+            info["verified_frustum"] = coverage(center, self.source_blocks)
+            expected = min(self.source.count, 2_000_000) if self.case == "S1" else self.source.count
+            if info["verified_frustum"] < expected:
+                errors.append("入锥覆盖不足")
+        response = responsiveness(self.inputs, data+tail, start, stop)
+        info["feedback"] = response
+        save(folder/"freshness.json", dict(feedback=response))
+        info["camera_trace_hash"] = trace_hash(self.home, self.case)
+        info["measured_trace_hash"] = sha256((folder/"inputs.csv").read_bytes()).hexdigest()
+        info["eligible"] = bool(self.args.seconds >= 60 and self.args.warmup >= 5
+                                and self.source.count == COUNTS[self.source.case] and self.case != "S4")
+        info["rate_ok"] = (stats["fps"] >= 60 and stats["intervals"].get("p95_ms", float("inf")) <= 16.67
+                           and stats["intervals"].get("p99_ms", float("inf")) <= 33.33)
+        info["passed"] = bool(info["eligible"] and not errors and info["rate_ok"] and info["max_event_ms"] < 100)
+        save(folder/"summary.json", info)
+        return info
+
+
+def main():
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("scene", nargs="+", choices=SCENES)
+    parser.add_argument("--seconds", type=float, default=60)
+    parser.add_argument("--warmup", type=float, default=5)
+    parser.add_argument("--rounds", type=int, default=5)
+    parser.add_argument("--theme", choices=("light", "dark"), default="dark")
+    parser.add_argument("--quality", choices=("fixed", "realtime"), default="fixed")
+    parser.add_argument("--limit", type=int, help="仅通路验证，不参加正式判定")
+    parser.add_argument("--out", type=Path, default=Path("temp/spatial-evidence"))
+    parser.add_argument("--qt-only", action="store_true", help="跳过 PresentMon，结果不作为实显依据")
+    args = parser.parse_args()
+    if args.seconds <= 0 or args.rounds <= 0 or args.warmup < 0:
+        parser.error("测量时长、预热或轮数无效")
+    app = Recorder.instance() or Recorder([])
+    if app.platformName() in {"offscreen", "minimal"}:
+        raise RuntimeError("必须使用真实桌面")
+    ThemeManager.instance().apply(app)
+    ThemeManager.instance().set_mode(args.theme)
+    app.setQuitOnLastWindowClosed(False)
+    failures = []
+    with checked_callbacks():
+        for case in args.scene:
+            source = Inputs(case, limit=args.limit)
+            screen = screen4k(app)
+            env = environment(app, args.theme, screen, source)
+            load = Scene(app, screen, case, args, source)
+            try:
+                for i in range(args.rounds):
+                    folder = args.out/f"{case}-{args.theme}-{args.quality}-{i+1:02}-{uuid4().hex[:8]}"
+                    print(f"[开始] {folder} {load.device['device']} {load.device['target_pixels']}", flush=True)
+                    result = load.run(folder, env)
+                    print(f"[完成] {result.get('display')} "
+                          f"最长事件 {result['max_event_ms']:.2f} ms，问题 {result['issues'][:6]}", flush=True)
+                    if not result["passed"]:
+                        failures.append(folder.name)
+            finally:
+                load.close()
+                del load
+    if failures:
+        print(f"[未验收] {failures}", flush=True)
+        if args.seconds >= 60 and not args.limit and not args.qt_only:
+            return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
