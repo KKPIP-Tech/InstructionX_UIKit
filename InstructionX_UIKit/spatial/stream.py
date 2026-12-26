@@ -96,10 +96,15 @@ class SpatialFrame:
     track: bool = True
     joint_values: Mapping[str, float] = field(default_factory=dict)
     part_poses: Mapping[str, Pose] = field(default_factory=dict)
+    observed_request: str | None = None
+    observed_object: str | None = None
 
     def __post_init__(self):
         if not isinstance(self.meta, FrameMeta):
             raise TypeError("meta")
+        if self.observed_request is not None or self.observed_object is not None:
+            _key(self.observed_request)
+            _key(self.observed_object)
         if self.pose is not None and not isinstance(self.pose, Pose):
             raise TypeError("pose")
         if self.scan_meta is not None and (not isinstance(self.scan_meta, FrameMeta) or

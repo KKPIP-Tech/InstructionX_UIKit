@@ -20,6 +20,7 @@ from ..spatial.model import _key
 from ..spatial.twin import _transform_parts
 from ..spatial.mesh import pick_parts
 from ..spatial.guides import compass, legend, ruler
+from ..spatial.intent import Intents
 from ..spatial.navigation import Navigation
 from ..spatial.overlay import telemetry
 from ..spatial.realtime import Realtime
@@ -28,7 +29,7 @@ from ..spatial.render import CloudDraw, extent, snapshot, software_image
 from ..theme import ThemeManager
 
 
-class SpatialView(Navigation, Realtime, QWidget):
+class SpatialView(Navigation, Realtime, Intents, QWidget):
     """实验性原生空间视口。只读空态可直接嵌入，地图与相机分别修订。"""
 
     backend_changed = Signal(str)
@@ -41,6 +42,9 @@ class SpatialView(Navigation, Realtime, QWidget):
     measurement_finished = Signal(object)
     playback_requested = Signal(str)
     source_state_changed = Signal(object)
+    intent_changed = Signal(object)
+    pose_requested = Signal(object)
+    action_requested = Signal(object)
     event_received = Signal(object)
     frame_rejected = Signal(str)
 
@@ -70,8 +74,8 @@ class SpatialView(Navigation, Realtime, QWidget):
         self._plane_z = 0.
         self._selection = self._anchor = self._measurement = None
         self._init_navigation()
+        self._init_intents()
         self._init_realtime()
-        self._read_only = True
         self._last_submit_ns = None
         self._draws = self._parts = ()
         self.setFocusPolicy(Qt.StrongFocus)
@@ -117,6 +121,7 @@ class SpatialView(Navigation, Realtime, QWidget):
         return self._scene
 
     def _unlink(self):
+        self.revoke_intents()
         old, self._surface = self._surface, None
         if old is not None:
             old.hide()
@@ -152,6 +157,7 @@ class SpatialView(Navigation, Realtime, QWidget):
                     points=sum(len(c.xyz) for c in self.scene.clouds),
                     invalid_points=sum(c.invalid_count for c in self.scene.clouds))
         info.update(mode=self._policy.mode, quality=self._policy.quality, rejected=self._rejected,
+                    intent=self.intent_state, read_only=self._read_only, authorized=self._grant is not None,
                     dynamic_ns=self.frame.stamp_ns if self.frame else None,
                     states=self.source_states(), history=len(self._history), segment=self._segment,
                     inbox=self._inbox.status() if self._inbox is not None else None)
@@ -194,6 +200,8 @@ class SpatialView(Navigation, Realtime, QWidget):
         self._colors, self._height_range, self._fixed = gradient, z, fixed
         if read_only is not None:
             self._read_only = bool(read_only)
+            if self._read_only:
+                self.revoke_intents()
         if camera is not None:
             self.set_camera(camera)
         self._refresh()
@@ -207,6 +215,8 @@ class SpatialView(Navigation, Realtime, QWidget):
             self._session = scope
 
     def reset_stream(self):
+        self.revoke_intents()
+        self._intent_state = type(self._intent_state)()
         self._session = None
         self._close_inbox()
         self._clear_dynamic()
@@ -255,6 +265,7 @@ class SpatialView(Navigation, Realtime, QWidget):
                 if old is None or old not in scene.clouds:
                     self.clear_selection()
         self._resync = False
+        self._guard_intent()
         self._refresh()
         self.scene_changed.emit(scene.revision)
 
@@ -269,6 +280,7 @@ class SpatialView(Navigation, Realtime, QWidget):
                 self._segment += 1
         except ValueError as error:
             self._resync = True
+            self.revoke_intents()
             self.resync_requested.emit(str(error))
             return False
         return True
@@ -316,17 +328,24 @@ class SpatialView(Navigation, Realtime, QWidget):
             self.camera_changed.emit(current)
 
     def set_tool(self, tool, *, plane_z=0.):
-        """选择、三维测距或固定高程测距。"""
-        if tool not in ("select", "measure", "ground") or not isfinite(plane_z):
+        """选择、三维测距、固定高程测距或授权的目标预览。"""
+        if tool not in ("select", "measure", "ground", "target") or not isfinite(plane_z):
             raise ValueError("tool")
+        if tool == "target" and not self._guard_intent():
+            return False
+        if self._tool == "target" and tool != self._tool:
+            self.cancel_draft()
         self._tool = tool
         self._plane_z = float(plane_z)
         self._anchor = self._measurement = None
         self._hint = ""
         self.tool_changed.emit(tool)
         self._refresh()
+        return True
 
     def _cancel_tool(self):
+        if self.cancel_draft():
+            return
         if self._anchor is not None or self._measurement is not None:
             self.set_tool(self._tool, plane_z=self._plane_z)
         elif self._tool != "select":
@@ -369,6 +388,9 @@ class SpatialView(Navigation, Realtime, QWidget):
         if middle:
             hit = self.pick(*pos)
             self.set_camera(self.camera.with_pin(hit.point if hit else None))
+            return
+        if self._tool == "target":
+            self._target_at(pos)
             return
         if self._tool == "ground":
             p = self.camera.ground(*pos, self._plane_z)
@@ -433,6 +455,7 @@ class SpatialView(Navigation, Realtime, QWidget):
 
     def on_ui_deactivated(self):
         self._active = False
+        self.revoke_intents()
         self._timer.stop()
         self._cancel_navigation()
 
