@@ -113,13 +113,16 @@ with TemporaryDirectory() as root:
     expose(demo)
     assert not demo.view.units and not demo.view.timer.isActive()
     dispose(demo)
-demo = namespace["medical_call_tile"]()
-expose(demo, 976, 656)
-for _ in range(200):
-    if not demo.task:
-        break
-    settle(15)
-if demo.view.units:
+from tests.medical_hospital import hospital
+
+with hospital(namespace, "transfers") as base:
+    demo = namespace["medical_call_tile"](root=base)
+    expose(demo, 976, 656)
+    for _ in range(200):
+        if not demo.task:
+            break
+        settle(15)
+    assert len(demo.view.units) == 4, demo.status.text()
     v = demo.view
     v.begin.click()
     settle(1350)
@@ -134,5 +137,5 @@ if demo.view.units:
     demo.hide()
     settle()
     assert not v.timer.isActive()
-dispose(demo)
+    dispose(demo)
 print("通过 呼叫与通话独立、跳号、断线、权限、过期、切源、演练计时与静默")

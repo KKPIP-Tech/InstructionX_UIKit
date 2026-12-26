@@ -117,4 +117,20 @@ with TemporaryDirectory() as root:
     expose(demo)
     assert not demo.view.entries
     dispose(demo)
+from tests.medical_hospital import hospital
+
+with hospital(ns, "patients", "admissions") as base:
+    demo = ns["medical_patient_banner"](root=base)
+    expose(demo)
+    for _ in range(200):
+        if not demo.task:
+            break
+        settle(15)
+    panel = demo.view
+    assert len(panel.entries) >= 2, demo.status.text()
+    panel.index.setValue(2)
+    assert all(b.source_status()["ref"] == panel.entries[1].ref for b in panel.banners)
+    panel.mask.click()
+    assert panel.mask.isChecked()
+    dispose(demo)
 print("通过 身份字段遮蔽、无复制与辅助文本残留、长字段换行、切源和事件过期")

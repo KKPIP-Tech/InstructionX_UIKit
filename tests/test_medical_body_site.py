@@ -149,8 +149,10 @@ with TemporaryDirectory() as root:
     expose(q)
     assert not q.view.reference and not list(Path(root).iterdir())
     dispose(q)
-if (ROOT/"data/medical/mimic-iv-demo/2.2/hosp/d_icd_diagnoses.csv.gz").exists():
-    q=scope["medical_body_site"](root=ROOT)
+from tests.medical_hospital import hospital
+
+with hospital(scope, "d_icd_diagnoses") as base:
+    q=scope["medical_body_site"](root=base)
     expose(q,900,594)
     end = monotonic()+15.
     while q.task and monotonic()<end:
@@ -159,4 +161,4 @@ if (ROOT/"data/medical/mimic-iv-demo/2.2/hosp/d_icd_diagnoses.csv.gz").exists():
     assert [s["side"] for s in q.view.selection()]==["right","left"]
     assert len(q.view._marks)==2
     dispose(q)
-    print("通过 公开术语表、独立运行和本地标记示意")
+    print("通过 术语表、独立运行和本地标记示意")
