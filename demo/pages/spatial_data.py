@@ -6,7 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import io
 from pathlib import Path
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 import numpy as np
 

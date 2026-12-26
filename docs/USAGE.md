@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、196 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、197 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -68,18 +68,43 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 17 类、274 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、275 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
-在首页或侧栏打开「高级组件」。按用途浏览 14 个条目，也可以搜索 `advanced` 或下面的分区名。数据表格、树和属性编辑集中在「数据视图」，停靠面板和命令面板集中在「桌面工作区」。
+在首页或侧栏打开「高级组件」。按用途浏览 15 个条目，也可以搜索 `advanced` 或下面的分区名。数据表格、树和属性编辑集中在「数据视图」，停靠面板和命令面板集中在「桌面工作区」。
 
 | 分区 | 条目 |
 |---|---|
-| 图形与节点 | `ChartWidget`、`LinePrimitiveView`、`BlueprintCanvas` |
+| 图形与节点 | `ChartWidget`、`LinePrimitiveView`、`BlueprintCanvas`、`SpatialView`（EXP） |
 | 代码与文档 | `CodeEditor`、`DiffEditor`、`JsonEditor`、`MarkdownEditor`、`MarkdownView` |
 | 复合输入 | `AttachmentComposer`、`BudgetSliderGroup` |
 | 日志与任务 | `LogViewer`、`TaskPanel`、`DotFlow`、`TraceWaterfall` |
+
+<a id="spatial-view"></a>
+#### SpatialView 空间视图（EXP）
+
+在「高级组件 → 图形与节点」打开独立空间视图。使用 [第三方数据说明](../THIRD-PARTY.md#spatial-demo) 中的下载链接，将原始 ZIP 放在 `data/spatial/` 后点击「重新读取」。不用联网也能打开空态。用户的应用只需要调用组件接口，运行时没有样本路径依赖。
+
+```python
+from InstructionX_UIKit.components import SpatialView
+from InstructionX_UIKit.spatial import CloudBlock, FrameMeta, SpatialScene
+
+def show_points(parent, xyz, source, session):
+    view = SpatialView(parent)
+    view.activate_session(source, session)
+    block = CloudBlock.from_xyz("points", xyz, frame_id="map", revision=1)
+    view.set_scene(SpatialScene(FrameMeta(source=source, session=session),
+                                revision=1, clouds=(block,)))
+    view.fit_scene()
+    return view
+```
+
+- 空间单位为米，右手坐标系 Z 向上，时间戳为整数纳秒。工作线程先构建只读块，GUI 线程原子替换场景。可传 `intensity`、`rgb`、`ring`、`label`、`source_ids` 和 `time_offset_ns`。过滤无效坐标时保留来源索引。相机独立修订。
+- 中键或左键拖动旋转，Shift 加中键或右键平移，Ctrl 加中键或滚轮定点缩放。中键单击固定世界旋转中心，C 清除。双指平移缩放。句号聚焦，R 复位，M 测量，Esc 取消。调用 `set_navigation(sensitivity=1, reverse_wheel=False)` 调整。
+- `set_config(point_size=2, color_mode="height")` 以物理像素设置点径。另有 `intensity`、`mono`、`rgb` 三种模式。三色序列 `colors` 和二元组 `height_range` 覆盖默认色带。用 `set_texts`、`set_translations` 自定义文案。
+- `set_tool("select" | "measure" | "ground")` 切换工具。监听 `selection_changed` 与 `measurement_finished` 获取来源、世界坐标、三维长度、水平长度与高差。地面工具可指定 `plane_z`，近平行视角拒绝求交。
+- `diagnostics()` 报告实际后端、失败原因、资源和修订。`frame_submitted` 是 Qt 提交时间，不能证明屏幕实际呈现。离屏使用软件路径，桌面默认 QRhi。组件处于实验阶段。
 
 #### 按用途查找示例
 

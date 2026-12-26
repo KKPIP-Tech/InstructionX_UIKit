@@ -23,7 +23,7 @@ class Topic:
     def wide(self) -> bool:
         """画布、编辑器和布局需要完整的可用宽度，独立于所属分类。"""
         return (self.group in {"medical", "flight_instruments", "desktop", "layouts", "anim_property", "anim_painted"}
-                or self.key in {"blueprint", "charts", "line_primitive", "code_editor",
+                or self.key in {"blueprint", "charts", "spatial_view", "line_primitive", "code_editor",
                                 "diff_editor", "json_editor", "markdown_editor"})
 
     @property
@@ -59,7 +59,7 @@ _GROUPS = {
     "feedback": ("bell", "展示进度和加载状态，提示操作结果。"),
     "overlays": ("select-window", "使用对话框、抽屉、气泡提示与分步引导。"),
     "data_views": ("table-2-columns", "从列表到层级表格，筛选、编辑和检查结构化数据。"),
-    "advanced": ("cube", "绘制图表和节点图，编辑文档、组合输入，跟踪任务与调用链。"),
+    "advanced": ("cube", "绘制图表、节点图与三维空间，编辑文档、组合输入，跟踪任务与调用链。"),
     "flight_instruments": ("airplane", "实验性仪表。切换实时模拟，观察仪表联动、数据失效与离线回放。"),
     "medical": ("healthcare", "实验性分类。查看公开心电数据的来源，用本地文件预览不同导联的波形。仅供开发验证。"),
     "layouts": ("layout-left", "按内容结构和可用宽度选择响应式布局。"),
@@ -176,6 +176,7 @@ _RELATED = {
     "anim_painted": ("anim_property", "spinner", "skeleton"),
     "charts": ("line_primitive", "dashboard_grid", "data_grid"),
     "line_primitive": ("charts", "slider", "dashboard_grid"),
+    "spatial_view": ("blueprint", "line_primitive", "property_grid"),
     "blueprint": ("property_grid", "command_palette", "showcase_workbench"),
     "code_editor": ("json_editor", "diff_editor", "markdown_editor"),
     "markdown_editor": ("markdown_view", "code_editor", "diff_editor"),
