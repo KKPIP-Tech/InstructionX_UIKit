@@ -6,6 +6,7 @@ def medical_sources(parent=None, *, root=None):
     """用 EcgView 预览本地十二导联心电，切换节律条并对照不同时间段。
 
     将配套文件放入指定目录后点击「重新读取」。运行独立脚本时，默认从当前工作目录查找。
+    滚轮缩放，拖动平移。图表较高时用 Ctrl+滚轮缩放。切换预设后可用「自定义」返回上次查看的区间。
 
     示例仅核验指定的头文件和信号文件，不自动下载或上传数据。实际应用由开发者提供输入。
     """
@@ -48,10 +49,12 @@ def medical_sources(parent=None, *, root=None):
             self.lead.setMinimumWidth(T("space.16") * 2)
             self.period = SegmentedControl(["全程 10 秒", "前 5 秒", "后 5 秒"], parent=self)
             self.period.setAccessibleName("预览时间段")
+            self.ranges = [(0, 10_000_000_000), (0, 5_000_000_000), (5_000_000_000, 10_000_000_000)]
+            self.setting_period = False
             selectors.addWidget(self.lead)
             selectors.addWidget(self.period)
             selectors.addStretch()
-            self.lead.currentIndexChanged.connect(self.plot)
+            self.lead.currentIndexChanged.connect(self.change_lead)
             self.period.currentChanged.connect(self.plot)
             self.chart = None
             self.signal = None
@@ -115,15 +118,17 @@ def medical_sources(parent=None, *, root=None):
                     self.chart = EcgView(self)
                     self.chart.set_paper_controls(speeds=(12.5, 25, 50), gains=(2.5, 5, 10, 20), pulse=(1, 200))
                     self.chart.set_source_label("心电 WFDB")
+                    self.chart.visible_range_changed.connect(self.sync_period)
                     self.chart.setMinimumHeight(T("space.16") * 7)
                     self.body.insertWidget(self.body.indexOf(self.state), self.chart)
                 if not self.lead.count():
                     self.lead.addItems(["导联 " + name for name in names])
                     self.lead.setCurrentIndex(names.index("II"))
-                self.signal = record
                 self.chart.set_document(record)
+                self.signal = record
                 message = "本地记录 00001_hr  ·  文件校验通过  ·  仅供开发预览"
                 self.plot()
+                self.change_lead()
             if self.signal is None and self.chart is not None:
                 self.body.removeWidget(self.chart)
                 self.chart.hide()
@@ -133,15 +138,39 @@ def medical_sources(parent=None, *, root=None):
             self.period.setVisible(self.signal is not None)
             self.state.setText(message)
 
+        def change_lead(self):
+            if self.signal is not None and self.lead.currentIndex() >= 0:
+                self.chart.set_rhythm(self.signal.channels[self.lead.currentIndex()].key)
+                self.describe()
+
         def plot(self):
-            if self.signal is None or self.lead.currentIndex() < 0:
+            if self.signal is None:
                 return
-            start, end = ((0, 10), (0, 5), (5, 10))[self.period.current()]
-            lead = self.signal.channels[self.lead.currentIndex()].key
-            self.chart.set_window(end-start)
-            self.chart.seek(start * 1_000_000_000)
-            self.chart.set_rhythm(lead)
-            self.chart.setAccessibleName(f"十二导联心电，节律{self.lead.currentText()}，{start} 至 {end} 秒，单位毫伏")
+            start, end = self.ranges[self.period.current()]
+            # 先改时长、再定位。中间产生的临时时窗不应覆盖用户保存的区间。
+            self.setting_period = True
+            try:
+                self.chart.set_window((end-start) / 1e9)
+                self.chart.seek(start)
+            finally:
+                self.setting_period = False
+            self.describe()
+
+        def sync_period(self, event):
+            if self.signal is None or self.setting_period:
+                return
+            span = event["span"]
+            if span not in self.ranges:
+                if len(self.ranges) == 3:
+                    self.period.add_item("自定义")
+                self.ranges[3:] = [span]
+            self.period.set_current(self.ranges.index(span), animate=False, emit=False)
+            self.describe()
+
+        def describe(self):
+            start, end = self.chart.visible_range
+            self.chart.setAccessibleName(
+                f"十二导联心电，节律{self.lead.currentText()}，{start/1e9:g} 至 {end/1e9:g} 秒，单位毫伏")
 
     return Preview(parent, root=root)
 
