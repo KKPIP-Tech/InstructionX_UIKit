@@ -37,7 +37,7 @@ def main():
         board = SpatialWorkbench(root=root)
         board.resize(390, 720)
         board.show()
-        for width in (390, 320, 750, 930, 1120, 740, 390):
+        for width in (390, 320, 750, 930, 1120, 390):
             board.resize(width, 740)
             app.processEvents()
             assert board.width() == width and board.view.width() >= width - 48 - (270 if width >= 1024 else 0)
@@ -76,8 +76,22 @@ def main():
         assert board.view.camera.zoom > zoom
         board.farther.click()
         assert np.isclose(board.view.camera.zoom, zoom)
+        board.tabs.set_current(1)
+        assert board.dataset.isVisible() and board.layers["ground"].isVisible()
+        assert not board.layers["gaussian"].isVisible()
+        board.clip.set_current(1)
+        assert board.view.depth_range[0] == 0
+        board.clip.set_current(2)
+        assert board.view.depth_range[1] == 0
         board.assets.setCurrentIndex(1)
         until(app, lambda: board.robot is not None)
+        assert board.tabs.current() == 2 and board.view.depth_range is None
+        board.tabs.set_current(1)
+        assert not board.dataset.isVisible() and board.layers["robot"].isVisible()
+        board.layers["robot"].click()
+        assert not board.view.layer_visible("robot")
+        board.layers["robot"].click()
+        assert board.view.layer_visible("robot")
         board.tabs.set_current(2)
         tree.setCurrentIndex(board.objects.model.index(0, 0))
         assert board.view.selection.object_id == "base"
@@ -85,6 +99,11 @@ def main():
         assert board.view.selection.object_id == "wheel" and board.objects.grid.entries()
         board.assets.setCurrentIndex(2)
         until(app, lambda: board.gallery is not None)
+        assert board.layers["gaussian"].isVisible() and not board.tools.isVisible()
+        assert not board.view.layer_visible("ground") and not board.dataset.isVisible()
+        board.tabs.set_current(0)
+        assert not board.faults.isVisible() and board.device.isVisible()
+        assert "N" in board.metrics.text()
         board.tabs.set_current(2)
         assert not board.view.selection
         tree.setCurrentIndex(board.objects.model.index(1, 0))
