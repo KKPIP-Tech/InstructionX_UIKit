@@ -50,8 +50,14 @@ class Recorder(ProfiledApplication):
             return super().notify(receiver, event)
         finally:
             record["end"] = now()
-            self.rows.append(record)
-            self.current = None
+            try:
+                self.before_flush()
+            finally:
+                self.rows.append(record)
+                self.current = None
+
+    def before_flush(self):
+        """可扩展为核对本次事件中完成普通控件重绘的内容。"""
 
     def submit(self, name, version, **evidence):
         if self.rows is None:
