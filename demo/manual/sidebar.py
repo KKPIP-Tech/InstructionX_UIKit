@@ -49,7 +49,7 @@ _ALIASES = {
     "medical_electrodes": ("W04", "电极", "阻抗", "EEG", "接触质量",),
     "medical_metric": ("W05", "监护", "读数", "趋势", "生命体征",),
     "medical_clinical_edit": ("H02", "原文", "比较符", "单位", "精度", "定性",),
-    "medical_results": ("H03", "检验", "旗标", "DataGrid", "结果",),
+    "medical_results": ("H03", "检验", "旗标", "结果表", "结果",),
     "medical_reference_band": ("H04", "标尺", "参考区间", "开闭端点",),
     "medical_bed": ("H05", "床位", "关联", "占用", "跳号",),
     "medical_web_parts": ("X02", "QIDO-RS", "WADO-RS", "STOW-RS", "分段", "回执", "帧",),
