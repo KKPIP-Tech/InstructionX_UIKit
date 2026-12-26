@@ -12,6 +12,7 @@ from .._reply import ui_reply
 
 EDGE = 8
 MAX_BYTES = 4 << 20
+_BATCH_BYTES = 8 << 20
 
 
 def edge_for(data):
@@ -36,27 +37,50 @@ def shape_for(data):
     return shape if np.prod(shape)*(8 if floating else 4) <= MAX_BYTES else None
 
 
+def _adjacent(op, blocks, data, edge):
+    """每个核心区间两端各外扩一个体素，数据边缘不越界。"""
+    left = data[edge-1:len(data)-1:edge]
+    right = data[edge::edge]
+    op(blocks[1:], left, out=blocks[1:])
+    op(blocks[:len(right)], right, out=blocks[:len(right)])
+
+
 def build(data, stop):
-    """按层组提取各块的上下界，不生成体数据副本。原始上下界保留输入精度。"""
+    """在有界临时空间内分批归并深度，减少连续绘制时工作线程等待解释器的次数。"""
     shape = shape_for(data)
-    if shape is None:
+    if shape is None or stop.is_set():
         return None
     edge = edge_for(data)
     bounds = np.empty((*shape, 2), dtype=data.dtype)
-    for k in range(shape[0]):
-        if stop.is_set():
-            return None
-        planes = data[max(0, k*edge-1):(k+1)*edge+1]
+    # 最多暂存 16 张归并结果。大切片保留逐组处理，不复制原始体。
+    plane_bytes = data.shape[1]*data.shape[2]*data.itemsize
+    batch = max(1, min(16, _BATCH_BYTES//plane_bytes))
+    rows, columns = (np.arange(0, n, edge) for n in data.shape[1:])
+    for k in range(0, shape[0], batch):
+        count = min(batch, shape[0]-k)
+        z = k*edge
+        planes = data[z:z+count*edge]
         for side, op in enumerate((np.minimum, np.maximum)):
-            values = op.reduce(planes, axis=0)
-            for axis in (0, 1):
-                # 半开核心区间加左右各一列。首末块限制在原件内。
-                indices = np.arange(0, values.shape[axis], edge)
-                sub = op.reduceat(values, indices, axis=axis)
-                sub = op(sub, values.take((indices-1).clip(min=0), axis=axis))
-                values = op(sub, values.take((indices+edge).clip(max=values.shape[axis]-1), axis=axis))
-            bounds[k, :, :, side] = values
-    if data.dtype.kind == 'f' and not np.isfinite(bounds).all():
+            if stop.is_set():
+                return None
+            if len(planes) == count*edge:
+                values = op.reduce(planes.reshape(count, edge, *data.shape[1:]), axis=1)
+            else:
+                values = op.reduceat(planes, np.arange(0, len(planes), edge), axis=0)
+            _adjacent(op, values, planes, edge)
+            if z:
+                op(values[0], data[z-1], out=values[0])
+            if z+len(planes) < len(data):
+                op(values[-1], data[z+len(planes)], out=values[-1])
+            for axis, indices in enumerate((rows, columns), 1):
+                if axis == 1 and values.shape[1] % edge == 0:
+                    sub = op.reduce(values.reshape(count, -1, edge, values.shape[2]), axis=2)
+                else:
+                    sub = op.reduceat(values, indices, axis=axis)
+                _adjacent(op, sub.swapaxes(0, axis), values.swapaxes(0, axis), edge)
+                values = sub
+            bounds[k:k+count, :, :, side] = values
+    if stop.is_set() or (data.dtype.kind == 'f' and not np.isfinite(bounds).all()):
         return None
     bounds.flags.writeable = False
     return bounds
