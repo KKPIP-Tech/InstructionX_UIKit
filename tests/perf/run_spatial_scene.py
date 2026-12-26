@@ -26,6 +26,7 @@ from tests.perf.medical_display import NS, UHD, save
 from tests.perf.qt_window_check import checked_callbacks
 from tests.perf.qt_workspace import dispose
 from tests.perf.spatial_capture import Recorder, device, environment, observe
+from tests.perf.spatial_control import Control
 from tests.perf.spatial_freshness import MS, age_stats, new_content, periods, responsiveness, table
 from tests.perf.spatial_inputs import COUNTS, Inputs
 from tests.perf.spatial_pages import Reader, page_camera
@@ -169,6 +170,8 @@ class Scene:
 
     def launch(self, origin, start, stop):
         self.start_ns, self.stop_ns = start, stop
+        if self.control is not None:
+            self.control.launch(start, stop)
         self.inputs.clear()
         self.actions.clear()
         if self.simulation:
@@ -263,8 +266,17 @@ class Scene:
                                           data_hash=self.digest, cloud_hash=self.cloud_hash,
                                           dpi=self.view.devicePixelRatioF(), diameter=2,
                                           quality=self.args.quality, input="scripted camera", warmup=self.args.warmup))
-        info, rows, shown, clock = observe(self.app, self.window, folder, self, self.args.seconds, self.args.warmup,
-                                          external=not self.args.qt_only)
+        self.control = Control(self.args.period_us, self.args.deadline_us) if self.args.control else None
+        try:
+            info, rows, shown, clock = observe(self.app, self.window, folder, self, self.args.seconds, self.args.warmup,
+                                              external=not self.args.qt_only)
+            if self.control is not None:
+                info["control"] = self.control.report(folder)
+                save(folder/"control.json", info["control"])
+        finally:
+            if self.control is not None:
+                self.control.close()
+                self.control = None
         start, stop = clock["start_ns"], clock["stop_ns"]
         table(folder/"inputs.csv", self.inputs)
         table(folder/"actions.csv", self.actions)
@@ -379,6 +391,9 @@ def main():
     parser.add_argument("--quality", choices=("fixed", "realtime"), default="fixed")
     parser.add_argument("--limit", type=int, help="仅通路验证，不参加正式判定")
     parser.add_argument("--out", type=Path, default=Path("temp/spatial-evidence"))
+    parser.add_argument("--control", action="store_true", help="附加独立仿真时钟，不接触任何控制器")
+    parser.add_argument("--period-us", type=int, default=10000)
+    parser.add_argument("--deadline-us", type=int, default=10000)
     parser.add_argument("--qt-only", action="store_true", help="跳过 PresentMon，结果不作为实显依据")
     args = parser.parse_args()
     if args.seconds <= 0 or args.rounds <= 0 or args.warmup < 0:
