@@ -62,6 +62,27 @@ def _settle_code(window):
     app.sendPostedEvents(None, QEvent.LayoutRequest)
 
 
+def _settle_elements(window):
+    """等待本地 DICOM 加载或空态落定，再让树视图完成行布局与滚动条更新。"""
+    from PySide6.QtWidgets import QTreeView
+    from InstructionX_UIKit.medical import DicomElementView
+
+    view = window.findChild(DicomElementView)
+    assert view is not None and view.isVisible()
+    example = view.parentWidget()
+    wait_for_worker(lambda: not example.pending_example and example.task is None,
+                    "DICOM 元素页示例读取结束", timeout_ms=35000)
+    tree = view.findChild(QTreeView)
+    assert tree is not None and tree.isVisible()
+    # 模型重置与滚动条显隐分属不同事件轮次。首次抓图前完成 Qt 排队的布局。
+    tree.doItemsLayout()
+    app.sendPostedEvents(None, QEvent.LayoutRequest)
+    app.processEvents()
+    bar = tree.verticalScrollBar()
+    wait_for_scene(lambda: bar.isVisible() == (bar.maximum() > bar.minimum()),
+                   "DICOM 元素树滚动条就位")
+
+
 def _settle_charts(window):
     """让响应式分栏和高清恢复先完成，三次换样式均比较同一个动画末帧。"""
     app.processEvents()
@@ -157,6 +178,8 @@ def main():
                         action.trigger()
                     assert len(chat.messages()) == 12
                 pump(args.settle)
+                if key == "medical_elements":
+                    _settle_elements(window)
                 # 每个带代码示例的手册页都可能在折行后改变外层滚动范围。
                 _settle_code(window)
                 if key in ("charts", "dashboard_grid"):

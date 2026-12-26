@@ -94,12 +94,14 @@ def shot(widget, name):
 # ---------------------------------------------------------------------------
 
 from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtTest import QSignalSpy  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication.instance() or QApplication(sys.argv)
 
 from InstructionX_UIKit.theme import ThemeManager  # noqa: E402
 from InstructionX_UIKit.anim import painted as P  # noqa: E402
+from tests.perf.qt_window_check import wait_for_scene  # noqa: E402
 
 ThemeManager.instance().set_mode("light")
 ThemeManager.instance().apply(app)
@@ -406,17 +408,26 @@ def _():
     shot(w, "fluidbackground")
 
 
+def wait_for_text_end(widget, finished):
+    """按实际完成信号截图，防止主线程被抢占时把中间帧当作末帧。"""
+    name = type(widget).__name__
+    wait_for_scene(lambda: finished.count() > 0, f"{name} 完成信号")
+    if finished.count() != 1 or any(timer.isActive() for timer in widget._timers()):
+        raise AssertionError(f"{name} 完成信号应只发送一次且计时器应已停止")
+
+
 @case("TypewriterLabel 打字机")
 def _():
     w = keep(P.TypewriterLabel(interval=40))
+    finished = QSignalSpy(w.finished)
     w.resize(360, 30)
     w.show()
     w.start("打字机效果：中文逐字输出测试")
-    pump(app, 260)
+    wait_for_scene(lambda: 0 < w._shown < len(w.fullText()), "打字机逐字推进")
     mid = w.text()
     if not (0 < len(mid.strip()) < len("打字机效果：中文逐字输出测试") + 1):
         raise AssertionError(f"中途文本异常: {mid!r}")
-    pump(app, 900)
+    wait_for_text_end(w, finished)
     if w.text() != "打字机效果：中文逐字输出测试":
         raise AssertionError(f"打完应为全文: {w.text()!r}")
     shot(w, "typewriterlabel")
@@ -425,16 +436,17 @@ def _():
 @case("TextDecodeLabel 文字解码")
 def _():
     w = keep(P.TextDecodeLabel("解码完成的目标文本", step=40))
+    finished = QSignalSpy(w.finished)
     w.resize(320, 30)
     w.show()
     w.start()
-    pump(app, 220)
+    wait_for_scene(lambda: bool(w.text()), "解码出现首个字符")
     mid = w.text()
     if mid == "解码完成的目标文本":
         raise AssertionError("解码中途不应已是全文")
     if not mid:
         raise AssertionError("解码中途不应为空")
-    pump(app, 1200)
+    wait_for_text_end(w, finished)
     if w.text() != "解码完成的目标文本":
         raise AssertionError(f"解码结束应为全文: {w.text()!r}")
     shot(w, "textdecodelabel")
@@ -460,9 +472,10 @@ def _():
 @case("LetterStaggerLabel 逐字进场")
 def _():
     w = keep(P.LetterStaggerLabel("逐字进场效果", stagger=50))
+    finished = QSignalSpy(w.finished)
     w.resize(280, 44)
     w.show()
-    pump(app, 800)   # 8 字 * 50 + 320 ≈ 720ms
+    wait_for_text_end(w, finished)
     shot(w, "letterstaggerlabel")
     if not w._done:
         raise AssertionError("逐字进场应已完成")
@@ -564,9 +577,10 @@ def _():
     probes["fluidbackground"].resize(480, 270)
     probes["coverflow"].resize(560, 300)
     probes["letterstaggerlabel"].resize(280, 44)
+    finished = QSignalSpy(probes["letterstaggerlabel"].finished)
     for w in probes.values():
         keep(w).show()
-    pump(app, 700)
+    wait_for_text_end(probes["letterstaggerlabel"], finished)
 
     for name, w in probes.items():
         pm = w.grab()
