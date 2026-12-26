@@ -6,8 +6,9 @@ from math import hypot
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QPolygonF
+from PySide6.QtGui import QPainterPath, QPolygonF
 
+from .._draw import array_polygon
 from .._instruments.drawing import disc, ink, label, pen
 
 
@@ -15,7 +16,7 @@ def projected(cam, pts):
     a = (np.asarray(pts, float) - cam.center) @ np.asarray(cam.basis[:2]).T
     a *= (cam.scale, -cam.scale)
     a += (cam.width/2, cam.height/2)
-    return QPolygonF([QPointF(x, y) for x, y in a])
+    return array_polygon(a[:, 0], a[:, 1])
 
 
 def _line(p, cam, points, kind):
@@ -25,7 +26,19 @@ def _line(p, cam, points, kind):
             "simulation": "instrument.selected"}[kind]
     p.setPen(pen(role, 2, dashed=kind == "planned"))
     p.setBrush(Qt.NoBrush)
-    p.drawPolyline(projected(cam, points))
+    poly = projected(cam, points)
+    if getattr(p, "_instrument_canvas", False):
+        path = QPainterPath()
+        path.addPolygon(poly)
+        p.flush()
+        if kind == "planned":
+            p._dashed(path)
+        else:
+            p.ctx.beginPath()
+            p.ctx.addPath(path)
+            p._stroke()
+    else:
+        p.drawPolyline(poly)
 
 
 def parts(view, p, frame):
