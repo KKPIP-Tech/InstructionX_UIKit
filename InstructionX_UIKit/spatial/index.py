@@ -84,7 +84,7 @@ class PagingPolicy:
         for n in (self.resident_bytes, self.upload_bytes, self.upload_ns, self.request_ns, self.max_pending):
             if not _integer(n):
                 raise ValueError("budget")
-        if (_integer(self.dynamic_reserve) >= self.resident_bytes or self.max_pending > 4096
+        if (_integer(self.dynamic_reserve) >= self.resident_bytes or self.max_pending > 4096 or self.upload_bytes < 28
                 or not 0 <= self.hysteresis < 1 or not isfinite(self.error_px) or self.error_px < 0
                 or not isfinite(self.near_distance) or self.near_distance < 0):
             raise ValueError("policy")
