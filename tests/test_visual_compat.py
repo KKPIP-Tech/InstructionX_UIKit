@@ -2,6 +2,7 @@
 """逐页比较收窄 QSS 前后及恢复后的 RGBA，避免原生页面控件跨页堆积。"""
 
 import argparse
+import gc
 import json
 import os
 import sys
@@ -43,6 +44,22 @@ def _rgba(window, key):
     if key == "chat_conversation":
         _settle_chat(window)
     return window.grab().toImage().convertToFormat(QImage.Format_RGBA8888)
+
+
+def _settle_code(window):
+    """代码区按实际折行高度延迟更新，必须等父布局消费尺寸变更再取第一帧。"""
+    from demo.manual.code import CodeSample
+
+    samples = [s for s in window.findChildren(CodeSample) if s.isVisible()]
+    if not samples:
+        return
+
+    def ready():
+        app.sendPostedEvents(None, QEvent.LayoutRequest)
+        return all(not s.text._defer.isActive() and s.height() == s.sizeHint().height() for s in samples)
+
+    wait_for_worker(ready, "代码示例及外层布局完成测量")
+    app.sendPostedEvents(None, QEvent.LayoutRequest)
 
 
 def _settle_charts(window):
@@ -136,6 +153,8 @@ def main():
                         action.trigger()
                     assert len(chat.messages()) == 12
                 pump(args.settle)
+                if key.startswith("medical_"):
+                    _settle_code(window)
                 if key in ("charts", "dashboard_grid"):
                     _settle_charts(window)
                 if key == "ballast_flow_diagram":
@@ -163,6 +182,9 @@ def main():
                 compared.append({"mode": mode, "page": key})
                 _close(window)
                 window = None
+                if key.startswith("medical_"):
+                    # 已销毁窗口的 Python 循环引用应在界面线程回收，不能留给下一页的数据线程。
+                    gc.collect()
                 if len(compared) % 20 == 0:
                     print(f"  已逐像素比较 {len(compared)} 个页面状态", flush=True)
     finally:

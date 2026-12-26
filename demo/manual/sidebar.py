@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 from InstructionX_UIKit.theme import T, ThemeManager, set_property
 from InstructionX_UIKit.tokens import TokenState
 
-from ..pages import NAV, NEW_COMPONENTS
+from ..pages import EXP_SUFFIX, NAV, NEW_COMPONENTS
 from ..instruments.catalog import INSTRUMENT_ALIASES
 from .catalog import groups, sections
 from .search import find_symbols, normalized
@@ -21,6 +21,46 @@ from .primitives import Link, Rule, column, icon, ink, label
 _NEW = ("新增", "本轮新增", "新增组件")
 _ALIASES = {
     **INSTRUMENT_ALIASES,
+    "medical_waveform": ("W01", "多通道", "生理波形", "滚动", "扫线"),
+    "medical_ecg": ("W02", "ECG", "心电图", "十二导联", "心电纸"),
+    "medical_caliper": ("W03", "双游标", "卡尺", "幅值差",),
+    "medical_elements": ("X01", "DICOM", "标签树", "元素",),
+    "medical_series": ("I02", "序列", "缩略图",),
+    "medical_image": ("I01", "DenPAR", "高清牙片", "ImSURE", "鲨鱼", "全身 CT", "医学影像", "调窗", "探针",),
+    "medical_orientation": ("A02", "镜像", "标尺", "方向",),
+    "medical_window_level": ("I03", "窗宽", "窗位", "灰阶", "直方图",),
+    "medical_annotations": ("A03", "ROI", "标注", "测距", "角度", "椭圆",),
+    "medical_mpr": ("V01", "MPR", "重建", "斜切", "正交", "厚层",),
+    "medical_crosshair": ("A01", "十字线", "定位", "联动", "体素",),
+    "medical_volume": ("V02", "动物", "鲨鱼全身", "三维", "体绘制", "MIP", "MinIP", "投影", "裁剪",),
+    "medical_mesh": ("D02", "L04", "STL", "PLY", "OBJ", "网格", "口扫", "点云",),
+    "medical_surface_measure": ("D03", "曲面距离", "表面路径", "锚点", "剖面", "口扫", "STL",),
+    "medical_odontogram": ("D01", "FDI", "牙列", "牙面", "乳牙", "恒牙", "DenPAR",),
+    "medical_patient_banner": ("H01", "遮蔽", "就诊摘要", "MIMIC-IV",),
+    "medical_call_tile": ("H06", "L06", "呼叫", "通话", "失联", "远呼",),
+    "medical_frame_navigator": ("I04", "轴位视频", "高清", "0.1 mm", "100 微米", "空间层", "MP4", "DICOM 视频", "动态序列", "区间循环", "逐帧", "多回波",),
+    "medical_dimension_selector": ("I05", "回波", "时相", "扩散", "维度组合",),
+    "medical_transfer_function": ("V03", "颜色", "不透明度", "直方图",),
+    "medical_fusion": ("V04", "局部透镜", "配准", "棋盘格", "叠色",),
+    "medical_segmentation": ("A04", "DICOM SEG", "标签", "笔刷", "掩膜",),
+    "medical_landmarks": ("A05", "残差", "映射", "配准",),
+    "medical_report": ("A06", "DICOM SR", "TID 1500", "SEG", "测量组", "源图像", "跟踪标识",),
+    "medical_dental_grid": ("D04", "牙位", "口内片", "全景片", "DX", "CR", "投照",),
+    "medical_electrodes": ("W04", "电极", "阻抗", "EEG", "接触质量",),
+    "medical_metric": ("W05", "监护", "读数", "趋势", "生命体征",),
+    "medical_clinical_edit": ("H02", "原文", "比较符", "单位", "精度", "定性",),
+    "medical_results": ("H03", "检验", "旗标", "结果表", "结果",),
+    "medical_reference_band": ("H04", "标尺", "参考区间", "开闭端点",),
+    "medical_bed": ("H05", "床位", "关联", "占用", "跳号",),
+    "medical_web_parts": ("X02", "QIDO-RS", "WADO-RS", "STOW-RS", "分段", "回执", "帧",),
+    "medical_hl7": ("X03", "ER7", "Z 段", "HL7 v2", "ORU", "ACK", "分量",),
+    "medical_fhir": ("X04", "R4", "Bundle", "JSON", "XML", "本地引用",),
+    "medical_wst": ("X05", "分册", "WS/T 846", "XML", "本地扩展",),
+    "medical_vendor": ("X06", "厂商", "映射", "Private Creator", "授权", "固件",),
+    "medical_curved": ("V05", "牙弓", "CBCT", "曲面展开", "横断面", "CPR",),
+    "medical_periodontal": ("D05", "双期对照", "位点", "牙周探诊", "PD",),
+    "medical_body_site": ("H07", "表面", "患者左右", "部位", "侧别", "标记",),
+    "medical_sources": ("PTB-XL", "PhysioNet", "WFDB", "示例数据", "数据下载"),
     "hold_to_button": ("hold to", "hold to delete", "007", "长按确认", "长按删除"),
     "trace_waterfall": ("009", "调用链", "瀑布图"),
     "attachment_composer": ("010", "附件输入", "附件编辑器"),
@@ -146,8 +186,11 @@ class _Header(QWidget):
         row = QHBoxLayout(self)
         row.setSpacing(0)
         row.setContentsMargins(0, T("space.05"), 0, T("space.05"))
+        wrap = ""
+        if group.title.endswith(EXP_SUFFIX):
+            wrap = "HIS" if group.key == "medical" else EXP_SUFFIX
         self.link = Link(group.title, group.route, self, symbol=group.icon, tone="text.primary",
-                         pad="space.2", scale="md", weight="medium")
+                         pad="space.2", scale="md", weight="medium", wrap_before=wrap)
         self.link.setCheckable(True)
         self.link.requested.connect(self.navigate_requested)
         row.addWidget(self.link, 1)
@@ -222,14 +265,20 @@ class Sidebar(QFrame):
         self._list.addWidget(self._rule)
         self._list.addSpacing(T("space.2"))
         titles = {key: title for _, _, pages in NAV for key, title, _ in pages}
+        experimental = set()
         for group in groups().values():
             keys = frozenset(item.key for item in group.topics)
             # 单页分类有时与组件共用同一英文键，保留原有页名直达行为。
             terms = [group.title]
+            if group.title.endswith(EXP_SUFFIX):
+                terms.append(group.title.removesuffix(EXP_SUFFIX))
+                experimental.update(keys)
             if group.key not in keys:
                 terms.append(group.key)
             if group.key == "advanced":
                 terms.append("Advanced Components")
+            if group.key == "medical":
+                terms.extend(("医疗", "HIS", "HIS系统", "医疗数据"))
             if group.key in {"advanced", "flight_instruments"}:
                 for key, title, items in sections(group):
                     match = (f"{group.route}#{key}", frozenset(item.key for item in items))
@@ -252,6 +301,7 @@ class Sidebar(QFrame):
                 items.append(entry)
                 self._items[topic.key] = entry
             self._categories.append((header, group.title, items))
+        self._experimental = frozenset(experimental)
         self._empty = label(self._content, "没有匹配的条目", "md", role="tertiary")
         self._empty.hide()
         self._list.addWidget(self._empty)
@@ -343,6 +393,8 @@ class Sidebar(QFrame):
             link.setVisible(not query or query in link.text())
         # 分类名和分区名精确命中时不启动 API 索引，也不混入同名成员。
         _, category = self._category_matches.get(value, (None, None))
+        if value in {"exp", "实验性", "experimental"}:
+            category = self._experimental
         matches = find_symbols(value) if value and not by_release and category is None else {}
         exact_instrument = any(value in self._items[key]._aliases for key in INSTRUMENT_ALIASES)
         if any(value in item._aliases for item in self._items.values()):
@@ -352,7 +404,7 @@ class Sidebar(QFrame):
         hits = []
         for header, title, items in self._categories:
             open_group = header.group.key in self._expanded
-            group_hit = bool(query) and not by_release and query in title
+            group_hit = bool(query) and not by_release and query in title.casefold()
             matched = []
             for item in items:
                 if not query:

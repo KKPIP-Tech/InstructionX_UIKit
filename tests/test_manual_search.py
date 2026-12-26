@@ -53,6 +53,9 @@ def check_locations(w):
         "TraceSpan.parent_id": "TraceSpan.parent_id",
         "Attachment.thumbnail": "Attachment.thumbnail",
         "Pin.multi": "Pin.multi",
+        "SpatialView.submit_gaussian_blocks": "SpatialView.submit_gaussian_blocks",
+        "PagingPolicy.error_px": "PagingPolicy.error_px",
+        "SpatialFrame.scan_stamp_ns": "SpatialFrame.scan_stamp_ns",
     }
     for query, anchor in cases.items():
         edit.setText(query)

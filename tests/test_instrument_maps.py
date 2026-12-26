@@ -345,7 +345,7 @@ def check_r08():
         QTest.keyClick(view,Qt.Key_Up)
         assert layer.selected_cell()==(13,20)
         QTest.keyClick(view,Qt.Key_Return)
-        assert "USGS" in layer._info()
+        assert "湾区地形示意" in layer._info() and "USGS" not in layer._info()
         QTest.keyClick(view,Qt.Key_Escape)
         QTest.keyClick(view,Qt.Key_Escape)
         assert layer.selected_cell() is None

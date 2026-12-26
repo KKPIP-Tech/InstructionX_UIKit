@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、196 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、197 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -13,7 +13,8 @@
   - [4.1 输入与按钮](#41-输入与按钮)
   - [4.2 数据展示](#42-数据展示)
   - [4.3 导航与反馈](#43-导航与反馈)
-  - [4.4 飞行与航行仪表](#44-飞行与航行仪表)
+  - [4.4 飞行与航行仪表（EXP）](#44-飞行与航行仪表)
+  - [4.5 医疗数据可视化与HIS系统（EXP）](#medical-demo)
 - [5. 布局用法](#5-布局用法)
 - [6. 动画用法](#6-动画用法)
 - [7. 图表用法（InstructionX_UIKit.charts 原生引擎）](#7-图表用法instructionx_uikitcharts-原生引擎)
@@ -31,11 +32,11 @@ uv sync --locked --no-install-project
 uv run --no-sync python tools/check_qt_lock.py
 ```
 
-`requirements.txt` 列出了兼容范围。直接执行 `python -m pip install -r requirements.txt` 时，pip 可以选择高于下限的版本。需要复现仓库的版本组合时请使用上面的 uv 命令。
+`pyproject.toml`、`requirements.txt` 和 `uv.lock` 都固定使用 PySide6 6.12.0。使用 `python -m pip install -r requirements.txt` 时，其他直接依赖按兼容范围安装。要复现完整的测试环境，请使用上面的 uv 命令。
 
 ```
-PySide6>=6.11.1
-PySide6-Addons>=6.6
+PySide6==6.12.0
+PySide6-Addons==6.12.0
 qrcode[pil]>=7.4
 matplotlib>=3.11.1
 numpy>=2.0
@@ -67,18 +68,47 @@ numpy>=2.0
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 
-目录有 16 类、234 个主条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 17 类、275 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
-在首页或侧栏打开「高级组件」。按用途浏览 14 个条目，也可以搜索 `advanced` 或下面的分区名。数据表格、树和属性编辑集中在「数据视图」，停靠面板和命令面板集中在「桌面工作区」。
+在首页或侧栏打开「高级组件」。按用途浏览 15 个条目，也可以搜索 `advanced` 或下面的分区名。数据表格、树和属性编辑集中在「数据视图」，停靠面板和命令面板集中在「桌面工作区」。
 
 | 分区 | 条目 |
 |---|---|
-| 图形与节点 | `ChartWidget`、`LinePrimitiveView`、`BlueprintCanvas` |
+| 图形与节点 | `ChartWidget`、`LinePrimitiveView`、`BlueprintCanvas`、`SpatialView`（EXP） |
 | 代码与文档 | `CodeEditor`、`DiffEditor`、`JsonEditor`、`MarkdownEditor`、`MarkdownView` |
 | 复合输入 | `AttachmentComposer`、`BudgetSliderGroup` |
 | 日志与任务 | `LogViewer`、`TaskPanel`、`DotFlow`、`TraceWaterfall` |
+
+<a id="spatial-view"></a>
+#### SpatialView 空间视图（EXP）
+
+[完整接入指南](SpatialView.md) · [English](SpatialView.en.md) · [验证记录](superpowers/plans/spatial-progress.md)
+
+在「高级组件 → 图形与节点」打开独立空间视图。使用 [第三方数据说明](../THIRD-PARTY.md#spatial-demo) 中的下载链接，将原始 ZIP 放在 `data/spatial/` 后点击「重新读取」。不用联网也能打开空态。用户的应用只需要调用组件接口，运行时没有样本路径依赖。
+
+```python
+from InstructionX_UIKit.components import SpatialView
+from InstructionX_UIKit.spatial import CloudBlock, FrameMeta, SpatialScene
+
+def show_points(parent, xyz, source, session):
+    view = SpatialView(parent)
+    view.activate_session(source, session)
+    block = CloudBlock.from_xyz("points", xyz, frame_id="map", revision=1)
+    view.set_scene(SpatialScene(FrameMeta(source=source, session=session),
+                                revision=1, clouds=(block,)))
+    view.fit_scene()
+    return view
+```
+
+- 空间单位为米，右手坐标系 Z 向上，时间戳为整数纳秒。工作线程先构建只读块，GUI 线程原子替换场景。可传 `intensity`、`rgb`、`ring`、`label`、`source_ids` 和 `time_offset_ns`。过滤无效坐标时保留来源索引。相机独立修订。
+- 中键或左键拖动旋转，Shift 加中键或右键平移，Ctrl 加中键或滚轮定点缩放。中键单击固定世界旋转中心，C 清除。双指平移缩放。句号聚焦，R 复位，M 测量，Esc 取消。调用 `set_navigation(sensitivity=1, reverse_wheel=False)` 调整。用 `set_follow_target(object_id)` 指定部件，再调用 `set_camera("follow")` 进入跟随视角。
+- `set_config(point_size=2, color_mode="height")` 以物理像素设置点径。另有 `intensity`、`mono`、`rgb` 三种模式。用三色或五色 `colors`、`height_range` 与 `intensity_range` 覆盖默认色带和范围。`set_depth_range` 以米制区间裁剪观察深度。用 `set_texts`、`set_translations` 自定义文案。
+- `set_tool("select" | "measure" | "ground")` 切换工具。监听 `selection_changed` 与 `measurement_finished` 获取来源、世界坐标、三维长度、水平长度与高差。地面工具可指定 `plane_z`，近平行视角拒绝求交。
+- 通过 `set_runtime_policy`、`open_inbox`、`set_frame`、`apply_delta` 接入实时或回放快照。同一批地图与位姿可通过 `inbox.publish(frame, delta=change)` 一起入队，保证界面收到地图增量时已有对应修订的动态帧。使用 `Entity`、`MeshAsset`、`Joint` 和 `Sensor` 描述孪生模型。组件默认只读，授权、联锁和执行均由宿主处理。
+- 大场景用 `set_scene_index` 绑定分层索引，按请求回交点云或高斯块。用 `PagingPolicy(prefetch_bytes=...)` 从驻留预算中预取粗层，改善快速跨区时的覆盖。`GaussianBlock` 支持 0 到 3 阶球谐。高斯外观不参与精确测距。
+- `diagnostics()` 报告实际后端、失败原因、资源和修订。`frame_submitted` 是 Qt 提交时间，不能证明屏幕实际呈现。离屏使用软件路径，桌面默认 QRhi。组件处于实验阶段。
 
 #### 按用途查找示例
 
@@ -1326,6 +1356,8 @@ print(accessibility_state(button))
 ```
 
 ### 4.4 飞行与航行仪表
+
+手册中的「飞行与航行仪表（EXP）」为实验性分类，仅供开发演示，不能用于实际导航。
 
 打开分类首页可在飞行、航行、雷达和声呐之间切换。单击表名进入用法，或按编号、中文标题、类名搜索。分类页的三个单表共用同一模拟时刻。窄窗口优先显示中间的姿态仪或船首向仪。
 
@@ -2854,6 +2886,35 @@ def publish_scene(provider, state, revision, projected_outline, registration):
 
 `forward` 和 `right` 是机体轴速度（m/s）。可用 `Reading(reference="body")` 显式标注。缺轴、基准不符、不同步或超出 `max_skew_ms` 时不合成箭头。超量程时端点贴边，速度仍显示原值。`selected_axis()` 与 `selection_changed` 对应当前检查的动力通道。嵌套子表只读，扭矩缺少额定基准时保留绝对值。
 
+<a name="medical-demo"></a>
+
+### 4.5 医疗数据可视化与HIS系统（EXP）
+
+在手册里搜索 `HIS` 进入实验分类，搜索 `PTB-XL` 或 `WFDB` 可直达数据来源条目。使用系统浏览器打开 [PhysioNet 的 PTB-XL v1.0.3 下载目录](https://physionet.org/content/ptb-xl/1.0.3/records500/00000/#files)，也可复制同一链接。打开手册和切换主题不会发起下载。
+
+1. 在 Files 列表中分别下载 `00001_hr.hea` 和 `00001_hr.dat`。前者是头文件，后者是信号文件。这对文件对应 12 导联、500 Hz、10 秒的同一条记录。
+2. 保留原文件名，放入项目根目录的 `data/medical/ptb-xl/1.0.3/`。该目录已由 Git 忽略，提交和发布时只使用受版本控制的内容。
+3. 打开分类首页或条目，已打开时点击「重新读取」。文件通过发布方的 SHA-256 校验后，`EcgView` 按 3×4 连续分栏显示心电纸，默认长节律条为 II。下拉框可切换节律条，分段控件可选全程、前 5 秒或后 5 秒。手动缩放或平移至其他区间后会出现「自定义」，可在切换预设后返回上次查看的位置。切换导联保留时间窗。横轴使用秒，纵轴使用毫伏，后半段保留原记录时刻。
+4. 若缺少文件或校验失败，重新读取会清除旧图并提示原因。示例只读取这一对原始文件。独立脚本默认以当前工作目录为根，也可将项目根目录传给 `medical_sources(root=...)`。
+
+原始数据由 PhysioNet 提供。请阅读[论文、数据版本、发布平台和许可](../THIRD-PARTY.md#medical-data)。医疗数据仅供本地开发验证。实际应用由开发者提供授权数据并负责业务处理。
+
+**鲨鱼全身 CT**　从 [Springer Nature Figshare](https://springernature.figshare.com/articles/dataset/Full_body_CT_scan_of_a_Halaelurus_boesemani_RMNH_PISC_34025_/4540438) 下载 `RMNH.PISC.34025 Halaelurus boesemani.zip`，原名放入 `data/medical/shark/v1/`，无需解压。属 Kamminga 等发表于 *Scientific Data* (2017) 的公开扫描，数据使用 CC0。见[具体标本来源、层数说明和校验值](../THIRD-PARTY.md#medical-data)。
+
+1. 搜索「鲨鱼」或 `VolumeView`，在下拉框选择「鲨鱼全身 CT」。两个原包都存在时优先加载鲨鱼，只有体模时直接展示体模。只在点击「下载页」时使用系统浏览器。
+2. 三维体绘制初始展示全身侧面。拖动旋转，切换 MIP 查看高密度结构，勾选裁剪盒可调整三个轴的截取位置。「复位」恢复全身视角。多平面重建的右下区提供全身投影。
+3. 二维视口从空间顺序的第 50 层打开。滚轮或底部滑块可浏览全部 529 层，每层 512 × 512，体素间距为 0.39 × 0.39 × 0.50 mm。显示方向指扫描参考系。完整性按实际 DICOM 文件、不同实例及连续空间位置交叉检查。原包说明中的 531 与实际 `.dcm` 数量有出入。
+4. 自选数据由开发者负责授权和处理。切换数据时清空旧帧和交互状态，旧任务返回的结果会丢弃。项目不提交数据文件。
+
+影像示例还可选用 Bettinelli 等在 *Scientific Data* (2022) 发表的 ImSURE 各向异性体模。详见[论文、数据 DOI、许可与文件摘要](../THIRD-PARTY.md#medical-data)。
+
+1. 从 [Figshare 发布页](https://figshare.com/articles/dataset/ImSURE_Anisotropic_Phantom/16669222) 下载 v1 原始 `ImSURE_Anisotropic_Phantom.zip`，原样放入 `data/medical/imsure/v1/`。无需解压。
+2. 搜索 `ImSURE` 进入二维影像视口并选择「ImSURE 体模」，或进入序列、DICOM 元素、调窗、方向、标注、重建、十字线或体绘制条目。首次显示会核验本地包，后续可点击「读取示例」。此体模初始为第 146 层，重建视图初始定位在三个切面均含体模的位置。体模中有保留为零值的背景。
+3. 「下载页」仅在点击时打开外部浏览器。没有本地文件时可直接选择其他获授权的数据，状态栏会标明「自选文件」。整套体数据预览使用 QRhi 设备，离屏软件环境可用小体进行验证。
+4. 发布时排除整个 `data/` 目录，勿把下载文件、解压结果或带内容的截图纳入代码包。
+
+[完整组件规划与验收范围](superpowers/plans/2026-12-25-medical.md)单独跟踪。数据来源条目不计作已经交付的医疗组件。
+
 ## 5. 布局用法
 
 每个布局模块提供 `create_xxx(...) -> QWidget` 工厂函数，也可直接实例化导出的布局类。布局按容器宽度响应断点，见[设计规范 §7.2](Design.md#72-各布局的响应行为摘要)。
@@ -4206,7 +4267,9 @@ uv run --no-sync python tools/run_test_wall.py --pattern "test_core.py" --json
 
 摘要分列 `passed`、`skipped`、`failed`，三者之和为 `total`。仅输出单行 `[跳过] 原因` 并以 0 退出的脚本会保留 `skip_reason`。脚本内跳过某个非必需的历史对照不会改变该脚本的通过状态。默认允许离屏环境跳过原生窗口脚本。需要全部执行时添加 `--require-all`，出现跳过或失败都会返回非零退出码。JSON 还会记录传给子进程的 Qt 平台和字体目录。
 
-`.github/workflows/test-matrix.yml` 在 Ubuntu 上执行静态审计，并在 Windows、Ubuntu 和 macOS 上运行测试墙。四个任务都通过 `.github/actions/setup-project` 读取 `.python-version`，按 `uv.lock` 同步依赖，并检查 PySide6、Addons、Essentials、shiboken6 以及实际加载的 Qt 版本。锁文件需要更新或版本核对失败时，当前任务会在审计或测试前停止。真实窗口、原生输入、PresentMon 和 4K 性能仍需单独验收。
+`.github/workflows/test-matrix.yml` 仅接受手动触发（`workflow_dispatch`），推送和拉取请求不会启动测试。默认分支包含该工作流后，具有写入权限的开发者可在 GitHub 的 **Actions → UIKit test matrix → Run workflow** 中选择 `uniform_test` 并运行。测试脚本只在测试分支上维护。
+
+工作流在 Ubuntu 上执行静态审计，在 Windows 和 Ubuntu 上分别运行测试墙。三个任务都通过 `.github/actions/setup-project` 读取 `.python-version`，按 `uv.lock` 同步依赖，并检查 PySide6、Addons、Essentials、shiboken6 以及实际加载的 Qt 版本。锁文件需要更新或版本核对失败时，当前任务会在审计或测试前停止。真实窗口、原生输入、PresentMon 和 4K 性能仍需单独验收。
 
 ## 9. 蓝图模式（InstructionX_UIKit.blueprint 节点图）
 
@@ -4985,3 +5048,723 @@ QSS 内置了 `role` 动态属性选择器：
 from InstructionX_UIKit.theme import set_property
 set_property(label, "role", "secondary")   # secondary / tertiary / hint
 ```
+
+## 医疗适配契约（EXP）
+
+通过 `InstructionX_UIKit.medical` 导入。读取方把单文件或目录交给 `SourceSet.local(path, limits=...)`，也可用 `SourceSet({name: bytes_or_handle})` 显式提供同组资源。句柄提供 `size` 和 `read_at(offset, length)`。文件只允许相同授权目录的相对关联项。调用者负责授权、传输和存储。
+
+插件从 `Adapter` 派生，按需实现 `read(source, selection, cancel)`、`encode(document, profile)` 和 `close()`。用 `Manifest.json_schema()` 获取声明结构，`Manifest.from_dict(...)` 拒绝未知字段。清单中的 proof 与 license_ref 只是宿主核验所用引用。宿主独立核实授权、环境与构建后显式调用 `registry.install(manifest, probe, factory, approved=True)`。探测函数只看受限前缀与只读提示，返回 `Probe(score, edition)`。未知语义、同分和不兼容版本均不自动加载。通过 `MedicalError.code`、`stage` 和 `candidates` 处理失败。
+
+`registry.open(source)` 返回可关闭会话。在调用方工作池用 `session.read_async(executor)` 读取，交付结果前调用 `session.check()`。调用 `registry.disable(plugin_id)` 或通过 `replace=True` 切换版本即撤销旧会话。隔离模式只接收宿主提供的进程代理工厂。写出能力独立声明，`Encoded` 返回新字节、引用和损失，不自动保存。
+
+`SourceToken` 标记非身份来源和代次。`SignalBlock` 接受样本数 × 通道数的数组，可指定有理采样率、起始序号和时刻、逐点时间与质量掩码。每个 `Channel` 可带比例、零点、单位和标签。`SignalWindow` 持有只读分段和事件。图像、体、网格和显示事件分别使用 `FrameRef`、`Volume`、`Mesh` 和 `DisplayEvent`，用 `DocumentRef` 约束对象键与修订。缺少标定时只能报告原始值。
+
+### 设备波形表
+
+`read_signal_csv(source, token, mapping)` 读取宿主授权的 `SourceSet`，返回按时间段组织的 `SignalWindow`。用 `SignalMapping(columns, rate, time=..., time_scale_ns=..., seq=..., segment=...)` 指定采样率、时间列、每单位纳秒数、序号和分段列。每个 `SignalColumn(field, channel, missing=..., valid=..., quality=...)` 可指定原始缺失码、有效位或质量列。逗号小数需要明确设置 `decimal=","` 和其他列分隔符。无校准时不推断物理幅值。
+
+### W01 多通道生理波形
+
+`from InstructionX_UIKit.medical import WaveformView`。文件用 `view.set_document(block_or_window)` 装入，`set_channels(keys)` 选路，`set_window(seconds)` 调整窗口，`seek(stamp_ns)` 回看，`play(speed)` 播放，`freeze()` 冻结。`set_mode("scroll")` 滚动，`set_mode("sweep")` 扫线，`set_gain(value, channel=...)` 调单路相对倍率。波形按各通道绝对峰值分别归一化，不能按不同行的像素高度推断幅值。真实读数见 `sample_at(channel, time_ns)` 与 `sample_selected` 的原样本。空格切换播放或冻结，方向键平移，F6 遍历画面按钮，回车执行。滚轮或加减键缩放文件时窗，最大为当前记录的实际时长。`set_window()` 和走速调整也遵守文件上限。切换来源时重新应用请求的窗宽，实时输入不因初始缓存较短而缩窄。
+
+实时先在界面线程调用 `send = view.bind_source(token, clock_map=...)`。生产线程只调用 `send(block)`，返回假表示拒收。信号块携带通道、连续序号、频率和源时间。更新代次会撤回旧来源。默认迟到 150 ms、静默 500 ms 可按设备策略调整。未绑定时钟时不能测采集时延。调用 `disconnect_source()` 标记断开，重新连接需要新代次。`stream_status()` 区分丢失、正常覆盖和来不及显示的覆盖。`visible_range_changed` 携带可见样本、源、观看和扫线状态。实时冻结保留最近一次已绘制的采样窗口，刚到达但未绘制的块留在后台。首帧之前冻结会读取已接收的块。后台继续接收并检查失联，`follow_latest()` 直接显示最新窗口。
+
+真实窗口默认使用 Qt 自动选择的 QRhi 设备。对同步实时滚动的连续区间，波形和心电共用有界线段缓冲，按物理像素抗锯齿绘制。存在缺口、过密数据、扫线、卡尺或设备缺少实例化能力时保留 Canvas 路径，按连续区间分别保留原始顺序和峰谷。显式传入 `backend="canvas"` 可核对 Canvas，`backend="raster"` 可核对软件绘制。通过 `render_info()` 查看实际设备、缓冲占用和累计上传字节。`set_submit_observer()` 仅报告 Qt 提交，不能用来推断实际显示延迟。
+
+### W02 十二导联心电图
+
+`EcgView` 继承波形文件和实时入口。历史默认 `set_layout("3x4")`、`set_arrangement("sequential")`，10 秒记录从左到右各 2.5 秒。`set_arrangement("synchronous")` 让每列回到同一起点，节律条保留完整窗口。实时只支持同步，所有导联使用同一个完整时窗。`set_layout("6x2")`、`set_layout("12x1")` 改变列数。`set_rhythm("II")` 设置长条，传入 `None` 关闭。长布局上下键或滚轮滚动，Ctrl+滚轮调时窗。纸面能完整放下时也可以直接滚轮缩放，尽量保持指针下的采样时刻。手动放大时每栏至少保留两个采样周期，记录更短时按实际时长显示。`set_leads(keys, labels=...)` 显式映射输入与显示名。未提供的导联保留原槽位。
+
+走速 `set_speed(25)` 与增益 `set_gain(10)` 使用 mm/s 和 mm/mV 相对标尺，参考脉冲和菜单项均由宿主配置。Demo 调用 `set_paper_controls(speeds=(12.5, 25, 50), gains=(2.5, 5, 10, 20), pulse=(1, 200))`，脉冲参数依次为毫伏、毫秒。省略脉冲时不显示标定，省略某组选项时只显示当前标尺。纸格缩放不改变原始读数或通道标定。屏幕物理尺寸未经校准。按 mV、µV、uV 或 V 换算，未知单位保留空槽。点击波形从 `lead_selected` 取实际通道、窗口、样本、节律标志、来源和布局修订。`set_events([(time_ns, text), ...])` 添加宿主事件。示例中的「同步回放」按时钟发送本地记录的块，到达文件末尾即停，不连接设备。
+
+### W03 波形卡尺层
+
+在已有 `WaveformView` 或 `EcgView` 上创建 `tool = SignalCaliperLayer(view, channels=keys, channel=key)`。调用 `set_cursor("A", key, sequence, segment=...)` 和 `set_cursor("B", ...)` 定位到原始点。A、B 键切换端点，方向键移动一个点，按 Shift 移动十点，Ctrl+Z 撤销，Esc 隐藏。可单独设置 `set_snap()`、`set_aligned()`、`set_mode("single" | "dual" | "interval")`。需要返回原图时调用 `set_visible(False)`，移除用 `detach()`。
+
+`interval_changed` 与 `interval()` 返回两个原样本及 B−A 的带符号时差和幅差。缺口或跨段两项均为空，单位不一致时只报告时差。冻结后 `export_json()` 返回独立 UTF-8 字节，`import_json()` 核对通道、原序号、时基、标定、单位、代次与修订。宿主负责存取。共享的 `encode_annotations`、`decode_annotations` 按完整引用核对版本，不覆盖原文件。
+
+### WFDB 与 JSON 信号
+
+`read_wfdb(SourceSet.local(header_path), token, annotations=relative_name)` 读取信号及可选 MIT 事件，附加原文默认不显示。支持 16、61、80、160、24、32、212、310、311。对未覆盖的编码用 `wfdb_header()` 仅浏览头字段。按原始交织帧校验后再处理正向错位，多频信号按原频率返回。固定布局和带零长度布局头的变布局记录保留各段原始增益，变布局按明确信号名和单位对应。缺少整个分段和声明空段分别用 `window.gaps` 中的 `missing_part` 和 `gap` 记录。时间边界用 `window.extent`，未取得的尾段也包含在内。校验失败、截断、未知编码和不明确的通道布局拒收。字段与字节顺序参考 PhysioNet 的[头格式](https://physionet.org/physiotools/wag/header-5.htm)、[信号编码](https://physionet.org/physiotools/wag/signal-5.htm)与[注记说明](https://physionet.org/physiotools/wag/annot-5.htm)。
+
+`read_signal_json(source, token, mapping, records=("series", "rows"))` 在指定路径读取对象数组。顶层为数组可省略 records。映射和 CSV 共用，数字按原始计数保留，缺测、无效码与零分别处理。
+
+### DICOM 复用波形与短字段
+
+以 `doc = read_dicom(source)` 获取元素索引，`read_dicom_waveform(doc, token, group=0, names=...)` 按零基复用组与显式通道键读取原始交错值。原单位不作推测，灵敏度、校正系数、基线或单位不全时仅供原值检查。填充值按通道掩蔽，非零通道偏移单独保留。可用 `doc.field_tree(allowed=...)` 选择允许显示的标签，默认无敏感原文。约束见 DICOM 的[文件封装](https://dicom.nema.org/medical/dicom/current/output/chtml/part10/chapter_7.html)、[数据元素结构](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/chapter_7.html)和[波形模块](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.10.9.html)。
+
+### 经典 DICOM 序列
+
+`dicom_index(SourceSet.local(folder))` 检查 Part 10 前缀，读取目录或 DICOMDIR 的同根引用。按检查、序列、坐标系、方向、像素间距与时间维分组。先检查返回的 `failures` 和每组的 `reasons`，再用 `read_dicom_frame(dataset, token, index=0)` 按零基帧取像素，或用 `series.volume(token)` 构造已验证的规则体。重复层、间距异常和未知几何不生成体。局部量测和跨帧配准分别检查几何和参考坐标系。
+
+`dataset.private(group, creator, offset, vr=...)` 按当前序列项的创建者定位，未声明 VR 时只返回元素范围。获授权的显式小端封装语法可传入 `extra_syntaxes` 并分别登记 `codecs[syntax]` 解码器。未知语法与错误长度直接拒收。几何参考[影像平面](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.6.2.html)，私有标签参考[私有元素作用域](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_7.8.html)。
+
+### X01 DICOM 标签查看器
+
+`DicomElementView.set_document(doc.field_tree(allowed), frame_key=..., names=...)` 接受经过脱敏的字段树。请在工作线程建立树，只将已授权内容交给界面。`find(text)` 分批匹配，`previous_match()` 和 `next_match()` 展开路径，`element_selected` 发出一基序列项号、标签、帧和字节位置。私有字段开关只影响结构显示，不放开读取限制。
+
+#### 序列缩略条
+
+`SeriesStrip.set_entries(rows, provider=...)` 接受 `SeriesEntry(key, title, count, group, revision, thumbnail)` 列表。异步提供者接收条目、物理像素大小、取消令牌，返回独立的 `QImage`，不得访问窗口。可用 `frame_image(frame)` 从源像素生成预览。按 Ctrl 切换单项，Shift 连选，左右方向键和 Home、End 导航。`set_group(key)` 过滤分组，`selection_changed` 给出当前键及选中键元组。需要联动大图时由宿主通过 `set_preview(widget)` 装配独立视口、读取原帧。预览不作为测量数据。
+
+#### 医学影像视口
+
+`ImageViewport.set_document(frame_or_frames, index=0, title="")` 装入只读 `FrameRef`。大序列用 `set_sequence(refs)`，将 `frame_requested` 提供的引用及请求编号交给宿主任务，再在界面线程调用 `present_frame(ticket, frame_or_none)`。过期请求和错误修订返回 False，缺帧不沿用旧内容。播放时，宿主可先异步准备下一帧，核对播放请求仍有效，再以 `set_frame_index(i, prepared=frame)` 一次提交位置与图像。仅适用于 `set_sequence` 模式。引用不匹配时拒绝切换。序列索引属于浏览顺序，时间来自逐帧标记。`frame_changed` 是内容状态通知，实际显示另行取证。
+
+图像工具栏包括翻层、平移、缩放、调窗、旋转、探针和临时测距。中键平移，右键调窗。方向键、滚轮翻层，Ctrl 加滚轮围绕光标缩放，I 反相，H、V 镜像，R 转 90 度，0 复位。`set_view` 中的角度为顺时针，水平和垂直镜像作用在旋转后。`image_to_view` 和 `view_to_image` 在逻辑坐标和零基像素中心之间转换。未知标定仅返回像素长度，缺少空间方向时隐藏侧别。灰阶用 [DICOM LINEAR 窗](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.11.2.html)；非 LINEAR 输入不套用该窗。`probe_at` 读取原数据，反相与显示窗不改变读数。
+
+#### 方向与标尺层
+
+`axis = OrientationLayer(view, length=None, badges=True)` 将角标和标尺装到影像视口。`set_parts(directions=True, ruler=True)` 控制各自可见性，`set_length(value)` 固定标尺代表的真实长度。`axis.state()` 给出物理长度、逻辑像素跨度、方向和绑定的帧。屏幕左、右、上、下依次对应 `marks` 四项。仅已声明的 LPS、RAS 空间计算侧别。极窄视口或无可信间距时省略标尺。`detach()` 解除连接。
+
+#### 窗宽窗位编辑器
+
+`WindowLevelEditor.set_document(frame)` 以有效灰度生成分布。大数据可在工作线程统计，再把等宽分箱、输入范围和宿主预设交给 `set_histogram(counts, (low, high), window=(center, width), presets=...)`。预设是键到（显示名、中心、宽度）的映射。`window_changed` 报告窗口、附加反相、单位和预设键。直方图上下键选择低端、中点、高端，左右键调节。端点交叉收敛至阈值窗。非法宽度和非有限数值被拒绝。宿主只把中心、宽度和反相交给 `ImageViewport.set_window`。
+
+#### 二维标注的源值与测量
+
+`image_annotation(frame, key, kind, anchors)` 使用零基像素中心的列、行坐标。`measure_image(frame, item)` 按原始仿射计算点、折线、线段、夹角、矩形、椭圆及简单多边形。区域覆盖包括落在边界的像素中心，圆椭圆周长以 512 个等角采样点作周期积分。统计从有效原值按帧系数换算，标准差除以有效数量。面积单位是长度单位的平方。只在宿主显式提供资产版本并核对帧号、坐标、校准和结果后，`migrate_image_annotation` 才会把旧版单直线 JSON 转成新的 `Annotation`。写出使用独立的 `encode_annotations` 字节串。
+
+#### 标注与二维测量层
+
+`layer = AnnotationLayer(view)` 装配工具栏和图元清单。`panel=False` 保留宿主工具栏。`set_tool` 支持点、直线、折线、角、箭头、文字、椭圆、矩形和多边形。拖动可画直线，选取后拖端点或整体。连续点击三点量角。多边形或折线用回车或右键结束，Esc 取消，Ctrl+Z、Ctrl+Y 撤销和重做。文字由宿主处理 `text_requested` 后调用 `add`。只读和锁定会限制修改。
+
+`annotations_changed` 给出编辑差量，`statistics_ready` 只返回仍属于当前图元的统计结果。`set_annotations` 或 `import_json` 整体载入，`unresolved` 返回失配原因。`export_json()` 生成独立字节串，遇到未解析引用必须明确 `include_unresolved=True` 保留，不能静默丢弃。原始标注和导出文件由宿主单独保存和控制访问。
+
+#### 多平面重建视口
+
+`MprView.set_document(volume)` 需要有可信仿射的三维 `Volume`，显式标为不规则的堆栈不能用于重建。`set_layout` 接受 grid、linked 或单面 axial、coronal、sagittal。`set_angles(x, y, z)` 以同一物理交点旋转三条正交轴。`set_projection(mode, thickness)` 支持平面、最大、最小与平均值厚层投影。`set_position(xyz, space="index")` 的分量按列、行、层排列，默认世界空间。`sample_at` 读取换算值，不用投影结果替代原体素。
+
+中键平移，滚轮逐层定位，Ctrl 加滚轮缩放，Shift 拖动斜切，厚层模式下 Shift 加滚轮调整厚度，再次点按厚层按钮选择投影。`plane_changed` 的 `revision` 适用于同一画面的所有分区。原生 QRhi 在一次绘制中采样同一份三维纹理，软件路径按同一仿射逐片计算。右下体绘制区用中键或左键旋转，Shift 或 Ctrl 加中键平移，滚轮围绕光标缩放，左键单击反查共享交点。`set_preview(angles=..., crop=..., mode=..., pan=(dx, dy), zoom=1.16)` 设置三维分区，平移单位为逻辑像素。`plane_state()["preview"]` 读取三维分区状态。移动相机不会改变三个切面的角度、缩放和定位。
+
+#### 十字定位和空间联动
+
+`link = ViewLink()` 后为每个视口创建 `CrosshairLayer(view, link=link)`。`set_mode` 选择 free、snap 或 locked。`MprView(layout="linked")` 使用一个主分区和两个正交辅助分区。方向键沿当前平面移动，PageUp、PageDown 沿法线移动。二维宿主拒收离开当前帧的世界点。只有双方参考标识、方向空间和单位均已确认且相同，才同步世界点。相同来源的不同代次、重复事务和返回给发起者的消息均会拒收。`accept_position` 可接收宿主转发的同契约事务。
+
+#### 三维体绘制视口
+
+`VolumeView.set_document(volume, step=None)` 只接受已标定规则体，默认以最小空间尺度的 0.55 倍固定步长取样。超过 4,096 步或 `max_bytes` 纹理预算时拒绝并通知宿主。`set_camera` 控制角度、缩放、正交或透视及世界焦点。`set_camera(focus=world, pan=(dx, dy))` 固定世界旋转中心并以逻辑像素平移显示，`camera()` 分别返回这两项。左键或中键绕当前屏幕方向旋转，Shift 或 Ctrl 加中键平移，滚轮围绕光标缩放，右键拖动调窗。三维传递函数预览、多平面重建的三维分区及网格视图沿用相同的中键手势。转弯时旋转轴随当前移动方向更新，连续拖过半圈后仍可直接上下或左右转动。沿原轨迹反向拖回可恢复姿态。三维视口在平移中滚动可连续缩放，按 Esc 停止当前手势并保留已到达的姿态。`set_crop` 的三对边界按 X、Y、Z 归一化到整个体素外盒。八个角点可拖拽，按住 Shift 沿纵深调整。方向键微调相机或焦点滑块。`set_controls(False)` 用全窗显示。
+
+在支持的 QRhi 设备上，较大的整数体会在后台按 8³ 体素建立极值索引，超出索引容量时改用 16³ 体素分块。体绘制和多平面三维预览只跳过不会改变结果的区段，拖动和松手时沿用相同的物理步长与显示分辨率。索引最多 4 MiB。正交视图还会用 12 KiB 的屏幕分区表缩短射线的首尾空段，保留原始采样位置。有限值构成的单精度浮点体使用同样的分区表，按 16³ 体素保留原精度上下界，不量化或改写源纹理。包含非有限值的浮点体仍逐点检查有效性。切换到透视、超出深度编码范围或投影不稳定时，自动退回完整射线。纹理预算不足、数据密集或设备不支持时可直接沿射线采样。用 `render_info()["block_index"]` 查看最近一次绘制是否使用索引，`block_upload_bytes` 统计索引累计上传字节数，已计入 `uploaded_bytes`。
+
+`set_mode` 支持 composite、mip、minip。`set_transfer` 接受位置、颜色及不透明度组成的节点，按严格递增的 0 到 1 排列。透明度按物理步长修正，累计至少 99.5% 后可终止采样。合成模式的 `pick(point)` 返回累计不透明度首次达到 10% 的样本，极值投影采用沿射线首次命中的极值。纯透明合成无可信点时为 None，单击不会读回整张图像。投影位置与裁剪框共用相机模型。
+
+#### 授权网格文件
+
+`read_mesh(source, token, format=None, key=..., partition=...)` 按内容或明确语法读取 STL、PLY、OBJ。STL 重合点合并，PLY 按声明属性次序和类型读取顶点与颜色，可选面。OBJ 保持独立法向及 UV 角点索引，材质名称只作为相对引用记录。多边形按首点扇形拆分，非凸面应先由宿主三角化。退化面不进入可拾取几何，单独列入 `materials`；越界索引拒收。未知标尺只使用模型单位，宿主须同时提供 `unit`、`scale` 和 `calibration` 才能声明物理值。格式参考 [STL 二进制记录](https://www.loc.gov/preservation/digital/formats/fdd/fdd000505.shtml)、[PLY 原始规范](https://gamma-web.iacs.umd.edu/POWERPLANT/papers/ply.pdf) 和 [Wavefront OBJ](https://www.loc.gov/preservation/digital/formats/fdd/fdd000507.shtml)。
+
+#### 口内扫描与网格视口 `MeshView`（D02 / L04）
+
+从 [Zenodo 的研究数据页](https://zenodo.org/records/11280343) 取得 `3485_Clinical_Trial.zip` 中 `3485_Clinical_Trial/Sirona/T0/` 的 `3485_OnyxCeph3_Export_OK.stl` 和 `3485_OnyxCeph3_Export_UK.stl`，保留文件名放入 `data/medical/tanner/v1/`。搜索「口扫」打开手册。Demo 只读取校验通过的原始网格，不自动联网。见[两份文件的摘要、论文和署名](../THIRD-PARTY.md#medical-data)。
+
+```python
+from InstructionX_UIKit.medical import MeshView, SourceSet, SourceToken, read_mesh
+
+# 读取可放入宿主工作线程。只把不可变结果交给界面线程。
+mesh = read_mesh(SourceSet.local(path), SourceToken("viewer", 1), partition="surface")
+view = MeshView(parent)
+view.set_document(mesh, names={"surface": title})
+view.set_mode("wire")
+view.set_clip((1, 0, 0, 0), guide_only=True)
+view.surface_picked.connect(handle_pick)
+```
+
+- `solid`、`wire`、`points` 分别显示着色曲面、选中分区的线框或点云。无面时只拾取点。每层可调用 `set_visible`、`set_opacity` 和 `set_texture`。纹理由宿主授权并提供，缺失时保留几何。无设备时仅支持受限规模的软件参考绘制。
+- 中键绕当前可见分区的包围盒中心旋转，前表面随鼠标移动。Shift 或 Ctrl 加中键平移，右键也可平移。旋转工具保留左键拖动，单击拾取。滚轮或触控板围绕光标缩放，方向键转动，0 重置。剖切状态可用左键拖动偏移或选择坐标轴。显示用 `offsets` 不改变原始点。`poses` 是刚性变换，跨层测量还需要 `registered`、共同参考空间和有来源的相同单位。
+- 界面线程调用 `apply_patch(MeshPatch(base, mesh), ready=False, ttl_ms=...)`。宿主确认边界后用 `commit_patch(partition, mesh.ref)` 发布。变换冲突、修订跳号或超时会触发 `snapshot_requested`。用 `replace_partition` 补同源全量快照，切源则重新调用 `set_document`。空格冻结或跟随最新，不回放积压。失效期间禁止复用旧锚点。
+
+#### 三维视角拖动
+
+在 `VolumeView`、`MprView` 的三维分区、`MeshView`、曲面测量和传递函数的内嵌预览中，按住中键拖动可旋转，按住 Shift 或 Ctrl 加中键可平移。滚轮和触控板以光标为缩放中心。选择测量或裁剪工具后，仍可用中键调整视角，左键留给当前工具。按 Esc、切出窗口或失去鼠标捕获时保留当前姿态并结束拖动。旋转或平移中调用 `set_camera` 或 `set_preview` 也能从新的姿态继续。
+
+#### 三维观察方向
+
+VolumeView、MprView 的三维预览和 MeshView 在左下角按当前相机投影绘制正交方片。正对时显示一面，倾斜时显示两面或三面，底部按面积最大的可见面标出观察侧。它不改变相机和鼠标的操作区域。
+
+LPS、RAS 体使用扫描坐标的 L/R、A/P、H/F，字母指向相机所在侧。未声明此类空间的体和网格显示模型轴的正负号及坐标平面。主机可用 `set_texts()` 覆盖方向字母、轴名、平面和斜视文案。动物标本的扫描坐标不保证与标本自身的解剖方向一致。
+
+#### 曲面标注与测量层（EXP）
+
+在网格视口上安装 `layer = SurfaceMeasureLayer(view, mode="path")`。点选两处比较三维直线与沿网格边的近似路径，按住端点拖动，松开后提交一次编辑。空白处拖动旋转，右键平移，滚轮缩放。Shift 加方向键移动光标，加 Ctrl 时每步十个逻辑像素，回车添加锚点。PageUp、PageDown 切换记录，Delete 删除，Ctrl 加 Z 或 Y 撤销或重做。
+
+```python
+from InstructionX_UIKit.medical import MeshView, SurfaceMeasureLayer
+
+view = MeshView()
+layer = SurfaceMeasureLayer(view)
+view.set_document(mesh)  # 宿主提供已获准的三角网格
+layer.measurement_changed.connect(on_measurement)
+# 也可用 layer.add_pick(view.pick(pos)) 提交有效命中。
+# 在同一来源、分区和修订的视图中操作
+payload = layer.export_json()
+layer.import_json(payload)
+```
+
+`distance` 与 `path` 使用两点，`angle` 取中间点夹角，`section` 按三点与网格求交，返回分段及其长度之和，`point` 记录单点。直接输入用 `add(mode, anchors)`，锚点给出 `partition` 和 `face`、`barycentric`，或一个 `vertex`。未提供三角面的点云没有沿面路径。路径在端点所在面内连接相邻顶点，中途沿网格边搜索。断开网格仅可报告空间直线。检查 `measurement()["reason"]`，计算过程中 `surface.pending` 尚无路径数值，`local` 是原始顶点空间，`world` 包含已确认比例与配准，忽略展示偏移。
+
+物理单位同时需要 `Mesh.unit`、正比例和 `calibration`。更正标尺后，由宿主明确传入 `set_annotations(items, recalibrate=True)` 重算。拓扑、位姿、坐标空间或来源版本变化仍须重新核对。标注不写入模型，`issues()` 中尚待核对的记录禁止直接导出。手册可使用第三方说明所列的 Tanner 上颌 STL，本地未提供文件时显示空态。
+
+#### 牙位图（EXP）
+
+通过 `chart = Odontogram()` 创建牙位图。由宿主调用 `chart.set_document(ref, teeth, system="FDI")`。输入可为纯编号列表，也可按牙位传入 `code`、`state`、`label`、`areas`、`role`。每项可独立指定 `system`。支持 FDI 与 Universal 的 32 个恒牙及 20 个乳牙常规编号，外部体系须同时传原编号和明确的 `fdi`。状态有 present、unknown、missing、unerupted、implant、fragment、restored 和 marked。未给记录的位置不允许点选。牙位的 role、按状态传入的 palette 和按牙面指定的 areas 均使用去除 color. 前缀的颜色令牌名。
+
+`set_view(dentition="mixed", mirrored=True, numbering="source")` 可以切换混合牙列、镜像和原码。按住 Ctrl 多选，Shift 拖动框选，按数字 1 至 5 选择上、右、下、左、中央牙面。M 和 D 为近中、远中，F 或 B 为唇颊侧，P 或 L 为腭舌侧，I 或 O 为切缘或咬合面。`teeth_selected` 保留来源修订及每颗牙原编号。宿主用 `set_selection()` 按 FDI 键定位，同源更新用 `update_teeth()`。
+
+下载 [DenPAR 原始包](https://zenodo.org/records/16645076)，置于 `data/medical/denpar/v1/`，保留文件名和压缩格式。Demo 按原表行切换，不跨片合并，核验条件及文献见[第三方说明](../THIRD-PARTY.md#medical-data)。
+
+#### 患者信息条（EXP）
+
+创建 `PatientBanner(masked=True)`，以 `set_document(DisplayEvent(ref, {"fields": slots}))` 安装完整摘要。每个槽位须有非敏感稳定键 `key` 和已获准显示的 `value`。另可传字段标题 `label`、类型 `kind`（identity、field、detail、flag、note）、标记色 `tone` 和专用遮蔽文字 `masked`。不得在键、标题、替代文案或引用中放入身份值。宽度不足时按字段换行，布局应尊重 `heightForWidth()`。
+
+`set_masked(True)` 同时遮蔽所有槽位和辅助说明，禁止从组件复制。未遮蔽时也要显式 `set_copy_enabled(True)` 才允许 Ctrl 加 C。左右键选择字段，回车发出仅含键和来源引用的 `field_activated`。组件不清理系统剪贴板中的既有内容，也不替代宿主的权限边界。切源用完整事件，修订用 `apply_event()`。过期、掉线或跳号时清空可见字段，等待宿主提供完整快照。
+
+[PhysioNet 公开演示库](https://physionet.org/content/mimic-iv-demo/2.2/hosp/#files)的 `patients.csv.gz` 和 `admissions.csv.gz` 放入 `data/medical/mimic-iv-demo/2.2/hosp/` 后可对照四种显示方式。文献和许可见[第三方说明](../THIRD-PARTY.md#medical-data)。
+
+#### 远呼状态单元（EXP）
+
+用 `CallTile.set_document(event)` 装入一个 DisplayEvent，`values` 的 location、category、wait 和 stamp 由宿主提供。call、talk 各以 text、tone 和可选 active 表示状态。两者相互独立。动作栏按 `actions` 创建最多四个原生按钮，每个动作有 key、text、variant 和 enabled。通过 `action_button(key)` 取得当前按钮配置图标。按下后如果数据版本改变，此次点击不作用于新版本。
+
+`action_requested` 仅报告动作键、来源引用、观测版本和来源状态。宿主确认后用 `apply_event()` 提交新状态。差分必须连续，跳号会保留末次状态并请求全量。使用本机单调纳秒指定 expires_ns。失联、跳号或过期时暂停通常动作，仅允许显式设置 `offline=True` 的操作，开启只读后所有动作停用。没有内置音视频、呼叫路由或等待值外推。
+
+Demo 从 [MIMIC-IV Demo 2.2](https://physionet.org/content/mimic-iv-demo/2.2/hosp/#files) 的 `transfers.csv.gz` 中只读取科室名。文件放在 `data/medical/mimic-iv-demo/2.2/hosp/`。点击开始后由 Demo 本地处理等待、响应、通话、挂断和失联。
+
+#### 科研体的时相与坐标
+
+通过 `medical.read_nifti(source, token, key="series-a")` 读取 NIfTI-1 或 NIfTI-2 的单文件标量 .nii 和 .nii.gz。使用 `SourceSet` 限制输入、展开容量和总层数。四维体按时间、层、行、列保留原值，`medical.volume_at(volume, index)` 取得带独立时相引用的三维体，交由 MPR 和体绘制组件。缩放和偏移仍保存在体上。无可信时间单位时 `dimensions["interval_ns"]` 为 `None`。
+
+空间矩阵按 RAS 解释，已知的空间单位统一换算到毫米。检查 `dimensions["conflict"]`、`dimensions["transforms"]` 和 `geometry.calibrated`。qform 与 sform 不一致时默认禁用空间换算，可由宿主核实后在读取时明确指定 `transform="qform"` 或 `"sform"`。跨对象测量需要宿主确认共同空间与变换。不同文件应使用不同来源键。双文件、复数、向量和更高维度未声明支持。
+
+#### 帧号与有效区间
+
+`medical.FramePoint(ref, number, timestamp_ns=None, duration_ns=None)` 只保存一个源帧的引用和位置。帧号严格递增，缺帧保留原编号。可用纳秒持续长度标出每帧有效区间。没有完整时间戳时使用帧序号，不把像素间距、空间层号或外部设备的刷新率当作采集时钟。
+
+#### FrameNavigator 帧与时间轴
+
+将同一来源的 `FramePoint` 序列交给 `set_document(points)`，监听 `frame_requested`，以事件里的引用和序号取帧。宿主显示影像后调用 `present_frame(event["ticket"], frame.ref)`，读取失败时传入 `None`。已知显示帧时可在初始化传入 `current=帧号`。调用 `set_thumbnail(ref, image)` 补充缩略图，缩放只影响缩略条。游标进入缺口时没有新的影像请求，`state()["displayed"]` 仍报告最后确认帧。
+
+按左右键逐帧，Shift 加速，Home 和 End 到达两端。I 和 O 或拖动两端把手设置循环首尾，L 切换循环，空格播放或暂停。设置 `live=True` 后在界面线程调用 `append_frames`。冻结时游标、相对时间和缩略图使用保留的索引窗口，`state()["newest"]` 仍报告最新输入。逐帧前进超出冻结窗口时，进入仍可用的实时区间，`follow_latest()` 直接请求最新完整帧。图像和标注由宿主保存。图像渲染和实际显示延迟应单独记录。如已按[第三方说明](../THIRD-PARTY.md#medical-data)建立本地索引，帧导航器优先显示 1760 × 1760 轴位视频，播放进度使用视频的采样时间。可切换到 0.1 mm 的 1,148 层浮点原始影像，或 0.5 mm 的 256 层结构像。空间层按层号定位，主图使用原始像素，仅缩略条生成小图。支持选择未压缩三维 `.nii`，通过 `open_nifti` 按层读取，未生成播放时基。可改选静息态扫描，按真实时间播放 [OpenNeuro 的三组回波](https://openneuro.org/datasets/ds006926/versions/1.0.0)，文件名见[第三方说明](../THIRD-PARTY.md#medical-data)。
+
+#### 不规则的影像维度表
+
+用 `medical.DimensionAxis(key, labels, title, unit, spatial)` 描述一个维度。通过 `medical.DimensionIndex(axes, [(indices, ref), ...], revision=n)` 记录有效组合。索引从零开始，显示文本、单位、源引用和修订由宿主提供。未出现的组合保留为空。若存在重复组合，`candidates(indices)` 会列出全部候选，`resolve(indices)` 只返回唯一候选，避免自动覆盖。
+
+#### DimensionSelector 多维索引器
+
+使用 `set_document(index, current={"time": 0, "echo": 1, "layer": 3})` 设置一个实际存在的组合。轴名与维度数量取决于宿主。可通过 `set_matrix_axes("time", "echo")` 固定其余维度，矩阵中缺失和冲突的组合不可选。方向键在可见组合间移动。收到 `index_changed` 后，宿主按 `event["ref"]` 读取影像，完成时先判断 `selector.accepts(event)` 再发布，避免快速切换时串帧。手册可切换[原生 0.5 mm 等体素四回波](https://openneuro.org/datasets/ds007418/versions/1.0.5)与静息态数据。前者只导航回波和空间层，每次按需读取 360 × 480 个浮点采样，未生成额外时相。后者 [OpenNeuro 三组静息态回波](https://openneuro.org/datasets/ds006926/versions/1.0.0) 使用 200 个时间点和 40 个层位。自选文件只使用该文件实际提供的维度。
+
+#### 压缩媒体集
+
+用 `medical.media_sources(source, cancel=cancel)` 将单层 ZIP 作为命名资源集合传给 `medical.dicom_index`，读取 DICOMDIR、实例与缺件列表。只支持存储和 Deflate，保持相对目录，不写入磁盘。拒绝加密、链接、越界路径和歧义媒体目录。总展开量、文件数、深度、取消期限由 `Limits` 限定，压缩比上限默认 256。缺件补齐后应重建索引。
+
+#### 增强型 DICOM CT 与 MR
+
+用 `enhanced_series(dataset, token, revision=1, titles=axis_names)` 取得逐帧维度。把 `series.index` 交给 `DimensionSelector`，按 `series.frame(indices)` 读取选中帧。生成三维体时只传入非空间维，例如 `series.volume({"time": 1, "echo": 0})`。空间层按实际位置排序，冲突、缺层、未知几何、无效像素、异单位或不规则层距不合成为可测规则体。共享及逐帧功能组支持层序、时间、回波、扩散权重、梯度及心动相。未知指针保留维度序号，不把它解释为实测值。
+
+#### 大体积 NIfTI 的逐层读取
+
+未压缩单文件可用 `open_nifti(source, token)` 创建只读索引 `NiftiSlices`。输入集合的 `max_bytes` 约束文件总大小，`max_frames` 约束总层数，`decoded_bytes` 至少应能容纳单层。访问仅取文件头与所请求的完整原始层。宿主负责在索引存续期间保持来源不变，并在后台调用可能阻塞的读取。
+
+```python
+from InstructionX_UIKit.medical import Limits, SourceSet, open_nifti
+
+source = SourceSet.local(path, limits=Limits(max_bytes=approved_file_bytes))
+scan = open_nifti(source, token, cancel=cancel)
+frame = scan.frame(scan.shape[-3] // 2, time=0, cancel=cancel)
+```
+
+层和时相均从零开始。三维帧引用的 fields 为 `(layer,)`，四维为 `(time, layer)`。只在有可靠时基时返回相对时间。压缩文件可用 `read_nifti` 在预算内整卷读取，或由宿主校验后解压到受控的本地文件再创建索引。
+
+#### DICOM 封装帧与解码边界
+
+可先调用 `read_dicom(source)` 浏览已识别的显式小端封装语法标签，再用 `read_dicom_frame(doc, token, index=n, cancel=cancel)` 读取一帧。支持 RLE 的 8 位、16 位灰阶。分帧核对基本和扩展偏移表，无表时多帧需一个片段对应一帧。歧义、截断或越界返回独立错误码，不能以空白图替代。已识别语法仍可能返回 `dicom.no_decoder`。宿主可对单一传输语法使用 `codecs={uid: decode}`，返回值须为经验证的未压缩小端字节。
+
+#### 颜色、有损记录与定量用途
+
+原生 RGB 支持交织和分平面，YBR_FULL 与原生 YBR_FULL_422 转为 RGB。可通过 `frame.dimensions["original_photometric"]` 追溯原始光度。压缩颜色的外部解码器应返回交织的 uint8 RGB。帧带有损历史或用途未验证时，`FrameRef.allows(purpose)` 默认关闭探针、几何量测和区域统计。宿主单独核验用途后，方可用 `dataclasses.replace(frame, dimensions=dict(frame.dimensions, verified_uses=("geometry",)))` 明确许可对应项。可选键为 `probe`、`geometry`、`statistics`，彼此独立。有损标记在关闭普通标题时仍保留，可用 `set_texts({"lossy": text})` 本地化。
+
+#### JPEG、PNG 与多页 TIFF
+
+用 `read_photo(source, token, page=0, key=photo_id, cancel=cancel)` 读取一张原尺寸图片。可在工作线程按零基页码读入，`frame.dimensions["frames"]` 为总页数，`stored_shape` 为方向归正前的行列。多文件使用宿主给定的独立 key。支持 8 位彩色、8/16 位灰阶 PNG 和常用经典 TIFF 编码，JPEG 原片默认限制量测。医学影像视口底部选择「DenPAR 高清牙片」可浏览四张原始牙片，文件位置见[第三方说明](../THIRD-PARTY.md#medical-data)。未按打印 DPI 推断物理标尺。拒绝动画 PNG、未知色深和页链循环。
+
+#### DICOM JPEG 基线
+
+传输语法 `1.2.840.10008.1.2.4.50` 仅按 8 位基线灰阶或 RGB / YBR 三通道解码。尺寸、通道、精度和变换必须一致。DICOM 像素不使用 JPEG 内嵌照片的方向替代空间几何。RGB 未声明变换时遵循数据集的光度说明，拒绝冲突标记。
+
+#### DICOM JPEG 2000
+
+原始码流限定为全精度 8 或 16 位单通道和 8 位三通道，支持 RGB、可逆和不可逆颜色变换。分量、符号、网格、量化和传输语法必须一致，单分量覆盖模式暂不接受。使用现有 qrcode[pil] 环境内的 Pillow 解码能力，缺少 OpenJPEG 时保留字段并返回 `dicom.no_decoder`。允许有损的 .91 语法按未验证的量测来源处理。
+
+#### DICOM 无损 JPEG
+
+支持 .57 的七种预测和 .70 的第一种预测，读取非层次 Huffman 编码的同尺寸灰阶、RGB 分量以及行边界重启。按编码精度恢复 16 位模差值。遇到降精度变换、分量缺失、错误重启编号或其他编码模式时返回明确错误，保留来源标签。
+
+#### DICOM JPEG-LS
+
+传输语法 .80 和 .81 支持同网格的灰阶与 RGB。识别逐分量、逐行与逐样本交织，核查预设阈值、重启边界和 NEAR。无损声明不得包含非零误差参数。近无损帧按受限用途显示。拒绝未实现的色彩变换、映射表和点变换。
+
+#### 超声多帧与区域标尺
+
+用 `cine_points(doc, token)` 读取索引并交给 `FrameNavigator.set_document`，界面需要图像时使用同一来源调用 `read_dicom_frame`。从指针明确指定的帧时间或时间增量向量和延迟构建纳秒时基，缺失或矛盾时仅保留一基帧号。持续时间未知时不以推荐播放速度代替采集时间。
+
+区域序列保存在 `frame.dimensions["regions"]`。通过 `frame.measurement_geometry(anchors)` 取得测量几何。只有顶点外接框完全落在单一二维标定区域且两轴均为厘米时才换算毫米。跨区、方向单位不合、标定不明或重叠时只返回像素域。方向标签和标尺不会将局部标定扩展到整幅影像。
+
+#### 颅颌面体与口扫定位
+
+经典 CT 序列或增强 CT、X-Ray 3D Craniofacial 数据集可以交给 `read_cbct(document, token, fixed=...)`。多组回波或时相必须显式选择。灰度单位不明时保留空单位。斜切只由输入几何定位，不能凭文件名或牙位分组推断配准。
+
+```python
+from InstructionX_UIKit.medical import SpatialMapping
+
+mapping = SpatialMapping(mesh.ref, volume.ref, matrix_mm, revision, confirmed=verified)
+if mapping.accepts(mesh, volume):
+    point = mapping.locate_surface(mesh, volume, hit)
+    mpr.set_position(point["world"])
+```
+
+`matrix_mm` 将来源的毫米世界坐标映射到目标的毫米世界坐标。拾取使用原始局部坐标，模型的比例只应用一次，显示分离位移不会进入量测。用 `map_index` 传递连续索引，`map_world` 传递毫米坐标，反向需显式 `inverse()`。换源、换颌、修订改变或未确认时只允许独立查看。
+
+#### NRRD 和独立头
+
+`medical.read_nrrd(source, token, name=None, key=None, revision=0, cancel=None)` 读取内嵌或同一授权集合内的单个关联载荷，支持 raw 和单成员 gzip。`Volume.voxels` 的末三维按层、行、列排列。独立的 list、vector 或 time 轴移至最前，原始轴信息保存在 `dimensions`。仿射按列向量和原点解释，已知长度单位换算到毫米。未知方向或未标明单位不用于空间联动。读入标签保持整数，分段和用途由宿主指定。
+
+#### 单文件 MetaImage 和关联 RAW
+
+`medical.read_metaimage(source, token, name=None, space="LPS", unit_mm=1.)` 读取三维单通道二进制 MHA、MHD，保留原始存储值。支持两种端序、单成员 zlib 以及单个关联资源。逐轴应用方向、原点和非等距步长。使用其他坐标约定时由调用者指定空间和单位到毫米的比例，未知单位传 `unit_mm=None`。不依靠缺失字段补全配准。
+
+#### 体绘制颜色和不透明度查找表
+
+`medical.TransferCurve(points, interpolation="linear", revision=0)` 保存 2 到 64 个严格递增的 `(归一化位置, QColor 或颜色名称, 不透明度)` 节点。`sample(positions)` 查询非预乘 RGBA，`table(4096)` 返回只读的均匀采样。`VolumeView.set_transfer(curve)` 同时切换节点和插值方式，支持 linear、smooth、step。设备侧直接查询节点，不重传原体。
+
+#### TransferFunctionEditor 体绘制传递函数
+
+`editor.set_histogram(counts, (low, high), curve=curve, volume=volume, selected=3)` 接收宿主计算的直方图与显示域。可省略体，使用 `editor.curve_changed.connect(view.set_transfer)` 驱动独立的三维视口。初次装入后主动对外部视口调用 `view.set_transfer(editor.curve())` 并设置对应显示窗。双击添加节点，拖动折线或色标，Delete 删除，PageUp 和 PageDown 选择相邻节点。相同位置只选中，拖动不能跨越相邻节点。撤销和重做各保留至多 64 条。换源清空编辑历史，程序可通过 `set_read_only` 限制编辑。
+
+#### FusionLayer 双序列融合层
+
+使用 `layer = medical.FusionLayer(view, mode="lens", opacity=1.)` 挂到 ImageViewport 或 MprView。`layer.set_document(secondary, mapping, title=label)` 指定第二帧或体与主视口到第二序列的 `SpatialMapping`。映射在世界毫米空间工作，使用双方当前完整引用，需显式 `confirmed=True`。未确认、修订过期、两帧不共面或厚层投影时不叠加。并排查看由宿主装配第二视口。`set_blend` 支持 blend、tint、checker、lens，`set_lens((.5,.5), radius=112)` 指定相对切面中心及逻辑像素半径。拖动镜框调整半径，Alt 与方向键移动透镜。`index_at` 返回对应的第二网格连续索引，原始探针始终指向主序列。
+
+#### DICOM SEG 与整网格统计
+
+`medical.read_seg(medical.read_dicom(source), token)` 读取小端未封装的二值、分数、8 或 16 位单色标签对象。`document.frames` 保留原文件帧号、空间层号与来源帧。`document.for_segment(number)` 取出 `Segmentation`，重叠段逐段读取，缺少逐帧定位或层序不规则时报错。`mask.samples` 是原始整数，不对标签做线性插值。`statistics(number)` 在整张源网格上统计，概率累计值不转写为物理体积。单层缺少厚度时无体积。其他格式也可通过 `Segmentation(grid, segments)` 传入同一模型。
+
+#### MaskEdits 局部编辑
+
+使用 `edits = medical.MaskEdits(mask)` 为单个分割对象创建独立工作副本。`edits.paint([(x,y,z)], segment, expected=edits.revision)` 校验源和编辑修订，返回携带原引用、半开边界、修改前后码值的 `MaskPatch`。二维掩膜的 z 固定为零。分数图用 `code` 指定原码值。`erase=True` 仅擦除该标签，`undo` 和 `redo` 也返回补丁。`snapshot()` 生成只读结果，不会写回原对象。默认工作集上限 512 MiB，历史上限 32 MiB 且不超过 128 项。
+
+#### 三维体的附着层
+
+`VolumeView.add_layer(layer)` 与 `remove_layer(layer)` 管理共享同一 QRhi 目标的分割投影，`volume_changed` 在换源时发出新引用，清空时为 `None`。三维投影显示裁剪范围内射线上第一个可见分段，平面编辑使用原网格。分割透明度不会改变原体的射线拾取、体数据或传递函数。
+
+#### SegmentationLayer 分割与轮廓
+
+`medical.SegmentationLayer(view)` 可挂在 ImageViewport、MprView 或 VolumeView。调用 `set_document(mask, mapping, colors=palette)` 将源图毫米世界坐标映射到分割世界坐标。若宿主已逐像素核实二维掩膜，可用 `pixel_reference=frame.ref` 绑定同向同尺寸原帧并省略空间映射，此绑定不授予物理测量。分数按原始上限显示，最多 128 个活动分段。`set_display("both", opacity=.43)` 同时显示填充和轮廓。`select_segment` 独立于 `set_segment_visible`，`set_brush("paint", diameter=36)` 用原网格的最近邻标签编辑。三维视口只投影显示，不沿不确定深度落笔。跨视口共享 `MaskEdits` 时，将某层的 `mask_patch_created` 接到其他层的 `refresh`。
+
+#### LandmarkPair 毫米坐标与残差
+
+`medical.LandmarkPair(key, left, right, revision=0)` 保存两侧各自空间的毫米坐标。`pair.residual(a, b, mapping)` 用一次正向变换计算右侧实测位置减预测位置，返回 `predicted`、`vector` 和真实距离 `distance`。点对缺失一侧、变换丢失或来源修订不匹配时返回 `None`。`pair.update(side, point, expected=pair.revision)` 返回新修订。
+
+#### LandmarkLayer 双视口对应点
+
+创建 `review = medical.LandmarkReview()`，分别把 `medical.LandmarkLayer(view, side="left", review=review)` 和 `side="right"` 绑定到两个影像或重建视口。用 `review.set_document(left, right, pairs, mapping)` 同时设置原始资料、点对和方向明确的物理变换。宿主换源应调用 `clear()` 或重新绑定，单侧换帧不会把旧点画到新帧。
+
+`review.add(medical.LandmarkPair(key))` 后分别点选两端，拖动已存在的点或按住 Shift 重新放置。Delete 清除当前一侧，PageUp 和 PageDown 切换。订阅 `pair_changed` 和 `selection_changed` 同步列表。`layer.set_display("vectors", factor=10)` 只放大画面中的向量，`review.result(key)["residual"]` 仍以目标空间毫米报告，坐标缺失或无有效映射时返回空。
+
+#### 读取结构化测量与来源
+
+调用 `report = medical.read_sr(dataset, token)`，`report.items[(1,)]` 为根，`report.children(path)` 给出子项顺序。读取 `report.groups`、`report.tracking(path)`、`item.value`、`item.unit` 和 `item.targets`。原始数值文本不会被换算或补齐，帧号从 1 开始。`report.unmapped` 列出未映射内容项，`item.original` 保留受控原始数据集，显示或导出时仍由宿主决定允许暴露哪些字段。`resolve(path)` 拒绝悬空或循环引用。
+
+也可传入 `MeasurementReport(ref, items)`，用 `ReportItem`、`ReportCode`、`ReportTarget` 提供结构化节点、编码及目标。读取子集含小端基础文本、增强、综合和三维综合 SR 的常用内容项。模板标识仅用于索引。
+
+#### ReportReferences 本地引用范围
+
+构造 `index = medical.ReportReferences(frames, segments)`，仅提交已获准的 `FrameRef` 及 `SegDocument`。`index.locations(report, path)` 返回精确原帧、可选分割和零基中心坐标图形。`segments_for(frame)` 从源帧反查分割，`referring_items(report, ref, segment=number)` 返回显式引用路径。源帧缺失、分割无逐帧绑定、空间不一致或引用悬空均通过 `MedicalError.code` 反馈，禁止找名称相近的替代对象。
+
+#### MeasurementReportView 结构化测量视图
+
+`view.set_document(report, index, path=path, grouped=True)` 定位测量组。`select(path)` 或键盘在树中选择。`location_count`、`set_location(i)` 和 `location` 对应零基预览位置。内容树始终只读，双击条目、回车或点击定位按钮发出 `reference_activated`，只传稳定引用、范围、跟踪标识和图形。由宿主处理路由。`set_references(None)` 立即撤下影像和分割，保留数值、编码、单位及无法定位的原因。异步换源后用 `set_references(index, expected=ref)` 拦截迟到索引。
+
+#### 读取灰阶软拷贝呈现状态
+
+`state = medical.read_gsps(dataset, token, frame)` 只接受匹配系列、存储类、实例及帧的灰阶状态。`state.area` 保留旋转和水平翻转后两角所指的原始一基像素地址，允许外扩。`state.graphics` 中的 `PIXEL` 以左上角像素外缘为原点，`DISPLAY` 以显示区为基准。图形不生成结构化测量。仅支持 LINEAR 窗、符合源帧的线性重标定、灰阶反相和常用图文，保留原对象。
+
+#### ImageViewport 的呈现状态
+
+`view.set_presentation(state)` 一次应用 GSPS 方向、窗与显示区，按图层顺序叠加展示图形。`view.presentation_point("DISPLAY", (.5, .5))` 查询显示区中央，`"PIXEL"` 对应图像外边缘坐标。前者不受后续平移缩放影响。调用 `view.set_presentation()` 恢复原显示，换帧自动解除。`MAGNIFY` 按物理像素倍率显示。`TRUE SIZE` 另需宿主提供当前已校准屏幕的 `pixels_per_mm`，跨屏要重新核验。Demo 的影像标注页允许打开本机配套的灰阶呈现对象，不接受缺少显示器标定的实际尺寸模式。
+
+#### 投照片用途及标尺
+
+先以 `info = medical.projection_info(dataset)` 检查投照用途、方向、探测器间距和声明的校准。`read_projection(dataset, token, kind="panoramic")` 装入单帧，`kind` 可省略。只给出探测器尺寸、未知标定或有损时不生成解剖标尺。对于标明几何修正或参照物校准的投照，宿主仍需确认当前量测平面适用。处理用途图像未经宿主验证与转换会抛出 `projection.processing`。
+
+#### DentalFilmGrid 牙片定位网格
+
+用 `DentalFilm(key, frame, teeth=("14",), arch="upper", side="right")` 传入原片和已知牙位。空位传 `frame=None`，全景片设置 `mode="panoramic"`。通过 `grid.set_document(films)` 一次替换所有片位，再用 `select_tooth("14")` 联动牙位图，或用 `set_mode("panoramic")` 切换。片位键不变，拖换的原片携带标定、旋转和牙位。宿主通过 `slots_changed` 接收新排列，自行决定是否保存。
+
+`set_layout(2)` 和 `set_layout(4)` 都显示上下两行。滚轮缩放，中键拖动详情，`set_linked(True)` 同步倍率。测量和局部框均用原片的零基像素坐标，`image_to_view` 与 `view_to_image` 可往返。只有几何和单位可用且宿主确认 `patient_plane=True` 的可信标定才能返回毫米。投照片还需明确患者间距，未校准和有损示例只显示像素。拖换片位不会改变原片引用。
+
+#### PLY 点云与顶点属性
+
+调用 `read_mesh` 读取无面的 PLY 时，`mesh.faces` 为 `None`。可切换 `view.set_mode("points")` 逐个拾取顶点。返回值按原数据提供 `normal`、`color`、`uv`，无属性则省略对应项。面内按重心插值，不修改源数组。RGB 或 RGBA 按各列声明的整数上界归一化，浮点颜色要求在零到一范围内。无面的点云保留空间直线工具，`SurfaceMeasureLayer.modes()` 中不含沿面和剖面。
+
+#### OBJ 角点和量测
+
+同一个 OBJ 顶点可以在相邻面使用不同的 UV 或法向。显示用的索引指向独立角点，`mesh.source_vertices` 记录各自对应的零基源顶点编号。拾取点时返回 `source_vertex`，拾取三角面时返回 `source_face_vertices`。沿面路径按源顶点连通，未引用同一源顶点的重合坐标不自动焊接。缺少部分属性会设置 `materials["incomplete_uv"]` 或 `materials["incomplete_normals"]`。
+
+#### 授权的本地材质
+
+默认 `read_mesh(source, token)` 只读取几何及材质名称。显式传入 `materials=True` 才允许访问同包 MTL 和本地图像。宿主可用 `SourceSet({"model.obj": obj_bytes, "lib/color.mtl": mtl_bytes, "lib/color.png": png_bytes}, primary="model.obj")` 限定可读资源。贴图相对 MTL 解析，拒绝网络、绝对路径和父目录。支持 `newmtl`、`Kd`、`d` 或 `Tr`、无附加变换的 `map_Kd` 及 PNG、JPEG、BMP。默认不改原图方向。未实现光照模型和凹凸贴图等高级材质通道。缺件时检查 `mesh.materials.get("issues", ())`，其中 `blocked` 表示超出许可范围，`library`、`material`、`texture`、`uv` 分别表示材质库、定义、贴图、坐标缺失或无效。
+
+#### 三维材质切换与缺件提示
+
+将上面读出的 `mesh` 交给 `view.set_document(mesh)`。用 `view.set_materials_visible(mesh.partition, False)` 暂时关闭材质，再传 `True` 恢复。右上方提供同一切换入口。该操作不更改源修订、摄像机、原始拾取或测量记录。`view.set_texture(key, image)` 覆盖分区的本地贴图，传 `None` 清除覆盖。用 `view.layer_state()["layers"][key]` 查询 `materials`、`materials_visible`、`texture` 和 `material_issues`。缺件、被阻止的引用及超过当前设备纹理上限的分面保留几何，最后一种情况报告 `device`。
+
+#### 波形事件与通道
+
+传入 `SignalWindow(blocks, annotations=(SignalEvent(time_ns, label, channel),))`，或用 `read_wfdb` 解析 MIT 注记文件。旧的 `events` 时间、标签对继续有效。完整事件用 `window.annotations` 取得，附注原文不会自动显示。指定通道的事件只画在对应信号上，空通道键表示全局。通过 `view.event_selected.connect(on_event)` 监听点选，用 `view.seek_event(index)` 回到记录中的指定位置。心电纸会把该时刻移到对应导联的分栏中，记录边界外允许留白，不补数据。信号缺口内无可用原样本时返回 `None`。
+
+#### EDF、EDF+C 和 EDF+D
+
+通过 `edf_header(source)` 获取通道、数字量程、物理量程、各路每记录样本数与连续类型。使用 `window = read_edf(source, token)` 读取，`view.set_document(window)` 显示。仅在有量纲时提供物理读数，负增益保留。重名标签时按普通信号的文件顺序传入唯一 `keys`，注记轨不在其中。各路保持独立频率，共享原始时间轴。时钟以文件起始秒为基准。EDF+D 跨缺口不补点，连续段内可以跨多个记录量测。注记按原始 UTF-8 返回，仅向有相应权限的查看者提供文件。纯注记、无时基和未知版次不绘制波形。参见 [EDF](https://www.edfplus.info/specs/edf.html) 与 [EDF+](https://www.edfplus.info/specs/edfplus.html) 规范。
+
+#### 电极位置示意图 ElectrodeMap
+
+宿主给出 `Electrode(key, label, x, y)` 序列，坐标按头顶投影单位圆表示，右侧为正 x、前方为正 y。调用 `view.set_document(token, electrodes, readings, selected=key, source=title)`。接触标记和阻抗相互独立，组件不从导联、电极编号、测量值或单位推断接触状态。不传任何读数也能浏览布局。宿主维护医学参考范围、警报规则、质量和展示权限。
+
+```python
+from InstructionX_UIKit.medical import DisplayEvent, DocumentRef, ElectrodeMap
+
+view = ElectrodeMap(parent)
+view.set_document(token, electrodes)
+submit = view.bind_source()
+event = DisplayEvent(DocumentRef(token, electrode_key, revision),
+                     {"value": reading, "unit": unit, "contact": contact,
+                      "source": source_title, "stamp": sample_time_text},
+                     timestamp_ns=sample_ns, expires_ns=deadline_ns, quality=quality)
+submit(event)
+```
+
+- `contact` 接受 `good`、`poor`、`unknown`，缺省为未知。未提供单位时不沿用旧单位。单调纳秒时间与注入的时钟同域。每个电极独立到期，失联用 `disconnect_source(key)`，切源后旧入口失效。界面线程也可调用 `apply_event`、`apply_events`。
+- `status(key)` 报告电极、显示版本、最新版本和连接状态。`freeze()` 固定显示快照，输入继续更新。`follow_latest()` 恢复查看当前状态。滚轮缩放、拖动平移，方向键选取，Home 复位。调用 `select_electrode(key, locate=True)` 居中，`electrode_selected` 发出快照。
+- `set_display("impedance")` 切换到阻抗值，`set_contact_visible(False)` 隐藏状态着色。所有操作标题支持 `set_texts`。Demo 接受自选 UTF-8 TSV，首行为制表符分隔的 `key label x y`。论文数据下载和用途见 [第三方说明](../THIRD-PARTY.md)。模拟接触等级仅由 Demo 产生，不构成论文结论。
+
+#### 设备数值单元 MetricTile
+
+布局中每个 `MetricTile` 只对应一个指标。使用者传入完整的 `DisplayEvent`，组件不设医学阈值、默认单位、参考范围、报警等级或有效期。源代次、指标键、单调递增的修订、`timestamp_ns` 和 `expires_ns` 由宿主确定。时间字段使用同一单调时钟，设备时间需由宿主映射。不给截止时间不会擅自推断过期。
+
+```python
+from InstructionX_UIKit.medical import MetricTile, DisplayEvent, DocumentRef
+
+tile = MetricTile(parent)
+tile.set_source(token, key)
+tile.metric_activated.connect(show_details)
+submit = tile.bind_source()
+submit(DisplayEvent(DocumentRef(token, key, revision),
+                    dict(label=code, name=title, value=value, unit=unit, stamp=sample_clock_text,
+                         quality_bits=bits, source=device_text, trend=time_value_pairs),
+                    sample_ns, expiry_ns, quality))
+```
+
+- `set_document(event)` 安装初始快照，`apply_event(event)` 在界面线程收取新版本，工作线程调用上述 `submit`。换源后旧入口失效。有效数字、复合字符串和零完整保留。新快照不继承旧单位。`secondary=(label, value, unit)` 显示附属指标。过期、缺测、断流不显示有效数值或单位，状态快照不会把过期记录当作当前值。
+- `quality` 可取 `valid`、`intermittent`、`missing`、`invalid`、`unknown` 或 `offline`。质量位原样展示，不解释位语义。趋势为至多 4096 个时间严格递增的点，缺测放入 `(time, None)` 断线。使用 `mode` 选择 `line`、`step` 或 `points`。相对高度仅用于回看趋势。
+- `status()` 返回显示时刻、当前状态和最新输入。`freeze()` 锁定当前读数，`follow_latest()` 恢复最新输入。`disconnect_source()` 主动标记失联。点击、空格或回车只发出激活信号。示例选择点击切换冻结。颜色通过 `set_accent` 选择 `neutral`、`muted`、`mint`、`cyan`、`violet`、`amber` 或 `rose`，文案由 `set_texts` 替换。
+- Demo 支持相同字段的 BIDMC 数值表。以 1 Hz 回放原始秒序列，自动播放前先展示已有的一分钟趋势。跳转、冻结和断流按钮均为演示操作，详见[第三方说明](../THIRD-PARTY.md)。
+
+#### 显式映射设备 XML 与样本来源
+
+在已授权的环境调用 `read_signal_xml(source, token, mapping, cancel=...)`。传入的 `SignalXmlMapping(namespace, root, identity, records, columns, fields=())` 指定精确命名空间、根名、型号与版次条件、重复记录路径和 `SignalMapping`。身份条件是若干 `(路径元组, 期望字符串)`，例如 `((("Model",), model), (("@fw",), firmware))`。至少一项，逐项精确匹配。路径末段以 `@` 开头时取无命名空间属性。`fields` 使用 `(列名, 相对行的路径元组)`，未给映射则按同名直接子元素取值。仅接收 UTF-8 本地 XML，不执行外部读取、文档类型、处理指令或自定义实体。未知版本、歧义路径和缺失列阻止读取。
+
+`signal_xml_fields(source, mapping, reveal=allowed_columns)` 输出 `FieldTree`。原值默认空，按宿主授权列单独放行。元素或属性的 `span` 与 `metadata["content"]` 为原始字节的半开范围，保留实体引用与多字节文本的定位关系。未匹配时只输出结构，结构名称和版次也须经宿主审核后才能放入业务界面。
+
+`signal_reading(block, index, channel, revision=..., mapping=...)` 把表格或波形块内相对行号转成设备快照。保留源样本时刻、分段、序号与原始质量位。原码留在只读块中，未标定或失效的样本不送出物理读数。宿主另传 `timestamp_ns`、`expires_ns` 作为本机显示期限。此入口仅支持明确的行式字段映射，不自动识别厂商私有格式。
+
+#### SCP-ECG 区段与节律波
+
+使用 `scp_header(source)` 检查总长、全局 CRC、区段 CRC、目录位置和版本。`ScpHeader.field_tree()` 暴露结构与导联、量纲、时间间隔所在的字节范围，不输出身份字段。完整性错误直接失败。未支持版次只提供目录，具体限制见 `restriction`。
+
+`read_scp_ecg(source, token, names=...)` 读取已验证的节律区段，返回 `SignalWindow`。目前实现 2.0 同版基础区段、独立节律波、16 位原始数据及标准前缀表、零至二阶差分。样本编号和字节位置从一基文件定义转成零基序号与纳秒时间，逐导联按区间分组。标准键无法唯一表示时要求宿主按原始列依次提供唯一键。未提供标定、节律依赖参考心搏、双模式或自定义压缩表不进入量测，不外推缺失导联。已作外部逐点核对的压缩组合仅为 2.0 标准表二阶差分、独立节律波，其他组合的外部参考需另行核验。
+
+#### 外部受限读取进程
+
+受信宿主注册 `Manifest(isolated=True, ...)`，独立核验许可后，在 `Registry.install(..., approved=True, isolation=make_proxy)` 传入工厂。工厂可返回 `IsolatedReader(manifest, launch=..., pack_request=..., unpack_result=..., timeout_ms=...)`。只通过 `session.read_async(pool, selection)` 使用。需要验证的插件不得在界面进程导入。授权撤回时调用 `registry.disable(plugin_id)` 并主动清空已显示内容，换源重建目标入口。交付前再次核对会话与源代次。
+
+- 宿主实现 `launch()`，返回可信、受限、一次性的子进程句柄。使用二进制标准输入和输出管道，丢弃标准错误。宿主负责进程树、文件权限、内存、网络和受信可执行文件边界，禁止由输入数据决定命令或插件。代理不创建系统沙箱。
+- `pack_request(source, selection, cancel)` 仅传授权字节。往返消息均为小端 8 字节无符号长度加一份载荷，结束时关闭流。超过源、注册表或插件的约束后拒收。响应由 `unpack_result(payload, selection, cap)` 核验尺寸、格式与版本，限额内再构造只读公开模型。不可反序列化任意对象。
+- 超时、撤销或异常时停止交付并回收进程。无原文错误回传。替身回归验证的是隔离协议和生命周期，实际授权、平台权限策略及厂商 SDK 需单独验证。
+
+#### 医学数值输入 ClinicalValueEdit
+
+数值与定性原文由业务层维护。组件默认没有单位、比较符、候选词、医学阈值或精度限制。宿主用 `configure(mode="number", comparators=operators, units=units, precision=digits, locale=locale)` 传入规则，再用 `set_value(text, comparator=op, unit=unit)` 设置撤销基线。定性输入使用 `configure(mode="text", terms=terms)`，允许自由文本。配置更新会清空旧值。
+
+`value()` 返回原始 `raw`、去除输入前缀的 `body`、比较符、单位、精度、状态以及可用的 `Decimal` 或定性文本。数字模式只识别指定地区的小数点，保留尾零。比较符既可从菜单选择，也可粘贴在数字前。冲突、未完成、精度超出或输入法组词中不提交，空值不补零。修改、确认和撤销分别发出 `value_edited`、`value_submitted`、`edit_cancelled`。Enter 对应 `accept_edit()`，Esc 对应 `cancel_edit()`。`set_read_only(True)` 禁止更改，`set_texts` 可替换文案。单位切换只改变选择，数值转换和保存由宿主决定。Demo 从 [MIMIC-IV 公开演示表](../THIRD-PARTY.md) 读取分离片段。
+
+#### 检验值表格委托 ResultCellDelegate
+
+将委托挂到已有 `DataGrid`。可采用下方只读模型，或提供实现相同数据角色的自有表模型。数据按稳定行键及来源修订更新，表头拖动、排序与滚动不影响字段身份。
+
+```python
+from InstructionX_UIKit.components import DataGrid
+from InstructionX_UIKit.medical import ResultCellDelegate, ResultTableModel
+
+grid = DataGrid(parent=parent)
+model = ResultTableModel(grid)
+model.set_columns(columns)
+grid.set_model(model)
+delegate = ResultCellDelegate(grid)
+delegate.cell_activated.connect(on_result)
+model.snapshot_requested.connect(request_snapshot)
+model.set_document(token, events)
+```
+
+`columns` 为键、标题的有序对。可用键 `name code value unit flag status source stamp`。每行一条 `DisplayEvent`，所有显示字段传原始字符串或空值，不隐式格式化数字；可选 `tone` 接受 `plain accent caution critical muted`，由宿主指定外观。颜色和旗标独立，组件不推断异常。失效时隐藏旧结果、单位和旗标。完整原文可从模型的显示角色、辅助角色与提示读取。
+
+`model.apply_event(event)` 接受同源增量或全量。增量跳号时发 `snapshot_requested`，在补齐之前不应用更多增量。`set_disconnected(key)` 标记失联，`status(key)` 返回状态和等待版本。多条截止时间共用一个定时器。`index_for(row_key, column_key)` 返回当前模型索引。点击、回车或空格触发 `cell_activated`。自有模型可在单元格 `Qt.UserRole` 提供事件、`Qt.UserRole + 1` 提供状态，在水平表头 `Qt.UserRole` 返回列键。构造参数可替换上述角色。宿主的显示、复制和无障碍角色必须使用相同的授权与失效规则。
+
+#### 参考区间标尺 ReferenceBand
+
+在 `BandRow(ref, title, raw, unit, intervals, marker, caption, domain)` 中，`raw` 原样显示，`marker` 是由宿主明确给出的几何位置。没有测量点时只展示区间，不从文字猜数值。`ReferenceInterval(key, low, high, unit, low_closed, high_closed)` 表示一段。数值推荐十进制字符串。某侧无界用 `None`。端点开闭由 `True`、`False`、`None` 分别表示包含、排除或未提供。区间并列时保留间隙，不根据位置推断异常，标尺可见坐标范围只影响绘制。
+
+`set_document(row)` 或 `set_document(rows)` 安装同来源记录，`apply_row(row)` 按行键和版本替换。`location(key)` 返回命中段键和未声明开闭的端点。缺少区间或单位不匹配时不显示可用标尺。`set_heading` 配置标题与图例，`set_texts` 可替换所有界面标题。滚轮滚动，方向键或 `select_marker(key)` 定位并发送 `marker_activated`。Demo 的原文与动态几何示意分离。
+
+`set_columns(3)` 最多并排三列，空间不足时自动减少列数。多列模式上方保留行名、原值和单位，下方显示区间与位置。原值连同单位放不下时显示缺值占位，点击后从 `marker_activated` 事件读取完整值。左右键依次选择，上下键在同列切换。`set_columns(1)` 恢复默认单列和说明文字。
+
+#### 床位状态单元 BedTile
+
+用 `set_document(event)` 安装每个稳定位置的完整 `DisplayEvent`。宿主提供位置键、`room` 区域、`label` 编号、`suffix` 后缀、`device` 设备标识，以及相互独立的 `occupancy` 和 `link` 字段。两者均接收 `text`、可选 Iconoir 图标名 `icon`、可选语义色名 `tone`（`plain muted accent notice critical teal`）。未提供占用时只显示未知。组件不关联设备、不调度或修改占用。
+
+`apply_event` 只接受同源新修订。增量跳号、超时或 `set_disconnected()` 后淡化末次数据，保留位置，发出 `snapshot_requested` 等待完整快照。`source_status()` 和 `displayed_state()` 返回版本、最新可见内容和末次状态标志。原生点击与键盘触发 `activated`，只带来源、位置键、选择和观测版本。宿主按键调用 `set_selected`，独立管理焦点、重排和只读。Demo 使用公开表的科室名，其余床位交互在本地模拟。
+
+#### DICOMweb 本地响应
+
+`medical.read_dicomweb(source, response_ref, service, *, content_type=..., http=..., tags=(), preview=False)` 按响应分别传递唯一 `DocumentRef` 和 `QIDO-RS` / `WADO-RS` / `STOW-RS`。支持 DICOM JSON 查询和元数据、二进制 multipart/related、单独载荷及 JSON 回执。查询仅提取授权 `tags` 和关联 UID。`preview=True` 允许显示每项开头最多 4096 字符或 1024 个二进制字节的十六进制，宿主须先完成脱敏。资源关联用实例 UID 和从 1 开始的帧号。`web_payload(source, part)` 校验原始本地分段，`web_frame(source, part, index=0)` 仅解码完整实例。单独的压缩帧由宿主声明 `purpose="frame"` 并提供唯一帧地址及解码上下文。渲染、自带缩略图或未识别载荷无定量权限。不会请求地址、重试或发送数据。回执字段对照 [DICOM PS3.18 Annex I](https://dicom.nema.org/medical/dicom/current/output/chtml/part18/chapter_I.html)。
+
+#### DicomWebPartsView · 本地资源
+
+`view.set_document(parts, classes=class_names, reasons=reason_text, selected=part_key)` 按类型浏览同一代次的多份响应。`classes` 以 SOP 类 UID 为键，`reasons` 以 `(status, reason)` 为键。`select_part(key, emit=True)` 发送 `part_activated`，`related_parts(uid)` 跨分组查找。`set_mode(0/1/2)` 显示资源、响应头或授权预览。只读模式保留浏览操作。Demo 从本地 TCIA QIN MR 生成查询、乱序实例和模拟回执。
+
+#### HL7 v2 ER7 本地读取
+
+`medical.read_hl7(source, ref, *, charset=None, versions=None, cancel=None)` 接收一条 ADT、ORM、OML、ORU 或 ACK 报文。支持单一 ASCII、UNICODE UTF-8、8859/1 或 GB 18030-2000，宿主可收窄版次。使用 CR 或 CRLF 段边界。`message.at((段行, 字段, 重复, 分量, 子分量))` 使用一基坐标，可省略尾部层级。`message.locate(start, end)` 按左闭右开的原始字节范围定位。未知版本、无效分隔符、未支持的混合字符集等保留 `raw`、`issue`、`offset` 并清空结构。只解释结构及常用转义，不做消息投递、临床校验或 ACK 响应。依据 [HL7 v2.5.1 第 2 章](https://hl7.eu/HL7v2x/v251/std251/ch02.html) 和 [HL7 字符集表](https://terminology.hl7.org/6.5.0/CodeSystem-v2-0211.html)。
+
+#### Hl7MessageView · 消息定位
+
+`view.set_document(message, names=labels, selected=(2,3,1,2,1))` 设置字段说明和初始位置。`select_field(path)` 定位原文，`select_bytes(start, end)` 回到结构。`set_mode(0/1/2)` 切换联动、原文和结构。`field_selected` 只发位置和来源。宿主自行按原始段键关联结果表。手册从本地 MIMIC-IV Demo 检验表生成模拟 ORU 信封，消息本身并非论文数据。
+
+#### FHIR R4 本地索引
+
+`medical.read_fhir(source, ref, format="json", targets=host_refs)` 也可指定 `format="xml"`。支持 R4（4.0.1）单资源或 Bundle。`resources`、`links` 按结构路径索引，`index.children(path)` 为零基有序路径，根为 `(0,)`。`index.named(path, field)` 获取重复项。`location(path)` 给出可用于宿主表行或报告项的来源、原始字节位置及修订。未知扩展仅保留，XHTML 叙述只显示原文。`trace(path, limit=32)` 有界遍历，无法定位、重名或外部目标均不跟随。此入口做结构查看，不替代一致性验证。参见 HL7 的 [JSON](https://hl7.org/fhir/R4/json.html)、[XML](https://hl7.org/fhir/R4/xml.html) 和 [资源引用](https://hl7.org/fhir/R4/references.html)。
+
+#### FhirResourceView · 资源和目标
+
+`view.set_document(document, selected=path)` 用左侧结构定位中间原文并在右侧预览。`select_path(path)` 和 `select_bytes(start, end)` 支持反查。`activate_reference()` 发出 `reference_requested`，只有本地唯一匹配会在组件内部定位。`field_selected` 内 `location.fields` 依次为资源路径、字段路径、原文字节范围。宿主可将 `location` 作为 `DisplayEvent.ref` 或 `ReportItem.original` 传给结果表或测量报告以回查来源。
+
+#### WS/T 846—2024 本地消息结构
+
+`medical.read_wst846(source, ref, part=3, edition="2024", template=template)` 要求宿主声明版本和分册。`wst_template(part, revision=revision, fields=descriptions)` 提供总则附录 A 扩展或第 2 至 11 册各 A.1.1 的一条代表结构。`fields` 按相对消息根的路径传入 `label`、`type`、`constraint`、`cardinality`、`source`、`unit`，属性以 `@` 开头。`WstTemplate` 可承载授权的本地结构。`document.paths(path)` 保留重复位置。未知版本或不匹配时仅返回原文和原因。仅用于查看，不能据此认定整份消息通过标准校验。各册资料见国家卫生健康委员会发布的 WS/T 846 分册 [1](https://www.nhc.gov.cn/wjw/s9497/202411/0f2332e7d1b34cf7a67d9c1da50b6d4a/files/1739782633895_51902.pdf)、[2](https://www.nhc.gov.cn/cms-search/downFiles/cf97b9f519874ca7b03d49ec77d824ad.pdf)、[3](https://www.nhc.gov.cn/wjw/s9497/202411/6295f071326247679e5c16aefc11e839/files/1739782636615_21507.pdf)、[4](https://www.nhc.gov.cn/wjw/c100201/202411/ea575e2baab34db0990bd12aaf7d64b5/files/1733125981123_96558.pdf)、[5](https://www.nhc.gov.cn/fzs/c100048/202411/463d427bef9c4c12a71eaee349d9f605/files/1733125981005_17765.pdf)、[6](https://www.nhc.gov.cn/fzs/c100048/202411/463d427bef9c4c12a71eaee349d9f605/files/1733125981035_96986.pdf)、[7](https://www.nhc.gov.cn/wjw/s9497/202411/6ef016e0d4a54d51bcccb3ae57c1c35f/files/1739782641779_71995.pdf)、[8](https://www.nhc.gov.cn/wjw/zcwjtg/202411/308603c60d554dd49052b5bfb3a9d391/files/1733125981627_90057.pdf)、[9](https://www.nhc.gov.cn/fzs/c100048/202411/463d427bef9c4c12a71eaee349d9f605/files/1733125981403_89253.pdf)、[10](https://www.nhc.gov.cn/wjw/zcwjtg/202411/308603c60d554dd49052b5bfb3a9d391/files/1733125981063_67043.pdf)、[11](https://www.nhc.gov.cn/fzs/c100048/202411/463d427bef9c4c12a71eaee349d9f605/files/1733125981229_76732.pdf)。
+
+#### Wst846MessageView · 分册与原文
+
+`view.set_document(document)` 默认定位当前分册代表字段。通过 `select_path(document.identity)` 和 `select_bytes(start, end)` 双向联动。`path_selected` 保留版次、命名空间与原始范围。`set_mode(0/1/2)` 切换联动、原文或结构。手册示例仅用公开转科表中的科室名称，模拟第 3 册的部分结构及未映射扩展。
+
+#### 授权字段与私有字典
+
+宿主提供 `VendorIdentity(namespace, model, firmware, edition)`，用 `VendorDictionary(identity, revision, rules)` 绑定 `VendorRule`。`vendor_fields(tree, ref, identity, dictionary=..., include=..., reveal=...)` 将获准结构和允许披露的原值分别筛选后再传入控件。空白名单不披露原值。换算参数、输入与输出单位、码表均来自宿主。`private_fields(dataset, ref, identity, dictionary=..., reveal=...)` 按当前 DICOM 项的组、Private Creator、块内偏移和 VR 定位。未知固件不套用字典。SCP 及设备 XML 适配器提供的授权字段树可用 `trust_mapping=True` 和非空 `ref.mapping` 复用，XML 还会核对版本与质量位。
+
+#### VendorFieldView · 授权代次与对照
+
+通过 `generation = view.authorize(doc.ref.token, doc.revision)` 确认当前权限，随后 `view.set_document(doc, generation=generation)`。`select_key` 双向联动，`set_filter` 仅检索可见数据。`revoke()` 清空模型、选区、搜索及待处理操作，再次授权产生新代次。`copy_text(generation=generation)` 须授权时明确 `allow_copy=True` 且处于非只读状态，组件本身不操作系统剪贴板。示例读取公开 BIDMC 监护 CSV，规则和单位说明由 Demo 提供。
+
+#### ArchPath 曲面展开的坐标契约
+
+用 `ArchPath(volume.ref, points, up, revision)` 指定同一平面内有序的 2 至 256 个世界坐标、展开图的上方向和路径修订号。坐标及长度与体数据的已校准几何同单位。`sample(s)` 返回弧长中心与横断面横轴，`world(s, elevation, offset)` 映射回原空间。`locate(world)` 只接受展开中心面上的点；指定 `max_offset` 后在给定截面半宽内求逆，返回弧长、高度和偏移。多解、退折、重复点、交叉、非共面和越界会报告 `MedicalError`。`moved(index, point)` 生成下一修订，不改写历史路径。
+
+#### CurvedReformatView 三视区联动
+
+以 `view.set_document(volume, path, fractions=positions, visible=count, height=height, span=width, thickness=thickness, projection=mode, window=(center, width_value))` 传入规则体和同来源路径。弧长比例从 0 到 1 严格递增，支持 1 到 4096 个截面，最多同时显示 16 个。高度、截面宽和采样厚度使用体几何的空间单位。投影为 `plane`（零厚度）、`mean`、`mip` 或 `minip`。厚层只定位到中心面，不把亮度极值解释为物理深度。医学取值、标定和原图联动均由宿主决定。
+
+`path_changed` 发出包含新路径的定位快照，`position_changed` 和 `locate_requested` 传递来源、修订、零基序号、弧长、世界点、连续索引和最近体素。外部用 `set_path` 替换同源新修订，或用 `locate_world(world, ref=ref, revision=rev)` 反向定位。无解时 `position()` 返回 None，界面关闭定位。选中路径编辑后拖动控制点或用方向键选点、Ctrl 加方向键微移。其他模式用方向键、Home、End、滚轮、展开图、滑轨或截面定位。F6 遍历操作，回车执行，Esc 退出编辑。只读模式保留浏览和定位。
+
+手册可读取授权的 DICOM 目录或使用[本地扫描](../THIRD-PARTY.md#medical-data)。示例路径仅演示几何关系。
+
+#### 曲面重建的本机预览
+
+按[第三方贡献中的下载与校验说明](../THIRD-PARTY.md#medical-data)放置 DentVoxel v5 的 `img0001.nii.gz`，在「曲面重建视口」中选择「牙科 CBCT」。示例只读这一份已核验文件，保留原分辨率。按原图定位时把最近体素发送给三平面视口，关闭弹窗后可继续编辑路径。
+
+#### PeriodontalChart 牙周记录图
+
+用 `set_document(ref, teeth, sites=sites, periods=periods, values=values, metric=metric, unit=unit, ticks=ticks, faces=faces)` 提供患者右到左的牙位编号（FDI 或 Universal）、两面的六个位点名称、单期或双期标题、指标、单位、递增标尺和两个面名。每面三个名称按近中、中央、远中顺序给出。数值使用 `values[period][tooth][site]`，保留调用方原文，缺测留空。可提供 `short_labels`、`locale` 和 `precision`。手册中的六点数据及处理方式见[第三方说明](../THIRD-PARTY.md#medical-data)。
+
+`select_site` 与 `set_period` 控制选择。方向键移动，Page Up 和 Page Down 切换上下颌，空格切换期次。调用 `set_plot_editing(step)` 以指定步长启用拖动描点，传 None 关闭。数值编辑或标为未测只发出 `site_edited`，载荷保留 ref、tooth、site、period、raw、number、state 和 precision。宿主验证后调用 `set_measurement(ref, tooth, site, period, value)`，过期引用返回 False。组件不判断正常值、异常值或临床意义。
+
+#### BodySiteMap 身体部位选择图
+
+通过 `set_document(ref, regions, aspect=width/height, markers=markers, lines=lines, multiple=True)` 传入正背两面轮廓、显示宽高比、已有标记和可选装饰线。每个 `BodyRegion(key, label, view, side, contour, anchor)` 的标识须唯一，`view` 使用 front 或 back，`side` 按患者自身定义，支持 left、right、center、both、unknown。轮廓和标记都用当前面左上角为原点的归一化坐标。已有标记使用 `BodyMarker(key, region, position, label)`，与当前选区分开维护。
+
+`set_view` 管理双面、单面、镜像、平移和缩放。用 `regions_at` 取得覆盖同一点的全部候选；若重叠，`choices_requested` 发出稳定键，用户从列表选择或由宿主调用 `choose(key, ref=ref)` 确认。选择更新通过 `sites_selected` 发出。键盘方向键浏览，回车或空格选择，M 镜像，正负号缩放，0 复位，Esc 收起候选。示例中使用的公开名称见[第三方说明](../THIRD-PARTY.md#medical-data)。
+
+#### read_encapsulated_model 读取 DICOM 模型
+
+调用 `read_encapsulated_model(read_dicom(source), token, expected_instance=uid, expected_sha256=digest, expected_unit=unit)`。三个 expected 参数均可选，分别用于核对外部实例、内层有效载荷和单位。`document` 是外层元素，`payload()` 返回核对后的内层数据，`mesh` 可交给 MeshView 或 SurfaceMeasureLayer。支持 [M3D 二进制 STL](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_A.85.html) 与 [ASCII OBJ](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_A.85.2.4.html) 的面几何，不自动访问封装对象外的材质。仅明确 UCUM 毫米、无冲突并具备有效参考系时授予空间标定。`restrictions` 保留具体限制，来源或类型不匹配时拒绝解释。
+
+#### read_rigid_registration 有方向的空间配准
+
+先用 `reg = read_rigid_registration(read_dicom(source), token, revision=rev)` 检查已登记的目标参考系和各来源项。变换按 [DICOM C.20.2](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.20.2.html) 行序读取，先执行序列第一项。限正交、无反射的 RIGID 矩阵，拒绝缩放、仿射、形变和单帧子集引用。图像使用毫米 LPS，表面用已校准的毫米坐标和明确的参考系。
+
+宿主核对来源与登记关系后再使用 `reg.bind(source_model.mesh, target_volume, confirmed=True)`。省略确认不能用于联合量测。将返回的 SpatialMapping 交给 `LandmarkPair.residual` 或 `locate_surface`，不要先手工移动网格。方向、原始实例集合、标定或参考系发生改变后原有绑定失效。需要反向时显式调用 `mapping.inverse()`。
+
+#### HTJ2K 封装影像
+
+调用 `read_dicom_frame(dataset, token, index=i)`，无须单独打开编解码器。使用已有 Pillow 环境，需具备 HT 解码能力的 OpenJPEG 2.5 及以上。按 [PS3.5 10.18](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_10.18.html) 和 [A.4.4](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_A.4.4.html) 约束每帧单片。支持全精度 8 或 16 位灰阶及 8 位彩色的纯 HT 编码块子集，校验能力标记、编码方式和颜色变换。无损 .201 和 .202 必须使用可逆变换，.202 另检查 RPCL、缩略层分解数量与单段 TLM 对应的块长。这里输出完整帧，未开放部分码流预览。允许有损的 .203 一律禁用定量取值。缺插件、混合块、冲突或截断仅返回错误，独立读取的标签仍可访问。
+
+#### 本地视频帧索引
+
+在读取线程调用 `track = open_video(source, token, key=opaque_id)`，在界面线程调用 `navigator.set_document(track.points)`。来源为 `SourceSet`，仅接受自包含、本地、单视频轨、单位像素宽高比、无旋转或裁剪、非分段的 MP4。源压缩字节保留在索引对象内，受输入上限约束。按实际样本表和合成时间偏移重排，拒绝多编辑、外部引用、缺失样本与时间冲突。时基不可信时显式传 `timed=False`，对外只展示编号。将宿主确认的源帧号作为 `numbers` 传入时，编号跳跃会保留空位。未提供帧号不猜测丢帧。`track.codec` 只说明文件声明，实际解码需核对平台能力。
+
+#### 精确定位视频帧
+
+用已解析的单轨索引构造 `VideoFrameReader(track, parent)`。以下代码在同一界面线程连接已有的导航器和影像视图。
+
+```python
+from InstructionX_UIKit.medical import VideoFrameReader
+
+reader = VideoFrameReader(track, navigator)
+def show_frame(ticket, frame):
+    if navigator.present_frame(ticket, frame.ref):
+        viewport.set_document(frame)
+
+def failed(ticket, code):
+    pending = navigator.state()["pending"]
+    if pending and pending["ticket"] == ticket:
+        navigator.present_frame(ticket, None)
+        navigator.freeze()
+        viewport.clear()
+
+reader.frame_ready.connect(show_frame)
+reader.failed.connect(failed)
+navigator.frame_requested.connect(reader.request)
+navigator.set_document(track.points)
+```
+
+每次读取只保留一个请求，校验平台编解码器及微秒精度的展示时间戳，定位失败不替换为相邻帧。切页调用 `cancel()`，换源先断开自己的连接再 `close()`。Qt Multimedia 通过无路径内存设备仅播放图像，支持能力随平台而异。实际核对过 H.264、MPEG-4 Part 2、Motion JPEG 三种编码的本地样本。颜色用 Qt 的源色彩信息转换为 RGB8，保留来源色彩描述，拒绝 HDR 和方向变换，默认关闭定量用途。解码副本抹去常见用户元数据盒、处理程序和编码器名称，原始文件不变。这不保证去标识，宿主仍须审核输入、画面和系统日志。
+
+#### DICOM 视频与超声局部标尺
+
+使用 `open_dicom_video(dataset, token, revision=revision)` 得到同一套视频轨道与帧号，可交给 `VideoFrameReader`。读取超声多帧和视频内镜中单片、本地单轨 MP4 的窄子集。按 [DICOM PS3.5 A.4.6](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_A.4.6.html)、[A.4.7](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_A.4.7.html) 和 [A.4.9](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/sect_A.4.9.html) 分别限制为 .102 的 H.264 High 4.1、.104 的 High 4.2、.107 的 HEVC Main 5.1。所用播放器须支持对应编码。核对尺寸、帧数、方像素、8 位 YBR_PARTIAL_420 和时基。兼容性只覆盖这些样本及字段，不提供码流规范认证。原始时基与媒体时钟有冲突时停止。区域标定保存在每帧的 `dimensions["regions"]`。宿主独立验证超声区域和用途后，才能传入 `verified_geometry=True`。跨界或多个区域相交时保留像素单位。定量探针和统计仍然关闭。
+
+#### 医学对象的受控写出
+
+宿主以关键字构造 `DicomOutput`，显式提供原检查 UID、新系列和实例 UID、实现 UID、序号、日期时间与设备信息。身份和检查描述字段按宿主授权另行传入，留空时不自动复制原件。编码与本地写入是两项独立授权，均默认禁止。模板编码成功返回 `DicomExport`，可核对 `profile`、`instance`、`references`、`losses` 和 `digest`。确认后调用 `result.write_new(path, authorized=True, accept_losses=reviewed_losses, cancel=cancel)`。缺少确认、目标已存在、取消或文件系统不支持硬链接时拒绝交付，绝不回退为覆盖。输出为显式 VR 小端 Part 10。库不生成病人身份、诊断或归档请求。原文件和未映射内容须由宿主另行保留，写出不代表自动完成去标识或临床互操作认证。
+
+#### 单帧 GSPS
+
+使用 `encode_gsps(state, frame, context, label=host_label, authorized=True)`。原始图像需保留 Study、Series、SOP 和帧号，目标必须匹配当前修订。按 [灰阶呈现状态模块](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_A.33.html) 写入单帧、单一显示区域、可选线性窗、翻转旋转、呈现 LUT、图形及文字。读取的状态沿用原对象的物理间距或相对比例，新建状态可显式传 `pixel_spacing=True` 指定毫米间距。两类锚点保持 PIXEL 或 DISPLAY 原域，显示图形不创建测量。多帧引用范围、未支持的变换和关键冲突拒绝写出。单精度舍入、新状态替换原图文、可选原标签省略均列入结果，请逐项核对后写到新文件。
+
+#### 原生 SEG 写出
+
+调用 `encode_seg(masks, source_frames, context, properties=by_number, organization_uid=uid, label=label, authorized=True)`。传入一个 `Segmentation` 或同一网格的独立段序列，及每层对应的无损 `FrameRef`。患者 LPS、毫米标定、检查、参考系和层面要一致，允许同一平面上的原点偏移。每段由调用方用 `SegmentProperty(category, property_type, algorithm_name, tracking_id)` 提供语义代码和算法、跟踪信息。设备、编号、分类、分母、单位和掩膜都取自宿主。按 [分割 IOD](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_A.51.html) 和[段号规则](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.8.20.2.4.html) 支持原生二值、8 位分数、8 / 16 位标签。二值和分数段从 1 连续编号，独立保留重叠。标签 0 仅在指定像素填充值时作背景。编辑已读取的分割时传 `original=seg_document` 并提高变动网格的修订号。引用或分类冲突、隐式重编号、丢失来源、无可用深度会阻止导出。新实例不自动继承其他模块。
+
+#### 综合 SR 的线长测量组
+
+按 [TID 1500](https://dicom.nema.org/medical/dicom/current/output/chtml/part16/chapter_A.html#sect_TID_1500) 和 [TID 1501](https://dicom.nema.org/medical/dicom/current/output/chtml/part16/chapter_A.html#sect_TID_1501) 的选定子集调用 `encode_sr(measurements, frames, context, observer=observer, segments=seg_documents, authorized=True)`。每个 `LineMeasurement` 接收由 `image_annotation` 绑定的线段、SCT 长度编码、数值字符串、UCUM 毫米单位、跟踪 ID 和 UID。可选 `segmentation=seg_document.ref, segment=number`，调用方同时交付原始分割和对应的全部图像帧。帧号一基，UIKit 零基像素中心转换到 [SCOORD](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.18.6.html) 时两个坐标各加 0.5。重读必须同时恢复线端点、源帧与段。宿主给定的长度需与标定一致。不能无损写入的坐标、未知标注扩展、未解析段或更换单位均会拒绝写出。重开同一模板传 `original=report`，只允许已映射的内容树完整保留。结果标为 PARTIAL 和 UNVERIFIED，绝不生成审核签名、解释或诊断。
+
+#### WS/T 846 的机构字典与修订隔离
+
+从 `InstructionX_UIKit.medical` 导入 `WstCatalog`、`WstTemplate` 与 `wst_template`。宿主先确认原文可查看，为每个机构登记获准的模板。更换或停用时整体替换目录，同时使旧的加载任务失效。
+
+```python
+template = wst_template(part, revision=revision, fields=site_fields)
+catalog = WstCatalog([(site_id, template)])
+doc = catalog.read(source, ref, site=site_id, part=part, edition=edition,
+                   service=service, revision=revision, cancel=cancel)
+view.set_document(doc)
+```
+
+内置模板覆盖 2024 年版总则附录示例和第 2 至 11 册各一项 A.1.1 请求。其他服务由宿主通过 `WstTemplate` 提供根、命名空间、必需字段路径与修订。目录按机构、分册、版次、服务和修订精确匹配，同键重复会报错。消息根、交互标识、载荷或模板不符时仅保留原文与 `issue`。`doc.paths(path)` 保留重复字段，异名空间使用 `{URI}name`，属性以 `@` 开头。`doc.unmapped_extensions` 包括未映射的属性及文本。按 `doc.location(path)` 回查原始字节范围。组件不执行服务、不处理签章。
+
+#### 设备读取器的会话与取消
+
+探测成功后，`session.probe` 保留实际命中的 `namespace`、`device_model`、`firmware` 与 `edition`。设备插件应根据获准读取的版本信息逐项填写。读取时来源固定，`session.decoded_limit` 取当前插件、来源和注册表上限的最小值。宿主可调用 `session.read(selection, cancel=job)` 或 `session.read_async(pool, selection, cancel=job)`。取消单项任务不会使会话失效，迟到的可关闭结果会被回收。撤销整个插件用 `registry.disable(plugin_id)`，并由宿主清除已显示的受限对象。
+
+#### 按设备、帧和操作授权的 DICOM 私有像素
+
+私有封装的标签需符合显式小端布局。仅向 `extra_syntaxes` 提供已知的传输语法 UID。解码与私有字段字典各自注册，组件不提供厂商解码器。示例中的变量由宿主结合授权与参考结果生成。
+
+```python
+doc = read_dicom(source, extra_syntaxes=(uid,))
+with registry.open(source, choose=plugin_id) as session:
+    access = DeviceAccess(session, approved_manifest, identity, token, granted, verified, backend)
+    decoder = PrivatePixelDecoder(doc, access, pixel_layout, frames=available, uses=per_frame)
+    frame = read_dicom_frame(doc, token, index=index, codecs={uid: decoder}, cancel=cancel)
+```
+
+`DeviceAccess` 绑定已核对的完整插件声明、`VendorIdentity` 与来源代次。声明的 `syntax` 为 UID，模型为 `dicom.pixels` 第 1 版，必须提供解码、映射和固件版本。宿主分别传入获准、验证过和后端支持的操作集合，至少包含 `read`、`decode` 和 `view`。`PixelLayout(bits, stored, high, signed, photometric, planar, multi_fragment)` 对应分配位、实际位、最高位、有符号性、颜色表示、平面布局与该帧是否多片。解码插件收到资源名、从零开始的帧号、已核对的片段字节范围和解码长度，返回保留原位域的小端字节，彩色为交错 RGB。每个数据集使用独立的解码器，序列的 `volume(codecs=...)` 也可按数据集返回解码器映射。
+
+`frames` 为获准帧号，`uses` 仅列出该帧已获验证的 `probe`、`statistics`、`geometry`。检查 `frame.allows(operation)` 后再启用工具。裸函数回调没有逐帧验证范围，仅供浏览。更换来源或撤回授权时关闭会话，清空旧视口并丢弃在途结果。
+
+#### 用已有网格视口查看授权口扫工程
+
+宿主核准工程清单和分区标定后，用 `ScanMember(partition, resource, span, pose, space, unit, scale, calibration, registered)` 逐项描述。资源名必须属于当前授权来源，`span` 为半开字节范围，`pose` 为刚体变换。分区键不可重复。已注册的分区须有相同的坐标空间和单位。
+
+```python
+project = read_scan_project(access, ref, members, cancel=cancel)
+view.set_document(project.meshes, poses=project.poses, registered=project.registered)
+```
+
+`access` 为绑定 `mesh` 第 1 版的 `DeviceAccess`。`ref` 为宿主建立的 `DocumentRef`，其 `parser` 和 `mapping` 分别来自获准插件标识和映射修订。每次 `mesh` 请求向适配器提供来源、对象、修订、分区、资源范围和剩余容量。适配器只交付同源 `Mesh`。含单位时要求 `geometry` 权限，未标定工程只能按模型坐标查看。申请其他版本请重新探测，替换视口前由宿主校验来源代次。
+
+#### 用设备映射恢复原始波形
+
+模型为 `signals` 第 1 版。宿主传入采样率、通道、增益、零位、单位和时间锚点。`SampleField(channel, offset, dtype, quality_offset, quality_dtype)` 用字节偏移和带显式端序的数字类型描述样本位置。可选质量字段应已由适配器映射到规范质量位。读取器处理授权包的拆包、解压和设备码转换，仅返回所请求记录的字节。
+
+```python
+layout = PacketLayout(stride, fields, rate, ref.mapping)
+packet = read_signal_packet(access, ref, layout, count=count, first_seq=start,
+                            first_ns=timestamp, segment=segment, cancel=cancel)
+wave.set_document(packet.block)
+byte_range = packet.location(channel_key, sequence)
+```
+
+异频与时钟断点分开读取。`location` 返回解包后记录内的字节范围。可直接将 `block` 用于同一组件的实时入口。物理标定要求已授权和验证的 `probe` 能力。质量无效的样本不产生读数，拒绝字段重叠、精度丢失、长度错误及映射修订不符。
+
+#### 仪器原文与结果表联动
+
+宿主先核准 `instrument.results` 第 1 版读取器、本次允许披露的行键和 `VendorDictionary`。会话需具备 `read`、`view`、`fields` 能力。适配器收到 `fields` 请求后，返回相同的 `DocumentRef` 和按行键排列的 `InstrumentValue` 元组。原值的半开字节范围须指向主消息内实际文本，编码和小数符由宿主指定。
+
+```python
+batch = read_instrument_results(access, ref, dictionary, keys=allowed_keys, decimal=decimal,
+                                encoding=encoding, cancel=cancel)
+fields.set_document(batch.fields, generation=generation)
+table_model.set_document(ref.token, batch.events)
+```
+
+`generation` 在读取前由 `fields.authorize(ref.token, dictionary.revision)` 取得。结果的 `ref.fields` 记录消息键、字典修订和原文范围。数值换算保留比较符，负比例反转不等号。未知字段、单位冲突和无效质量不产生有效结果。组件只显示宿主给出的标志、状态和时间，不提供阈值、不推断异常。撤销授权时调用 `fields.revoke()`，同时清空表格模型。
+
+#### 原始采集的摘要、预览和限制
+
+MR 采集与 CT 投影由获授权的外部适配器读取，组件不重建原始数据。宿主确认 `acquisition` 第 1 版插件的实际语法，传入允许披露的字段键。摘要只需 `view`、`read` 与 `summary`，额外请求预览须有 `preview` 权限。插件按键顺序返回同源 `VendorDocument` 与可选 `FrameRef`。预览只保留显示像素与显示参数，清除空间标定、读数单位和量测许可。
+
+```python
+fields.preview_changed.connect(image.set_document)
+generation = fields.authorize(ref.token, ref.mapping)
+# 读取部分交由宿主工作线程。
+result = inspect_acquisition(access, ref, syntax, fields=allowed, preview=True, cancel=cancel)
+# 在界面线程安装结果。
+fields.set_inspection(result, generation=generation)
+```
+
+没有读取器时可传入 `access=None`，只得到限制状态。宿主也可用 `fields.show_restriction("unsupported")` 报告不可用、用 `fields.revoke()` 撤销显示权，两者都使旧代次失效并清空关联预览。若只获摘要权限，适配器不会收到预览请求。
+
+#### 以宿主独立参考核验厂商已重建体
+
+宿主对当前来源提供 `ReconstructionReference`，包括设备、采集语法、重建修订、用途、层行列形状、几何、强度单位、独立 `VoxelReference` 以及坐标和强度的绝对误差上界。点索引使用列、行、层，值为实际标定读数。各容差均须由宿主给出。
+
+```python
+# 在宿主的有界工作池内运行。
+volume = read_reconstructed_volume(access, reference, cancel=cancel)
+# 宿主确认来源和授权有效后在界面线程装入。
+mpr.set_document(volume)
+```
+
+SDK 读取要求 `acquisition` 第 1 版、隔离注册与 `IsolatedReader`，同时核对 `read`、`view`、`volume`、`probe`、`geometry` 和 `statistics`。参考点不传给 SDK。若宿主已有合法取得的结果，可调用 `verify_reconstruction(access, reference, volume)`。重建体与采集对象须使用不同的对象键、相同的令牌、修订和解析映射，维度元数据须提供 `acquisition`、`source_key`、`reconstruction`、`purpose`、`plugin_version`、`device`（厂商命名空间、型号、固件、版次）与明确的 `quantitative=True`。只接受规则、标定完整且通过独立点和八角空间核对的体数据。宿主负责授权、隔离环境及标定参考的可信性。仅有摘要、预览或缺件时清空三平面。
+
+#### 帧导航示例中的本地视频
+
+医疗分组的「帧导航」可打开本地单视频轨 MP4、支持的 DICOM 视频和四维 NIfTI。原生解码器按源时间轴请求画面，未对齐的帧不会显示。未提供所需的解码器时页面给出提示。原始视频可以直接打开，逐帧索引为可选项。视频浏览不启用定量探针和空间测量。

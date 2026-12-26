@@ -28,13 +28,15 @@ def headings(path):
     text = path.read_text(encoding="utf-8")
     titles = re.findall(r"^#+ (.+)$", text, re.M)
     ids = {re.sub(r"[^\w -]", "", title.lower()).replace(" ", "-") for title in titles}
-    return ids | set(re.findall(r'<a name="([^"]+)">', text))
+    return ids | set(re.findall(r'<a\s+(?:id|name)="([^"]+)"', text))
 
 
 def check_links(name, text, counterpart, lang):
     """两种语言可有不同标题和本地化截图，指向的手册章节与共用图片须一致。"""
     targets = re.findall(r'(?:\]\(|(?:src|srcset|href)=")([^"\s)]+)', text)
     assert counterpart in targets, f"{name} 缺少语言切换入口"
+    spatial_guide = "docs/SpatialView.en.md" if lang == "en" else "docs/SpatialView.md"
+    assert spatial_guide in targets, f"{name} 缺少对应语言的空间视图手册"
     shared = set()
     for target in targets:
         if target.startswith("https://"):
@@ -47,9 +49,31 @@ def check_links(name, text, counterpart, lang):
         assert destination.exists(), (name, path)
         if anchor:
             assert anchor in headings(destination), (name, target)
-        if path:
+        if path == spatial_guide:
+            shared.add(target.replace(spatial_guide, "docs/SpatialView.md"))
+        elif path:
             shared.add(target.replace(f"switch_{lang}_", "switch_"))
     return shared
+
+
+def check_spatial_credits(name, text, title, museum):
+    """分开核对原始照片与三维重建的署名，并要求各来源能在第三方清单中查到。"""
+    section = text.partition(f"## {title}\n")[2].split("\n## ", 1)[0]
+    assert "SpatialView" in section and "THIRD-PARTY.md#spatial-demo" in section, name
+    notices = (ROOT / "THIRD-PARTY.md").read_text(encoding="utf-8")
+    spatial = re.split(r'<a\s+(?:id|name)="spatial-demo"></a>\s*## ', notices, maxsplit=1)
+    assert len(spatial) == 2, "第三方清单缺少空间视图章节"
+    sources = set(re.findall(r'\]\((https://[^)]+)\)', spatial[1].split("\n## ", 1)[0]))
+    urls = set(re.findall(r'\]\((https://[^)]+)\)', section))
+    visible = re.sub(r'\]\(https://[^)]+\)', ']', section)
+    for credit, source in (
+        ("ETH Zurich", "https://www.research-collection.ethz.ch/items/"),
+        ("ROBOTIS", "https://github.com/ROBOTIS-GIT/turtlebot3/"),
+        ("cfahlgren1", "https://huggingface.co/datasets/cfahlgren1/met-splats-ply/"),
+        (museum, "https://www.metmuseum.org/hubs/open-access"),
+    ):
+        assert credit in visible, (name, credit)
+        assert any(url.startswith(source) for url in urls & sources), (name, source)
 
 
 def check_sample(app, name, text):
@@ -91,6 +115,9 @@ def main():
     links_zh = check_links("README.md", zh, "README.en.md", "zh")
     links_en = check_links("README.en.md", en, "README.md", "en")
     assert links_zh == links_en, links_zh ^ links_en
+    check_spatial_credits("README.md", zh, "致谢与第三方", "大都会艺术博物馆")
+    check_spatial_credits("README.en.md", en, "Acknowledgements", "The Metropolitan Museum of Art")
+    print("[通过] 双语致谢中的点云、机器人、馆藏照片和三维重建来源")
     commands = r"^```bash\n(.+?)^```$"
     assert re.findall(commands, zh, re.M | re.S) == re.findall(commands, en, re.M | re.S)
     for name, text in (("README.md", zh), ("README.en.md", en)):

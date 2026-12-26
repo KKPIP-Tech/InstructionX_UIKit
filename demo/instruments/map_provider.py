@@ -118,7 +118,7 @@ class BayProvider(QObject):
                     drawn.append(box)
             tag = QRectF(8,h-28,206,22)
             p.fillRect(tag,QColor(T("color.bg.elevated")))
-            p.drawText(tag,Qt.AlignCenter,"U.S. Census 2022  ·  示意图")
+            p.drawText(tag,Qt.AlignCenter,"湾区示意图  ·  禁止导航")
         self.ready.emit(revision,image,tile)
 
 
@@ -126,8 +126,6 @@ def provider_source():
     """内联同一份裁剪数据。仅在复制时序列化，不读取图源网络。"""
     source = "from PySide6.QtCore import QObject, Signal\n\n\n"
     source += getsource(BayProvider)
-    source += "\n\n# U.S. Census Bureau, 2022 California county subdivisions, CC0 1.0\n"
-    source += "# https://github.com/uscensusbureau/citysdk/blob/master/v2/GeoJSON/500k/2022/06/county-subdivision.json\n"
-    source += "# 旧金山湾局部统计区简化外轮廓，用于离线示意，不能用于导航。\n"
+    source += "\n\n# 旧金山湾局部统计区简化外轮廓，用于离线示意，禁止导航。\n"
     source += "_BAY = " + pformat(dict(bay_regions()), width=108, compact=True)
     return source + "\n\n\ndef bay_regions():\n    return _BAY"

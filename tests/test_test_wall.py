@@ -26,15 +26,29 @@ def check_qt_lock() -> None:
     """锁文件是版本来源。已安装的包与实际加载的 Qt 都要核对。"""
     from unittest import TestCase
 
-    from tools.check_qt_lock import check_versions
+    from tools.check_qt_lock import QT_PACKAGES, QT_VERSION, check_pins, check_versions
 
-    names = ("pyside6", "pyside6-addons", "pyside6-essentials", "shiboken6")
-    expected, other = "1.2.3", "2.0.0"
-    packages = [{"name": name, "version": expected} for name in names]
-    installed = dict.fromkeys(names, expected)
+    expected, other = "6.12.0", "6.12.1"
+    check(QT_VERSION == expected, "开发与下游项目必须保持同一版本")
+    installed = dict.fromkeys(QT_PACKAGES, expected)
+    installed.update({"pyside6-pdf": "6.12.0.140", "pyside6-webengine": "6.12.0.140"})
+    packages = [{"name": name, "version": build} for name, build in installed.items()]
     check_versions(packages, installed, expected, expected)
     case = TestCase()
-    for name in names:
+    deps = ["pyside6==6.12.0"]
+    pip_text = "PySide6==6.12.0\nPySide6-Addons==6.12.0\n"
+    check_pins({"project": {"dependencies": deps}}, pip_text)
+    for bad in ([], ["pyside6>=6.12.0"], ["PySide6==6.11.1"], deps * 2):
+        with case.assertRaisesRegex(ValueError, "pyproject.toml"):
+            check_pins({"project": {"dependencies": bad}}, pip_text)
+    for bad in ("", pip_text.splitlines()[0], pip_text.replace("==", ">=", 1),
+                pip_text.replace("Addons==", "Addons>="), pip_text * 2):
+        with case.assertRaisesRegex(ValueError, "requirements.txt"):
+            check_pins({"project": {"dependencies": deps}}, bad)
+    # 即使整个运行环境和锁文件一起漂移，也必须拒绝。
+    with case.assertRaisesRegex(ValueError, "pyside6"):
+        check_versions([dict(p, version=other) for p in packages], dict.fromkeys(QT_PACKAGES, other), other, other)
+    for name in QT_PACKAGES:
         with case.assertRaisesRegex(ValueError, name):
             check_versions(packages, installed | {name: other}, expected, expected)
         with case.assertRaisesRegex(ValueError, name):
@@ -65,6 +79,13 @@ def main() -> int:
             "import time\nprint('等待超时')\ntime.sleep(3)\n", encoding="utf-8"
         )
 
+        from unittest.mock import patch
+        from unittest import TestCase
+
+        with patch("tools.run_test_wall.verify_environment", side_effect=ValueError("版本漂移")), \
+                patch("tools.run_test_wall.subprocess.run") as run, TestCase().assertRaisesRegex(ValueError, "版本漂移"):
+            run_test_wall(root)
+        run.assert_not_called()
         discovered = discover_tests(root)
         check([path.name for path in discovered] == ["test_fast.py", "test_slow.py"], "发现顺序错误")
         diagnostics = StringIO()

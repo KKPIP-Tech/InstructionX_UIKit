@@ -161,14 +161,14 @@ def terrain_awareness():
                              flight_plan=[(37.62,-122.655),(37.754,-122.533),
                                           (37.798,-122.151),(37.977,-122.06)],
                              active_leg=1, cycle="2022", fix="GNSS"))
-    # 旧金山湾局部，Mapzen Terrain Tiles · USGS · NOAA。相对高度、缺测区与障碍物为演示设定。
+    # 旧金山湾局部地形。相对高度、缺测区与障碍物为演示设定。
     from demo.instruments.terrain import bay_heights
     meters = bay_heights()
     heights = [[round(v/0.3048)-1200 for v in row] for row in meters]
     mask = [[not (r<7 and c<14) for c in range(40)] for r in range(30)]
     layer = view.add_layer(TerrainAwareness())
     layer.set_data(dict(bounds=[(38,-122.8),(37.4,-122.0)],
-                        relative_height=Reading(heights,unit="ft",reference="REL",source="USGS"),
+                        relative_height=Reading(heights,unit="ft",reference="REL",source="湾区地形示意"),
                         covered=mask, obstacles=[(37.868,-122.26)], taws="TEST"))
     return view
 
@@ -329,7 +329,7 @@ def depth_contour_layer():
     view.set_config(follow=False, orientation="north")
     view.set_view_state(dict(surface_id="SF Bay", center=(37.853, -122.387), scale=56000,
                              projection="Mercator", revision=8, own=(37.847, -122.371), heading=35))
-    # 旧金山湾 Mapzen N37W123 粗网格负高程截线，示意参考面，不是海图水深。
+    # 旧金山湾粗网格负高程截线，示意参考面，不是海图水深。
     contours = [
         dict(depth=6, path=[
             (37.87, -122.391111), (37.866667, -122.389722), (37.863333, -122.385556),
@@ -356,7 +356,7 @@ def depth_contour_layer():
     layer = view.add_layer(DepthContourLayer())
     layer.set_config(show_soundings=True, label_step_px=96)
     layer.set_data(dict(requested=8, effective=10, datum="DEMO", contours=contours, soundings=marks,
-                        revision=8, surface_id="SF Bay", source="Mapzen · 示意，禁止导航"))
+                        revision=8, surface_id="SF Bay", source="等深线示意，禁止导航"))
 
     def align(revision, center, scale):
         if layer.data():

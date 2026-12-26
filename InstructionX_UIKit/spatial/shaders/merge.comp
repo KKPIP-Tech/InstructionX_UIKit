@@ -1,0 +1,41 @@
+#version 450
+// 一个工作组只访问同一块。读写绑定在遍次间互换，不依赖不同工作组的执行顺序。
+layout(local_size_x=256) in;
+layout(std140, binding=0) uniform MergeStage { uvec4 args; } scene;
+layout(std430, binding=1) readonly buffer Ellipses { vec4 e[]; };
+layout(std430, binding=2) readonly buffer Offsets { uint offsets[]; };
+layout(std430, binding=3) readonly buffer Previous { uint previous[]; };
+layout(std430, binding=4) writeonly buffer Sorted { uint sortedRows[]; };
+layout(std430, binding=5) readonly buffer Stats { uint stats[]; };
+void main() {
+    uint stepSize = scene.args.x;
+    bool finalBuffer = scene.args.y != 0u;
+    if (stats[3] != 0u || stats[2] <= (finalBuffer ? stepSize/2u : stepSize)) return;
+    uint tile = gl_WorkGroupID.y*scene.args.z+gl_WorkGroupID.x;
+    uint base = offsets[tile];
+    uint count = offsets[tile+1u]-base;
+    uint id = gl_LocalInvocationID.x;
+    if (count<=stepSize) {
+        if (finalBuffer && count>stepSize/2u) {
+            for (uint i=id; i<count; i+=256u) sortedRows[base+i] = previous[base+i];
+        }
+        return;
+    }
+    for (uint i=id; i<count; i+=256u) {
+        uint row = previous[base+i];
+        float depth = e[3u*row].z;
+        uint pairStart = i & ~(2u*stepSize-1u);
+        uint other = (i & ~(stepSize-1u)) ^ stepSize;
+        uint left = other;
+        uint right = min(count, other+stepSize);
+        while (left < right) {
+            uint mid = (left+right)/2u;
+            uint b = previous[base+mid];
+            float z = e[3u*b].z;
+            if (z < depth || (z == depth && b < row)) left = mid+1u;
+            else right = mid;
+        }
+        uint dest = base+pairStart+(i & (stepSize-1u))+(left-other);
+        sortedRows[dest] = row;
+    }
+}

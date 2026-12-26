@@ -26,13 +26,17 @@ from . import (
     inputs,
     layouts,
     line_primitive,
+    medical,
     showcase_workbench,
+    spatial_view,
     tokens,
     trace_waterfall,
     workspaces,
 )
 from ..manual.examples import lessons
 from ..instruments.catalog import INSTRUMENT_CLASSES, INSTRUMENT_SECTIONS
+
+EXP_SUFFIX = "（EXP）"
 
 #: 相对 dev 新增的公开界面类。只标记独立示例，避免把组合工作台重复计数。
 NEW_COMPONENTS = {
@@ -59,6 +63,7 @@ NEW_COMPONENTS = {
     "json_editor": "JsonEditor",
     "markdown_editor": "MarkdownEditor",
     "line_primitive": "LinePrimitiveView",
+    "spatial_view": "SpatialView",
 }
 
 #: 保留原有中文导航标题，同时支持按公开类名查找。
@@ -79,6 +84,7 @@ ADVANCED_SECTIONS = (
         ("charts", "图表（原生引擎）", charts.create_page),
         ("line_primitive", "LinePrimitiveView 折线图元", line_primitive.create_page),
         ("blueprint", "蓝图（节点图）", blueprint.create_page),
+        ("spatial_view", "SpatialView 空间视图" + EXP_SUFFIX, spatial_view.create_page),
     ]),
     ("editors", "代码与文档", [
         ("code_editor", "代码编辑器（编辑器 / Diff / JSON / Markdown）", code_editor.create_page),
@@ -189,8 +195,50 @@ NAV = [
         ("data_inspector", "DataInspector 属性检查器", data_views.create_inspector_page),
     ]),
     ("advanced", "高级组件", [page for _, _, pages in ADVANCED_SECTIONS for page in pages]),
-    ("flight_instruments", "飞行与航行仪表", [
+    ("flight_instruments", "飞行与航行仪表" + EXP_SUFFIX, [
         page for _, _, pages in INSTRUMENT_SECTIONS for page in pages
+    ]),
+    ("medical", "医疗数据可视化与HIS系统" + EXP_SUFFIX, [
+        ("medical_waveform", "WaveformView 多通道生理波形", medical.page("medical_waveform")),
+        ("medical_ecg", "EcgView 十二导联心电图", medical.page("medical_ecg")),
+        ("medical_caliper", "SignalCaliperLayer 波形卡尺层", medical.page("medical_caliper")),
+        ("medical_elements", "DicomElementView DICOM 标签查看器", medical.page("medical_elements")),
+        ("medical_series", "SeriesStrip 序列缩略条", medical.page("medical_series")),
+        ("medical_image", "ImageViewport 医学影像视口", medical.page("medical_image")),
+        ("medical_orientation", "OrientationLayer 方向与标尺层", medical.page("medical_orientation")),
+        ("medical_window_level", "WindowLevelEditor 窗宽窗位编辑器", medical.page("medical_window_level")),
+        ("medical_annotations", "AnnotationLayer 标注与二维测量层", medical.page("medical_annotations")),
+        ("medical_mpr", "MprView 多平面重建视口", medical.page("medical_mpr")),
+        ("medical_crosshair", "CrosshairLayer 十字定位层", medical.page("medical_crosshair")),
+        ("medical_volume", "VolumeView 三维体绘制视口", medical.page("medical_volume")),
+        ("medical_mesh", "MeshView 口内扫描与网格视口", medical.page("medical_mesh")),
+        ("medical_surface_measure", "SurfaceMeasureLayer 曲面标注与测量层", medical.page("medical_surface_measure")),
+        ("medical_odontogram", "Odontogram 牙位图", medical.page("medical_odontogram")),
+        ("medical_patient_banner", "PatientBanner 患者信息条", medical.page("medical_patient_banner")),
+        ("medical_call_tile", "CallTile 远呼状态单元", medical.page("medical_call_tile")),
+        ("medical_frame_navigator", "FrameNavigator 帧与时间轴", medical.page("medical_frame_navigator")),
+        ("medical_dimension_selector", "DimensionSelector 多维索引器", medical.page("medical_dimension_selector")),
+        ("medical_transfer_function", "TransferFunctionEditor 体绘制传递函数", medical.page("medical_transfer_function")),
+        ("medical_fusion", "FusionLayer 双序列融合层", medical.page("medical_fusion")),
+        ("medical_segmentation", "SegmentationLayer 分割与轮廓层", medical.page("medical_segmentation")),
+        ("medical_landmarks", "LandmarkLayer 对应点与配准复核层", medical.page("medical_landmarks")),
+        ("medical_report", "MeasurementReportView 结构化测量视图", medical.page("medical_report")),
+        ("medical_dental_grid", "DentalFilmGrid 牙片定位网格", medical.page("medical_dental_grid")),
+        ("medical_electrodes", "ElectrodeMap 电极位置示意图", medical.page("medical_electrodes")),
+        ("medical_metric", "MetricTile 设备数值单元", medical.page("medical_metric")),
+        ("medical_clinical_edit", "ClinicalValueEdit 医学数值输入", medical.page("medical_clinical_edit")),
+        ("medical_results", "ResultCellDelegate 检验值表格委托", medical.page("medical_results")),
+        ("medical_reference_band", "ReferenceBand 参考区间标尺", medical.page("medical_reference_band")),
+        ("medical_bed", "BedTile 床位状态单元", medical.page("medical_bed")),
+        ("medical_web_parts", "DicomWebPartsView DICOMweb 资源视图", medical.page("medical_web_parts")),
+        ("medical_hl7", "Hl7MessageView HL7 v2 消息查看器", medical.page("medical_hl7")),
+        ("medical_fhir", "FhirResourceView FHIR 资源查看器", medical.page("medical_fhir")),
+        ("medical_wst", "Wst846MessageView WS/T 846 消息查看器", medical.page("medical_wst")),
+        ("medical_vendor", "VendorFieldView 厂商字段查看器", medical.page("medical_vendor")),
+        ("medical_curved", "CurvedReformatView 曲面重建视口", medical.page("medical_curved")),
+        ("medical_periodontal", "PeriodontalChart 牙周记录图", medical.page("medical_periodontal")),
+        ("medical_body_site", "BodySiteMap 身体部位选择图", medical.page("medical_body_site")),
+        ("medical_sources", "WFDB 十二导联心电数据", medical.create_sources_page),
     ]),
     ("layouts", "布局预设", list(layouts.LAYOUT_PAGES)),
     ("anim_property", "属性动画", [

@@ -108,11 +108,14 @@ class _Query:
 
     def finish(self, window, stop):
         # 服务要到下一帧出现才能确认上一帧的显示时长。用计时区间外的重绘冲出尾帧。
-        window.update()
-        QTest.qWait(80)
-        window.update()
-        QTest.qWait(80)
-        window.update()
+        from PySide6.QtWidgets import QWidget
+        for _ in range(3):
+            window.update()
+            # 不透明子控件铺满顶层时，单独重绘背景不会产生呈现。仅在观测区间后补刷。
+            for child in window.findChildren(QWidget):
+                if child.isVisible() and not child.visibleRegion().isEmpty():
+                    child.update()
+            QTest.qWait(80)
         deadline = perf_counter_ns()+5*10**9
         while perf_counter_ns() < deadline:
             self.drain()

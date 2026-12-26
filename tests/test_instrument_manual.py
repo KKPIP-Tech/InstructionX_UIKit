@@ -164,7 +164,7 @@ def main():
     assert {item.key for item in group.topics} == {item[0] for item in _ENTRIES.values()}
     w.navigate(group.route)
     settle()
-    assert w._path.title.text() == "飞行与航行仪表"
+    assert w._path.title.text() == "飞行与航行仪表（EXP）"
     assert not w._stack._current.horizontalScrollBar().maximum()
     check_sections(w)
     summaries = {}
