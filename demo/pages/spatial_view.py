@@ -102,7 +102,7 @@ class SpatialWorkbench(AdaptiveControls, Card):
         self.panel_btn = _button(self, "检查器", self._toggle_panel)
         self.reload = _button(self, "重新读取", self._reload)
         self.download = _button(self, "下载数据", self._download, "link")
-        self.fit = _button(self, "全图", self.view.fit_scene)
+        self.fit = _button(self, "全图", self._fit_scene)
         self.restore = _button(self, "复位", self._reset)
         self.closer = zoom_button(self, "+", "放大", self._zoom)
         self.farther = zoom_button(self, "−", "缩小", self._zoom)
@@ -190,6 +190,12 @@ class SpatialWorkbench(AdaptiveControls, Card):
                                  self.alpha), ((0, 0, 1), (0, 1, 2), (1, 0, 1), (1, 1, 1), (1, 2, 1)), stretch=4)
         self.layout().addWidget(self.artrow)
 
+    def _fit_scene(self):
+        if isinstance(self.gallery, spatial_gallery.Gallery):
+            self.view.set_camera(self.gallery.overview(self.view.camera))
+        else:
+            self.view.fit_scene()
+
     def _opacity(self, value):
         self.view.set_gaussian_policy(replace(self.view.gaussian_policy, opacity=value/100.))
 
@@ -240,7 +246,8 @@ class SpatialWorkbench(AdaptiveControls, Card):
             self._stop = Event()
             stop = self._stop
             self._cancel_connection = self.destroyed.connect(lambda *_: stop.set())
-            self._job = _IO.submit(spatial_gallery.gallery, self.artworks, cancelled=stop.is_set)
+            aspect = self.view.width()/max(1, self.view.height())
+            self._job = _IO.submit(spatial_gallery.gallery, self.artworks, cancelled=stop.is_set, aspect=aspect)
         else:
             self._job = _IO.submit(spatial_gallery.load, self.artworks[self.art.currentIndex()])
         if self.isVisible():
@@ -253,16 +260,18 @@ class SpatialWorkbench(AdaptiveControls, Card):
         self.view.set_runtime_policy(RuntimePolicy(mode="simulation"))
         self.view.activate_session(meta.source, meta.session)
         collection = isinstance(asset, spatial_gallery.Gallery)
-        self.view.set_gaussian_policy(GaussianPolicy(opacity=self.alpha.value()/100.,
-                                                     record_limit=(12 if collection else 4) << 20))
+        self.fit.setText("查看全部" if collection else "全图")
+        limit = max(12 << 20, min(asset.index.count*3, 40 << 20)) if collection else 4 << 20
+        self.view.set_gaussian_policy(GaussianPolicy(opacity=self.alpha.value()/100., record_limit=limit))
         self.view.set_scene(SpatialScene(meta, revision=1, gaussians=() if collection else (asset,)))
         self._reset()
         if collection:
             self.pages.sequence = asset
-            self.view.set_scene_index(asset.index, policy=PagingPolicy(max_pending=4, resident_bytes=256 << 20))
+            budget = min(768 << 20, max(128 << 20, (16 << 20)+asset.index.count*56))
+            self.view.set_scene_index(asset.index, policy=PagingPolicy(max_pending=6, resident_bytes=budget))
         self.turn.setEnabled(not collection)
         self.alpha.setEnabled(True)
-        self.status.setText("展墙 · 下拉选择文件定位，右键平移，滚轮缩放" if collection
+        self.status.setText("展墙 · 点击“查看全部”总览，选择藏品定位，右键平移，滚轮缩放" if collection
                             else "外观重建 · 拖动旋转或启动自动旋转，滚轮缩放。模型无可靠物理尺度。")
         self.objects.populate()
         self._backend()
@@ -594,6 +603,7 @@ class SpatialWorkbench(AdaptiveControls, Card):
         self.sequence = None
         self.view.reset_stream()
         self.stats.clear()
+        self.fit.setText("全图")
         self._serial += 1
         self.robot = None
         self._robot_playing = False
@@ -695,9 +705,16 @@ class SpatialWorkbench(AdaptiveControls, Card):
 
     def _backend(self, *_):
         if self.gallery is not None:
-            info = self.view.diagnostics()["gaussians"]
-            self.stats.setText(f"{info['N']:,} 个高斯  ·  {len(self.artworks)} 件本地藏品\n"
-                               f"驻留 {info['R']:,}  ·  {self.view.backend}")
+            d = self.view.diagnostics()
+            info, pages = d["gaussians"], d["pages"]
+            api = d.get("capabilities", {}).get("api", self.view.backend)
+            n = len(self.artworks)
+            if pages:
+                warn = "  ·  加载失败" if pages["failures"] else "  ·  容量不足" if pages["exhausted"] else ""
+                self.stats.setText(f"已显示 {len(pages['display'])} / {n} 件{warn}\n"
+                                   f"驻留 {info['R']:,} 个高斯  ·  {api}")
+            else:
+                self.stats.setText(f"{info['N']:,} 个高斯  ·  {api}\n本地藏品 {n} 件")
         elif self.sequence is not None:
             info = self.view.diagnostics()
             api = info.get("capabilities", {}).get("api", self.view.backend)

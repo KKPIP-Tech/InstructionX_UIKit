@@ -216,7 +216,7 @@ class PageReader(QObject):
             else:
                 self.view.submit_cloud_blocks(deliveries)
         info = self.view.diagnostics()["pages"]
-        current = (info.get("visible"), info.get("resident"))
+        current = (info.get("visible"), info.get("resident"), info.get("exhausted"), len(info.get("failures", {})))
         if current != self._last:
             self._last = current
             self.changed.emit()

@@ -3,13 +3,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from math import ceil, sqrt
+from dataclasses import dataclass, replace
+from math import ceil, pi, sqrt
 from pathlib import Path
 
 import numpy as np
 
-from InstructionX_UIKit.spatial import BlockInfo, GaussianBlock, SceneIndex
+from InstructionX_UIKit.spatial import BlockInfo, GaussianBlock, SceneIndex, upright
 
 FILE = "22860.ply"
 COLLECTION = "https://huggingface.co/datasets/cfahlgren1/met-splats-ply/tree/main/splats32k"
@@ -85,13 +85,20 @@ class Gallery:
     index: SceneIndex
     first: tuple
 
+    def overview(self, camera):
+        """正对展墙，给参考标志和底部说明预留视口边缘。"""
+        face = replace(camera, basis=upright(pi, 0.), pin=None, camera=0)
+        fitted = face.fitted(*self.index.bounds(set()), margin=1.02)
+        height = max(camera.height*.6, camera.height-92)
+        return replace(fitted, span=(fitted.span[0], fitted.span[1]*camera.height/height))
+
     def read(self, info):
         return load(self.paths[info.block_id], info.origin)
 
 
-def gallery(paths, *, cancelled):
+def gallery(paths, *, cancelled, aspect=1.):
     """墙面位置只用于浏览。每件藏品为一个独立页，屏幕外的 PLY 只读取头部。"""
-    width = ceil(sqrt(len(paths)))
+    width = min(len(paths), max(2, ceil(sqrt(len(paths)*max(.6, min(aspect, 2.4))))))
     items, table = [], {}
     for i, path in enumerate(paths):
         if cancelled():
