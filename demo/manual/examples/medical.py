@@ -4258,7 +4258,7 @@ def medical_results(parent=None, *, root=None):
 def medical_reference_band(parent=None, *, root=None):
     """从真实检验表读取原值和参考边界，观察缺失区间与测量点的区别。
 
-    选择「区间交互示意」查看开放端点、缺少上界和分段间隙。点击行或用上下键定位，Home 和 End 跳到首末项。
+    选择「区间交互示意」查看开放端点、缺少上界和分段间隙。「多列标尺」用方向键定位，Home 和 End 跳到首末项。
 
     公开记录未明确端点是否包含，使用圈内小点表示未知。动画使用独立的无量纲坐标，仅演示几何关系。
     """
@@ -4300,7 +4300,7 @@ def medical_reference_band(parent=None, *, root=None):
             self.epoch = 0
             self.view = ReferenceBand(self)
             self.view.marker_activated.connect(self.detail)
-            self.mode = ComboBox(("原文与参考范围","区间交互示意"),parent=self)
+            self.mode = ComboBox(("原文与参考范围","区间交互示意","多列标尺"),parent=self)
             self.mode.currentIndexChanged.connect(self.render_mode)
             self.note = QLabel(self)
             self.note.setWordWrap(True)
@@ -4325,6 +4325,8 @@ def medical_reference_band(parent=None, *, root=None):
 
         def render_mode(self, *_):
             self.play.stop()
+            columns = self.mode.currentIndex() == 2
+            self.view.set_columns(3 if columns else 1)
             if not self.mode.currentIndex():
                 self.view.set_heading("参考区间")
                 self.view.set_document(self.rows)
@@ -4344,6 +4346,8 @@ def medical_reference_band(parent=None, *, root=None):
                     ("无上限","x > 60",(high,)), ("多段区间","[15, 40] ∪ [60, 85)",split),
                     ("结果缺失","30 ≤ x ≤ 60",(closed,)))):
                 self.demo.append(BandRow(DocumentRef(token,str(i)),name,"","",intervals,None,caption,(0,100)))
+            if columns:
+                self.demo.append(BandRow(DocumentRef(token, "5"), "区间缺失", "42", "", (), "42"))
             self.view.set_heading("几何示意")
             self.view.set_document(self.demo)
             self.note.setText("无量纲模拟坐标，演示区间内外和端点移动。")
@@ -4353,7 +4357,7 @@ def medical_reference_band(parent=None, *, root=None):
 
         def advance(self):
             self.i += 1
-            for i, row in enumerate(self.demo[:-1]):
+            for i, row in enumerate(self.demo[:4]):
                 raw = str(abs((self.i+32*i+24)%200-100))
                 self.view.apply_row(replace(row,ref=replace(row.ref,revision=self.i),raw=raw,marker=raw))
 
