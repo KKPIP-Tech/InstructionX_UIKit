@@ -140,3 +140,78 @@ def metrics(scene):
 
 
 scenarios.update(W04=electrodes, W05=metrics)
+
+
+def patches(scene):
+    """轮换两块口扫分区，另有不变的参考区。独立于双百万面完整负载试验。"""
+    import numpy as np
+
+    keys = ("0", "1")
+    x, y = np.meshgrid(np.linspace(0., 1., 81), np.linspace(0., 1., 65))
+    x, y = x.ravel(), y.ravel()
+    a = np.arange(x.size).reshape(65, 81)[:-1, :-1].ravel()
+    faces = np.vstack([np.column_stack((a, a+1, a+81)), np.column_stack((a+1, a+82, a+81))])
+    view = m.MeshView(scene.window, controls=False)
+    view.setGeometry(scene.window.rect())
+
+    def patch(key, revision):
+        dx = 1.125*(int(key) if key in keys else 2)
+        z = .25*np.sin(6.*x+revision)*np.cos(3.*y)
+        return m.Mesh(m.DocumentRef(TOKEN, key, revision),
+                      np.column_stack((x+dx, y, z)), faces, partition=key)
+
+    parts = (*keys, "fixed")
+    view.set_document([patch(k, 0) for k in parts], registered=parts, angles=(25., 0., 0.))
+    layer = m.SurfaceMeasureLayer(view, mode="point") if scene.target == "D03" else None
+    revisions = dict.fromkeys(parts, 0)
+
+    def mark(key):
+        face = 80*32+24+revisions[key] % 32
+        layer.add("point", [dict(partition=key, face=face, barycentric=(.4, .3, .3))], key=key)
+
+    if layer is not None:
+        for key in parts:
+            mark(key)
+
+    def move(serial):
+        key = keys[(serial-1) % len(keys)]
+        base = view.partition_states()[key]["ref"]
+        assert base.revision == revisions[key]
+        update = m.MeshPatch(base, patch(key, base.revision+1))
+        arrival = now()
+        if view.apply_patch(update) != "updated":
+            raise ValueError("分区未按序接收")
+        revisions[key] += 1
+        if layer is not None:
+            if set(layer.issues()) != {key}:
+                raise ValueError("旧锚点未按分区失效")
+            layer.remove(key)
+            mark(key)
+        return (key,), arrival, arrival
+
+    def read():
+        models = view.partitions()
+        states = view.partition_states()
+        result = {}
+        for k in parts:
+            mesh = models[k]
+            assert mesh.ref == states[k]["ref"] and mesh.ref.revision == revisions[k]
+            assert len(mesh.faces) == 10240
+            i = 81*32+40
+            assert view.rect().contains(view.project(k, mesh.vertices[i]).toPoint())
+            result[k] = [mesh.ref.revision, float(mesh.vertices[i, 2])]
+        if layer is not None:
+            assert not layer.issues() and len(layer.annotations()) == len(parts)
+            for record in layer.annotations():
+                k = record.key
+                anchor, = record.anchors
+                assert anchor["partition"] == k and record.ref == models[k].ref
+                assert anchor["face"] == 80*32+24+revisions[k] % 32
+                result[k].append(anchor["face"])
+        return result
+
+    scene.register(view, read, move, "patch", 100_000_000, keys,
+                   parameters=dict(faces=len(faces), stationary=1, anchors=3 if layer else 0))
+
+
+scenarios.update(D02=patches, D03=patches)
