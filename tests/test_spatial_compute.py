@@ -46,7 +46,7 @@ def compare(view):
 
 
 def main():
-    for name in ("project.comp", "prefix.comp", "scatter.comp", "order.comp", "splat.comp", "resolve.vert", "resolve.frag"):
+    for name in ("project.comp", "prefix.comp", "scatter.comp", "order.comp", "merge.comp", "splat.comp", "resolve.vert", "resolve.frag"):
         pack = shader(name)
         assert pack.isValid()
         if name.endswith(".comp"):
@@ -111,6 +111,23 @@ def main():
     QTest.qWait(100)
     assert info["uploaded_bytes"] == view.diagnostics()["gaussians"]["uploaded_bytes"]
     compare(view)
+    # 256 段、末段不满、连续归并以及跨页同深度并列。
+    for n in (255, 256, 257, 513, 2051, 8239):
+        centers = np.column_stack((np.zeros((n, 2)), rng.integers(-25, 25, n)/50))
+        blocks = tuple(GaussianBlock.from_rgb(str(i), part, np.full((len(part), 3), .004),
+                                              np.tile([0., 0., 0., 1.], (len(part), 1)),
+                                              rng.uniform(.004, .2, len(part)), rng.random((len(part), 3)))
+                       for i, part in enumerate(np.array_split(centers, 3)))
+        # 与参照使用相同的不透明几何。保留画面内独立点，避免启用仅外观模式的提示覆盖层。
+        marker = CloudBlock.from_xyz("marker", [[.6, -.4, 0.]])
+        view.set_scene(SpatialScene(gaussians=blocks, clouds=(marker,)))
+        QTest.qWait(50)
+        compare(view)
+        reference = view.grab().toImage()
+        for _ in range(3):
+            view._surface.update()
+            QTest.qWait(30)
+            assert view.grab().toImage() == reference, ("同一相机排序不稳定", n)
     view.close()
     view.deleteLater()
     QTest.qWait(40)
