@@ -711,3 +711,124 @@ def report(scene):
 
 
 builders.update(A04=segmentation, A06=report)
+
+
+def _teeth():
+    return tuple(f"{q}{i}" for q in (1, 2, 4, 3) for i in range(1, 9))
+
+
+def odontogram(scene):
+    from PySide6.QtCore import QPointF, QRectF
+
+    view = m.Odontogram(scene.window)
+    view.setGeometry(scene.window.rect())
+    states = ("present", "unknown", "unerupted", "missing", "implant", "fragment", "restored", "marked")
+    roles = ("medical.amber", "medical.teal", "medical.rose", "medical.mint",
+             "medical.cyan", "primary", "warning", "medical.muted")
+    codes = _teeth()+tuple(f"{q}{i}" for q in (5, 6, 7, 8) for i in range(1, 6))
+    data = [dict(code=code, state=states[j % 8]) for j, code in enumerate(codes)]
+    view.set_document(m.DocumentRef(TOKEN, "mixed"), data, palette=dict(zip(states, roles)))
+    view.set_view(dentition="mixed", marquee=True)
+    scene.description = "五十二个乳恒牙位、八组状态和原始编码，连续框选并镜像"
+    scene.parameters = dict(teeth=52, states=8, type="mixed", gesture="left")
+    chosen = set()
+
+    def move(i):
+        nonlocal chosen
+        # 首次显示前还没有绘制命中区，使用原编号设置首帧。
+        keys = view._rows()[i//17 % 2]
+        start = i % 21
+        if view._cells:
+            a = view._cells[keys[start]].center()-QPointF(2., 2.)
+            b = view._cells[keys[start+4]].center()+QPointF(2., 2.)
+            area = QRectF(a, b).normalized()
+            chosen = {key for key, box in view._cells.items() if box.intersects(area)}
+            _drag_left(view, a, b)
+        else:
+            chosen = set(keys[start:start+5])
+            view.set_selection(dict.fromkeys(chosen, ()))
+        mirrored = bool(i//9 % 2)
+        if view.view_state()["mirrored"] != mirrored:
+            view.set_view(mirrored=mirrored)
+
+    def read():
+        state = view.selection()
+        assert all(t["code"] == t["fdi"] and t["system"] == "FDI" for t in state["teeth"])
+        assert {t["code"] for t in state["teeth"]} == chosen and len(chosen) >= 4
+        return dict(codes=sorted(chosen), mirrored=view.view_state()["mirrored"])
+
+    scene.move = move
+    scene.register(scene.target, view, read)
+
+
+def dental_grid(scene):
+    from dataclasses import replace
+
+    view = m.DentalFilmGrid(scene.window)
+    view.setGeometry(scene.window.rect())
+    codes = _teeth()
+    films = []
+    for j, frame in enumerate(frames(32)):
+        doc = replace(frame, dimensions=dict(projection=True, patient_spacing=bool(j % 2),
+                                            detector_spacing=(.2, .2)))
+        films.append(m.DentalFilm(str(j), doc, (codes[j],), patient_plane=True,
+                                  arch="upper" if j < 16 else "lower",
+                                  side="left" if j % 16 >= 8 else "right"))
+    view.set_document(films)
+    view.set_linked(True)
+    scene.description = "三十二个片位联动缩放与跨页选择，交替使用有或无患者平面校准的投照片"
+    scene.parameters = dict(count=32, columns=4, linked=True, dimensions=[512, 512])
+
+    def move(i):
+        view.select(str(i % 32))
+        view.set_zoom(1.32+.25*sin(i*.029))
+
+    def read():
+        state = view.state()
+        j = scene.index % 32
+        assert view.current is films[j] and state["ref"] == films[j].frame.ref
+        assert view.current.calibrated == bool(j % 2)
+        assert len(view._zooms) == 32 and set(view._zooms.values()) == {state["zoom"]}
+        return dict(code=codes[j], page=state["page"], zoom=state["zoom"], calibrated=view.current.calibrated)
+
+    scene.move = move
+    scene.register(scene.target, view, read)
+
+
+def periodontal(scene):
+    view = m.PeriodontalChart(scene.window)
+    view.setGeometry(scene.window.rect())
+    ref = m.DocumentRef(TOKEN, "chart")
+    sites = ("近颊", "中颊", "远颊", "近舌", "中舌", "远舌")
+    periods = ("一期", "二期")
+    codes = _teeth()
+    values = {p: {c: {s: None if (j*6+k+h) % 19 == 0 else str((k+3*j+h) % 6)
+                       for k, s in enumerate(sites)} for j, c in enumerate(codes)}
+              for h, p in enumerate(periods)}
+    view.set_document(ref, codes, sites=sites, periods=periods, values=values, metric="数值", unit="mm",
+                      ticks=range(0, 10, 2), faces=("颊侧", "舌侧"))
+    view.set_comparison(True)
+    scene.description = "三十二个牙位各六点双期对照，持续逐点录入，零值与缺测独立"
+    scene.parameters = dict(teeth=32, points=6, periods=2, records=384)
+    last = None
+
+    def move(i):
+        nonlocal last
+        tooth, site, period = codes[i//6 % 32], sites[i % 6], periods[i//192 % 2]
+        value = None if i % 17 == 0 else str(i % 8)
+        assert view.select_site(tooth, site, period=period)
+        assert view.set_measurement(ref, tooth, site, period, value)
+        last = tooth, site, period, value
+
+    def read():
+        s = view.selection()
+        tooth, site, period, value = last
+        assert (s["tooth"], s["site"], s["period"]) == (tooth, site, period)
+        assert view._compare and s["number"] == (None if value is None else int(value))
+        return dict(tooth=tooth, site=site, period=period, raw=s["raw"])
+
+    scene.move = move
+    scene.register(scene.target, view, read)
+
+
+builders.update(D01=odontogram, D04=dental_grid, D05=periodontal)
