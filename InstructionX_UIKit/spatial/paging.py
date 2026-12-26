@@ -181,15 +181,21 @@ class Paging:
         self._check_thread()
         if self._policy.quality != "realtime":
             return
-        old = self._pressure
-        self._pressure = max(0, min(4, old+(1 if overloaded else -1)))
-        if old != self._pressure:
-            if not old:
-                self._pressure_begin = monotonic_ns()
-            if not self._pressure and self._pressure_begin:
-                self._pressure_duration += monotonic_ns()-self._pressure_begin
-                self._pressure_begin = 0
+        self._set_pressure(max(0, min(4, self._pressure+(1 if overloaded else -1))))
+
+    def _set_pressure(self, level):
+        if level == self._pressure:
+            return
+        if not self._pressure:
+            self._pressure_begin = monotonic_ns()
+        elif not level:
+            self._pressure_duration += monotonic_ns()-self._pressure_begin
+            self._pressure_begin = 0
+        self._pressure = level
+        if self._index is not None:
             self._schedule_pages()
+            self._update_feedback()
+            self._refresh()
 
     def _schedule_pages(self):
         if self._index is not None and self._active:

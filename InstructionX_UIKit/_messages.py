@@ -2,6 +2,7 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "spatial.adjusted": ("实时优先 · 负载等级 {level}", "Real-time · Load level {level}"),
     "spatial.partsChannel": ("部件位姿", "Part poses"),
     "spatial.partsAge": ("部件 {value} ms", "Parts {value} ms"),
     "spatial.floor": ("≤{value}", "≤{value}"),

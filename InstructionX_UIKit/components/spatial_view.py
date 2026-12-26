@@ -715,12 +715,14 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         if self.layer_visible("legend") and self.layer_visible("cloud"):
             legend(self, painter, frame)
         if self._index is not None:
-            status = ("pageError" if self._faults or self._exhausted else "pageLoading" if self._plan.holes
-                      else "partial" if self._plan.coarse else "")
+            status = self._text(self._page_status) if self._page_status else ""
+            if self._pressure:
+                note = self._text("adjusted", level=self._pressure)
+                status = f"{status} · {note}" if status else note
             if status:
-                box = QRectF(12, 48, min(270, max(0, self.width()-24)), 26)
+                box = QRectF(12, 48, min(420 if self._pressure else 270, max(0, self.width()-24)), 26)
                 painter.fillRect(box, ink("bg.base", .92))
-                label(painter, box, self._text(status), "text.primary", "sm")
+                label(painter, box, status, "text.primary", "sm")
         if frame.gaussians:
             status = self._gaussian_warning() or ("gsApproximate" if not frame.clouds
                                                    and not any(p.mesh is not None for p in frame.parts) else "")
