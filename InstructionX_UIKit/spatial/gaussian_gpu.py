@@ -14,6 +14,7 @@ from .device import Attribute, Binding, Pipeline, Resources, Stage, Stream, Usag
 _Format = QRhiTexture.Format
 _Flag = QRhiTexture.Flag
 _Compute = Binding.StageFlag.ComputeStage
+_HISTOGRAM_BINS = 33
 
 
 def capabilities(d):
@@ -98,7 +99,7 @@ class GaussianPass(Resources):
         batch.uploadStaticBuffer(self.vertices, 0, np.array([0., 0., y, 2., 0., y, 0., 2., y], np.float32).tobytes())
         self.params = self.buffer(d, Usage.UniformBuffer, 32, dynamic=True)
         self.tiles = ((w+15)//16, (h+15)//16)
-        self.count_bytes = 16+4*self.tiles[0]*self.tiles[1]
+        self.count_bytes = 16+4*(self.tiles[0]*self.tiles[1]+_HISTOGRAM_BINS)
         self.counters = self.buffer(d, Usage.StorageBuffer, self.count_bytes)
         self.zeros = bytes(self.count_bytes)
 
@@ -126,7 +127,8 @@ class GaussianPass(Resources):
             elif generation == self._serial:
                 data = np.frombuffer(result.data, np.uint32)
                 self.observation = dict(contribution_version=version,
-                                        contributions=int(data[4:].sum(dtype=np.uint64)),
+                                        contributions=int(data[4:-_HISTOGRAM_BINS].sum(dtype=np.uint64)),
+                                        tile_histogram=tuple(map(int, data[-_HISTOGRAM_BINS:])),
                                         V=int(data[0]), K=int(data[1]), longest=int(data[2]),
                                         overflow=bool(data[3] & 1), invalid=bool(data[3] & 2))
         self.readbacks = waiting

@@ -15,6 +15,9 @@ void main() {
     uint longest = 0u;
     for (uint i=first; i<end; ++i) {
         uint size = counts[i];
+        // 贡献计数之后的 33 个桶。空列表独立，其他按无符号位长分组。
+        uint bucket = size == 0u ? 0u : 1u+uint(findMSB(size));
+        atomicAdd(stats[4u+scene.caps.x+bucket], 1u);
         if (size > 0xffffffffu-total) atomicOr(stats[3], 1u);
         total += size;
         longest = max(longest, size);
