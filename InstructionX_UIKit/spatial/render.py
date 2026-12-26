@@ -72,6 +72,8 @@ def palette(custom):
 class DrawFrame:
     camera: Camera
     clouds: tuple
+    parts: tuple
+    retained_assets: frozenset
     retained: frozenset
     diameter: float
     mode: str
@@ -88,7 +90,8 @@ class DrawFrame:
 def snapshot(view):
     cam = view.camera
     items = view._draw_clouds()
-    bounds = extent(items)
+    parts = view._draw_parts()
+    bounds = extent(items+parts)
     depth = 1.
     z = (0., 1.)
     if bounds is not None:
@@ -98,7 +101,8 @@ def snapshot(view):
     clouds = tuple(c for c in items if visible(cam, c.bounds, view._diameter))
     scene = view.scene
     retained = frozenset((c.dynamic, c.block.layer, c.block.block_id) for c in items)
-    return DrawFrame(cam, clouds, retained, view._diameter, view._color_mode, palette(view._colors),
+    parts = tuple(p for p in parts if visible(cam, p.bounds, 4))
+    return DrawFrame(cam, clouds, parts, frozenset(scene.meshes), retained, view._diameter, view._color_mode, palette(view._colors),
                      view._height_range or z, depth, view.frame.stamp_ns if view.frame else scene.stamp_ns, scene.revision,
                      view._camera_revision, view._version,
                      grid(cam, view._ground) if view.layer_visible("ground") else None)
@@ -166,5 +170,8 @@ def software_image(frame, size):
             draw_grid(painter, frame)
     pixels = np.frombuffer(image.bits(), np.uint8).reshape(-1, 4)
     depth = np.full(w*h, np.inf)
+    if frame.parts:
+        from .mesh import draw_meshes
+        draw_meshes(frame, size, depth, pixels)
     _points(frame, size, depth, pixels)
     return image

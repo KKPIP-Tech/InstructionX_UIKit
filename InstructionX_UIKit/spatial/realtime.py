@@ -12,6 +12,7 @@ from .model import _integer
 from .render import CloudDraw
 from .stream import RuntimePolicy, SpatialFrame, SpatialInbox, source_state
 from .transform import Pose, TransformTree
+from .twin import _transform_parts
 
 
 class Realtime:
@@ -187,7 +188,8 @@ class Realtime:
             else:
                 m = tree.matrix(route.frame_id, frame.stamp_ns)
                 routes.append(replace(route, frame_id=self._fixed, xyz=route.xyz @ m[:3, :3].T+m[:3, 3]))
-        return pose, tuple(scans), tuple(routes)
+        parts = _transform_parts(self.scene, pose, tree, frame.stamp_ns, frame.part_poses, frame.joint_values)
+        return pose, tuple(scans), tuple(routes), parts
 
     def set_frame(self, frame, *, now_ns=None):
         """替换动态层。返回 False 表示会话、修订、时钟、顺序或坐标链不匹配。"""
@@ -208,7 +210,7 @@ class Realtime:
             self._rejected += 1
             return False
         try:
-            pose, scans, routes = self._prepare_dynamic(frame)
+            pose, scans, routes, parts = self._prepare_dynamic(frame)
         except ValueError as error:
             self._rejected += 1
             self.frame_rejected.emit(str(error))
@@ -227,6 +229,10 @@ class Realtime:
         self._frame, self._external_time, self._source_time = frame, now_ns, now
         states = {k: source_state(frame, k, self._policy, self._received[k], wall, now) for k in ("pose", "scan")}
         self._scans, self._routes = scans, routes
+        if states["pose"].current or pose is None and not any(e.tracked for e in self.scene.entities):
+            self._parts = parts
+            if self.selection is not None and self.selection.snap == "triangle":
+                self._update_part_selection(parts)
         if pose is not None and states["pose"].current:
             self._pose = pose
             if frame.track and (not self._history or self._history[-1][1] != frame.sample("pose")):
@@ -242,6 +248,17 @@ class Realtime:
         self._sync_timer()
         self._refresh()
         return True
+
+    def _update_part_selection(self, parts):
+        selection = self.selection
+        part = next((p for p in parts if p.entity.entity_id == selection.object_id), None)
+        if part is None or part.mesh is None or part.mesh.revision != selection.block_revision:
+            self.clear_selection()
+            return
+        weights = dict(selection.attributes)["barycentric"]
+        local = np.asarray(weights) @ part.mesh.vertices[part.mesh.faces[selection.source_id]]
+        world = part.transform[:3, :3] @ local + part.transform[:3, 3]
+        self._selection = replace(selection, point=tuple(world), stamp_ns=self._frame.stamp_ns)
 
     def trajectory(self):
         """按回环或断流分段，返回不可变的时间和位置。"""
