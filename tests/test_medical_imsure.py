@@ -196,18 +196,18 @@ with ct_sample(0) as fixture:
     check_shark(*fixture)
 
 
-from demo.manual.examples.medical import _denpar
-if _denpar(ROOT)["path"].is_file():
-    key = "medical_image"
-    space = dict(__name__="independent")
-    exec(compile(lessons()[key].source(runnable=True), key, "exec"), space)
-    view = space[key](root=ROOT)
+from tests.medical_dental import dental_archive
+
+key = "medical_image"
+space = dict(__name__="independent")
+exec(compile(lessons()[key].source(runnable=True), key, "exec"), space)
+with dental_archive(space) as (root, pictures):
+    view = space[key](root=root)
     view.picker.setCurrentIndex(2)
     expose(view)
     finish(view)
     assert view.view.frame_count == 4, view.status.text()
-    for i, (number, shape) in enumerate((("503", (1370, 1542)), ("504", (1370, 1542)),
-                                        ("500", (1533, 1366)), ("501", (1537, 1362)))):
+    for i, (number, shape) in enumerate(pictures):
         view.view.set_frame_index(i)
         f = view.view.frame
         assert f.pixels.shape == (*shape, 3) and f.ref.key == number
@@ -215,4 +215,4 @@ if _denpar(ROOT)["path"].is_file():
     view.picker.setCurrentIndex(0)
     assert not view.view.frame and not view.view.frame_count
     dispose(view)
-    print("通过 高清牙片横纵向原尺寸、换片与重回 CT")
+    print("通过 四张牙片横纵向原尺寸、换片与重回 CT")

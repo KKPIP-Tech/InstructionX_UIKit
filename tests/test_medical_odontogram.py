@@ -133,13 +133,22 @@ with TemporaryDirectory() as root:
     expose(example)
     assert not example.view.chart.reference
     dispose(example)
-from demo.manual.examples.medical import _denpar, _denpar_records
-from InstructionX_UIKit.medical import CancelToken
-source = _denpar()
-if source["path"].exists():
-    token = CancelToken()
-    rows = _denpar_records(source["load"](token), token)
-    assert len(rows) == 1000
+from tests.medical_dental import dental_archive
+from time import monotonic, sleep
+with dental_archive(ns) as (root, _):
+    example = ns["medical_odontogram"](root=root)
+    expose(example)
+    until = monotonic()+15
+    while example.task and monotonic() < until:
+        sleep(.012)
+        settle(15)
+    rows = example.view.entries
+    assert len(rows) == 1000, example.status.text()
     assert any(any(k[0] in "5678" for k in row[-1]) for row in rows)
-    print("本地 DenPAR 原表有效记录", sum(bool(row[-1]) for row in rows))
+    example.view.next_mixed.click()
+    selected = rows[example.view.index.value()-1][3]
+    assert any(k[0] in "5678" for k in selected) and any(k[0] in "1234" for k in selected)
+    assert example.view.chart.reference and example.view.chart.reference.key == rows[example.view.index.value()-1][0]
+    print("牙位表有效记录", sum(bool(row[-1]) for row in rows))
+    dispose(example)
 print("通过 牙位、五面、框选、镜像、键盘、窄屏、只读、失效回调、独立手册", expected)
