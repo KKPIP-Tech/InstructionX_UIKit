@@ -51,6 +51,12 @@ rejected(lambda: timeline(rows, events, "B", 100, 250))
 rejected(lambda: project_rows([*rows, rows[-1]], frames))
 print("通过 唯一交换链、严格区间、丢帧、重复版本、区域隔离与起止间隔")
 
+discarded = [present(t, dropped=t in (110, 140)) for t in (40, 70, 140, 110, 170, 200)]
+assert project_rows(rows, discarded) == ([(46, 0), (76, 1), (176, 4), (206, 5)], [])
+assert project_rows(rows, discarded + [present(110, dropped=True)])[1]
+assert project_rows(rows, [present(t) for t in (40, 70, 140, 110, 170, 200)])[1]
+print("通过 异步回收的丢弃帧仅保留唯一关联，重复或已显示帧倒序仍拒收")
+
 arrivals = [(19, 62, 67), (29, 98, 101), (39, 116, 133), (49, 160, 177)]
 actual = first_display(first, visible, arrivals, 100, 250)
 assert actual == [[19, -38, -33, -24], [29, -2, 1, 46], [39, 16, 33, 46], [49, 60, 77, 106]]

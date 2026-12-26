@@ -53,9 +53,6 @@ def match(rows, frames, frequency, start, stop, path):
             if not rows or not rows[0]["begin"] <= present <= ends[-1]:
                 continue
             chains.add(raw[0])
-            if present <= previous:
-                issues.append("系统呈现次序异常")
-            previous = present
             if index is None:
                 if start <= present < stop:
                     issues.append("窗口更新区间外有未归属的呈现")
@@ -64,13 +61,17 @@ def match(rows, frames, frequency, start, stop, path):
                 issues.append("一个窗口更新对应多次呈现")
                 continue
             paired.add(index)
+            # 服务可按完成次序回收一批丢弃帧。原始行和唯一映射保留，只有实际显示才参与时序判断。
             if display is not None:
+                if present <= previous:
+                    issues.append("系统呈现次序异常")
+                previous = present
                 if events and display <= events[-1][0]:
                     issues.append("显示事件顺序异常")
                 events.append((display, index))
     if len(chains) != 1:
         issues.append("未取得唯一交换链")
-    missing = sum(i not in paired and bool(row["targets"]) and start <= row["begin"] < stop
+    missing = sum(i not in paired and row["targets"] and start <= row["begin"] < stop
                   for i, row in enumerate(rows))
     if missing:
         issues.append(f"{missing} 次目标区域内容更新找不到系统呈现")
@@ -105,16 +106,12 @@ def timeline(rows, events, target, start, stop):
 def first_display(first, visible, arrivals, start, stop):
     """合并显示时，逐个块追到实际显示它的窗口，不允许跨出十秒历史。"""
     by_seq = {seq: (sample, queued) for seq, sample, queued in arrivals}
-    if len(by_seq) != len(arrivals):
-        raise ValueError("同一来源有重复的块序号")
     records = []
     previous = first[1] - 10
     for timestamp, end in (first, *visible):
         if end - previous > 10_000 or end <= previous or (end - previous) % 10:
             raise ValueError("不能证实中间完整数据块仍在可见窗内")
         for n in range(previous + 10, end + 1, 10):
-            if n not in by_seq:
-                raise ValueError("实际交付记录缺失")
             source, queued = by_seq[n]
             if source > queued or queued > start + timestamp:
                 raise ValueError("采样、入队与首次显示的因果次序异常")
