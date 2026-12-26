@@ -59,6 +59,8 @@ class Navigation:
             return
         if self._tool == "ground":
             point = self.camera.ground(*pos, self._plane_z)
+            if point is not None and not self._depth_visible(point):
+                point = None
         else:
             hit = self.pick(*pos)
             point = hit.point if hit and not hit.approximate else None

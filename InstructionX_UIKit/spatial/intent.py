@@ -157,7 +157,9 @@ class Intents:
         if grant is None:
             return False
         now = monotonic_ns()
-        if grant.scope != self._session or grant.revision != self.scene.revision:
+        if (grant.scope != self._session or grant.revision != self.scene.revision
+                or self.scene.entities and not any(e.entity_id == grant.object_id and e.tracked
+                                                  for e in self.scene.entities)):
             self._conclude("conflict", revoke=True)
         elif now >= grant.valid_until_ns or self._pending and now >= self._pending.deadline_ns:
             self._conclude("timeout", revoke=True)

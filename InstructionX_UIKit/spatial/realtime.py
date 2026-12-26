@@ -145,6 +145,16 @@ class Realtime:
         changed = tuple((k, v.quality, v.reason) for k, v in states.items()) != tuple(
             (k, v.quality, v.reason) for k, v in self._states.items())
         self._states = states
+        if (self.selection and self.selection.dynamic) or any(s and s.dynamic for s in self._endpoints()):
+            def expired(hit):
+                return hit and hit.dynamic and (not states["scan"].current or not any(
+                    c.block.block_id == hit.object_id and c.block.revision == hit.block_revision
+                    and c.stamp_ns == hit.stamp_ns for c in self._scans))
+            if expired(self.selection):
+                self.clear_selection()
+            if any(expired(s) for s in self._endpoints()):
+                self._anchor = self._measurement = None
+                self._hide_preview()
         self._guard_intent()
         if self._states is not states:
             return
@@ -196,7 +206,7 @@ class Realtime:
                 raise ValueError("deskew")
             m = tree.matrix(block.frame_id, frame.sample("scan"))
             if len(block.xyz):
-                scans.append(CloudDraw.make(block, m, dynamic=True))
+                scans.append(CloudDraw.make(block, m, dynamic=True, stamp_ns=frame.sample("scan")))
         routes = []
         for route in frame.routes:
             if route.frame_id == self._fixed:
@@ -244,6 +254,18 @@ class Realtime:
                 self._received[k] = wall
         self._frame, self._external_time, self._source_time = frame, now_ns, now
         states = {k: source_state(frame, k, self._policy, self._received[k], wall, now) for k in ("pose", "scan")}
+        if old is not None and old.scans != frame.scans and old.sample("scan") == frame.sample("scan"):
+            previous = {b.block_id: b for b in old.scans}
+            current = {b.block_id: b for b in frame.scans}
+
+            def replaced(hit):
+                return hit and hit.dynamic and previous.get(hit.object_id) is not current.get(hit.object_id)
+
+            if replaced(self.selection):
+                self.clear_selection()
+            if any(replaced(s) for s in self._endpoints()):
+                self._anchor = self._measurement = None
+                self._hide_preview()
         self._scans, self._routes = scans, routes
         if states["pose"].current or pose is None and not any(e.tracked for e in self.scene.entities):
             self._parts = parts

@@ -21,6 +21,7 @@ class CloudDraw:
     bounds: tuple
     dynamic: bool = False
     approximate: bool = False
+    stamp_ns: int | None = None
 
     @classmethod
     def make(cls, block, transform=None, **kwargs):
