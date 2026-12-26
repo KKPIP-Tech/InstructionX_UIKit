@@ -69,7 +69,7 @@ def check_qt_lock() -> None:
 
 
 def check_parallel() -> None:
-    """两个脚本互相等待对方的信号，第三个脚本必须等到空出一个名额。"""
+    """首个子进程等待所有脚本启动，验证第二个名额释放后第三项能立即补位。"""
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
         tests_dir = root / "tests"
@@ -77,22 +77,21 @@ def check_parallel() -> None:
         for key in "abc":
             (tests_dir / f"test_{key}.py").write_text(
                 "from pathlib import Path\n"
+                "from tempfile import gettempdir\n"
                 "import time, sys\n"
                 "key = Path(__file__).stem[-1]\n"
-                "Path(key).touch()\n"
-                "def wait_for(marker):\n"
-                "    end = time.monotonic() + 10\n"
-                "    while not Path(marker).exists():\n"
-                "        assert time.monotonic() < end, marker\n"
-                "        time.sleep(.01)\n"
-                "if key == 'a':\n"
-                "    wait_for('c')\n"
-                "elif key == 'b':\n"
-                "    wait_for('a')\n"
-                "    assert not Path('c').exists()\n"
-                "    Path('done_b').touch()\n"
+                "folder = Path(gettempdir())\n"
+                "(folder / 'shared.tmp').touch(exist_ok=False)\n"
+                "Path(key).write_text(str(folder), encoding='utf-8')\n"
+                "try:\n"
+                "    Path('first').touch(exist_ok=False)\n"
+                "except FileExistsError:\n"
+                "    pass\n"
                 "else:\n"
-                "    assert Path('done_b').is_file()\n"
+                "    end = time.monotonic() + 10\n"
+                "    while not all(Path(k).exists() for k in 'abc'):\n"
+                "        assert time.monotonic() < end, '未能并行补位'\n"
+                "        time.sleep(.01)\n"
                 "print('输出' + key)\n"
                 "print('诊断' + key, file=sys.stderr)\n", encoding="utf-8")
         output, diagnostics = StringIO(), StringIO()
@@ -105,10 +104,12 @@ def check_parallel() -> None:
         check(report["elapsed_seconds"] > 0, "应记录整轮实际耗时")
         check([r["name"] for r in report["results"]] == [f"tests/test_{key}.py" for key in "abc"],
               "并行完成顺序不得改变报告顺序")
-        check(log.index("END tests/test_b.py") < log.index("START tests/test_c.py") <
-              log.index("END tests/test_a.py"), "按可用名额实时补位")
+        events = [s.split()[0] for s in log.splitlines() if s.startswith(("START ", "END "))]
+        check(events == ["START", "START", "END", "START", "END", "END"], "按可用名额实时补位")
         for key in "abc":
             check(f"输出{key}\n诊断{key}\nEND tests/test_{key}.py" in log, "脚本日志被打散")
+        folders = {Path((root / key).read_text(encoding="utf-8")) for key in "abc"}
+        check(len(folders) == 3 and not any(p.exists() for p in folders), "每项应隔离并回收临时目录")
         with TestCase().assertRaises(ValueError):
             run_test_wall(root, jobs=0)
         with redirect_stderr(StringIO()), TestCase().assertRaises(SystemExit) as error:

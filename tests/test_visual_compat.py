@@ -156,8 +156,8 @@ def main():
                         action.trigger()
                     assert len(chat.messages()) == 12
                 pump(args.settle)
-                if key.startswith("medical_"):
-                    _settle_code(window)
+                # 每个带代码示例的手册页都可能在折行后改变外层滚动范围。
+                _settle_code(window)
                 if key in ("charts", "dashboard_grid"):
                     _settle_charts(window)
                 if key == "ballast_flow_diagram":
