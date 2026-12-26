@@ -17,7 +17,7 @@
 `InstructionX_UIKit.components` exports **197 QWidget components**. The project also includes **13 responsive layouts**, **52 animation presets** and a separate medical visualization module. The interactive guide lets you try examples, look up APIs and copy complete Python scripts.
 
 <p align="center">
-  <a href="#quick-start">Quick start</a> · <a href="#first-widget">First widget</a> · <a href="#gallery">Gallery</a> · <a href="#guides">Guides</a> · <a href="#experimental-features">Experimental features</a> · <a href="#testing-and-validation">Testing</a>
+  <a href="#quick-start">Quick start</a> · <a href="#first-widget">First widget</a> · <a href="#gallery">Gallery</a> · <a href="#guides">Guides</a> · <a href="#experimental-features">Experimental features</a> · <a href="#demo-data">Demo data</a> · <a href="#testing-and-validation">Testing</a>
 </p>
 
 ## Quick start
@@ -50,7 +50,7 @@ The guide covers **275 topics in 17 categories**. The interface is in Chinese, a
 2. Press <kbd>Ctrl</kbd> + <kbd>K</kbd> or <kbd>⌘</kbd> + <kbd>K</kbd> on macOS. Search for `AttachmentComposer.set_tool_widget` and press Enter to see how to replace a toolbar control.
 3. Search for `CheckDraw`, change the duration and switch to **完整脚本** (Full script). Copy the updated Python code. Press <kbd>Esc</kbd> in the search field to clear the filter.
 
-[Navigation and shortcuts](docs/USAGE.md#21-使用开发手册) · [Recently added components](docs/USAGE.md#本轮新增界面类)
+[Navigation and shortcuts](docs/USAGE.md#21-使用开发手册) · [Recently added components](docs/USAGE.md#本轮新增界面类) · [Get the data used in the screenshots](#demo-data)
 
 ## First widget
 
@@ -111,7 +111,7 @@ These screenshots show the guide running on Windows with PySide6 6.12.0 and 150%
 | **Whole-body shark CT · `VolumeView`** | **225 objects in one gallery · `SpatialView`** |
 | [![Volume rendering of a 529-slice shark CT with orientation faces and clipping controls](docs/screenshots/medical_volume_dark.png)](docs/screenshots/medical_volume_dark.png) | [![All 225 objects in the Gaussian gallery after selecting Show all](docs/screenshots/gallery_dark.png)](docs/screenshots/gallery_dark.png) |
 
-See the [live instrument overview](docs/screenshots/flight_dark.png) and [multiplanar reconstruction of the same shark CT](docs/screenshots/medical_mpr_light.png). The instruments run offline out of the box. The bottom row uses public CC0 samples. See [Experimental features](#experimental-features) and [sample credits](THIRD-PARTY.md#demo-screenshots).
+See the [live instrument overview](docs/screenshots/flight_dark.png) and [multiplanar reconstruction of the same shark CT](docs/screenshots/medical_mpr_light.png). The instruments run offline out of the box. The bottom row uses public CC0 samples. See [download and setup instructions](#demo-data) and [sample credits](THIRD-PARTY.md#demo-screenshots).
 
 ### Common controls and developer tools
 
@@ -161,10 +161,10 @@ Search for `EXP` in the guide to find two experimental categories and SpatialVie
 | Guide entry | Try it | Sample data |
 | --- | --- | --- |
 | [Flight and marine instruments (EXP)](docs/USAGE.md#44-飞行与航行仪表) · 126 topics | Pause the simulation to compare the six-pack (`B01`) with the primary flight display (`B02`). Try a positioning outage in `B03` or radar targets and measurement tools in `R03` and `R04`. | The demo simulates live inputs and uses [open data for part of San Francisco Bay](THIRD-PARTY.md#6-demo-地理数据). |
-| [Medical data visualization and HIS (EXP)](docs/USAGE.md#medical-demo) · 39 components and one data source page | Search for `PTB-XL` to switch ECG leads and time ranges, or open `VolumeView` to rotate a whole-body shark CT scan. | Download the [original datasets](THIRD-PARTY.md#medical-data) and follow the [guide](docs/USAGE.md#medical-demo) to place the files in the appropriate subdirectories of `data/medical/`. |
-| [SpatialView (EXP)](docs/SpatialView.en.md) · Advanced Components | Step through point cloud scans, inspect robot joints and sensors, or select **查看全部** (Show all) in the 3D Gaussian gallery. | Follow the [spatial asset instructions](THIRD-PARTY.md#spatial-demo) to save scans, robot descriptions or models in `data/spatial/`. |
+| [Medical data visualization and HIS (EXP)](docs/USAGE.md#medical-demo) · 39 components and one data source page | Search for `PTB-XL` to switch ECG leads and time ranges, or open `VolumeView` to rotate a whole-body shark CT scan. | Follow the [setup guide](#demo-data) to place [medical samples](THIRD-PARTY.md#medical-data) in the appropriate subdirectories of `data/medical/`. |
+| [SpatialView (EXP)](docs/SpatialView.en.md) · Advanced Components | Step through point cloud scans, inspect robot joints and sensors, or select **查看全部** (Show all) in the 3D Gaussian gallery. | Follow the [setup guide](#demo-data) to save [spatial assets](THIRD-PARTY.md#spatial-demo) in `data/spatial/`. |
 
-Medical and spatial datasets are optional downloads. After placing the files, select **读取示例** (Load example) on an imaging page or **重新读取** (Reload) on the ECG data source page or in SpatialView. Git ignores `data/`. Applications supply their own maps, measurements, reference ranges and alert rules. The experimental examples are for UI development and demonstrations only.
+The experimental examples are for UI development and demonstrations only. Applications supply their own maps, measurements, reference ranges and alert rules.
 
 ### Integrating the toolkit
 
@@ -175,6 +175,20 @@ Pass in your own data and connect signals to your application. For example, `Att
 Standard controls use Qt Widgets, QSS and QPainter. Charts and blueprints default to `QCanvasPainterWidget` and QRhi in desktop windows. Qt selects the graphics API. WebEngine is confined to Mermaid diagrams in Markdown.
 
 [Design tokens](docs/Design.md) · [Component guidelines](docs/COMPONENT-DESIGN-CONTRACT.md) · [API deprecation policy](docs/DEPRECATION.md) · [Changelog](CHANGELOG.md)
+
+## Demo data
+
+**[Full download and setup guide](docs/DEMO-DATA.en.md)** · [简体中文](docs/DEMO-DATA.md)
+
+Create `data/` next to `main.py` and the subdirectories you need below. Click each file to download it. If the browser opens plain text, choose **Save link as**. Run `uv run --locked main.py` at the repository root and follow the last column.
+
+| Preview | Files to download | Destination | In the guide |
+| --- | --- | --- | --- |
+| Twelve-lead ECG · 121 KB | Get both [00001_hr.hea](https://physionet.org/files/ptb-xl/1.0.3/records500/00000/00001_hr.hea) and [00001_hr.dat](https://physionet.org/files/ptb-xl/1.0.3/records500/00000/00001_hr.dat) | `data/medical/ptb-xl/1.0.3/` | `PTB-XL` → **重新读取** (Reload) |
+| Shark CT · 143 MB | [RMNH.PISC.34025 Halaelurus boesemani.zip](https://ndownloader.figshare.com/files/7350949). Keep the ZIP intact | `data/medical/shark/v1/` | `VolumeView` or `MprView` → **鲨鱼全身 CT** → **读取示例** (Load example) |
+| Museum gallery · 501 MB | Try [22860.ply](https://huggingface.co/datasets/cfahlgren1/met-splats-ply/resolve/20715946bd3db099180d3acf2a56513e64c22f8e/splats32k/22860.ply) and [200.ply](https://huggingface.co/datasets/cfahlgren1/met-splats-ply/resolve/20715946bd3db099180d3acf2a56513e64c22f8e/splats32k/200.ply), or use the guide to download [all 225 objects in the screenshot](docs/samples/spatial-gallery-225.txt) | `data/spatial/splats32k/` | `SpatialView` → **高斯外观** → **重新读取** → **展墙** → **查看全部** (Show all) |
+
+The full guide covers files, extraction and verification for point clouds, robots, EEG, MRI, dental and HIS examples. The instruments work without extra downloads. Git ignores `data/`. The Demo and tests never download these assets automatically.
 
 ## Testing and validation
 

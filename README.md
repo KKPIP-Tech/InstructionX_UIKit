@@ -17,7 +17,7 @@
 `InstructionX_UIKit.components` 导出 **197 个 QWidget 组件**。项目还提供 **13 个响应式布局预设**、**52 个动画预设**和独立的医疗可视化模块。随附的交互式开发手册支持试用组件、查阅接口和复制完整的 Python 脚本。
 
 <p align="center">
-  <a href="#快速上手">快速上手</a> · <a href="#第一个组件">第一个组件</a> · <a href="#界面预览">界面预览</a> · <a href="#开发指南">开发指南</a> · <a href="#实验功能">实验功能</a> · <a href="#测试与验证">测试与验证</a>
+  <a href="#快速上手">快速上手</a> · <a href="#第一个组件">第一个组件</a> · <a href="#界面预览">界面预览</a> · <a href="#开发指南">开发指南</a> · <a href="#实验功能">实验功能</a> · <a href="#demo-示例数据">Demo 数据</a> · <a href="#测试与验证">测试与验证</a>
 </p>
 
 ## 快速上手
@@ -50,7 +50,7 @@ python main.py
 2. 按 <kbd>Ctrl</kbd> + <kbd>K</kbd>，macOS 上用 <kbd>⌘</kbd> + <kbd>K</kbd>。输入 `AttachmentComposer.set_tool_widget` 后按回车，查看如何替换工具栏控件。
 3. 搜索 `CheckDraw`，调整动画时长，切到「完整脚本」并复制更新后的 Python 代码。在搜索框内按 <kbd>Esc</kbd> 可清空筛选。
 
-[导航与快捷键](docs/USAGE.md#21-使用开发手册) · [近期新增组件](docs/USAGE.md#本轮新增界面类)
+[导航与快捷键](docs/USAGE.md#21-使用开发手册) · [近期新增组件](docs/USAGE.md#本轮新增界面类) · [下载示例数据，复现截图](#demo-示例数据)
 
 ## 第一个组件
 
@@ -111,7 +111,7 @@ app.exec()
 | **鲨鱼全身 CT · `VolumeView`** | **225 件藏品展墙 · `SpatialView`** |
 | [![529 层鲨鱼全身 CT 体绘制、方向方片和裁剪控件](docs/screenshots/medical_volume_dark.png)](docs/screenshots/medical_volume_dark.png) | [![高斯外观工作台中单击查看全部后的 225 件藏品](docs/screenshots/gallery_dark.png)](docs/screenshots/gallery_dark.png) |
 
-还可以查看[仪表分类页的实时联动](docs/screenshots/flight_dark.png)和[同一套鲨鱼 CT 的多平面重建](docs/screenshots/medical_mpr_light.png)。仪表可直接离线运行。下排截图展示公开的 CC0 样本，见[实验功能](#实验功能)与[样本来源](THIRD-PARTY.md#demo-screenshots)。
+还可以查看[仪表分类页的实时联动](docs/screenshots/flight_dark.png)和[同一套鲨鱼 CT 的多平面重建](docs/screenshots/medical_mpr_light.png)。仪表可直接离线运行。下排截图使用公开的 CC0 样本，见[下载与复现步骤](#demo-示例数据)和[样本来源](THIRD-PARTY.md#demo-screenshots)。
 
 ### 常用组件与开发工具
 
@@ -161,10 +161,10 @@ app.exec()
 | 手册入口 | 可以先试什么 | 示例数据 |
 | --- | --- | --- |
 | [飞行与航行仪表（EXP）](docs/USAGE.md#44-飞行与航行仪表) · 126 个条目 | 搜索 `B01`、`B02`，暂停模拟并对照六联表与主飞行显示。用 `B03` 复现定位断流，用 `R03`、`R04` 试用雷达目标与量测工具。 | Demo 生成实时信号，地图使用[旧金山湾局部公开数据](THIRD-PARTY.md#6-demo-地理数据)。 |
-| [医疗数据可视化与HIS系统（EXP）](docs/USAGE.md#medical-demo) · 39 个组件和 1 个数据来源页 | 搜索 `PTB-XL` 切换心电导联和时间段，或打开 `VolumeView` 旋转查看鲨鱼全身 CT。 | 从[数据来源页](THIRD-PARTY.md#medical-data)下载原文件，按[手册说明](docs/USAGE.md#medical-demo)放入 `data/medical/` 下的指定子目录。 |
-| [SpatialView 空间视图（EXP）](docs/SpatialView.md) · 高级组件 | 逐站回放点云扫描，查看机器人关节与传感器，或在三维高斯展墙中选择「查看全部」。 | 按[空间样本说明](THIRD-PARTY.md#spatial-demo)把扫描、机器人或模型文件放入 `data/spatial/`。 |
+| [医疗数据可视化与HIS系统（EXP）](docs/USAGE.md#medical-demo) · 39 个组件和 1 个数据来源页 | 搜索 `PTB-XL` 切换心电导联和时间段，或打开 `VolumeView` 旋转查看鲨鱼全身 CT。 | 按[下载指南](#demo-示例数据)将所选[医疗样本](THIRD-PARTY.md#medical-data)放入 `data/medical/` 的对应子目录。 |
+| [SpatialView 空间视图（EXP）](docs/SpatialView.md) · 高级组件 | 逐站回放点云扫描，查看机器人关节与传感器，或在三维高斯展墙中选择「查看全部」。 | 按[下载指南](#demo-示例数据)将[空间样本](THIRD-PARTY.md#spatial-demo)放入 `data/spatial/`。 |
 
-医疗和空间样本均为可选下载。放好文件后，在医疗影像页点击「读取示例」，在心电数据来源页或空间视图点击「重新读取」。`data/` 已由 Git 忽略。实际应用自行提供图源、测量值、参考区间和告警规则。实验示例仅用于界面开发与演示。
+实验示例仅用于界面开发与演示。实际应用自行提供图源、测量值、参考区间和告警规则。
 
 ### 集成到应用
 
@@ -175,6 +175,20 @@ app.exec()
 常规控件使用 Qt Widgets、QSS 和 QPainter。图表和蓝图在真实窗口中默认使用 `QCanvasPainterWidget` 和 QRhi，由 Qt 选择平台图形接口。WebEngine 仅用于 Markdown 中的 Mermaid 图表。
 
 [设计令牌](docs/Design.md) · [组件设计规范](docs/COMPONENT-DESIGN-CONTRACT.md) · [API 弃用与迁移](docs/DEPRECATION.md) · [变更记录](CHANGELOG.md)
+
+## Demo 示例数据
+
+**[完整下载与存放指南](docs/DEMO-DATA.md)** · [English](docs/DEMO-DATA.en.md)
+
+在 `main.py` 旁新建 `data/`，按需创建下表中的目录。点击文件名下载，浏览器直接显示文本时使用「链接另存为」。在仓库根目录运行 `uv run --locked main.py`，按最后一列操作即可复现对应页面。
+
+| 想看什么 | 下载文件 | 保存目录 | 在手册中打开 |
+| --- | --- | --- | --- |
+| 十二导联心电 · 121 KB | [00001_hr.hea](https://physionet.org/files/ptb-xl/1.0.3/records500/00000/00001_hr.hea) 和 [00001_hr.dat](https://physionet.org/files/ptb-xl/1.0.3/records500/00000/00001_hr.dat)，两份都要 | `data/medical/ptb-xl/1.0.3/` | `PTB-XL` →「重新读取」 |
+| 鲨鱼 CT · 143 MB | [RMNH.PISC.34025 Halaelurus boesemani.zip](https://ndownloader.figshare.com/files/7350949)，保留原 ZIP | `data/medical/shark/v1/` | `VolumeView` 或 `MprView` →「鲨鱼全身 CT」→「读取示例」 |
+| 博物馆展墙 · 501 MB | 先试 [22860.ply](https://huggingface.co/datasets/cfahlgren1/met-splats-ply/resolve/20715946bd3db099180d3acf2a56513e64c22f8e/splats32k/22860.ply) 和 [200.ply](https://huggingface.co/datasets/cfahlgren1/met-splats-ply/resolve/20715946bd3db099180d3acf2a56513e64c22f8e/splats32k/200.ply)，或按指南批量下载[截图中的 225 件](docs/samples/spatial-gallery-225.txt) | `data/spatial/splats32k/` | `SpatialView` →「高斯外观」→「重新读取」→「展墙」→「查看全部」 |
+
+完整指南另列出点云、机器人、脑电、磁共振、口腔和 HIS 等示例的文件、解压方式和核对步骤。飞行与航行仪表无需另行下载。Git 忽略 `data/`，Demo 和测试不会自动下载样本。
 
 ## 测试与验证
 

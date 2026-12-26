@@ -19,6 +19,7 @@
 ### 开发手册与测试
 
 - [开发手册](docs/USAGE.md#21-使用开发手册)现有 17 个分类、275 个主条目。搜索 `EXP` 可找到实验功能。应用负责数据、文案和业务规则，Demo 按需读取本地可选样本，未下载时仍可启动。
+- 更新[中文版](README.md#界面预览)和[英文版](README.en.md#gallery)的手册实拍，新增飞行仪表、雷达、鲨鱼 CT 与三维高斯展墙。补充 [Demo 数据下载与存放指南](docs/DEMO-DATA.md)及其[英文版](docs/DEMO-DATA.en.md)，列出医疗和空间示例的文件、目录与打开方式，提供[截图中 225 件藏品的下载链接](docs/samples/spatial-gallery-225.txt)和[来源说明](THIRD-PARTY.md#demo-screenshots)。
 - 开发与测试统一锁定 **PySide6 和 Qt 6.12.0**，同步更新 `pyproject.toml`、`requirements.txt` 与 `uv.lock`。CI 在运行前核对绑定包和实际加载的 Qt。
 - [测试脚本](docs/USAGE.md#87-独立测试墙与-ci)默认按可用逻辑 CPU 核心数并行运行，各进程独享临时目录。亮暗主题逐页对照拆为两项，`--jobs` 可限制并行数，`--fail-fast` 按顺序执行。
 - [GitHub Actions](.github/workflows/test-matrix.yml) 改为手动触发，保留 Windows 和 Ubuntu，移除 macOS 任务。源码分支 `dev` 和 `uniform_style` 分别在 `test` 和 `uniform_test` 运行完整测试。

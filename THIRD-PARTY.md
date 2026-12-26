@@ -2,6 +2,8 @@
 
 本文档记录 InstructionX_UIKit 使用、内置或参考过的第三方项目。新增或升级第三方资产时，必须同步更新本文件。
 
+复现手册中的预览，请参阅 [Demo 下载与存放指南](docs/DEMO-DATA.md) · [English](docs/DEMO-DATA.en.md)。本页列出[仪表图源](#6-demo-地理数据)、[医疗数据](#medical-data)、[空间样本](#spatial-demo)和[文档截图](#demo-screenshots)的来源与许可。
+
 > 本文件不改变各项目原有许可证；各项目仍以其原始许可证为准。
 
 ## 1. Iconoir
@@ -121,7 +123,7 @@ QRhi 与 [Qt Widgets](https://doc.qt.io/qt-6.11/qrhiwidget.html) 的 QRhiWidget
 
 ## 7. Demo 医疗数据来源
 
-「医疗数据可视化与HIS系统（EXP）」的心电示例引用 **PTB-XL v1.0.3**。仓库仅提供[发布方的文件下载目录](https://physionet.org/content/ptb-xl/1.0.3/records500/00000/#files)。本地开发可选用同名的 `00001_hr.hea` 与 `00001_hr.dat`，用于核对十二导联的时间轴与幅值。原文件不修改、不入库、不随 UIKit、Demo 或测试分发。
+「医疗数据可视化与HIS系统（EXP）」的心电示例引用 **PTB-XL v1.0.3**。从[发布方的文件目录](https://physionet.org/content/ptb-xl/1.0.3/records500/00000/#files)下载 `00001_hr.hea` 与 `00001_hr.dat`，两份原件放入 `data/medical/ptb-xl/1.0.3/`。参见[医疗组件与下载文件对照表](docs/DEMO-DATA.md#medical)。原文件不修改、不入库、不随 UIKit、Demo 或测试分发。
 
 - **论文**　Wagner P, Strodthoff N, Bousseljot R-D, Kreiseler D, Lunze FI, Samek W, Schaeffter T. [PTB-XL, a large publicly available electrocardiography dataset](https://doi.org/10.1038/s41597-020-0495-6). *Scientific Data* 7, 154 (2020).
 - **数据版本**　Wagner P, Strodthoff N, Bousseljot R-D, Samek W, Schaeffter T. [PTB-XL, a large publicly available electrocardiography dataset, v1.0.3](https://doi.org/10.13026/kfzx-aw45). PhysioNet (2022).
@@ -278,7 +280,7 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 | [体绘制](docs/screenshots/medical_volume_dark.png)与[多平面重建](docs/screenshots/medical_mpr_light.png) | Kamminga 等发表于 *Scientific Data* 的[研究](https://doi.org/10.1038/sdata.2017.47)，Brazeau 等提供的 [RMNH.PISC.34025 鲨鱼扫描](https://springernature.figshare.com/articles/dataset/Full_body_CT_scan_of_a_Halaelurus_boesemani_RMNH_PISC_34025_/4540438)，CC0 1.0。Demo 读取 529 层并进行调窗、切面显示和三维投影。 |
 | [三维高斯展墙](docs/screenshots/gallery_dark.png) | cfahlgren1 的 [The Met in 3D](https://huggingface.co/datasets/cfahlgren1/met-splats-ply/blob/main/README.md) 基于[大都会艺术博物馆开放获取计划](https://www.metmuseum.org/hubs/open-access)的照片制作。Demo 从 CC0 1.0 的公开模型中选取 225 件排列展示。 |
 
-这些窗口图仅用于文档说明。仓库与组件包不分发可加载的医疗或空间样本、患者影像或本地缓存。
+这些窗口图仅用于文档说明。复现时可按[鲨鱼 CT 读取步骤](docs/DEMO-DATA.md#ct)或[展墙批量下载步骤](docs/DEMO-DATA.md#gallery)取得原件。[225 件清单](docs/samples/spatial-gallery-225.txt)只列出固定版本的公开下载链接。仓库与组件包不分发可加载的医疗或空间样本、患者影像或本地缓存。
 
 <a name="7-维护约定"></a>
 ## 9. 维护约定
