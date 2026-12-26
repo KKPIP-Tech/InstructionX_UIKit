@@ -79,8 +79,11 @@ class PagingPolicy:
     error_px: float = 2.
     hysteresis: float = .2
     near_distance: float = 0.
+    prefetch_bytes: int = 0
 
     def __post_init__(self):
+        if _integer(self.prefetch_bytes, "prefetch_bytes") > self.available:
+            raise ValueError("prefetch_bytes")
         for n in (self.resident_bytes, self.upload_bytes, self.upload_ns, self.request_ns, self.max_pending):
             if not _integer(n):
                 raise ValueError("budget")
@@ -120,6 +123,7 @@ class PagePlan:
     refined: frozenset[str]
     protected: frozenset[str]
     coarse: tuple[str, ...]
+    prefetch: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -320,5 +324,30 @@ class SceneIndex:
 
         for key in sorted(wanted, key=lambda k: priority.get(k, (False, -1, 0., 0., k))):
             enqueue(key)
+        # 已有的可见页、依赖和待精化页优先占用空间，再利用余量保留视野外的父层。
+        # 顺序固定，避免预算恰好不够覆盖全图时，每次平移都替换全部低分辨率页。
+        extra = []
+        if policy.prefetch_bytes and not (realtime and pressure):
+            budget = min(policy.prefetch_bytes,
+                         policy.available - sum(self.by_id[k].estimated_bytes for k in required))
+            for key in self.roots:
+                if budget <= 0:
+                    break
+                if key in required or not self.children[key] or self.by_id[key].layer in hidden:
+                    continue
+                group, stack = set(), [key]
+                while stack:
+                    k = stack.pop()
+                    if k not in required and k not in group:
+                        group.add(k)
+                        stack.extend(self.by_id[k].dependencies)
+                cost = sum(self.by_id[k].estimated_bytes for k in group)
+                if cost > budget:
+                    continue
+                budget -= cost
+                require(key)
+                keep.update(group)
+                extra.append(key)
+                enqueue(key)
         return PagePlan(tuple(ordered), tuple(display), tuple(target), tuple(holes),
-                        frozenset(preferred), frozenset(keep), tuple(coarse))
+                        frozenset(preferred), frozenset(keep), tuple(coarse), tuple(extra))
