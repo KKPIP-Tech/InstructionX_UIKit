@@ -142,6 +142,7 @@ NOTES = {
     "SpatialEvent": _NOTES,
     "SpatialFrame": {**_NOTES, "sample": "读取 pose 或 scan 的采样时刻。缺失时返回空值。"},
     "SpatialInbox": {
+        "publish": "发布快照、增量或事件。同一次采样包含地图变化时，以 delta 关键字传入对应增量，与新修订的完整帧一起入队。拒收时返回假。",
         "drain": "原子取出最新帧、有序增量、可靠事件和溢出标记。",
         "close": "关闭入口并释放待处理数据，后续发布被拒绝。",
     },
