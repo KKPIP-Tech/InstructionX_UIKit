@@ -71,7 +71,7 @@ def match(rows, frames, frequency, start, stop, path):
                 events.append((display, index))
     if len(chains) != 1:
         issues.append("未取得唯一交换链")
-    missing = sum(i not in paired and row["targets"] and start <= row["begin"] < stop
+    missing = sum(i not in paired and bool(row["targets"]) and start <= row["begin"] < stop
                   for i, row in enumerate(rows))
     if missing:
         issues.append(f"{missing} 次目标区域内容更新找不到系统呈现")

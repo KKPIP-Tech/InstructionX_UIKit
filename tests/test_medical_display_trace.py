@@ -37,6 +37,10 @@ rows = [dict(begin=t, end=t+15, targets=dict(A=dict(version=v)))
 frames = [present(t, dropped=t == 110) for t in [40, 70, 110, 140, 170, 200]]
 events, issues = project_rows(rows, frames)
 assert not issues and events == [(46, 0), (76, 1), (146, 3), (176, 4), (206, 5)]
+# 预热和窗口清理阶段的空更新没有目标，也可能没有对应的系统帧。
+empty = [*rows, dict(begin=218, end=222, targets={}), dict(begin=258, end=262, targets={})]
+assert project_rows(empty, frames) == (events, [])
+assert project_rows(empty, frames[:-1])[1]
 first, visible = timeline(rows, events, "A", 100, 250)
 assert first == [-24, 19] and visible == [[46, 39], [106, 49]]
 stats = metrics(first, visible, 150)
