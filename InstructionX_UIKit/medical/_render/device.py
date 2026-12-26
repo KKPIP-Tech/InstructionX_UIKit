@@ -199,33 +199,39 @@ class Resources:
 
     def _block_bindings(self, d, values):
         """按需建立带索引的着色管线，保留原始逐点管线和同一份源纹理。"""
-        if self.block_texture is not None:
+        if self.block_pipeline is not None:
             return True
+        floating = values.dtype.kind == 'f'
         fmt = QRhiTexture.Format.RG16
-        if not d.isTextureFormatSupported(fmt):
+        if not floating and not d.isTextureFormatSupported(fmt):
             return False
         filt = QRhiSampler.Filter.Nearest
         mode = QRhiSampler.AddressMode.ClampToEdge
         shape = values.shape[:-1]
-        tex = d.newTexture(fmt, *shape[::-1], 1, QRhiTexture.Flag.ThreeDimensional)
-        sampler = d.newSampler(filt, filt, QRhiSampler.Filter.None_, mode, mode, mode)
+        tex = sampler = None
+        if not floating:
+            tex = d.newTexture(fmt, *shape[::-1], 1, QRhiTexture.Flag.ThreeDimensional)
+            sampler = d.newSampler(filt, filt, QRhiSampler.Filter.None_, mode, mode, mode)
         srb = d.newShaderResourceBindings()
         pipeline = d.newGraphicsPipeline()
         spans = d.newBuffer(QRhiBuffer.Type.Dynamic, QRhiBuffer.UsageFlag.UniformBuffer, SPAN_BYTES)
         try:
-            if not tex.create() or not sampler.create() or not spans.create():
+            if not spans.create() or (not floating and (not tex.create() or not sampler.create())):
                 return False
             b = QRhiShaderResourceBinding
             frag = b.StageFlag.FragmentStage
-            srb.setBindings([b.uniformBuffer(0, b.StageFlag.VertexStage | frag, self.uniform),
-                             b.sampledTexture(1, frag, self.texture, self.sampler),
-                             b.sampledTexture(2, frag, tex, sampler),
-                             b.uniformBuffer(3, frag, spans)])
+            bindings = [b.uniformBuffer(0, b.StageFlag.VertexStage | frag, self.uniform),
+                        b.sampledTexture(1, frag, self.texture, self.sampler)]
+            if not floating:
+                bindings.append(b.sampledTexture(2, frag, tex, sampler))
+            bindings.append(b.uniformBuffer(3, frag, spans))
+            srb.setBindings(bindings)
             if not srb.create():
                 return False
             pipeline.setShaderStages([
                 QRhiShaderStage(QRhiShaderStage.Type.Vertex, shader("sections.vert")),
-                QRhiShaderStage(QRhiShaderStage.Type.Fragment, shader("sections_blocks.frag")),
+                QRhiShaderStage(QRhiShaderStage.Type.Fragment, shader(
+                    "sections_spans.frag" if floating else "sections_blocks.frag")),
             ])
             pipeline.setVertexInputLayout(self.pipeline.vertexInputLayout())
             pipeline.setTopology(self.pipeline.topology())
@@ -239,14 +245,15 @@ class Resources:
             self.block_bindings = srb
             self.block_texture, self.block_sampler = tex, sampler
             self.span_buffer = spans
-            self.resident_bytes += values.size*2+SPAN_BYTES
+            self.resident_bytes += SPAN_BYTES+(0 if floating else values.size*2)
             return True
         finally:
-            if self.block_texture is None:
+            if self.block_pipeline is None:
                 pipeline.deleteLater()
                 srb.deleteLater()
-                tex.deleteLater()
-                sampler.deleteLater()
+                if tex is not None:
+                    tex.deleteLater()
+                    sampler.deleteLater()
                 spans.deleteLater()
 
     def _blocks(self, d, batch, values):
@@ -261,7 +268,7 @@ class Resources:
         if not available:
             self.blocks_unavailable = True
             return
-        if self.block_data is not values:
+        if self.block_texture is not None and self.block_data is not values:
             entries = []
             for z, plane in enumerate(normalized16(values)):
                 part = QRhiTextureSubresourceUploadDescription(plane.tobytes())
@@ -285,8 +292,18 @@ class Resources:
         if self.key[0] == "sections":
             if self.uploaded is not source:
                 self.block_data = None
-            self._blocks(d, batch, layer.block_values())
-            spans = screen_spans(layer) if self.blocks_active else None
+            values = layer.block_values()
+            spans = None
+            if values is not None and values.dtype.kind == 'f':
+                # 浮点体的上下界只在 CPU 上投影，禁止上传到十六位整数纹理。
+                spans = screen_spans(layer) if encoding == 3 else None
+                if spans is None:
+                    values = None
+            self._blocks(d, batch, values)
+            if self.blocks_active and spans is None:
+                spans = screen_spans(layer)
+            if not self.blocks_active:
+                spans = None
             if spans is not None:
                 batch.updateDynamicBuffer(self.span_buffer, 0, spans.tobytes())
             params = layer.uniforms(d, encoding, blocks=self.blocks_active, spans=spans is not None)

@@ -37,13 +37,14 @@ def main() -> int:
             source = directory / filename
             target = Path(temp) / f"{filename}.qsb"
             if filename == "sections.frag":
-                blocks = Path(temp) / "sections_blocks.frag.qsb"
-                subprocess.run([str(tool), "--qt6", "-D", "BLOCK_INDEX=1", "-o", str(blocks), str(source)],
-                               check=True, timeout=30)
-                blob = blocks.read_bytes()
-                if not QShader.fromSerialized(blob).isValid():
-                    raise SystemExit("无效的三维分块投影着色器")
-                outputs[directory / blocks.name] = blob
+                for variant, flag in (("blocks", "BLOCK_INDEX=1"), ("spans", "SCREEN_SPANS=1")):
+                    package_path = Path(temp) / f"sections_{variant}.frag.qsb"
+                    subprocess.run([str(tool), "--qt6", "-D", flag, "-o", str(package_path), str(source)],
+                                   check=True, timeout=30)
+                    blob = package_path.read_bytes()
+                    if not QShader.fromSerialized(blob).isValid():
+                        raise SystemExit(f"无效的三维投影着色器 {variant}")
+                    outputs[directory / package_path.name] = blob
             subprocess.run([str(tool), "--qt6", "-o", str(target), str(source)],
                            check=True, timeout=30)
             data = target.read_bytes()

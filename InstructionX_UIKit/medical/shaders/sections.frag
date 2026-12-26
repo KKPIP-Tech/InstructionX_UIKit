@@ -12,6 +12,8 @@ layout(location = 0) out vec4 fragColor;
 layout(binding = 1) uniform sampler3D voxels;
 #ifdef BLOCK_INDEX
 layout(binding = 2) uniform sampler3D limits;
+#endif
+#if defined(BLOCK_INDEX) || defined(SCREEN_SPANS)
 layout(std140, binding = 3) uniform Spans {
     vec4 depths[768];
 } spans;
@@ -142,7 +144,9 @@ vec4 traceVolume(int k, vec2 uv)
     vec3 invGrid = 1.0/ceil(grid);
     vec3 farSide = step(vec3(0.0), dir);
     int nextCell = 0;
+#endif
     int firstStep = 0;
+#if defined(BLOCK_INDEX) || defined(SCREEN_SPANS)
     if (params.info.w > 0.0) {
         // 极值投影的窗外灰阶仍可见，先实际采样再缩短范围。擦边未命中时沿用原路径。
         if (projection != 0.0) {
@@ -160,8 +164,6 @@ vec4 traceVolume(int k, vec2 uv)
             count = min(count, int(ceil(exitCode+bias+1.0)));
         }
     }
-#else
-    int firstStep = 0;
 #endif
     for (int i = firstStep; i < count; ++i) {
         float travel = start + float(i)*stepSize;

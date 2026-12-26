@@ -30,14 +30,25 @@ def _centers(scene, ray, edge):
         factor = -.5 if ray.mode == "mip" else .5
     # 浮点窗变换、传递曲线阈值、归一化纹理与量化误差全部向保留样本一侧扩展。
     scale = abs(volume.slope)
-    magnitude = abs(scene.center)+scene.width+abs(volume.intercept)+65536.*scale
+    floating = bounds.dtype.kind == 'f'
+    peak = max(abs(float(bounds.min())), abs(float(bounds.max()))) if floating else 65536.
+    magnitude = abs(scene.center)+scene.width+abs(volume.intercept)+peak*scale
     if not 1.e-30 <= scale or not 1.e-30 <= scene.width or not magnitude < 1.e30:
         return None
     limit = (scene.center+factor*scene.width-volume.intercept)/volume.slope
-    pad = 2.+32.*2.**-23*magnitude/scale
-    if not isfinite(limit) or pad > 65536.:
+    pad = 32.*2.**-23*magnitude/scale
+    if not isfinite(limit) or not isfinite(pad):
         return None
-    threshold = floor(limit-pad) if high else ceil(limit+pad)
+    if floating:
+        # R32F 没有整数码值。向外保留舍入、纹理插值和设备冲零可能覆盖的区间。
+        pad += 1.e-35/min(scale, 1.)
+        threshold = limit-pad if high else limit+pad
+        if abs(threshold) > np.finfo(np.float32).max:
+            return None
+    else:
+        if pad > 65536.:
+            return None
+        threshold = floor(limit-pad-2.) if high else ceil(limit+pad+2.)
     # 只缓存当前源和阈值的一组坐标。旋转、平移及缩放无需再次遍历体块。
     key = (high, threshold)
     cached = grid._span_cells
