@@ -1,0 +1,94 @@
+# -*- coding: utf-8 -*-
+"""验证计算着色器包。--desktop 额外比对真实合成纹理和同一相机的软件参照。"""
+
+import os
+from pathlib import Path
+import sys
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+import numpy as np
+
+from InstructionX_UIKit.components import SpatialView
+
+from dataclasses import replace
+from PySide6.QtGui import QImage, QShader
+
+from InstructionX_UIKit.spatial import Camera, CloudBlock, GaussianPolicy, SpatialScene
+from InstructionX_UIKit.spatial.device import shader
+from InstructionX_UIKit.spatial.render import software_image, snapshot
+from test_spatial_splat import atom
+
+
+def pixels(image):
+    return np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.width(), 4)[:, :, :3].astype(int)
+
+
+def compare(view):
+    q = view.grab().toImage().convertToFormat(QImage.Format_RGBA8888)
+    info = {}
+    r = software_image(snapshot(view), q.size().toTuple(), info)
+    assert q.size() == r.size()
+    stats = view.diagnostics()["gaussians"]
+    assert stats["path"] == "compute" and not stats["overflow"], stats
+    assert stats["V"] == info["V"] and abs(stats["K"]-info["K"]) <= 2
+    err = np.abs(pixels(q)-pixels(r))
+    assert err.mean() < .25 and np.mean(err > 2) < .0008, (err.mean(), err.max())
+    if stats["capabilities"]["readback"] and stats["contribution_version"] == view.diagnostics()["version"]:
+        assert abs(stats["contributions"]-info["contributions"]) <= max(12, info["contributions"]*.002)
+    print(f"[通过] QRhi {q.width()}×{q.height()}，平均绝对差 {err.mean():.4f}，最大 {err.max()}")
+
+
+def main():
+    for name in ("splat.comp", "resolve.vert", "resolve.frag"):
+        pack = shader(name)
+        assert pack.isValid()
+        if name.endswith(".comp"):
+            assert pack.stage() == QShader.Stage.ComputeStage
+            required = {QShader.Source.HlslShader, QShader.Source.MslShader, QShader.Source.SpirvShader}
+            assert required <= {key.source() for key in pack.availableShaders()}
+    print("[通过] 计算包和合成着色器校验")
+    if "--desktop" not in sys.argv:
+        return
+    app = QApplication.instance() or QApplication([])
+    view = SpatialView()
+    view.setAttribute(Qt.WA_ShowWithoutActivating)
+    view.resize(481, 351)
+    view.show()
+    QTest.qWait(100)
+    assert view.backend == "rhi"
+    cloud = CloudBlock.from_xyz("c", [[0., 0., 0.], [.1, -.13, 0.]], rgb=np.array([[0., 0., 1.], [1., 1., 0.]]))
+    atoms = (atom("red", -.3, (1., 0., 0.)), atom("green", .3, (0., 1., 0.), angle=.4),
+             atom("other", .61, (.8, .25, .1), angle=.71, x=-.21))
+    view.set_config(point_size=24, color_mode="rgb")
+    view.set_camera(replace(Camera(300, 300).view(1), target=(0., 0., 0.), span=(2., 2.)))
+    view.set_scene(SpatialScene(clouds=(cloud,), gaussians=atoms))
+    for n in range(5):
+        view.set_camera(view.camera.orbit(12, -6))
+        QTest.qWait(35)
+    compare(view)
+    view.resize(381, 400)
+    QTest.qWait(100)
+    compare(view)
+    view.rebuild_surface()
+    QTest.qWait(100)
+    compare(view)
+    view.set_gaussian_policy(GaussianPolicy(record_limit=1))
+    QTest.qWait(90)
+    assert view.diagnostics()["gaussians"]["overflow"]
+    view.set_gaussian_policy(GaussianPolicy())
+    QTest.qWait(100)
+    compare(view)
+    view.close()
+    view.deleteLater()
+    QTest.qWait(40)
+
+
+if __name__ == "__main__":
+    main()
