@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from math import isfinite
+from math import dist, isfinite
 from time import monotonic_ns
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal, Slot
@@ -245,6 +245,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
         self._cancel_navigation()
         self.clear_selection()
         self._anchor = self._measurement = None
+        self._hide_preview()
         self._camera = self.camera.with_pin(None)
         self._scene = SpatialScene(fixed_frame=self._fixed)
         self._draws = self._parts = ()
@@ -407,6 +408,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
             raise TypeError("camera")
         current = camera.resized(self.width(), self.height())
         if current != self.camera:
+            self._hide_preview()
             self._camera = current
             self._camera_revision += 1
             self._refine = None
@@ -422,6 +424,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
             return False
         if self._tool == "target" and tool != self._tool:
             self.cancel_draft()
+        self._hide_preview()
         self._refine = None
         self._tool = tool
         self._plane_z = float(plane_z)
@@ -490,6 +493,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
         return pick_parts(self.scene, frame, (x, y), cloud)
 
     def _click(self, pos, middle):
+        self._hide_preview()
         self._hint = ""
         self._refine = None
         if middle:
@@ -576,15 +580,22 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
                          self._anchor.point if self._anchor else None):
             if position is not None:
                 painter.drawEllipse(disc(QPointF(*cam.project(position)), 6))
+        start = end = None
         if (m := self._measurement) is not None:
-            a, b = (QPointF(*cam.project(pt.point)) for pt in (m.start, m.end))
+            start, end = m.start.point, m.end.point
+        elif self._anchor and self._hover_hit is not None:
+            start, end = self._anchor.point, self._hover_hit
+            painter.setPen(pen("instrument.draft", 2, dashed=True))
+        if start is not None:
+            a, b = (QPointF(*cam.project(point)) for point in (start, end))
             painter.drawLine(a, b)
             for pt in (a, b):
                 painter.drawEllipse(disc(pt, 4))
             mid = (a+b)*.5
-            box = QRectF(mid.x()-55, mid.y()-34, 110, 26)
+            box = QRectF(max(0., min(self.width()-110, mid.x()-55)),
+                         max(0., min(self.height()-26, mid.y()-34)), 110, 26)
             painter.fillRect(box, ink("bg.base"))
-            label(painter, box, self._text("distance", value=f"{m.distance:.2f}"), "instrument.selected")
+            label(painter, box, self._text("distance", value=f"{dist(start, end):.2f}"), "instrument.selected")
         if self._hint:
             label(painter, QRectF(0, 12, self.width(), 28), self._text(self._hint), "text.primary")
 
@@ -604,6 +615,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
         self._hide_pages()
         self.revoke_intents()
         self._timer.stop()
+        self._hide_preview()
         self._cancel_navigation()
 
     def on_ui_activated(self):

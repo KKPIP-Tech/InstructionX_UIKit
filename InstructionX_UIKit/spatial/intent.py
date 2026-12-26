@@ -180,6 +180,32 @@ class Intents:
             self._phase("editing")
         return True
 
+    def _move_target(self, drag, pos):
+        """一次拖动只生成一步撤销。初次拖动设朝向，拖动已有草稿移动落点。"""
+        if self._tool != "target" or self._pending or not self._guard_intent():
+            return
+        point = drag.camera.ground(*pos, self._plane_z)
+        origin = drag.camera.ground(*drag.start, self._plane_z)
+        if point is None or origin is None:
+            self._hint = "parallel"
+            self._refresh()
+            return
+        if drag.previous is None:
+            yaw = atan2(point[1]-origin[1], point[0]-origin[0])
+            pose = Pose(origin, (0., 0., sin(yaw/2), cos(yaw/2)))
+        else:
+            translation = tuple(old+x-y for old, x, y in zip(drag.previous.translation, point, origin))
+            pose = replace(drag.previous, translation=translation)
+        if not drag.staged:
+            self._undo.append(drag.previous)
+            drag.staged = True
+        self._hint = ""
+        self._draft = pose
+        if self.intent_state.phase != "editing":
+            self._phase("editing")
+        else:
+            self._refresh()
+
     def _target_at(self, pos):
         world = self.camera.ground(*pos, self._plane_z)
         if world is None:
