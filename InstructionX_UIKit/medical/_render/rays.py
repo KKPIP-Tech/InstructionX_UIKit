@@ -176,12 +176,38 @@ class RayBox:
             color *= factor[..., None]
         return color + (1.-accumulated[..., None])*ink(scene.background).getRgbF()[:3]
 
+    def _pick_position(self, scene, x, y):
+        """只算点中的那条射线。步长、尾段中心、首次并列极值和透明度阈值与软件逐步绘制一致。"""
+        origin, direction, start, end, count = self._range(x, y)
+        if not count:
+            return None
+        travel = start+np.arange(int(count))*self.step
+        lengths = np.clip(end-travel, 0., self.step)
+        positions = origin+direction*(travel+.5*lengths)[:, None]
+        values = scalar(scene.source, positions, scene.linear)
+        valid = np.flatnonzero(np.isfinite(values))
+        if not valid.size:
+            return None
+        if self.mode != "composite":
+            extreme = np.argmax if self.mode == "mip" else np.argmin
+            return positions[valid[extreme(values[valid])]]
+        g = np.clip((values[valid]-scene.center)/scene.width+.5, 0., 1.)
+        alpha = self._color(1.-g if scene.invert else g)[:, 3]*self.opacity
+        weights = 1.-np.power(1.-alpha, lengths[valid]/self.grid.minimum)
+        # 保持从近到远的累积次序，尤其是刚好达到阈值的端点。
+        accumulated = 0.
+        for i, weight in zip(valid, weights):
+            accumulated += (1.-accumulated)*weight
+            if accumulated >= .1:
+                return positions[i]
+        return None
+
     def pick(self, scene, pos):
         if not self.rect.contains(pos):
             return None
         x = np.asarray((pos.x()-self.rect.x())/self.rect.width())
         y = np.asarray((pos.y()-self.rect.y())/self.rect.height())
-        coords = self.render(scene, x, y, pick=True)
+        coords = self._pick_position(scene, x, y)
         if coords is None:
             return None
         index = coords*self.grid.shape-.5
