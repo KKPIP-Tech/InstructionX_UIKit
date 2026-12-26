@@ -108,15 +108,13 @@ class Stream(Thread):
                 entry["scan"] = len(scan.xyz)
             meta = replace(scene.meta, sequence=tick-first+1, received_at=now()/NS)
             entry["received_ns"] = round(meta.received_at*NS)
+            change = None
             if tick % 20 == 0 and not backlog:
                 delta += 1
                 patch = replace(block, revision=self.revision+1, xyz=block.xyz+(0., 0., .04*sin(.3*delta)))
-                msg = SceneDelta(self.revision, self.revision+1, stamp, meta, epoch=scene.epoch,
-                                 clouds=(patch,), loop_closure=tick == 3700)
-                if not self.inbox.publish(msg):
-                    raise RuntimeError("地图修订被拒绝")
-                self.revision += 1
-                entry.update(delta=len(patch.xyz), loop=msg.loop_closure)
+                change = SceneDelta(self.revision, self.revision+1, stamp, meta, epoch=scene.epoch,
+                                    clouds=(patch,), loop_closure=tick == 3700)
+                entry.update(delta=len(patch.xyz), loop=change.loop_closure)
             if tick >= 0 and tick % 100 == 15:
                 alert += 1
                 msg = SpatialEvent(*scene.scope[:3], alert, "alert", {"sample_ns": stamp})
@@ -124,9 +122,14 @@ class Stream(Thread):
                     raise RuntimeError("可靠事件被拒绝")
                 entry["alert"] = alert
             joints = {f"joint{i}": sin(t*2+i*.3) for i in range(11)} if scene.entities else {}
-            frame = SpatialFrame(meta, stamp, self.revision, epoch=scene.epoch,
+            revision = change.revision if change else self.revision
+            frame = SpatialFrame(meta, stamp, revision, epoch=scene.epoch,
                                  pose=pose, scans=(scan,), scan_stamp_ns=scan_at, joint_values=joints, routes=routes)
-            available = self.inbox.publish(frame)
+            available = self.inbox.publish(frame, delta=change)
+            if change:
+                if not available:
+                    raise RuntimeError("地图和动态帧被拒绝")
+                self.revision = revision
             self.log.append(dict(entry, published_ns=now(), published=available, sequence=meta.sequence,
                                  revision=self.revision, scan_ns=scan_at))
             tick += 1
