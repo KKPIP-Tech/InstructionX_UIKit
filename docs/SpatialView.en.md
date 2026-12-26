@@ -124,7 +124,7 @@ Qt selects the desktop QRhi backend. The compute path bins into 16×16 physical 
 | --- | --- |
 | `diagnostics()` | Active backend, device generation, DPR, failure reason, revision, rejected frames, queues and source states |
 | `["pages"]` | Target, visible and resident elements, gaps, failures, exhaustion and evictions |
-| `["gaussians"]` | N source elements, R resident elements, V projected participants, K tile records, longest list, pixel contributions and overflow |
+| `["gaussians"]` | `contribution_version` identifies the frame measured asynchronously. `tile_histogram` has 33 entries. Bucket 0 counts empty tiles. Bucket i counts list lengths from 2ⁱ⁻¹ through 2ⁱ−1. N source elements, R resident elements, V projected participants, K tile records, longest list, pixel contributions and overflow |
 | `["last_submission"]` | Session, scene, camera and device revisions, physical size, sample times and quality. Hidden scans have no timestamp. Frozen poses keep the last trusted sample time. Optional `last_completed_gpu_ms` describes the [most recently completed GPU frame](https://doc.qt.io/qt-6/qrhicommandbuffer.html#lastCompletedGpuTime), which may precede this submission. |
 | `frame_submitted` | Qt submission information. Display rate and age require a unique match to platform display events. |
 

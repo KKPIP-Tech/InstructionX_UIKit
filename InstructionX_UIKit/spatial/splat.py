@@ -24,8 +24,10 @@ class TileLists:
     overflow: bool
 
     def stats(self):
-        return dict(V=len(self.ellipses), K=self.records,
-                    longest=int(np.diff(self.offsets).max(initial=0)), overflow=self.overflow,
+        sizes = np.diff(self.offsets)
+        histogram = None if self.overflow else tuple(map(int, np.bincount(np.frexp(sizes)[1], minlength=33)))
+        return dict(V=len(self.ellipses), K=self.records, tile_histogram=histogram,
+                    longest=int(sizes.max(initial=0)), overflow=self.overflow,
                     temporary_bytes=self.peak_bytes, contributions=None, path="reference")
 
 

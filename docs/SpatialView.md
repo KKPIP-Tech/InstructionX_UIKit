@@ -124,7 +124,7 @@ def deliver(view, request, block):
 | --- | --- |
 | `diagnostics()` | 实际后端、设备代、DPR、失败原因、场景修订、拒收计数、队列和通道状态 |
 | `["pages"]` | 目标、显示、驻留、缺页、失败、预算耗尽与淘汰 |
-| `["gaussians"]` | N 为源数量，R 为驻留量，V 为参与量，K 为屏幕区块相交记录数。另查最长列表、像素贡献和溢出 |
+| `["gaussians"]` | `contribution_version` 标识异步回读的帧版本。`tile_histogram` 为 33 项，索引 0 表示空区块，索引 i 统计长度从 2ⁱ⁻¹ 到 2ⁱ−1 的区块。N 为源数量，R 为驻留量，V 为参与量，K 为屏幕区块相交记录数。另查最长列表、像素贡献和溢出 |
 | `["last_submission"]` | 最近提交对应的会话、场景、相机、设备代、物理尺寸、采样与质量。未绘制的扫描时刻为空。冻结时保留最后可信的位姿时刻。可用时 `last_completed_gpu_ms` 来自[最近完成的 GPU 帧](https://doc.qt.io/qt-6/qrhicommandbuffer.html#lastCompletedGpuTime)，可能早于当前提交 |
 | `frame_submitted` | Qt 完成提交的记录。要计算实显帧率和时效，还需与操作系统的显示事件唯一关联 |
 
