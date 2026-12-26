@@ -759,6 +759,27 @@ def check_instruments(a):
         a.changed(view)
 
 
+def check_spatial_view(a):
+    """用单点场景验证公开组件入口、图层开关与视口实际像素。"""
+    from InstructionX_UIKit.spatial import Camera, CloudBlock, FrameMeta, SpatialScene
+
+    view = C.SpatialView(parent=a.host, backend="raster")
+    view.activate_session("samples", "audit")
+    cloud = CloudBlock.from_xyz("point", [[0, 0, 1]], rgb=[[1., 0., 0.]])
+    scene = SpatialScene(FrameMeta(source="samples", session="audit"), 10, 1, clouds=(cloud,))
+    view.set_scene(scene)
+    view.set_config(color_mode="rgb", point_size=8)
+    view.set_camera(Camera(420, 300).view(1))
+    a.open(view, 420, 300)
+    x, y = a.before.width() // 2, a.before.height() // 2
+    assert a.before.pixelColor(x, y).getRgb()[:3] == (255, 0, 0)
+    view.set_layer_visible("cloud", False)
+    flush()
+    assert view.scene is scene
+    assert view.grab().toImage().pixelColor(x, y).getRgb()[:3] != (255, 0, 0)
+    a.changed(view)
+
+
 def main():
     app = QApplication([])
     theme = ThemeManager.instance()
@@ -782,6 +803,7 @@ def main():
         check_tour(a)
         check_feedback(a)
         check_instruments(a)
+        check_spatial_view(a)
         assert a.seen == exported, f"控件清单与逐项验证不一致：{sorted(a.seen ^ exported)}"
         print(f"[通过] {mode} 主题逐项核对 {len(a.seen)} 种组件的行为与画面")
     host.close()
