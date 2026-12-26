@@ -107,6 +107,7 @@ class Stream(Thread):
                 scan = self.scans[(tick//10) % len(self.scans)]
                 entry["scan"] = len(scan.xyz)
             meta = replace(scene.meta, sequence=tick-first+1, received_at=now()/NS)
+            entry["received_ns"] = round(meta.received_at*NS)
             if tick % 20 == 0 and not backlog:
                 delta += 1
                 patch = replace(block, revision=self.revision+1, xyz=block.xyz+(0., 0., .04*sin(.3*delta)))

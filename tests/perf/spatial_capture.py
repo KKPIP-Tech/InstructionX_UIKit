@@ -87,6 +87,39 @@ class VideoMemory:
             self.query = None
 
 
+def native_threads():
+    """计算本进程中的系统线程，包含 Qt 与图形驱动的线程。缺读数时保留空值。"""
+    if sys.platform == "win32":
+        class ThreadEntry(ct.Structure):
+            _fields_ = [(key, wintypes.DWORD) for key in
+                        ("dwSize", "cntUsage", "id", "owner", "base", "delta", "flags")]
+        kernel = ct.WinDLL("kernel32", use_last_error=True)
+        snapshot = kernel.CreateToolhelp32Snapshot
+        snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
+        snapshot.restype = wintypes.HANDLE
+        first, step = kernel.Thread32First, kernel.Thread32Next
+        first.argtypes = step.argtypes = wintypes.HANDLE, ct.POINTER(ThreadEntry)
+        kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+        handle = snapshot(4, 0)
+        if handle == wintypes.HANDLE(-1).value:
+            return None
+        try:
+            pid = os.getpid()
+            entry = ThreadEntry(dwSize=ct.sizeof(ThreadEntry))
+            ok = first(handle, ct.byref(entry))
+            count = 0
+            while ok:
+                count += int(entry.owner == pid)
+                entry.dwSize = ct.sizeof(ThreadEntry)
+                ok = step(handle, ct.byref(entry))
+            return count or None
+        finally:
+            kernel.CloseHandle(handle)
+    if os.path.isdir("/proc/self/task"):
+        return len(os.listdir("/proc/self/task"))
+    return None
+
+
 class Resources(Thread):
     """测试线程每秒独立采样，避免在窗口更新区间内同步查询性能计数器。"""
 
@@ -101,7 +134,7 @@ class Resources(Thread):
         try:
             video = VideoMemory()
             while True:
-                self.rows.append(dict(at_ns=now(), **process_sample(), **video.sample()))
+                self.rows.append(dict(at_ns=now(), threads=native_threads(), **process_sample(), **video.sample()))
                 if self.stop.wait(1):
                     break
         except Exception as error:
