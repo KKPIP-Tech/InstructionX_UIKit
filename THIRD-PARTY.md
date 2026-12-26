@@ -61,14 +61,14 @@ SOFTWARE.
 
 - 项目：Qt Canvas Painter（`PySide6.QtCanvasPainter`）
 - 来源：<https://doc.qt.io/qt-6/qtcanvaspainter-module.html>，由公开 PySide6 安装包提供，本项目不编写或分发额外原生插件。
-- 当前验证版本：**PySide6 6.11.1**；该模块仍声明为开发中，升级必须重新验证。
+- 项目固定使用 **PySide6 6.12.0**。升级时须重新验证 Canvas 绘制与图形后端。
 - 许可证：**GPL-3.0-only 或 Qt 商业许可**，本项目按所有者确认选择 **GPL-3.0-only**，不得误写为 LGPL。项目许可证全文见根目录 `LICENSE`；Qt 许可说明见 <https://doc.qt.io/qt-6/zh/licensing.html>。
 - 用途：`QCanvasPainterWidget`、`QCanvasPainter`、`QCanvasPath` 与 QRhi 原生图元绘制，用于替代真实窗口中逐帧 QPainter 全帧快照。
 - 内部依赖：Qt 该模块使用 NanoVG；Qt 官方第三方清单见 <https://doc.qt.io/qt-6/licenses-used-in-qt.html>。本项目不单独引入 NanoVG 包。
 
 ### 3.1 折线、仪表和医疗视口的离线着色器工具
 
-折线、回波投影、医疗切面和网格着色器由本项目编写，使用已安装的 PySide6 6.11.1 附带的 `qsb` 离线生成
+折线、回波投影、医疗切面和网格着色器由本项目编写，现有资源最初使用 PySide6 6.11.1 附带的 `qsb` 离线生成
 可跨后端读取的包。[Qt Shader Tools 的许可说明](https://doc.qt.io/qt-6.11/qtshadertools-index.html)
 列明命令行工具可使用 GPLv3。项目采用该开源版本，不分发工具本体。
 只有修改着色器源码时才需要运行 `python tools/build_line_shaders.py`（折线）、`python tools/build_line_shaders.py echo`（雷达及共用顶点着色器）、`python tools/build_line_shaders.py sonar`（声呐片段着色器）或 `python tools/build_line_shaders.py medical`（医疗视口）。

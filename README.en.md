@@ -16,7 +16,7 @@ Explore **196 QWidget components**, **13 responsive layouts** and **52 animation
 
 ## Quick start
 
-Use **Python 3.14+** and **PySide6 6.11.1+**. With Git and uv installed, run the following commands to open the interactive guide. The `uniform_style` branch contains the preview shown here.
+Use **Python 3.14+** and **PySide6 6.12.0**. With Git and uv installed, run the following commands to open the interactive guide. The `uniform_style` branch contains the preview shown here.
 
 ```bash
 git clone -b uniform_style https://github.com/KKPIP-Tech/InstructionX_UIKit.git
@@ -27,7 +27,7 @@ uv run --locked main.py
 <details>
 <summary>Using pip or an existing environment</summary>
 
-CI uses the versions in `uv.lock`. Use `uv run --locked` above to reproduce that environment. The pip commands below use the ranges in `requirements.txt` and may install a newer PySide6 release. Activate a Python 3.14+ virtual environment first.
+CI uses the versions in `uv.lock`. Use `uv run --locked` above to reproduce that environment. The pip commands below use `requirements.txt`, which pins PySide6 and Addons to the same release and allows compatible versions of the other dependencies. Activate a Python 3.14+ virtual environment first.
 
 ```bash
 python -m pip install -r requirements.txt
