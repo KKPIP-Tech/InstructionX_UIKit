@@ -1206,3 +1206,106 @@ def body_map(scene):
 
 
 builders.update(H05=bed_cards, H06=call_cards, H07=body_map)
+
+
+def elements(scene):
+    w = _place(scene, m.DicomElementView(scene.window), 1020, 650)
+    pixel = m.FieldTree("(7FE0,0010)", metadata=dict(tag=0x7fe00010, size=512 << 20, vr="OW"))
+
+    def group(k):
+        tag = m.FieldTree("(0020,0032)", str(k), metadata=dict(tag=0x00200032, vr="DS"))
+        others = tuple(m.FieldTree(f"({j:04X},0001)", str(j)) for j in range(97))
+        return m.FieldTree("DICOM", children=(tag, *others, pixel))
+
+    seq = m.FieldTree("(5200,9230)", children=tuple(group(i) for i in range(1000)),
+                      metadata=dict(tag=0x52009230, vr="SQ"))
+    w.set_document(m.FieldTree("DICOM", children=(seq,)))
+    scene.description = "十万字段节点分批搜索、展开序列并定位，像素值只提供长度"
+    scene.parameters = dict(groups=1000, entries=100000, pixel_size=512 << 20)
+    w.find("0020,0032")
+
+    def move(i):
+        if not w._results:
+            w._batch()
+        if i % 19 == 0:
+            w._view.collapseAll()
+        w.next_match()
+
+    def read():
+        idx = w._view.currentIndex()
+        group = w._results[w._position][1]
+        assert idx.isValid() and idx.parent().row() == group and idx.internalPointer().field.value == str(group)
+        assert idx.internalPointer().field.key == "(0020,0032)"
+        return dict(visible=group, matches=len(w._results), expanded=w._view.isExpanded(idx.parent()))
+
+    scene.move = move
+    scene.register(scene.target, w, read, paints=(w._view.viewport(),))
+
+
+def dicom_parts(scene):
+    w = _place(scene, m.DicomWebPartsView(scene.window), 1060, 660)
+    items = []
+    for j in range(50000):
+        ref = m.DocumentRef(TOKEN, str(j))
+        uid = f"1.{j//3}"
+        if j % 3 == 0:
+            item = m.DicomPart(ref, "QIDO-RS", "query", uid)
+        elif j % 3 == 1:
+            item = m.DicomPart(ref, "WADO-RS", "frame", uid, frame=j+1)
+        else:
+            item = m.DicomPart(ref, "STOW-RS", "receipt", uid, status="failed",
+                               http=202, reason=0xC122, sequence="00081198", ordinal=j)
+        items.append(item)
+    w.set_document(items)
+    scene.description = "五万项查询、帧引用与部分失败回执往复切换并定位"
+    scene.parameters = dict(items=50000, modes=["query", "frame", "receipt"])
+
+    def move(i):
+        selected = w.select_part(str(i*241 % len(items)), emit=True)
+        assert selected
+
+    def read():
+        j = scene.index*241 % len(items)
+        assert w.current_part == items[j]
+        if j % 3 == 2:
+            assert "0xC122" in w._detail.toPlainText()
+        if w.isVisible():
+            assert w._view.visualRect(w._view.currentIndex()).intersects(w._view.viewport().rect())
+        return dict(item=j, status=items[j].status, row=w._view.currentIndex().row())
+
+    scene.move = move
+    scene.register(scene.target, w, read, paints=(w._view.viewport(),))
+
+
+def hl7(scene):
+    w = _place(scene, m.Hl7MessageView(scene.window), 1020, 650)
+    header = "!".join(("MSH", "^~%&", "IN", "LOCAL", "APP", "LOCAL", "", "", "ORU^R01", "X", "T",
+                       "2.5.1", "", "", "", "", "", "UNICODE UTF-8"))
+    field = "片段%F%𝄞"
+    rows = (f"OBX!{i}!ST!123^{field}^L!!<0.30~B&C!U!\r" for i in range(10000))
+    raw = (header+"\r"+"".join(rows)).encode()
+    doc = m.read_hl7(m.SourceSet({"m": raw}), m.DocumentRef(TOKEN, "message"))
+    w.set_document(doc)
+    scene.description = "一万段自定义分隔符消息连续定位组件，核对转义内容与原文字节范围"
+    scene.parameters = dict(segments=10000, delimiter="!", escape="%")
+
+    def move(i):
+        target = (i*233 % 10000+2, 3, 1, 2, 1)
+        if i % 2:
+            ok = w.select_bytes(*doc.at(target).span)
+        else:
+            ok = w.select_field(target, emit=True)
+        assert ok, (i, doc.issue)
+
+    def read():
+        target = (scene.index*233 % 10000+2, 3, 1, 2, 1)
+        assert w.current_path == target and w._raw.textCursor().selectedText() == field
+        span = doc.at(target).span
+        assert raw[slice(*span)] == field.encode()
+        return dict(segment=target[0], span=span)
+
+    scene.move = move
+    scene.register(scene.target, w, read, paints=(w._raw.viewport(),))
+
+
+builders.update(X01=elements, X02=dicom_parts, X03=hl7)
