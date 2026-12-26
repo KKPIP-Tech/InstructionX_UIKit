@@ -16,6 +16,8 @@ from struct import pack
 
 import numpy as np
 
+from tests.medical_inputs import complete, sample_root
+
 from InstructionX_UIKit.medical import (
     CancelToken, Limits, MedicalError, SourceSet, SourceToken, read_dicom, read_dicom_frame,
 )
@@ -118,14 +120,14 @@ rejects(lambda: pixels(ls(b"\x00")), "dicom.ls_truncated")
 rejects(lambda: pixels(ls(b"\xf0", mode=1)), "dicom.ls_mode")
 print("通过 JPEG-LS 无损和近无损、默认与非默认参数、位填充和交织")
 
-external = ROOT / "temp/med-codecs"
+external = sample_root() / "temp/med-codecs"
 verified = 0
 for family in ("t16", "t8c0", "t8c1", "t8c2", "t8nd"):
     for limit in (0, 3):
         path = external/f"{family}e{limit}.jls"
         rgb = family.startswith("t8c")
         reference = external/("test16.pgm" if family == "t16" else "test8.ppm" if rgb else "test8bs2.pgm")
-        if not path.is_file() or not reference.is_file():
+        if not complete(path, reference):
             continue
         size = 128 if family == "t8nd" else 256
         bits, depth = (16, 12) if family == "t16" else (8, 8)
@@ -134,7 +136,7 @@ for family in ("t16", "t8c0", "t8c1", "t8c2", "t8nd"):
         data = np.frombuffer(reference.read_bytes().split(b"\n", 3)[-1], ">u2" if depth == 12 else "u1")
         actual = pixels(scan).ravel().astype(int)
         assert np.max(np.abs(actual-data)) <= limit, path.name
-        if path.name == "t16e3.jls" and (external/"t16e3.pgm").is_file():
+        if path.name == "t16e3.jls" and complete(external/"t16e3.pgm"):
             target = np.frombuffer((external/"t16e3.pgm").read_bytes().split(b"\n", 3)[-1], ">u2")
             assert np.array_equal(actual, target)
         verified += 1
