@@ -20,10 +20,57 @@ from InstructionX_UIKit.components import SpatialView
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 
-from demo.pages.spatial_pages import build
+from concurrent.futures import Future
+
+from demo.pages.spatial_pages import PageReader, build
+from InstructionX_UIKit.spatial import Camera, SpatialScene
 from demo.pages.spatial_data import DATA, sources
 from demo.pages.spatial_view import SpatialWorkbench
 from test_spatial_data import fixtures
+
+
+class Events:
+    def __init__(self):
+        self.count = 0
+
+    def submit(self, fn, info):
+        self.count += 1
+        future = Future()
+        future.set_result(fn(info))
+        return future
+
+
+def moving(seq):
+    view = SpatialView()
+    view.setAttribute(Qt.WA_ShowWithoutActivating)
+    view.resize(800, 540)
+    view.show()
+    view.set_scene(SpatialScene())
+    view.set_camera(Camera(800, 540).fitted(*seq.index.bounds(())))
+    events = Events()
+    pages = PageReader(view, events)
+    pages.sequence = seq
+    view.set_scene_index(seq.index)
+    count = events.count
+    assert count and pages.pending
+    for _ in range(20):
+        view.set_camera(view.camera.orbit(1., .5))
+        pages._drain()
+        view._plan_pages()
+    assert events.count == count and len(pages.pending) == count
+    pages._drain()
+    QTest.qWait(75)
+    stats = view.diagnostics()["pages"]
+    assert stats["visible"] == 4 and not stats["late"] and not stats["failures"], stats
+    assert not pages.pending and not pages._released
+    view.set_scene_index(None)
+    view.set_scene_index(seq.index)
+    assert events.count == 2*count
+    pages.clear()
+    assert not pages.pending and not pages._released and not pages.timer.isActive()
+    view.close()
+    view.deleteLater()
+    QTest.qWait(10)
 
 
 def main():
@@ -37,6 +84,7 @@ def main():
         seq = build(path, cancelled=lambda: False, progress=lambda n, total: progress.append((n, total)))
         assert seq.count == 4 and not seq.clouds and progress == [(1, 2), (2, 2)]
         assert all(seq.read(b).block_id == b.block_id for b in seq.index.blocks)
+        moving(seq)
         progress.clear()
         old = build(path, cancelled=lambda: False, progress=lambda *x: progress.append(x))
         assert not progress and old.index.blocks == seq.index.blocks
