@@ -289,14 +289,24 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         if scene.fixed_frame != self._fixed:
             raise ValueError("fixed_frame")
         transforms = TransformTree(scene.transforms, root=scene.fixed_frame)
+        # 只复用上一版的不可变原块。传感器坐标系仍逐次对齐，时间或 TF 改变时不能沿用旧投影。
+        retained = {c.block: c for c in self._draws if c.block.frame_id == self._fixed}
         output = []
         for block in scene.clouds:
             if not block.deskewed:
                 raise ValueError("deskew")
+            if block in retained:
+                output.append(retained[block])
+                continue
             pose = transforms.matrix(block.frame_id, scene.stamp_ns)
             if len(block.xyz):
                 output.append(CloudDraw.make(block, pose))
-        parts = _transform_parts(scene, None, transforms, scene.stamp_ns, {}, {})
+        # 无关节、跟踪或 TF 依赖的固定子树只能复用变换与包围盒。选点时间始终属于当前地图。
+        fixed = None
+        if (self._fixed_parts and scene.meshes == self.scene.meshes
+                and scene.entities == self.scene.entities):
+            fixed = {key: replace(part, stamp_ns=scene.stamp_ns) for key, part in self._fixed_parts.items()}
+        parts = _transform_parts(scene, None, transforms, scene.stamp_ns, {}, {}, fixed)
         return tuple(output), parts
 
     def set_scene(self, scene):
