@@ -17,6 +17,7 @@ from .._viewport_activity import ViewportActivity
 from ..i18n import bind_text, tr, watch
 from ..spatial import Camera, SceneDelta, SpatialScene, TransformTree
 from ..spatial.model import _key
+from ..spatial.guides import compass, legend, ruler
 from ..spatial.navigation import Navigation
 from ..spatial.overlay import telemetry
 from ..spatial.realtime import Realtime
@@ -59,7 +60,8 @@ class SpatialView(Navigation, Realtime, QWidget):
         self._diameter = 2.
         self._colors = self._height_range = None
         self._color_mode = "height"
-        self._hidden = set()
+        self._hidden = {"ground", "axes", "scale", "legend"}
+        self._ground = 0.
         self._custom_text = {}
         self._tool = "select"
         self._hint = ""
@@ -164,7 +166,7 @@ class SpatialView(Navigation, Realtime, QWidget):
         return tr(self, "spatial."+key, **values)
 
     def set_config(self, *, fixed_frame=None, camera=None, read_only=None, point_size=None,
-                   color_mode=None, colors=None, height_range=None):
+                   color_mode=None, colors=None, height_range=None, ground_z=None):
         """点径以物理像素为单位。传空颜色序列或空高度区间恢复主题和自动范围。"""
         fixed = self._fixed if fixed_frame is None else _key(fixed_frame)
         if fixed != self._fixed and self._session is not None:
@@ -181,6 +183,10 @@ class SpatialView(Navigation, Realtime, QWidget):
             raise ValueError("height_range")
         if camera is not None and camera not in ("orbit", "top", "follow"):
             raise ValueError("camera")
+        if ground_z is not None:
+            if not isfinite(ground_z):
+                raise ValueError("ground")
+            self._ground = float(ground_z)
         self._diameter, self._color_mode = size, mode
         self._colors, self._height_range, self._fixed = gradient, z, fixed
         if read_only is not None:
@@ -377,6 +383,12 @@ class SpatialView(Navigation, Realtime, QWidget):
 
     def _overlay(self, painter, frame):
         telemetry(self, painter, frame)
+        if self.layer_visible("axes"):
+            compass(self, painter, frame)
+        if self.layer_visible("scale"):
+            ruler(self, painter, frame)
+        if self.layer_visible("legend") and self.layer_visible("cloud"):
+            legend(self, painter, frame)
         if not self._draws and not self._frame:
             label(painter, QRectF(self.rect()), self._text("empty"), "text.secondary")
         cam = frame.camera
