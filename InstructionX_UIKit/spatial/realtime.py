@@ -117,6 +117,20 @@ class Realtime:
         self._sync_timer()
         return inbox
 
+    def _require_resync(self, reason):
+        """冻结可信画面，取消未完成请求。重同步前不再接受增量或迟到分页。"""
+        self._resync = True
+        self._sync_reason = reason
+        self.revoke_intents()
+        if not self._resync:
+            return
+        self._hide_pages()
+        if not self._resync:
+            return
+        self._update_feedback()
+        self._refresh()
+        self.resync_requested.emit(reason)
+
     def drain_inbox(self):
         self._check_thread()
         current = self._inbox
@@ -134,12 +148,7 @@ class Realtime:
             return
         if faults:
             self._close_inbox()
-            self._resync = True
-            self.revoke_intents()
-            self._sync_reason = "overflow." + ".".join(faults)
-            self._update_feedback()
-            self._refresh()
-            self.resync_requested.emit(self._sync_reason)
+            self._require_resync("overflow." + ".".join(faults))
         elif frame is not None and not self._resync:
             self._apply_frame(frame, None, received)
 
@@ -219,12 +228,8 @@ class Realtime:
         if self._source_time is not None and now < self._source_time:
             states = {k: replace(v, quality="invalid", reason="clock") for k, v in states.items()}
             if not self._resync:
-                self._resync = True
-                self.revoke_intents()
                 previous = self.frame
-                self._sync_reason = "clock"
-                self._update_feedback()
-                self.resync_requested.emit("clock")
+                self._require_resync("clock")
                 if self.frame is not previous or not self._resync:
                     return
         self._source_time = now
