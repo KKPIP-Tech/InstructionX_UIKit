@@ -330,7 +330,7 @@ class SpatialSurface(QRhiWidget):
         self.destroyed.connect(self.gaussians.release)
         self.renderFailed.connect(self._fail)
         self.failure = ""
-        self.painted = None
+        self.painted = self.record = None
 
     def check_gaussian_status(self):
         gs = self.gaussians
@@ -349,10 +349,11 @@ class SpatialSurface(QRhiWidget):
     def releaseResources(self):
         self.state.release()
         self.gaussians.release()
-        self.painted = None
+        self.painted = self.record = None
         owner = self.parentWidget()
         if owner is not None and getattr(owner, "_surface", None) is self:
             owner._generation += 1
+            owner._last_submit_ns = owner._last_submission = None
             owner._device_changed()
 
     def _overlay(self, cb, target, frame):
@@ -376,13 +377,28 @@ class SpatialSurface(QRhiWidget):
     def render(self, cb):
         if self.failure:
             return
-        self.painted = None
+        self.painted = self.record = None
+        started = monotonic_ns()
         try:
             target = self.renderTarget()
             size = target.pixelSize()
             if size.isEmpty():
                 return
-            frame = snapshot(self.parentWidget())
+            owner = self.parentWidget()
+            frame = snapshot(owner)
+            # 各通道在提交时可能已被下一份输入替换，取绘制瞬间的标识和可信采样时刻。
+            dynamic = owner.frame
+            states = owner._states
+            pose = states.get("pose")
+            scan = states.get("scan")
+            record = dict(version=frame.version, scope=owner.scene.scope, generation=owner._generation,
+                          revision=frame.revision, camera_revision=frame.camera_revision,
+                          physical=size.toTuple(), dpr=self.devicePixelRatioF(), start_ns=started,
+                          dynamic_ns=dynamic.stamp_ns if dynamic else None,
+                          sequence=dynamic.meta.sequence if dynamic else None,
+                          pose_ns=owner._pose_stamp_ns, pose_quality=pose.quality if pose else None,
+                          scan_ns=next((c.stamp_ns for c in frame.clouds if c.dynamic), None),
+                          scan_quality=scan.quality if scan else None)
             device = self.rhi()
             batch = device.nextResourceUpdateBatch()
             try:
@@ -415,6 +431,10 @@ class SpatialSurface(QRhiWidget):
                 cb.endPass()
             if frame.uploads:
                 self.parentWidget()._uploaded_pages(self.state.completed, self.state.rejected_pages)
+            # Qt 返回最近已完成帧的异步值，可能属于更早的帧。无读数时不得记作 0 ms。
+            gpu_s = cb.lastCompletedGpuTime() if self.state.caps.get("Timestamps") else 0.
+            record.update(recorded_ns=monotonic_ns(), last_completed_gpu_ms=gpu_s*1000 if gpu_s > 0 else None)
+            self.record = record
             self.painted = frame.version
             self.state.frames += 1
         except Exception as exc:

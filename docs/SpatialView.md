@@ -124,6 +124,7 @@ def deliver(view, request, block):
 | `diagnostics()` | 实际后端、设备代、DPR、失败原因、场景修订、拒收计数、队列和通道状态 |
 | `["pages"]` | 目标、显示、驻留、缺页、失败、预算耗尽与淘汰 |
 | `["gaussians"]` | N 为源数量，R 为驻留量，V 为参与量，K 为屏幕区块相交记录数。另查最长列表、像素贡献和溢出 |
+| `["last_submission"]` | 最近提交对应的会话、场景、相机、设备代、物理尺寸、采样与质量。未绘制的扫描时刻为空。冻结时保留最后可信的位姿时刻。可用时 `last_completed_gpu_ms` 来自[最近完成的 GPU 帧](https://doc.qt.io/qt-6/qrhicommandbuffer.html#lastCompletedGpuTime)，可能早于当前提交 |
 | `frame_submitted` | Qt 完成提交的记录。要计算实显帧率和时效，还需与操作系统的显示事件唯一关联 |
 
 隐藏时调用 `on_ui_deactivated()`，恢复时调用 `on_ui_activated()`，普通显隐事件也会自动处理。设备变化时可调用 `rebuild_surface()`。软件路径用于参考和能力不足时的回退。高斯场景只报告刷新率，保留图像正确性、覆盖、资源及交互验证。各平台实测进度见[验收记录](superpowers/plans/spatial-progress.md)。

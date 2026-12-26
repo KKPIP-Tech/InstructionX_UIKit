@@ -124,6 +124,7 @@ Qt selects the desktop QRhi backend. The compute path bins into 16×16 physical 
 | `diagnostics()` | Active backend, device generation, DPR, failure reason, revision, rejected frames, queues and source states |
 | `["pages"]` | Target, visible and resident elements, gaps, failures, exhaustion and evictions |
 | `["gaussians"]` | N source elements, R resident elements, V projected participants, K tile records, longest list, pixel contributions and overflow |
+| `["last_submission"]` | Session, scene, camera and device revisions, physical size, sample times and quality. Hidden scans have no timestamp. Frozen poses keep the last trusted sample time. Optional `last_completed_gpu_ms` describes the [most recently completed GPU frame](https://doc.qt.io/qt-6/qrhicommandbuffer.html#lastCompletedGpuTime), which may precede this submission. |
 | `frame_submitted` | Qt submission information. Display rate and age require a unique match to platform display events. |
 
 Call `on_ui_deactivated()` and `on_ui_activated()` for custom page lifecycles. Normal hide and show events are handled automatically. Use `rebuild_surface()` after a device change if necessary. The software path supports reference images and fallback. Gaussian refresh rate is informational. Image quality, coverage, resource usage and interaction are checked separately. See the [validation log](superpowers/plans/spatial-progress.md) for measured coverage.
