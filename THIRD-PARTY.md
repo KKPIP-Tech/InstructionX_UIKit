@@ -246,8 +246,6 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 - **本地文件**　将 [d_icd_diagnoses.csv.gz](https://physionet.org/files/mimic-iv-demo/2.2/hosp/d_icd_diagnoses.csv.gz) 放入 `data/medical/mimic-iv-demo/2.2/hosp/`。SHA-256 为 `0f715a3c4c5e44400305d4deb86ff648e499a3bfcb946f353e8b030022d3ec06`。
 - **用途**　仅用字典的名称字段核实右前臂、左小腿、左前胸和右肩胛区四个位置的英文词组。未使用个人诊断表，也未推断病情或把编码映射为医嘱。图上的轮廓为手册绘制的示意，选区和标记是交互演示。使用者自行提供实际模型。
 
-<a name="7-维护约定"></a>
-
 <a id="spatial-demo"></a>
 ## 8. 空间视图（EXP）公开样本
 
@@ -263,6 +261,13 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 - ROBOTIS，TurtleBot3 Description。[模型包及许可证声明](https://github.com/ROBOTIS-GIT/turtlebot3/blob/main/turtlebot3_description/package.xml) · [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) · [下载上游 ZIP](https://github.com/ROBOTIS-GIT/turtlebot3/archive/refs/heads/main.zip)。
 - 原文件 `turtlebot3-main.zip` 保存在 `data/spatial/`。本地验证的上游版本为 `328f6c97d369e60ee237a49ee5362946e169954b`。Demo 读取 Burger 和 Waffle Pi 的 URDF 固定字段以及二进制 STL，按源模型的单位比例换算为米，采用主题配色、模拟关节运动和示意扇区。不运行上游脚本、宏或 ROS，不分发原文件。
 
+### 三维高斯外观
+
+- cfahlgren1，[The Met in 3D · met-splats-ply](https://huggingface.co/datasets/cfahlgren1/met-splats-ply/blob/main/README.md)，数据集标记为 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。验证所用上游快照为 `20715946bd3db099180d3acf2a56513e64c22f8e`。本地预览可从 [360 件藏品目录](https://huggingface.co/datasets/cfahlgren1/met-splats-ply/tree/main/splats32k) 选择一件或多件，放在 `data/spatial/` 或其 `splats32k/` 子目录。
+- [首选示例 22860.ply](https://huggingface.co/datasets/cfahlgren1/met-splats-ply/resolve/main/splats32k/22860.ply)，SHA-256 为 `2d1baa73a2219cd00d4088f4c4315de47189b998d147a1a67daee9e6fdc4d499`。题材为大都会艺术博物馆的 [Sallet in the Shape of a Lion’s Head](https://www.metmuseum.org/art/collection/search/22860)。每件来自一张开放照片的单图重建，未见部分由模型推断，不能用于尺寸或碰撞判断。
+- Demo 只负责本地读取、坐标朝向转换、尺度和透明度解码，以及藏品的排列。原件、索引和衍生缓存均不进入仓库、组件包或安装包。算法背景可参阅 Kerbl 等的 [3D Gaussian Splatting](https://repo-sam.inria.fr/fungraph/3d-gaussian-splatting/)，没有引入其代码或运行依赖。
+
+<a name="7-维护约定"></a>
 ## 9. 维护约定
 
 - 新增图标、字体、示例代码或其他第三方资产时，在本文件补充来源、版本、许可证和用途。
