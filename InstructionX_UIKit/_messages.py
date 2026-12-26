@@ -8,7 +8,7 @@ MESSAGES = {
     "spatial.floor": ("≤{value}", "≤{value}"),
     "spatial.ceiling": ("≥{value}", "≥{value}"),
     "spatial.rejection": ("已拒绝该帧 · {reason}", "Frame rejected · {reason}"),
-    "spatial.summary": ("{points} 个点，{objects} 个对象，{gaussians} 个高斯，索引含 {indexed} 个元素", "{points} points, {objects} objects, {gaussians} Gaussians, {indexed} indexed elements"),
+    "spatial.summary": ("{points} 个点，{objects} 个对象，{gaussians} 个高斯，索引含 {indexed} 个元素", "Points {points} · Objects {objects} · Gaussians {gaussians} · Indexed elements {indexed}"),
     "spatial.selected": ("选中 {object}，图层 {layer}，坐标系 {frame}，原始索引 {index}", "Selected {object}, layer {layer}, frame {frame}, source index {index}"),
     "spatial.measured": ("距离 {distance} 米，水平 {horizontal} 米，高差 {dz} 米", "Distance {distance} m, horizontal {horizontal} m, elevation change {dz} m"),
     "spatial.fallback": ("软件绘制 · {reason}", "Software rendering · {reason}"),
