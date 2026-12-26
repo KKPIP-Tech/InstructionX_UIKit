@@ -13,7 +13,7 @@ from ._mesh_feed import MeshFeed
 from ._mesh_scene import MeshSceneUI
 from ._render.controls import ActionView
 from ._render.mesh_geometry import DrawPart, FaceIndex, MeshScene, apply, corners, section_lines, validate_pose
-from ._render.orbit import CameraDrag, navigation_tool, orbit
+from ._render.orbit import CameraDrag, navigation_tool, orbit, wheel_zoom
 from ._render.sections import rotation
 from .documents import Mesh
 from .source import MedicalError
@@ -595,12 +595,13 @@ class MeshView(MeshSceneUI, ActionView):
         event.accept()
 
     def wheelEvent(self, event):
-        step = event.angleDelta().y()/120.
         if not self._region().contains(event.position()):
+            step = event.angleDelta().y()/120.
             self._scroll = int(np.clip(self._scroll-round(step), 0, max(0, len(self._feed.parts)-1)))
             self._refresh()
         else:
-            self.set_camera(zoom=np.clip(self._zoom*1.15**step, .02, 128.))
+            return wheel_zoom(event, self.set_camera, self._region(), self._zoom, self._pan,
+                              minimum=.02, maximum=128.)
         event.accept()
 
     def keyPressEvent(self, event):
