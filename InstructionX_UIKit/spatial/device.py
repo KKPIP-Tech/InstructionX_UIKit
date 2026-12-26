@@ -31,7 +31,10 @@ def shader(name):
 
 
 def features(device):
-    return dict(api=device.backendName(), **{k: device.isFeatureSupported(getattr(QRhi.Feature, k))
+    driver = device.driverInfo()
+    name = bytes(driver.deviceName).decode("utf-8", "replace")
+    return dict(api=device.backendName(), adapter=name, vendor_id=driver.vendorId, device_id=driver.deviceId,
+                **{k: device.isFeatureSupported(getattr(QRhi.Feature, k))
                 for k in ("Instancing", "VertexShaderPointSize", "Compute", "ElementIndexUint",
                           "ReadBackNonUniformBuffer", "Timestamps")})
 
@@ -164,6 +167,7 @@ class DeviceState(Resources):
         self.caps = {}
         self.page_bytes = self.page_ns = 0
         self.completed = []
+        self.rejected_pages = []
 
     def release(self):
         super().release()
@@ -200,10 +204,16 @@ class DeviceState(Resources):
                 streams, attrs, Pipeline.Topology.TriangleStrip if quad else Pipeline.Topology.Points)
         return self.pipelines[quad]
 
-    def prepare(self, d, target, frame, batch):
+    def prepare(self, d, target, frame, batch, gs):
         key = d, target.sampleCount(), target.renderPassDescriptor()
         if key != self.key:
-            self.release()
+            if self.key is not None and self.key[0] is d:
+                super().release()
+                self.meshes.reset_pipeline()
+                self.pipelines.clear()
+                self.key = self.quad = self.grid_pipe = None
+            else:
+                self.release()
             self.caps = features(d)
             self.key = key
         self.visible = []
@@ -238,12 +248,33 @@ class DeviceState(Resources):
         for k in self.blocks.keys() - frame.retained:
             self.blocks.pop(k).release()
         self.completed.clear()
+        self.rejected_pages.clear()
         self.page_bytes = self.page_ns = 0
         start = monotonic_ns()
         for item in frame.uploads:
             budget, deadline = frame.limits
             remaining = budget-self.page_bytes
-            if remaining < 28 or self.page_ns >= deadline:
+            if self.page_ns >= deadline:
+                break
+            if hasattr(item, "centers"):
+                if gs.failed:
+                    self.rejected_pages.append((item, gs.failed))
+                    continue
+                try:
+                    while remaining >= 4 and self.page_ns < deadline:
+                        n, done = gs.bins.upload(d, batch, item, remaining)
+                        self.page_bytes += n
+                        remaining -= n
+                        self.page_ns = monotonic_ns()-start
+                        if done:
+                            self.completed.append(item)
+                            break
+                except (RuntimeError, ValueError, AttributeError, TypeError) as exc:
+                    self.rejected_pages.append((item, str(exc)))
+                if remaining < 4:
+                    break
+                continue
+            if remaining < 28:
                 break
             block = item.block
             k = False, block.layer, block.block_id
@@ -352,12 +383,12 @@ class SpatialSurface(QRhiWidget):
             batch = device.nextResourceUpdateBatch()
             try:
                 gs = self.gaussians
-                active = bool(frame.gaussians) and gs.prepare(device, target, frame, batch)
-                if not frame.gaussians and gs.key is not None:
+                active = bool(frame.retained_gaussians) and gs.prepare(device, target, frame, batch)
+                if not frame.retained_gaussians and gs.key is not None:
                     gs.release()
                 self.parentWidget()._gaussian_stats = gs.status
                 driver = self._overlay(cb, target, frame)
-                self.state.prepare(device, gs.target if active else target, frame, batch)
+                self.state.prepare(device, gs.target if active else target, frame, batch, gs)
             except Exception:
                 batch.release()
                 raise
@@ -379,7 +410,7 @@ class SpatialSurface(QRhiWidget):
             finally:
                 cb.endPass()
             if frame.uploads:
-                self.parentWidget()._uploaded_pages(self.state.completed)
+                self.parentWidget()._uploaded_pages(self.state.completed, self.state.rejected_pages)
             self.painted = frame.version
             self.state.frames += 1
         except Exception as exc:

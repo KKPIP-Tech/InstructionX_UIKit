@@ -221,8 +221,6 @@ class Paging:
         old = self._plan
         if self._surface is None:
             self._ready.update(self._pages)
-        else:
-            self._ready.update(k for k, p in self._pages.items() if isinstance(p.payload, GaussianBlock))
         pinned = {s.object_id for s in (self.selection, *self._endpoints()) if s and not s.approximate}
         hot = self._hotspots
         if self.pose is not None and policy.near_distance:
@@ -280,7 +278,7 @@ class Paging:
         if index is self._index:
             if self._refine is not None:
                 self._finish_refinement()
-            if plan != old or self._pages.keys()-self._ready or new or expired:
+            if plan != old or self._page_uploads() or new or expired:
                 self._refresh()
 
     def submit_cloud_blocks(self, deliveries):
@@ -339,12 +337,16 @@ class Paging:
         if self._index is None:
             return ()
         return tuple(self._pages[k].draw for k in self._plan.wanted
-                     if k in self._pages and k not in self._ready and isinstance(self._pages[k].payload, CloudBlock))
+                     if k in self._pages and k not in self._ready and k not in self._faults)
 
-    def _uploaded_pages(self, completed):
+    def _uploaded_pages(self, completed, rejected=()):
+        for block, reason in rejected:
+            page = self._pages.get(block.block_id)
+            if page is not None and page.payload is block:
+                self._page_fail(block.block_id, reason)
         for block in completed:
             page = self._pages.get(block.block_id)
             if page is not None and page.payload is block:
                 self._ready.add(block.block_id)
-        if completed or self._page_uploads():
+        if completed or rejected or self._page_uploads():
             self._schedule_pages()

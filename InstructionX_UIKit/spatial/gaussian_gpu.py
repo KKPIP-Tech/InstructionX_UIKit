@@ -56,10 +56,13 @@ class GaussianPass(Resources):
         self.observation = None
         self.failed = None
 
-    def release(self):
+    def release(self, *, keep_sources=False):
         self._serial += 1
         self.compute.release()
-        self.bins.release()
+        if keep_sources:
+            self.bins._release_stages()
+        else:
+            self.bins.release()
         super().release()
         self.key = self.signature = None
         self.failed = self.observation = None
@@ -135,7 +138,7 @@ class GaussianPass(Resources):
         size = target.pixelSize()
         key = device, size.toTuple(), target.renderPassDescriptor()
         if key != self.key:
-            self.release()
+            self.release(keep_sources=self.key is not None and device is self.key[0])
             self.key = key
             try:
                 self._resources(device, target, batch)
@@ -145,6 +148,13 @@ class GaussianPass(Resources):
             self.status = dict(path="unsupported", failure=self.failed, capabilities=self.caps)
             return False
         self._observe()
+        self.bins.retain(frame.retained_gaussians)
+        if not frame.gaussians:
+            self.status = dict(path="idle", capabilities=self.caps, uploaded_bytes=self.bins.uploads,
+                               device_bytes=self.nbytes+self.bins.stages.nbytes+self.bins.resident_bytes)
+            self.observation = None
+            self._serial += 1
+            return False
         policy = frame.gaussian_policy
         try:
             self.bins.prepare(device, batch, frame, size.toTuple(), self.counters)
