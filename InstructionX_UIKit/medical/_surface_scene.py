@@ -95,8 +95,9 @@ class SurfaceScene:
             part = heads.get(a["partition"])
             if part is None or part.clip and np.dot(part.clip[:3], xyz)+part.clip[3] < 0:
                 return ()
-            if self._drag and self._drag[:2] == (item.key, i) and self._drag[2]:
-                hit = self._drag[2]
+            drag = self._drag
+            if drag and drag.key == item.key and drag.index == i and drag.hit:
+                hit = drag.hit
                 q = view.project(hit["partition"], hit["local"])
                 if q is None:
                     return ()
@@ -188,7 +189,7 @@ class SurfaceScene:
         if len(pts) > 1 and (mode != "path" or self._compare or self._drag):
             self._stroke(p, pts, "medical.mint" if active else "medical.caption",
                          dashed=mode in ("path", "section"), active=active)
-        reading = self._drag[3] if self._drag else self._reading
+        reading = self._drag.preview if self._drag else self._reading
         if active and reading:
             self._detail(p, r, heads[item.anchors[0]["partition"]], pts, reading)
         for i, pt in enumerate(pts):
@@ -254,7 +255,7 @@ class SurfaceScene:
     def _inspector(self, p, r):
         v = self.parent()
         text = v._text
-        read = (self._drag and self._drag[3]) or self._reading or {}
+        read = (self._drag and self._drag.preview) or self._reading or {}
         mode = read.get("mode", self._mode)
         x, y, width = r.x()+14, r.y(), r.width()-28
         small = r.height() < 455

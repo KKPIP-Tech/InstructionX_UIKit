@@ -404,7 +404,7 @@ class MprView(MprScene, CameraInput, ActionView):
             mode = "rotate" if self._mode == "oblique" else "window"
         elif event.modifiers() & Qt.ShiftModifier:
             mode = "rotate"
-        self._drag = (mode, name, event.position(), self._angles, self._center, self._width, self._pan[name])
+        self._begin_tool(event, mode, name, event.position(), self._angles, self._center, self._width, self._pan[name])
         if mode == "position":
             self._locate(event.position(), name)
         self._refresh()

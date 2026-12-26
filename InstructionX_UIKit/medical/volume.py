@@ -329,6 +329,12 @@ class VolumeView(VolumeSceneUI, CameraInput, ActionView):
         self._drag = self._corner = None
         super().on_ui_deactivated()
 
+    def _cancel_drag(self):
+        self._drag = None
+        if self._corner is not None:
+            self._corner = None
+            self._refresh()
+
     def mousePressEvent(self, event):
         if self._drag:
             event.accept()
@@ -344,7 +350,7 @@ class VolumeView(VolumeSceneUI, CameraInput, ActionView):
                     t = (pt.x()-r.left())/r.width()
                     key = str(2*i+int(t > sum(self._crop[i])*.5))
                 self._focus = "track."+key
-                self._drag = ("track", key)
+                self._begin_tool(event, "track", key)
                 self._move_track(key, pt)
                 return
         if not self.volume or self._hit(pt) or not self._region().contains(pt):
@@ -352,9 +358,9 @@ class VolumeView(VolumeSceneUI, CameraInput, ActionView):
         index = self._handle(pt) if event.button() == Qt.LeftButton else None
         if index is not None:
             self._corner = index
-            self._drag = ("handle", index, pt, self._crop, self._layer().parts[0])
+            self._begin_tool(event, "handle", index, pt, self._crop, self._layer().parts[0])
         elif event.button() == Qt.RightButton:
-            self._drag = ("window", pt, self._center, self._width)
+            self._begin_tool(event, "window", pt, self._center, self._width)
         elif tool := navigation_tool(event):
             self._focus = None
             self._drag = CameraDrag(event, tool, self._region(), ray=True)
