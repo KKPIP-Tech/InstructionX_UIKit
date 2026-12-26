@@ -67,22 +67,48 @@ with TemporaryDirectory() as folder:
         raise AssertionError("应拒绝未校验的文件")
     dispose(w)
 print("通过 独立脚本、空目录与错误文件")
-if (ROOT/"data/medical/nhanes/2013-2014/OHXPER_H.parquet").is_file():
-    w = build(root=ROOT)
+from tests.medical_inputs import complete, sample_root
+from unittest.mock import patch
+
+relative = Path("data/medical/nhanes/2013-2014/OHXPER_H.parquet")
+base = sample_root()
+local = complete(base/relative)
+print("本机原件" if local else "测试生成", "牙周位点")
+
+
+def generated(source, cancel):
+    assert source.read(cancel=cancel) == b"test-sites"
+    values = {}
+    for code in (*range(2, 16), *range(18, 32)):
+        for site in "DMSPLA":
+            n = len(values)
+            values[code, site] = {279: (99 if n < 3 else 0 if n == 3 else n % 7 + 1)}
+    return values
+
+
+with TemporaryDirectory() as tmp, patch.dict(scope, {} if local else {"_periodontal_public": generated}):
+    if not local:
+        base = Path(tmp).resolve()
+        (base/relative).parent.mkdir(parents=True)
+        (base/relative).write_bytes(b"test-sites")
+    w = build(root=base)
     expose(w,1012,628)
     end = monotonic()+12
     while w.task and monotonic()<end:
         sleep(.01)
         settle(12)
     v = w.view
-    assert v.selection()["tooth"]=="16" and v.selection()["number"]==3
+    expected = 3 if local else 2
+    assert v.reference is not None, w.status.text()
+    assert v.selection()["tooth"] == "16" and v.selection()["number"] == expected
     v.set_period("原记录")
-    assert not v.submit_edit(missing=True) and v.selection()["number"]==3
+    assert not v.submit_edit(missing=True) and v.selection()["number"] == expected
     v.set_period("练习稿")
     assert v.submit_edit(missing=True) and v.selection()["number"] is None
     v.set_period("原记录")
-    assert v.selection()["number"] == 3
+    assert v.selection()["number"] == expected
     values = [n for (period,_,_),(_,n) in v._data.items() if period=="原记录" and n is not None]
-    assert len(values)==165 and sum(values)==352 and values.count(0)==1
+    total = 352 if local else sum(n % 7 + 1 for n in range(4, 168))
+    assert len(values)==165 and sum(values)==total and values.count(0)==1
     dispose(w)
     print("通过 原位点、练习副本、165 个实值、未测保留与不改写原始记录")
