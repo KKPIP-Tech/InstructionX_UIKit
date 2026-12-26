@@ -227,7 +227,8 @@ class Realtime:
             else:
                 m = tree.matrix(route.frame_id, frame.stamp_ns)
                 routes.append(replace(route, frame_id=self._fixed, xyz=route.xyz @ m[:3, :3].T+m[:3, 3]))
-        parts = _transform_parts(self.scene, pose, tree, frame.stamp_ns, frame.part_poses, frame.joint_values)
+        parts = _transform_parts(self.scene, pose, tree, frame.stamp_ns, frame.part_poses, frame.joint_values,
+                                 self._fixed_parts)
         return pose, tuple(scans), tuple(routes), parts
 
     def set_frame(self, frame, *, now_ns=None):
