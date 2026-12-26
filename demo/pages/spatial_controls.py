@@ -204,6 +204,8 @@ class AdaptiveControls:
                 self._reset()
                 return True
             if event.key() == Qt.Key_F and self.sequence is None:
+                if self.robot is not None:
+                    self._angle(2)
                 return True
             if event.key() == Qt.Key_M and self.gallery is not None:
                 return True
