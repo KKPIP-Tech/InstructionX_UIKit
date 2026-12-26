@@ -63,7 +63,7 @@ NOTES = {
         "block_failed": "报告块标识与超时、格式或容量等失败原因。",
         "camera_changed": "相机变化后返回新的不可变 Camera 快照。",
         "scene_changed": "完整替换或成功应用增量后发出新修订号。",
-        "frame_submitted": "通知绘制快照及 Qt 提交纳秒时刻。测量实显需另接平台观测。",
+        "frame_submitted": "通知绘制版本与提交纳秒时刻。用 diagnostics 的 last_submission 关联采样和修订。实显需独立观测。",
         "tool_changed": "通知当前选择、测量、地面或目标预览工具。",
         "selection_changed": "返回可追溯的 Selection。清选或选点失效时返回空值。",
         "measurement_finished": "第二点确认后返回 Measurement，含两端及三类距离。",

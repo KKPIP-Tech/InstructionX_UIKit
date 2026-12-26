@@ -50,7 +50,7 @@ class Realtime:
         return dict(self._states)
 
     def _clear_dynamic(self, *, reset_history=True):
-        self._frame = self._pose = None
+        self._frame = self._pose = self._pose_stamp_ns = None
         self._scans = self._routes = ()
         self._states = {}
         self._was_present = set()
@@ -294,6 +294,7 @@ class Realtime:
                 self._update_part_selection(parts)
         if pose is not None and states["pose"].current:
             self._pose = pose
+            self._pose_stamp_ns = frame.sample("pose")
             if self._index is not None and self._paging.near_distance:
                 self._schedule_pages()
             if frame.track and (not self._history or self._history[-1][1] != frame.sample("pose")):

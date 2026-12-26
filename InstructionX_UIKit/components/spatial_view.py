@@ -87,7 +87,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         self._init_paging()
         self._init_intents()
         self._init_realtime()
-        self._last_submit_ns = None
+        self._last_submit_ns = self._last_submission = None
         self._draws = self._parts = ()
         self.setFocusPolicy(Qt.StrongFocus)
         self.setMouseTracking(True)
@@ -133,6 +133,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
     def _unlink(self):
         self.revoke_intents()
         old, self._surface = self._surface, None
+        self._last_submit_ns = self._last_submission = None
         if old is not None:
             old.hide()
             old.deleteLater()
@@ -158,13 +159,18 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
     def _submitted(self):
         if self._surface is None or self.sender() is not self._surface or self._surface.painted is None:
             return
+        record = self._surface.record
+        if record is None or record["generation"] != self._generation:
+            return
         self._last_submit_ns = monotonic_ns()
+        self._last_submission = dict(record, submitted_ns=self._last_submit_ns)
         self._surface.check_gaussian_status()
         self._feedback_surface(self._gaussian_warning())
         self.frame_submitted.emit((self._surface.painted, self._last_submit_ns))
 
     def diagnostics(self):
         info = dict(backend=self.backend, generation=self._generation, failure=self._failure,
+                    last_submission=self._last_submission.copy() if self._last_submission else None,
                     camera_revision=self._camera_revision, revision=self.scene.revision,
                     version=self._version, active=self._active, dpr=self.devicePixelRatioF(),
                     resync=self._resync, sync_reason=self._sync_reason, rejection=self._rejection_reason,
@@ -247,6 +253,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         self.revoke_intents()
         self._intent_state = type(self._intent_state)()
         self._reset_pages()
+        self._last_submit_ns = self._last_submission = None
         self._gaussian_stats = {}
         self._session = None
         self._close_inbox()
