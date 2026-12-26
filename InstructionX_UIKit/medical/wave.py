@@ -247,7 +247,7 @@ class WaveformView(WaveScene, ActionView):
             return
         if self._serial != ring.status()[0]:
             self._serial, self._window = ring.snapshot()
-            self._series = aligned_traces(self._window)
+            self._series = aligned_traces(self._window, self._series)
         if follow and self._window is not None:
             self._start = self._window.end_ns - self._duration
 
@@ -310,9 +310,9 @@ class WaveformView(WaveScene, ActionView):
         start, stop = self.visible_range
         positions = {}
         for key, series in self._series.items():
-            a, b = series.range_indices((start, stop))
-            if a < b:
-                positions[key] = series.sample(a).sequence, series.sample(b-1).sequence
+            samples = series.sample_bounds((start, stop))
+            if samples is not None:
+                positions[key] = samples
         self.visible_range_changed.emit(dict(span=(start, stop), samples=positions, mode=self._watch,
                                              style=self._style, token=window.token if window else None))
 

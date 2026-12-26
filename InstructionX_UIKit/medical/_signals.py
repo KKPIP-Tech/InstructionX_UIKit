@@ -192,6 +192,12 @@ class Trace:
     def range_indices(self, span):
         return tuple(map(int, np.searchsorted(self.times, span)))
 
+    def sample_bounds(self, span):
+        a, b = self.range_indices(span)
+        if a < b:
+            return self.sample(a).sequence, self.sample(b-1).sequence
+        return None
+
     def continuous(self, start, stop):
         return any(i <= start <= stop < j for i, j in self.runs)
 
@@ -261,7 +267,38 @@ class _AlignedTrace(Trace):
             self.scale = float(np.max(np.abs(self.values[self.valid]), initial=0.)) or 1.
 
 
-def aligned_traces(window):
+    def sample_bounds(self, span):
+        a, b = self.range_indices(span)
+        first = self.entries.blocks[0].first_seq
+        return (first+a, first+b-1) if a < b else None
+
+    def range_indices(self, span):
+        if span[0] <= self.entries.blocks[0].first_ns and span[1] >= self.end:
+            return 0, len(self.times)
+        return super().range_indices(span)
+
+    def gaps(self, span):
+        if (self.runs == [(0, len(self.times))] and self.entries.blocks[0].first_ns <= span[0]
+                and self.end >= span[1]):
+            return iter(())
+        return super().gaps(span)
+
+
+def _reuse(blocks, previous, length):
+    """只重用同一批不可变块。相同序号、时间或修订号本身不能证明是同一个来源。"""
+    trace = next(iter(previous.values()), None) if previous else None
+    if not isinstance(trace, _AlignedTrace):
+        return 0, None
+    old = trace.entries.blocks
+    retained = (old[-1].end_seq - blocks[0].first_seq) // length
+    if (retained <= 0 or retained > min(len(blocks), len(old)) or len(old[0].raw) != length
+            or len(trace.raw) != len(old)*length
+            or any(a is not b for a, b in zip(blocks, old[-retained:]))):
+        return 0, None
+    return retained, trace
+
+
+def aligned_traces(window, previous=None):
     """同步等长块只拼接一次二维数组。时间、标定、段或序号跳变仍逐路处理。"""
     if window is None:
         return {}
@@ -274,15 +311,33 @@ def aligned_traces(window):
             first.first_ns < np.iinfo(np.int64).min or
             max(0, first.first_ns) + stride*len(blocks) > np.iinfo(np.int64).max):
         return traces(window)
-    seq, stamp = first.first_seq, first.first_ns
-    for b in blocks:
+    retained, prev = _reuse(blocks, previous, length)
+    seq = first.first_seq + retained*length
+    stamp = first.first_ns + retained*stride
+    for b in blocks[retained:]:
         if (b.channels != first.channels or b.first_seq != seq or b.first_ns != stamp or
                 len(b.raw) != length or b.rate != first.rate or b.times_ns is not None or b.segment != first.segment):
             return traces(window)
         seq += length
         stamp += stride
-    raw = np.concatenate([b.raw for b in blocks]).T.copy()
-    quality = np.concatenate([b.quality for b in blocks]).T.copy()
+    if prev is not None and len(blocks)-retained <= 32 and prev.raw.dtype == first.raw.dtype and all(
+            b.raw.dtype == first.raw.dtype for b in blocks[retained:]):
+        # 复制保留部分到新数组，而不写回前一帧。冻结、信号监听和外部采样引用各自独立。
+        n = retained*length
+        tail = blocks[retained:]
+        raw = np.empty((len(first.channels), length*len(blocks)), dtype=first.raw.dtype)
+        quality = np.empty_like(raw, dtype=np.uint16)
+        for j, c in enumerate(first.channels):
+            prior = previous[c.key]
+            raw[j, :n] = prior.raw[-n:]
+            quality[j, :n] = prior.quality[-n:]
+        for b in tail:
+            raw[:, n:n+length] = b.raw.T
+            quality[:, n:n+length] = b.quality.T
+            n += length
+    else:
+        raw = np.concatenate([b.raw for b in blocks]).T.copy()
+        quality = np.concatenate([b.quality for b in blocks]).T.copy()
     times = first.first_ns + np.arange(len(blocks)*length, dtype=np.int64)*step
     offsets = np.arange(len(blocks)+1, dtype=np.int64)*length
     return {c.key: _AlignedTrace(blocks, j, times, offsets, raw[j], quality[j])
