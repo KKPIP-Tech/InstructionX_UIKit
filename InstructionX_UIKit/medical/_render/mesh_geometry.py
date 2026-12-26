@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """网格源空间、分区变换和两级包围盒拾取。"""
 
+from concurrent.futures import CancelledError
 from dataclasses import dataclass
 from itertools import product
 
@@ -27,10 +28,12 @@ def validate_pose(value):
     return matrix
 
 
-def _limits(vertices):
+def _limits(vertices, stop=None):
     """在定长连续坐标列上做归约，限制大网格的额外内存。"""
     lo = hi = vertices[0]
     for start in range(0, len(vertices), 65536):
+        if stop is not None and stop.is_set():
+            raise CancelledError
         columns = np.ascontiguousarray(vertices[start:start+65536].T)
         lo = np.minimum(lo, columns.min(axis=1))
         hi = np.maximum(hi, columns.max(axis=1))
@@ -70,16 +73,18 @@ def _intersect(lo, hi, origin, direction):
 class FaceIndex:
     """按三角形质心空间顺序分块。每次只对命中包围盒的面解重心坐标。"""
 
-    def __init__(self, mesh):
+    def __init__(self, mesh, *, stop=None):
         self.mesh = mesh
         f, v = mesh.faces, mesh.vertices
         if f is None or not len(f):
             raise MedicalError("mesh.faces")
-        base, top = _limits(v)
+        base, top = _limits(v, stop)
         scale = 1023/np.maximum(top-base, 1.e-12)
         n = len(f)
         codes = np.empty(n, dtype=np.uint32)
         for start in range(0, n, 65536):
+            if stop is not None and stop.is_set():
+                raise CancelledError
             section = slice(start, start+65536)
             # Mesh 已验证顶点索引。按三个顶点原顺序相加，保持 Morton 排序和重叠面选择。
             indices = np.ascontiguousarray(f[section].T, dtype=np.intp)
@@ -92,12 +97,16 @@ class FaceIndex:
             centers *= scale[:, None]
             a, b, c = centers
             codes[section] = _spread(a) | _spread(b) << 1 | _spread(c) << 2
+        if stop is not None and stop.is_set():
+            raise CancelledError
         self.order = np.argsort(codes, kind="stable")
         self.stride = 128
         m = (n+self.stride-1)//self.stride
         self.lo = np.empty((m, 3))
         self.hi = np.empty((m, 3))
         for start in range(0, n, 65536):
+            if stop is not None and stop.is_set():
+                raise CancelledError
             faces = np.take(f, self.order[start:start+65536], axis=0, mode="clip")
             indices = faces.ravel().astype(np.intp, copy=False)
             points = np.take(v, indices, axis=0, mode="clip")
