@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 """同帧路径、观测位置和数据时效标注。只接收调用方的世界坐标。"""
 
-from itertools import groupby
 from math import hypot
 
 import numpy as np
@@ -127,8 +126,8 @@ def telemetry(view, p, frame):
     parts(view, p, frame)
     camera = frame.camera
     if view.layer_visible("actual"):
-        for _, group in groupby(view._history, key=lambda row: row[0]):
-            _line(p, camera, [k[2] for k in group], "actual")
+        for points in view._history.lines():
+            _line(p, camera, points, "actual")
     for route in view._routes:
         if view.layer_visible(route.kind):
             _line(p, camera, route.xyz, route.kind)
