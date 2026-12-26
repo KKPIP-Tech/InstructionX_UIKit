@@ -3,24 +3,27 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from math import isfinite
 from time import monotonic_ns
 
-from PySide6.QtCore import QEvent, QRectF, QSize, Qt, Signal, Slot
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal, Slot
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPixmap
 from PySide6.QtWidgets import QWidget
 from shiboken6 import isValid
 
-from .._instruments.drawing import label
+from .._instruments.drawing import disc, ink, label, pen
 from .._viewport_activity import ViewportActivity
 from ..i18n import bind_text, tr, watch
 from ..spatial import Camera, SceneDelta, SpatialScene
 from ..spatial.model import _key
+from ..spatial.navigation import Navigation
+from ..spatial.picking import Measurement, Selection, pick_clouds
 from ..spatial.render import CloudDraw, extent, snapshot, software_image
 from ..theme import ThemeManager
 
 
-class SpatialView(QWidget):
+class SpatialView(Navigation, QWidget):
     """实验性原生空间视口。只读空态可直接嵌入，地图与相机分别修订。"""
 
     backend_changed = Signal(str)
@@ -28,6 +31,10 @@ class SpatialView(QWidget):
     camera_changed = Signal(object)
     scene_changed = Signal(int)
     frame_submitted = Signal(object)
+    tool_changed = Signal(str)
+    selection_changed = Signal(object)
+    measurement_finished = Signal(object)
+    playback_requested = Signal(str)
 
     def __init__(self, parent=None, *, backend="auto"):
         super().__init__(parent)
@@ -49,6 +56,11 @@ class SpatialView(QWidget):
         self._color_mode = "height"
         self._hidden = set()
         self._custom_text = {}
+        self._tool = "select"
+        self._hint = ""
+        self._plane_z = 0.
+        self._selection = self._anchor = self._measurement = None
+        self._init_navigation()
         self._read_only = True
         self._last_submit_ns = None
         self._draws = ()
@@ -177,6 +189,10 @@ class SpatialView(QWidget):
 
     def reset_stream(self):
         self._session = None
+        self._cancel_navigation()
+        self.clear_selection()
+        self._anchor = self._measurement = None
+        self._camera = self.camera.with_pin(None)
         self._scene = SpatialScene(fixed_frame=self._fixed)
         self._draws = ()
         self._resync = False
@@ -198,7 +214,14 @@ class SpatialView(QWidget):
         if scene.revision < self.scene.revision or scene.stamp_ns < self.scene.stamp_ns:
             raise ValueError("revision")
         draws = self._prepare_scene(scene)
+        previous = self.scene
         self._scene, self._draws, self._session = scene, draws, scene.scope
+        if scene is not previous:
+            self._anchor = self._measurement = None
+            if self.selection is not None:
+                old = next((b for b in previous.clouds if b.block_id == self.selection.object_id), None)
+                if old is None or old not in scene.clouds:
+                    self.clear_selection()
         self._resync = False
         self._refresh()
         self.scene_changed.emit(scene.revision)
@@ -252,9 +275,101 @@ class SpatialView(QWidget):
             self._refresh()
             self.camera_changed.emit(current)
 
+    def set_tool(self, tool, *, plane_z=0.):
+        """选择、三维测距或固定高程测距。"""
+        if tool not in ("select", "measure", "ground") or not isfinite(plane_z):
+            raise ValueError("tool")
+        self._tool = tool
+        self._plane_z = float(plane_z)
+        self._anchor = self._measurement = None
+        self._hint = ""
+        self.tool_changed.emit(tool)
+        self._refresh()
+
+    def _cancel_tool(self):
+        if self._anchor is not None or self._measurement is not None:
+            self.set_tool(self._tool, plane_z=self._plane_z)
+        elif self._tool != "select":
+            self.set_tool("select")
+        else:
+            self.clear_selection()
+
+    @property
+    def selection(self):
+        return self._selection
+
+    @property
+    def measurement(self):
+        return self._measurement
+
+    def clear_selection(self):
+        if self._selection is not None:
+            self._selection = None
+            self.selection_changed.emit(None)
+            self._refresh()
+
+    def focus_selection(self):
+        if self.selection is None:
+            return False
+        self.set_camera(replace(self.camera, camera=0, target=self.selection.point, pin=self.selection.point))
+        return True
+
+    def pick(self, x, y, *, radius=5.):
+        """在视口局部逻辑坐标上查找可见原始点。"""
+        if not all(map(isfinite, (x, y, radius))) or radius < 0:
+            raise ValueError("position")
+        if not (0 <= x < self.width() and 0 <= y < self.height()):
+            return None
+        return pick_clouds(self.scene, snapshot(self), (x, y), radius, self.devicePixelRatioF())
+
+    def _click(self, pos, middle):
+        self._hint = ""
+        if middle:
+            hit = self.pick(*pos)
+            self.set_camera(self.camera.with_pin(hit.point if hit else None))
+            return
+        if self._tool == "ground":
+            p = self.camera.ground(*pos, self._plane_z)
+            hit = (Selection.at(self.scene, snapshot(self), "ground", "", 0, None, p, "plane")
+                   if p is not None else None)
+            if hit is None:
+                self._hint = "parallel"
+        else:
+            hit = self.pick(*pos)
+        if self._tool == "select":
+            self._selection = hit
+            self.selection_changed.emit(hit)
+        elif hit is None or hit.approximate:
+            self._hint = self._hint or "precise"
+        elif self._anchor is None:
+            self._anchor, self._measurement = hit, None
+        else:
+            self._measurement = Measurement(self._anchor, hit)
+            self._anchor = None
+            self.measurement_finished.emit(self._measurement)
+        self._refresh()
+
     def _overlay(self, painter, frame):
         if not self._draws:
             label(painter, QRectF(self.rect()), self._text("empty"), "text.secondary")
+        cam = frame.camera
+        painter.setPen(pen("instrument.selected", 2))
+        painter.setBrush(Qt.NoBrush)
+        for position in (cam.pin, self.selection.point if self.selection else None,
+                         self._anchor.point if self._anchor else None):
+            if position is not None:
+                painter.drawEllipse(disc(QPointF(*cam.project(position)), 6))
+        if (m := self._measurement) is not None:
+            a, b = (QPointF(*cam.project(pt.point)) for pt in (m.start, m.end))
+            painter.drawLine(a, b)
+            for pt in (a, b):
+                painter.drawEllipse(disc(pt, 4))
+            mid = (a+b)*.5
+            box = QRectF(mid.x()-55, mid.y()-34, 110, 26)
+            painter.fillRect(box, ink("bg.base"))
+            label(painter, box, self._text("distance", value=f"{m.distance:.2f}"), "instrument.selected")
+        if self._hint:
+            label(painter, QRectF(0, 12, self.width(), 28), self._text(self._hint), "text.primary")
 
     def sizeHint(self):
         return QSize(960, 540)
@@ -269,6 +384,7 @@ class SpatialView(QWidget):
 
     def on_ui_deactivated(self):
         self._active = False
+        self._cancel_navigation()
 
     def on_ui_activated(self):
         self._active = True
@@ -300,6 +416,8 @@ class SpatialView(QWidget):
         self._refresh()
 
     def event(self, event):
+        if hasattr(self, "_drag") and self._navigation_event(event):
+            return True
         if event.type() == QEvent.DevicePixelRatioChange and hasattr(self, "_version"):
             self._refresh()
         return super().event(event)

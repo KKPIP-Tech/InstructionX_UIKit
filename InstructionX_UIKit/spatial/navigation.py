@@ -1,0 +1,195 @@
+# -*- coding: utf-8 -*-
+"""Qt 鼠标和触控适配。一次手势只使用按下快照，直接消费释放坐标。"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+
+from PySide6.QtCore import QEvent, Qt
+from PySide6.QtGui import QEventPoint
+from PySide6.QtWidgets import QWidget
+
+from .camera import Camera
+
+
+@dataclass(slots=True)
+class Drag:
+    camera: Camera
+    start: tuple[float, float]
+    action: str
+    button: object
+    moved: bool = False
+    spread: float = 0.
+
+
+class Navigation:
+    def _init_navigation(self):
+        self._drag = None
+        self._gain = 1
+        self._reverse_wheel = False
+        self._touch_start = None
+        self.setAttribute(Qt.WA_AcceptTouchEvents)
+
+    def set_navigation(self, *, sensitivity=1, reverse_wheel=False):
+        """灵敏度为 0、1 或 2，分别对应慢、标准、快。"""
+        if type(sensitivity) is not int or sensitivity not in (0, 1, 2):
+            raise ValueError("sensitivity")
+        self._gain = sensitivity
+        self._reverse_wheel = bool(reverse_wheel)
+
+    def _cancel_navigation(self, restore=False):
+        drag, self._drag = self._drag, None
+        saved, self._touch_start = self._touch_start, None
+        if drag is not None:
+            if QWidget.mouseGrabber() is self:
+                self.releaseMouse()
+            if restore:
+                self.set_camera(saved or drag.camera)
+            return True
+        return False
+
+    def _move_navigation(self, point, spread=0.):
+        drag = self._drag
+        if drag is None:
+            return
+        x, y = drag.start
+        dx, dy = point[0]-x, point[1]-y
+        threshold = 4 if drag.button is None else (0 if drag.button == Qt.MiddleButton else 2)
+        if not drag.moved and math.hypot(dx, dy) <= threshold:
+            return
+        drag.moved = True
+        start = drag.camera
+        if drag.action == "pinch":
+            factor = max(1., spread)/drag.spread
+            cam = start.zoom_at(factor, x, y).pan(dx, dy)
+        elif drag.action == "pan":
+            cam = start.pan(dx, dy)
+        elif drag.action == "zoom":
+            cam = start.drag_zoom(dy, x, y)
+        else:
+            cam = start.orbit(dx, dy, self._gain)
+        if cam.camera == 2:
+            cam = cam.follow((*self.camera.robot_xy, self.camera.robot_z))
+        self.set_camera(cam)
+
+    def mousePressEvent(self, event):
+        if self._drag is not None:
+            event.accept()
+            return
+        button, mods = event.button(), event.modifiers()
+        if button not in (Qt.LeftButton, Qt.MiddleButton, Qt.RightButton):
+            return super().mousePressEvent(event)
+        self.setFocus(Qt.MouseFocusReason)
+        action = "rotate"
+        if button == Qt.RightButton or mods & Qt.ShiftModifier:
+            action = "pan"
+        elif button == Qt.MiddleButton and mods & Qt.ControlModifier:
+            action = "zoom"
+        self._drag = Drag(self.camera, event.position().toTuple(), action, button)
+        # Qt 原生按下时自动捕获鼠标，直到最后一个按键释放。
+        event.accept()
+
+    def mouseMoveEvent(self, event):
+        if self._drag is None:
+            return super().mouseMoveEvent(event)
+        if self._drag.button is not None:
+            if event.buttons() & self._drag.button:
+                self._move_navigation(event.position().toTuple())
+            else:
+                self._cancel_navigation()
+        event.accept()
+
+    def mouseReleaseEvent(self, event):
+        drag = self._drag
+        if drag is None:
+            return super().mouseReleaseEvent(event)
+        if drag.button == event.button():
+            pos = event.position().toTuple()
+            self._move_navigation(pos)
+            self._cancel_navigation()
+            if not drag.moved and drag.action == "rotate":
+                self._click(pos, drag.button == Qt.MiddleButton)
+        event.accept()
+
+    def wheelEvent(self, event):
+        if self._drag is None:
+            delta = event.pixelDelta().y() or event.angleDelta().y() * (100./120)
+            if delta:
+                # Qt 已对自然滚动应用方向，仅按本组件的反向设置再调整一次。
+                self.set_camera(self.camera.wheel(-delta, *event.position().toTuple(),
+                                ctrl=bool(event.modifiers() & Qt.ControlModifier),
+                                reverse=self._reverse_wheel))
+        event.accept()
+
+    def keyPressEvent(self, event):
+        k = event.key()
+        if k == Qt.Key_Escape:
+            if not self._cancel_navigation(restore=True):
+                self._cancel_tool()
+        elif self._drag is not None:
+            event.accept()
+            return
+        elif k == Qt.Key_C:
+            self.set_camera(self.camera.with_pin(None))
+        elif k == Qt.Key_R:
+            self.set_camera("orbit")
+        elif k == Qt.Key_F:
+            self.set_camera("follow")
+        elif k == Qt.Key_Period:
+            self.focus_selection()
+        elif k == Qt.Key_M:
+            self.set_tool("measure")
+        elif k in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Space):
+            self.playback_requested.emit({Qt.Key_Left: "previous", Qt.Key_Right: "next",
+                                          Qt.Key_Space: "toggle"}[k])
+        elif k in (Qt.Key_Plus, Qt.Key_Equal, Qt.Key_Minus):
+            self.set_camera(self.camera.zoom_at(1/1.2 if k == Qt.Key_Minus else 1.2,
+                                                self.width()/2, self.height()/2))
+        else:
+            return super().keyPressEvent(event)
+        event.accept()
+
+    def _touch(self, points, end=False):
+        """第二个触点加入和退出时重建基准，避免捏合结束产生选择。"""
+        drag = self._drag
+        if drag is not None and drag.button is not None:
+            return
+        if not points:
+            self._cancel_navigation()
+            return
+        if end:
+            if drag is not None and drag.action != "pinch":
+                self._move_navigation(points[0])
+                if not drag.moved:
+                    self._click(points[0], False)
+            self._cancel_navigation()
+            return
+        if drag is None:
+            self.setFocus(Qt.MouseFocusReason)
+            self._touch_start = self.camera
+        if len(points) > 1:
+            a, b = points[:2]
+            mid = ((a[0]+b[0])*.5, (a[1]+b[1])*.5)
+            distance = max(1., math.dist(a, b))
+            if drag is None or drag.action != "pinch":
+                self._drag = Drag(self.camera, mid, "pinch", None, True, distance)
+            else:
+                self._move_navigation(mid, distance)
+        elif drag is None or drag.action == "pinch":
+            self._drag = Drag(self.camera, points[0], "rotate", None, drag is not None)
+        else:
+            self._move_navigation(points[0])
+
+    def _navigation_event(self, event):
+        kind = event.type()
+        if kind in (QEvent.UngrabMouse, QEvent.WindowDeactivate, QEvent.FocusOut,
+                    QEvent.EnabledChange, QEvent.TouchCancel, QEvent.Hide):
+            self._cancel_navigation()
+        if kind in (QEvent.TouchBegin, QEvent.TouchUpdate, QEvent.TouchEnd):
+            last = kind == QEvent.TouchEnd
+            self._touch([pt.position().toTuple() for pt in event.points()
+                         if last or pt.state() != QEventPoint.State.Released], last)
+            event.accept()
+            return True
+        return False

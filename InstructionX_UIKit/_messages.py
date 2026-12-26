@@ -2,6 +2,9 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "spatial.parallel": ("当前视角与测量平面接近平行", "The view is parallel to the measurement plane"),
+    "spatial.precise": ("请选取可追溯的几何点", "Select a point on the original geometry"),
+    "spatial.distance": ("{value} 米", "{value} m"),
     "spatial.name": ("空间视图", "Spatial view"),
     "spatial.empty": ("暂无空间数据", "No spatial data"),
     "spatial.help": ("中键旋转，Shift 加中键平移，滚轮缩放，R 复位",
