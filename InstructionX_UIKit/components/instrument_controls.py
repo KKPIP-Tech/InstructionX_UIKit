@@ -890,6 +890,25 @@ class ReplayTimeline(DataInstrument):
         pad = 16 if self.width() < 440 else min(126, self.width()*.18)
         return QRectF(pad, 82, self.width()-pad-32, max(30, self.height()-138))
 
+    def _update_data(self):
+        # 回放大多只移动游标。沿用基类的旧、新脏区合并，主题、轨道和断点变化时重画。
+        end = self._span()
+        current = self._preview if self._preview is not None else self._position()
+        if not end or not self._tracks or current is None:
+            self._update_marks(None)
+            return
+        rect = self._track_rect()
+        x = rect.left()+current/end*rect.width()
+        band = QRectF(x-6, 71, 12, rect.bottom()-64)
+        # 同一事件循环内连续发布由 Qt 合并；时间文本没有变化时只需擦除旧游标。
+        clock = self._time(current, end < 60)
+        regions = [band]
+        if clock != getattr(self, "_previous_clock", None):
+            regions.append(QRectF(0, 0, self.width(), 37))
+        self._previous_clock = clock
+        gaps = tuple(tuple(self._breaks[key]) for key in self._tracks)
+        self._update_marks((end, self._tracks, gaps, self._markers, self._preview is not None), *regions)
+
     def _preview_at(self, x):
         rect = self._track_rect()
         target = min(1., max(0., (x-rect.left())/rect.width())) * self._span()
@@ -958,7 +977,10 @@ class ReplayTimeline(DataInstrument):
         mins, rest = divmod(value, 6000)
         return f"{mins:02d}:{rest//100:02d}"+(f".{rest%100:02d}" if fine else "")
 
-    def _draw(self, p, area):
+    def _draw_visible(self, p, area, region):
+        self._draw(p, area, region)
+
+    def _draw(self, p, area, region=None):
         box = area.adjusted(12, 0, -12, -46)
         end = self._span()
         if not end or not self._tracks:
@@ -982,10 +1004,13 @@ class ReplayTimeline(DataInstrument):
         for i in range(n+1):
             t = i/n*end
             px = x(t)
-            label(p, QRectF(max(1, min(self.width()-66, px-33)), 36, 66, 22),
-                  self._time(t, end < n), "text.secondary", "sm")
-            p.setPen(pen("border.strong", dashed=True))
-            p.drawLine(QPointF(px, 60), QPointF(px, rect.bottom()))
+            box_time = QRectF(max(1, min(self.width()-66, px-33)), 36, 66, 22)
+            if region is None or region.intersects(box_time.adjusted(-4, -4, 4, 4).toAlignedRect()):
+                label(p, box_time, self._time(t, end < n), "text.secondary", "sm")
+            line_box = QRectF(px-3, 57, 6, rect.bottom()-54)
+            if region is None or region.intersects(line_box.toAlignedRect()):
+                p.setPen(pen("border.strong", dashed=True))
+                p.drawLine(QPointF(px, 60), QPointF(px, rect.bottom()))
         for t in self._markers:
             marker(p, QPointF(x(t), 74), 0, 0, 5, role="instrument.draft")
         rows = [self._tracks] if merged else [(t,) for t in self._tracks]
