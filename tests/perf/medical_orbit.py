@@ -113,6 +113,13 @@ def measure(app, window, view, key, source, root, seconds):
     from tests.perf.medical_capture import check_view, identity, observe
     from tests.perf.medical_display import metrics, save, timeline
 
+    # 三维索引在视口可见后才开始构建。固定等待时间会把首次索引上传误判为拖动重传。
+    if (index := getattr(view, "_blocks", None)) is not None:
+        from tests.perf.qt_window_check import wait_for_worker, wait_for_scene
+        wait_for_worker(lambda: index._active is None and index._pending is None, "体数据分块完成")
+        if view.backend == "rhi":
+            wait_for_scene(lambda: view._surface.painted == view.render_info()["version"],
+                           "最终体数据和索引版本实际提交")
     baseline = view.render_info()
     size = (view.size()*view.devicePixelRatioF()).toTuple()
     device = check_view(view, size)
