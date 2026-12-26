@@ -5,10 +5,11 @@ from dataclasses import dataclass
 import math
 
 import numpy as np
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtGui import QColor, QImage, QPainter
 
 from .._instruments.drawing import ink
 from .camera import Camera
+from .guides import draw_grid, grid
 from .model import CloudBlock
 
 
@@ -81,6 +82,7 @@ class DrawFrame:
     revision: int
     camera_revision: int
     version: int
+    grid: np.ndarray | None
 
 
 def snapshot(view):
@@ -98,7 +100,8 @@ def snapshot(view):
     retained = frozenset((c.dynamic, c.block.layer, c.block.block_id) for c in items)
     return DrawFrame(cam, clouds, retained, view._diameter, view._color_mode, palette(view._colors),
                      view._height_range or z, depth, view.frame.stamp_ns if view.frame else scene.stamp_ns, scene.revision,
-                     view._camera_revision, view._version)
+                     view._camera_revision, view._version,
+                     grid(cam, view._ground) if view.layer_visible("ground") else None)
 
 
 def point_colors(frame, item, ids):
@@ -156,6 +159,11 @@ def software_image(frame, size):
     image.fill(ink("instrument.scope"))
     if not w or not h:
         return image
+    if frame.grid is not None:
+        with QPainter(image) as painter:
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.scale(w/frame.camera.width, h/frame.camera.height)
+            draw_grid(painter, frame)
     pixels = np.frombuffer(image.bits(), np.uint8).reshape(-1, 4)
     depth = np.full(w*h, np.inf)
     _points(frame, size, depth, pixels)

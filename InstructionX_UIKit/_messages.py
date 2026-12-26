@@ -2,6 +2,12 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "spatial.axisX": ("X", "X"),
+    "spatial.axisY": ("Y", "Y"),
+    "spatial.axisZ": ("Z", "Z"),
+    "spatial.negative": ("−{axis}", "−{axis}"),
+    "spatial.height": ("高度", "Height"),
+    "spatial.intensity": ("强度", "Power"),
     "spatial.live": ("实时", "Live"),
     "spatial.simulation": ("仿真", "Simulation"),
     "spatial.playback": ("回放", "Replay"),

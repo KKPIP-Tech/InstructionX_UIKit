@@ -144,7 +144,7 @@ class DeviceState(Resources):
         super().__init__()
         self.blocks = {}
         self.pipelines = {}
-        self.key = self.quad = None
+        self.key = self.quad = self.grid_pipe = None
         self.uploads = self.dynamic_uploads = self.frames = 0
         self.caps = {}
 
@@ -156,7 +156,7 @@ class DeviceState(Resources):
         self.visible = []
         self.pipe = None
         self.pipelines.clear()
-        self.key = self.quad = None
+        self.key = self.quad = self.grid_pipe = None
 
     def info(self):
         return dict(resident_bytes=self.nbytes + sum(b.nbytes for b in self.blocks.values()),
@@ -186,6 +186,21 @@ class DeviceState(Resources):
             self.caps = features(d)
             self.key = key
         self.visible = []
+        if frame.grid is not None and frame.grid.size:
+            if self.grid_pipe is None:
+                self.grid_vertex = self.buffer(d, Usage.VertexBuffer, 2048*2*4, dynamic=True)
+                self.grid_params = self.buffer(d, Usage.UniformBuffer, 16, dynamic=True)
+                self.grid_srb = self.bindings(d, [Binding.uniformBuffer(
+                    0, Binding.StageFlag.VertexStage, self.grid_params)])
+                self.grid_pipe = self.pipeline(d, target, self.grid_srb, ("grid.vert", "grid.frag"),
+                                               [Stream(8)], [Attribute(0, 0, Attribute.Format.Float2, 0)],
+                                               Pipeline.Topology.Lines, depth=False)
+            bg, fg = (np.array(ink("instrument."+n).getRgbF()) for n in ("scope", "grid"))
+            batch.updateDynamicBuffer(self.grid_params, 0, (bg+(fg-bg)*.25).astype(np.float32).tobytes())
+            xy = frame.grid / (frame.camera.width*.5, frame.camera.height*.5) - 1.
+            if d.isYUpInNDC():
+                xy[..., 1] *= -1
+            batch.updateDynamicBuffer(self.grid_vertex, 0, xy.astype(np.float32).tobytes())
         for item in frame.clouds:
             block = item.block
             k = item.dynamic, block.layer, block.block_id
@@ -204,6 +219,12 @@ class DeviceState(Resources):
             self.pipe = self._point_pipeline(d, target, self.visible[0].srb, frame.diameter > 1, batch)
 
     def draw(self, cb, size, frame):
+        if frame.grid is not None and frame.grid.size:
+            cb.setGraphicsPipeline(self.grid_pipe)
+            cb.setViewport(QRhiViewport(0, 0, *size.toTuple()))
+            cb.setShaderResources(self.grid_srb)
+            cb.setVertexInput(0, [(self.grid_vertex, 0)])
+            cb.draw(len(frame.grid)*2)
         if self.visible:
             cb.setGraphicsPipeline(self.pipe)
             cb.setViewport(QRhiViewport(0, 0, *size.toTuple()))
