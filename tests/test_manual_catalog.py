@@ -28,7 +28,7 @@ def main():
     advanced = groups()["advanced"]
     assert advanced.title == "高级组件"
     assert {title: [t.key for t in items] for _, title, items in sections(advanced)} == {
-        "图形与节点": ["charts", "line_primitive", "blueprint"],
+        "图形与节点": ["charts", "line_primitive", "blueprint", "spatial_view"],
         "代码与文档": ["code_editor", "diff_editor", "json_editor", "markdown_editor", "markdown_view"],
         "复合输入": ["attachment_composer", "budget_slider"],
         "日志与任务": ["log_viewer", "task_panel", "dot_flow", "trace_waterfall"],

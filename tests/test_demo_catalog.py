@@ -94,7 +94,7 @@ def check_search(window):
         "DataGrid", "TreeTable", "PropertyGrid", "FilterPanel", "DataInspector",
         "LogViewer", "TaskPanel", "WorkspaceView", "TabWorkspace", "BottomPanel",
         "FloatingPanel", "CommandPalette", "JsonEditor", "MarkdownEditor",
-        "DockManager", "AutoHideDockWidget", "MissingDockPanel", "LinePrimitiveView",
+        "DockManager", "AutoHideDockWidget", "MissingDockPanel", "LinePrimitiveView", "SpatialView",
     }
     instruments = {title.split()[0] for category, _, pages in NAV if category == "flight_instruments"
                    for _, title, _ in pages}
