@@ -230,10 +230,37 @@ class SpatialInbox:
         # 仅由 GUI 在把收件箱交给工作线程前设置。通知对象不持有控件。
         self._notify = notify
 
-    def publish(self, item):
-        """返回 False 表示宿主应处理背压、过期或重同步；不会自动重试。"""
+    def _enqueue(self, item):
+        """调用方已持锁。保持地图与可靠事件独立保序。"""
+        reliable = isinstance(item, SpatialEvent)
+        queue = self._events if reliable else self._deltas
+        channel = "event" if reliable else "map"
+        if channel in self._overflow:
+            return False
+        if reliable and self._last_event is not None and item.sequence <= self._last_event:
+            return False
+        if (len(queue) >= self._capacity or
+                reliable and self._last_event is not None and item.sequence != self._last_event+1 or
+                not reliable and self._last_revision is not None and item.base_revision != self._last_revision):
+            self._overflow.add(channel)
+            return False
+        if reliable:
+            self._last_event = item.sequence
+        else:
+            self._last_revision = item.revision
+        queue.append(item)
+        return True
+
+    def publish(self, item, *, delta=None):
+        """可将同一次更新的地图增量与动态帧一起入队。返回 False 时由宿主处理拒收。"""
         if not isinstance(item, (SpatialFrame, SpatialEvent, SceneDelta)):
             raise TypeError("item")
+        if delta is not None:
+            if not isinstance(delta, SceneDelta) or not isinstance(item, SpatialFrame):
+                raise TypeError("delta")
+            if (delta.scope != item.scope or delta.revision != item.revision
+                    or delta.revision <= delta.base_revision or delta.stamp_ns > item.stamp_ns):
+                return False
         if item.scope != self.scope or not self._lock.acquire(blocking=False):
             return False
         notify = None
@@ -243,6 +270,10 @@ class SpatialInbox:
             if isinstance(item, SpatialFrame):
                 order = item.revision, item.stamp_ns, item.meta.sequence or 0
                 if self._last_order is not None and order <= self._last_order:
+                    return False
+                # 所有帧条件先于入队检查。入队成功后只进行不可失败的赋值，
+                # GUI 无法在地图和它的首份动态帧之间取走半次更新。
+                if delta is not None and not self._enqueue(delta):
                     return False
                 self._last_order = order
                 self.superseded += int(self._frame is not None)
@@ -254,24 +285,7 @@ class SpatialInbox:
                     if previous is None or previous[0] != sample:
                         self._received[key] = (sample, stamp)
                 return True
-            reliable = isinstance(item, SpatialEvent)
-            queue = self._events if reliable else self._deltas
-            channel = "event" if reliable else "map"
-            if channel in self._overflow:
-                return False
-            if reliable and self._last_event is not None and item.sequence <= self._last_event:
-                return False
-            if (len(queue) >= self._capacity or
-                    reliable and self._last_event is not None and item.sequence != self._last_event+1 or
-                    not reliable and self._last_revision is not None and item.base_revision != self._last_revision):
-                self._overflow.add(channel)
-                return False
-            if reliable:
-                self._last_event = item.sequence
-            else:
-                self._last_revision = item.revision
-            queue.append(item)
-            return True
+            return self._enqueue(item)
         finally:
             if (self._notify is not None and not self._scheduled
                     and (self._frame is not None or self._deltas or self._events or self._overflow)):
