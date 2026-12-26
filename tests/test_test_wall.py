@@ -11,6 +11,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 import sys
+from unittest import TestCase
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -24,8 +26,6 @@ def check(condition: bool, message: str) -> None:
 
 def check_qt_lock() -> None:
     """锁文件是版本来源。已安装的包与实际加载的 Qt 都要核对。"""
-    from unittest import TestCase
-
     from tools.check_qt_lock import QT_PACKAGES, QT_VERSION, check_pins, check_versions
 
     expected, other = "6.12.0", "6.12.1"
@@ -68,8 +68,58 @@ def check_qt_lock() -> None:
     print(result.stdout.strip())
 
 
+def check_parallel() -> None:
+    """两个脚本互相等待对方的信号，第三个脚本必须等到空出一个名额。"""
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        tests_dir = root / "tests"
+        tests_dir.mkdir()
+        for key in "abc":
+            (tests_dir / f"test_{key}.py").write_text(
+                "from pathlib import Path\n"
+                "import time, sys\n"
+                "key = Path(__file__).stem[-1]\n"
+                "Path(key).touch()\n"
+                "def wait_for(marker):\n"
+                "    end = time.monotonic() + 10\n"
+                "    while not Path(marker).exists():\n"
+                "        assert time.monotonic() < end, marker\n"
+                "        time.sleep(.01)\n"
+                "if key == 'a':\n"
+                "    wait_for('c')\n"
+                "elif key == 'b':\n"
+                "    wait_for('a')\n"
+                "    assert not Path('c').exists()\n"
+                "    Path('done_b').touch()\n"
+                "else:\n"
+                "    assert Path('done_b').is_file()\n"
+                "print('输出' + key)\n"
+                "print('诊断' + key, file=sys.stderr)\n", encoding="utf-8")
+        output, diagnostics = StringIO(), StringIO()
+        with patch("tools.run_test_wall.os.process_cpu_count", return_value=2), \
+                redirect_stdout(output), redirect_stderr(diagnostics):
+            code = wall_main(["--root", str(root), "--json"])
+        log = diagnostics.getvalue()
+        report = json.loads(output.getvalue())
+        check(code == 0 and report["jobs"] == 2 and report["passed"] == 3, log)
+        check(report["elapsed_seconds"] > 0, "应记录整轮实际耗时")
+        check([r["name"] for r in report["results"]] == [f"tests/test_{key}.py" for key in "abc"],
+              "并行完成顺序不得改变报告顺序")
+        check(log.index("END tests/test_b.py") < log.index("START tests/test_c.py") <
+              log.index("END tests/test_a.py"), "按可用名额实时补位")
+        for key in "abc":
+            check(f"输出{key}\n诊断{key}\nEND tests/test_{key}.py" in log, "脚本日志被打散")
+        with TestCase().assertRaises(ValueError):
+            run_test_wall(root, jobs=0)
+        with redirect_stderr(StringIO()), TestCase().assertRaises(SystemExit) as error:
+            wall_main(["--root", str(root), "--jobs", "-1"])
+        check(error.exception.code == 2, "无效并行度应在命令行解析阶段被拒绝")
+    print("[通过] CPU 核数、并行补位、结果顺序、日志隔离与并行度校验")
+
+
 def main() -> int:
     check_qt_lock()
+    check_parallel()
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
         tests_dir = root / "tests"
@@ -79,18 +129,15 @@ def main() -> int:
             "import time\nprint('等待超时')\ntime.sleep(3)\n", encoding="utf-8"
         )
 
-        from unittest.mock import patch
-        from unittest import TestCase
-
         with patch("tools.run_test_wall.verify_environment", side_effect=ValueError("版本漂移")), \
-                patch("tools.run_test_wall.subprocess.run") as run, TestCase().assertRaisesRegex(ValueError, "版本漂移"):
+                patch("tools.run_test_wall.subprocess.Popen") as run, TestCase().assertRaisesRegex(ValueError, "版本漂移"):
             run_test_wall(root)
         run.assert_not_called()
         discovered = discover_tests(root)
         check([path.name for path in discovered] == ["test_fast.py", "test_slow.py"], "发现顺序错误")
         diagnostics = StringIO()
         with redirect_stderr(diagnostics):
-            results = run_test_wall(root, timeout_seconds=1)
+            results = run_test_wall(root, timeout_seconds=1, jobs=2)
         check(results[0].returncode == 0 and not results[0].timed_out, "快速脚本应通过")
         check(results[1].returncode == 124 and results[1].timed_out, "超时脚本应返回 124")
         check("等待超时" in diagnostics.getvalue(), "超时前的中文输出应保留")
@@ -98,12 +145,13 @@ def main() -> int:
         (tests_dir / "test_native.py").write_text("print('[跳过] 仅限桌面')\n", encoding="utf-8")
         (tests_dir / "test_mixed.py").write_text(
             "print('[跳过] 次要检查')\nprint('[通过] 其余检查')\n", encoding="utf-8")
-        args = ["--root", str(root), "--platform", "offscreen", "--json"]
+        args = ["--root", str(root), "--platform", "offscreen", "--jobs", "1", "--json"]
         for extra, expected in (([], 0), (["--require-all"], 1)):
             output = StringIO()
             with redirect_stdout(output), redirect_stderr(StringIO()):
                 code = wall_main(args + extra)
             report = json.loads(output.getvalue())
+            check(report["jobs"] == 1, "显式指定单进程必须生效")
             check(code == expected, "严格模式应拒绝跳过项")
             check((report["total"], report["passed"], report["skipped"], report["failed"])
                   == (3, 2, 1, 0), "跳过项不得计入通过或失败")
@@ -134,7 +182,7 @@ def main() -> int:
             "raise SystemExit({'light': 7, 'dark': 0}[sys.argv[2]])\n", encoding="utf-8")
         with redirect_stderr(StringIO()):
             groups = run_test_wall(root, pattern="test_visual_compat.py")
-            first = run_test_wall(root, pattern="test_visual_compat.py", fail_fast=True)
+            first = run_test_wall(root, pattern="test_visual_compat.py", fail_fast=True, jobs=2)
         check([(case.name, case.returncode) for case in groups] == [
             ("tests/test_visual_compat.py[light]", 7),
             ("tests/test_visual_compat.py[dark]", 0),
