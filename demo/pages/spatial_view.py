@@ -6,10 +6,10 @@ from threading import Event
 
 from PySide6.QtCore import QSignalBlocker, QTimer, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
 
 from InstructionX_UIKit.components import Button, ComboBox, SegmentedControl, Slider, SpatialView, Switch
-from InstructionX_UIKit.spatial import FrameMeta, SpatialScene
+from .spatial_replay import StationReplay
 from InstructionX_UIKit.theme import T, set_property
 
 from ..manual.primitives import label
@@ -59,6 +59,9 @@ class SpatialWorkbench(Card):
         self._poll.timeout.connect(self._collect)
         self._serial = 0
         self.view = SpatialView(self)
+        self.replay = StationReplay(self.view, _IO)
+        for layer in ("ground", "axes", "scale", "legend"):
+            self.view.set_layer_visible(layer, True)
         self.view.setMinimumHeight(T("layout.control.h.md") * 14)
         self.angles = _choices(self, "观察视角", ["自由视角", "俯视", "跟随"], self._angle)
         self.tools = _choices(self, "操作工具", ["选择", "测距", "地面"], self._tool)
@@ -77,6 +80,7 @@ class SpatialWorkbench(Card):
         body.addWidget(self.panel)
         self.layout().addLayout(body)
         self._make_panel()
+        self._make_timeline()
         self.status = label(self, "", "sm", role="secondary", wrap=True)
         self.status.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
         self.layout().addLayout(_row(self.status, self.download, self.reload))
@@ -87,8 +91,161 @@ class SpatialWorkbench(Card):
         self.view.backend_changed.connect(self._backend)
         self._reload()
 
+    def _make_timeline(self):
+        self.timeline = Slider(minimum=0, maximum=32000, parent=self)
+        self.timeline.setAccessibleName("回放时间，毫秒")
+        self.timeline.set_tip_enabled(False)
+        self.timeline.sliderPressed.connect(self._begin_seek)
+        self.timeline.sliderReleased.connect(self._end_seek)
+        self.timeline.valueChanged.connect(self._scrub)
+        self.play = _button(self, "播放", self._play, "primary")
+        self.prev = _button(self, "上一站", self._prev)
+        self.next = _button(self, "下一站", self._next)
+        self.speed = ComboBox(["0.5×", "1×", "2×", "4×"], parent=self, size="sm")
+        self.speed.setAccessibleName("播放速度")
+        self.speed.setCurrentIndex(1)
+        self.speed.currentIndexChanged.connect(self._speed)
+        self.clock = label(self, "00:00.0", "sm", "medium")
+        self.clock.setMinimumWidth(T("layout.control.h.md")*2)
+        self.station = label(self, "", "sm", role="secondary")
+        self.station.setMinimumWidth(T("layout.control.h.md")*3)
+        self.station.setAlignment(Qt.AlignCenter)
+        self.layout().addLayout(_row(self.prev, self.play, self.next, self.clock, self.timeline,
+                                     self.station, self.speed))
+        self.replay.changed.connect(self._update_player)
+        self._was_loaded = None
+        self.replay.warning.connect(self._load_error)
+        self._update_player()
+
+    def _speed(self, index):
+        self.replay.speed = (.5, 1., 2., 4.)[index]
+
+    def _begin_seek(self):
+        self._resume_play = self.replay.playing
+        if self.replay.playing:
+            self.replay.action("toggle")
+
+    def _end_seek(self):
+        if getattr(self, "_resume_play", False) and not self.replay.playing:
+            self.replay.action("toggle")
+
+    def _scrub(self, value):
+        self.replay.seek(value/1000)
+
+    def _load_error(self, text):
+        self.status.setText(f"无法读取该站扫描 · {text}")
+
+    def _play(self):
+        self.replay.action("toggle")
+
+    def _prev(self):
+        self.replay.action("previous")
+
+    def _next(self):
+        self.replay.action("next")
+
+    def _update_player(self):
+        loaded = self.replay.sequence is not None
+        if loaded != self._was_loaded:
+            for control in (self.play, self.prev, self.next, self.speed, self.timeline, self.faults):
+                control.setEnabled(loaded)
+            self._was_loaded = loaded
+        text = "暂停" if self.replay.playing else "播放"
+        if self.play.text() != text:
+            self.play.setText(text)
+        with QSignalBlocker(self.timeline):
+            self.timeline.setValue(round(self.replay.seconds*1000))
+        self.clock.setText(f"00:{self.replay.seconds:04.1f}")
+        self.station.setText(f"{self.replay.station+1} / {len(self.sequence.scans)} 站" if loaded else "")
+        self._update_states()
+
+    def _update_states(self):
+        states = self.view.source_states()
+        for key, item in (("pose", self.pose_state), ("scan", self.scan_state)):
+            value = states.get(key)
+            age = value.age_ns if value else None
+            item.setText(f"{round(max(0, age)/1e6)} ms" if age is not None else "—")
+        expired = any(not s.current and s.sample_ns is not None for s in states.values())
+        self.freshness.setText("样本过期 · 仅供查看" if expired else
+                               "站间插值 · 模拟时钟" if states else "等待本地数据")
+
+    def _live_panel(self):
+        page = QWidget(self.panel)
+        box = QVBoxLayout(page)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(T("layout.card.gap"))
+        box.addWidget(label(page, "时效模拟", "md", "semibold"))
+        self.faults = _choices(page, "时效模拟", ["正常", "积压", "断流"], self.replay.set_fault)
+        box.addWidget(self.faults)
+        self.pose_state = label(page, "—", "sm", "medium")
+        self.scan_state = label(page, "—", "sm", "medium")
+        self.freshness = label(page, "等待本地数据", "sm", role="secondary")
+        box.addLayout(_row(label(page, "位姿  ·  100 Hz", "sm"), None, self.pose_state))
+        box.addLayout(_row(label(page, "扫描  ·  10 Hz", "sm"), None, self.scan_state))
+        box.addWidget(self.freshness)
+        box.addSpacing(T("layout.card.gap"))
+        box.addWidget(label(page, "显存估算", "md", "semibold"))
+        self.format = _choices(page, "属性格式", ["点云", "紧凑 GS", "SH3"], self._estimate, 2)
+        box.addWidget(self.format)
+        self.sizes = _choices(page, "源总量，百万", ["10", "30", "50"], self._estimate, 1)
+        self.active = _choices(page, "参与量，百万", ["0.5", "1", "2"], self._estimate, 1)
+        self.coverage = _choices(page, "平均覆盖区块数", ["1", "4", "12"], self._estimate, 1)
+        for title, control in (("源 / 百万", self.sizes), ("可见 / 百万", self.active),
+                               ("区块 / 元素", self.coverage)):
+            box.addLayout(_row(label(page, title, "sm", role="secondary"), None, control))
+        self.capacity = label(page, "", "sm", role="primary", wrap=True)
+        box.addWidget(self.capacity)
+        box.addWidget(label(page, "仅估属性与排序，不改变地图负载。", "xs", role="secondary", wrap=True))
+        self._estimate()
+        box.addStretch(1)
+        return page
+
+    def _estimate(self, *_):
+        kind = self.format.current()
+        per = (16, 64, 236)[kind]
+        n = (10, 30, 50)[self.sizes.current()]
+        active = (.5, 1, 2)[self.active.current()]
+        sort = active*(1, 4, 12)[self.coverage.current()]*32 if kind else 0
+        self.coverage.setEnabled(bool(kind))
+        self.capacity.setText(f"全量属性    {n*per:,.0f} MB\n可见属性    {active*per:,.0f} MB\n"
+                              f"排序双缓冲    {sort:,.0f} MB\n可见属性 + 排序    {active*per+sort:,.0f} MB")
+
+    def _layers(self, parent):
+        box = QGridLayout()
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(T("layout.inline.gap"))
+        self.layers = {}
+        for i, (key, text) in enumerate((("cloud", "点云地图"), ("pose", "位置"),
+                                         ("actual", "已过路径"), ("planned", "后续路径"),
+                                         ("scan", "单站扫描"), ("ground", "地面网格"))):
+            switch = Switch(parent=parent, checked=key != "scan", size="sm")
+            switch.setAccessibleName(text)
+            switch.setProperty("spatialLayer", key)
+            switch.toggled.connect(self._layer)
+            self.view.set_layer_visible(key, switch.isChecked())
+            self.layers[key] = switch
+            box.addLayout(_row(label(parent, text, "sm"), None, switch), i//2, i%2)
+        return box
+
+    def _layer(self, visible):
+        key = self.sender().property("spatialLayer")
+        self.view.set_layer_visible(key, visible)
+        if key == "scan":
+            self.replay.set_scan(visible)
+
     def _make_panel(self):
         panel = QVBoxLayout(self.panel)
+        panel.setContentsMargins(0, 0, 0, 0)
+        panel.setSpacing(T("layout.card.gap"))
+        stack = QStackedWidget(self.panel)
+        self.tabs = _choices(self.panel, "检查器分组", ["实时与容量", "图层与对象"], stack.setCurrentIndex, 1)
+        panel.addWidget(self.tabs)
+        panel.addWidget(stack)
+        stack.addWidget(self._live_panel())
+        page = QWidget(stack)
+        stack.addWidget(page)
+        stack.setCurrentIndex(1)
+        panel = QVBoxLayout(page)
         panel.setContentsMargins(0, 0, 0, 0)
         panel.setSpacing(T("layout.card.gap"))
         self.inspect = label(self.panel, "点选地图查看原始索引和坐标", "sm", role="secondary", wrap=True)
@@ -113,6 +270,7 @@ class SpatialWorkbench(Card):
         panel.addWidget(self.stats)
         panel.addSpacing(T("layout.card.gap"))
         panel.addWidget(label(self.panel, "点云图层", "md", "semibold"))
+        panel.addLayout(self._layers(page))
         panel.addWidget(self.color)
         panel.addLayout(_row(label(self.panel, "点径", "sm"), self.diameter, self.diameter_text))
         panel.addWidget(label(self.panel, "Blender 转台", "md", "semibold"))
@@ -144,6 +302,8 @@ class SpatialWorkbench(Card):
 
     def _load(self, *_):
         self._stop_job()
+        self.replay.clear()
+        self.faults.set_current(0, animate=False, emit=False)
         self.sequence = None
         self.view.reset_stream()
         self.stats.clear()
@@ -174,9 +334,7 @@ class SpatialWorkbench(Card):
             self.status.setText(f"读取失败 · {exc}")
             return
         self.sequence = sequence
-        meta = FrameMeta(source=sequence.name, session=str(self._serial))
-        self.view.activate_session(meta.source, meta.session, clock_id="recording")
-        self.view.set_scene(SpatialScene(meta, revision=1, clouds=sequence.clouds, clock_id="recording"))
+        self.replay.load(self.paths[self.dataset.currentIndex()], sequence, self._serial)
         self.view.set_texts({})
         self.view.set_config(height_range=(sequence.bounds[0][2], sequence.bounds[1][2]+1.e-6))
         self.color.set_item_enabled(1, any(b.intensity is not None for b in sequence.clouds))
@@ -189,7 +347,7 @@ class SpatialWorkbench(Card):
         if self.sequence is not None:
             api = self.view.diagnostics().get("capabilities", {}).get("api", self.view.backend)
             self.stats.setText(f"{self.sequence.count:,} 点  ·  {len(self.sequence.scans)} 个测站  ·  {api}")
-            self.status.setText("中键旋转    Shift + 中键平移    滚轮定点缩放    中键单击锁定中心")
+            self.status.setText("模拟回放 · 站间插值    中键旋转    Shift + 中键平移    滚轮定点缩放")
 
     def _angle(self, mode):
         self.view.set_camera(("orbit", "top", "follow")[mode])
@@ -234,6 +392,7 @@ class SpatialWorkbench(Card):
 
     def showEvent(self, event):
         super().showEvent(event)
+        self.replay.activate(True)
         if self._job is not None:
             self._poll.start()
         elif getattr(self, "_resume_load", False):
@@ -241,6 +400,7 @@ class SpatialWorkbench(Card):
             self._load()
 
     def hideEvent(self, event):
+        self.replay.activate(False)
         if self._job is not None:
             self._stop_job()
             self._resume_load = True
