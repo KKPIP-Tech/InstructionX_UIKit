@@ -2,6 +2,10 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "spatial.name": ("空间视图", "Spatial view"),
+    "spatial.empty": ("暂无空间数据", "No spatial data"),
+    "spatial.help": ("中键旋转，Shift 加中键平移，滚轮缩放，R 复位",
+                     "Orbit with the middle button, Shift and middle to pan, wheel to zoom, R to reset"),
     "medical.vfUnavailable": ("没有可用的授权读取器或预览", "No approved reader or preview is available"),
     "medical.vfUnverified": ("当前用途尚未验证", "This use has not been verified"),
     "medical.vfUnsupportedVersion": ("未支持当前设备或格式版本", "Unsupported device or format version"),

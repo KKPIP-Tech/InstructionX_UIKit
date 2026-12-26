@@ -72,14 +72,14 @@ def _compile(tool, source, target, options, fxc):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("name", choices=("line", "echo", "sonar", "medical"), default="line", nargs="?")
+    parser.add_argument("name", choices=("line", "echo", "sonar", "medical", "spatial"), default="line", nargs="?")
     parser.add_argument("--fxc", type=Path, help="可选的 Windows SDK fxc.exe 路径，仅在重建医疗三维着色器时使用")
     args = parser.parse_args()
     name = args.name
     fxc = args.fxc.resolve() if args.fxc else None
     if fxc and (name != "medical" or os.name != "nt" or not fxc.is_file() or fxc.name.lower() != "fxc.exe"):
         parser.error("--fxc 需要在 Windows 上为 medical 指定有效的 fxc.exe")
-    folder = {"line": "charts", "medical": "medical"}.get(name, "_instruments")
+    folder = {"line": "charts", "medical": "medical", "spatial": "spatial"}.get(name, "_instruments")
     directory = Path(__file__).resolve().parents[1] / "InstructionX_UIKit" / folder / "shaders"
     package = Path(PySide6.__file__).resolve().parent
     executable = "qsb.exe" if os.name == "nt" else "qsb"
@@ -90,7 +90,8 @@ def main() -> int:
     outputs = {}
     with tempfile.TemporaryDirectory(dir=directory) as temp:
         # 声呐和雷达共用 echo.vert，声呐只替换片段着色器。
-        groups = {"sonar": ("sonar.frag",),
+        groups = {"spatial": ("cloud.vert", "cloud.frag"),
+                  "sonar": ("sonar.frag",),
                   "medical": ("wave.vert", "wave.frag", "surface.vert", "surface.frag",
                               "sections.vert", "sections.frag",
                               "curved.vert", "curved.frag",
@@ -100,6 +101,9 @@ def main() -> int:
         for filename in groups.get(name, (f"{name}.vert", f"{name}.frag")):
             source = directory / filename
             target = Path(temp) / f"{filename}.qsb"
+            if filename == "cloud.vert":
+                quad = Path(temp) / "quad.vert.qsb"
+                outputs[directory / quad.name] = _compile(tool, source, quad, ["-D", "QUAD=1"], fxc)
             if filename == "sections.frag":
                 for variant, flag in (("blocks", "BLOCK_INDEX=1"), ("spans", "SCREEN_SPANS=1")):
                     package_path = Path(temp) / f"sections_{variant}.frag.qsb"

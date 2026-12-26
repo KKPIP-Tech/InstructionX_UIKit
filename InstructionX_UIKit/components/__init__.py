@@ -202,6 +202,7 @@ from .segmented import SegmentedControl
 from .skeleton import Skeleton
 from .slider import Slider
 from .spin_box import SpinBox, DoubleSpinBox
+from .spatial_view import SpatialView
 from .spinner import Spinner
 from .statistic import Statistic
 from .steps import Steps

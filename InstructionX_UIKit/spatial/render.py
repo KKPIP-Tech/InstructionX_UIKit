@@ -1,0 +1,162 @@
+# -*- coding: utf-8 -*-
+"""同帧的点云投影、裁剪与离屏深度参照。米制位置始终先减去相机中心。"""
+
+from dataclasses import dataclass
+import math
+
+import numpy as np
+from PySide6.QtGui import QColor, QImage
+
+from .._instruments.drawing import ink
+from .camera import Camera
+from .model import CloudBlock
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class CloudDraw:
+    block: CloudBlock
+    rotation: np.ndarray
+    origin: np.ndarray
+    bounds: tuple
+    dynamic: bool = False
+    approximate: bool = False
+
+    @classmethod
+    def make(cls, block, transform=None, **kwargs):
+        rot = np.eye(3) if transform is None else transform[:3, :3]
+        pos = np.asarray(block.origin)
+        if transform is not None:
+            pos = rot @ pos + transform[:3, 3]
+        lo, hi = np.asarray(block.bounds) - np.asarray(block.origin)
+        mid = rot @ ((lo+hi)*.5) + pos
+        pad = np.abs(rot) @ ((hi-lo)*.5)
+        return cls(block, rot, pos, (mid-pad, mid+pad), **kwargs)
+
+    def world(self, index):
+        return self.rotation @ self.block.xyz[index] + self.origin
+
+
+def extent(items):
+    if not items:
+        return None
+    bounds = np.asarray([item.bounds for item in items])
+    return bounds[:, 0].min(axis=0), bounds[:, 1].max(axis=0)
+
+
+def visible(camera, bounds, pad=0):
+    lo, hi = bounds
+    axes = np.asarray(camera.basis[:2])
+    mid = (np.asarray(hi)+lo)*.5 - camera.center
+    offset = np.abs(axes @ mid) - np.abs(axes) @ ((np.asarray(hi)-lo)*.5)
+    return bool(np.all(offset*camera.scale <= np.array((camera.width, camera.height))*.5 + pad))
+
+
+def camera_matrix(camera, rotation, origin, far):
+    """输出右手、Y 向上、深度 [-1,1] 的裁剪变换。"""
+    matrix = np.eye(4)
+    axes = np.asarray(camera.basis)
+    matrix[:3, :3] = axes @ rotation
+    matrix[:3, 3] = axes @ (np.asarray(origin, float)-camera.center)
+    matrix[:3] *= np.array((2*camera.scale/camera.width, 2*camera.scale/camera.height, -1/far))[:, None]
+    return matrix
+
+
+def palette(custom):
+    if custom:
+        return tuple(QColor(value) for value in custom)
+    return tuple(ink(name) for name in ("instrument.sky", "instrument.actual", "instrument.draft"))
+
+
+@dataclass(frozen=True, slots=True)
+class DrawFrame:
+    camera: Camera
+    clouds: tuple
+    retained: frozenset
+    diameter: float
+    mode: str
+    colors: tuple
+    height_range: tuple
+    far: float
+    stamp_ns: int
+    revision: int
+    camera_revision: int
+    version: int
+
+
+def snapshot(view):
+    cam = view.camera
+    items = view._draw_clouds()
+    bounds = extent(items)
+    depth = 1.
+    z = (0., 1.)
+    if bounds is not None:
+        lo, hi = bounds
+        z = (lo[2], max(lo[2]+1.e-6, hi[2]))
+        depth += float(np.linalg.norm(np.maximum(np.abs(lo-cam.center), np.abs(hi-cam.center))))
+    clouds = tuple(c for c in items if visible(cam, c.bounds, view._diameter))
+    scene = view.scene
+    retained = frozenset((c.dynamic, c.block.layer, c.block.block_id) for c in items)
+    return DrawFrame(cam, clouds, retained, view._diameter, view._color_mode, palette(view._colors),
+                     view._height_range or z, depth, scene.stamp_ns, scene.revision,
+                     view._camera_revision, view._version)
+
+
+def point_colors(frame, item, ids):
+    b = item.block
+    if frame.mode == "rgb" and b.rgb is not None:
+        return np.rint(b.rgb[ids]*255).astype(np.uint8)
+    shades = np.asarray([color.getRgb()[:3] for color in frame.colors], np.float32)
+    if frame.mode == "intensity" and b.intensity is not None:
+        t = b.intensity[ids]
+    elif frame.mode == "height":
+        lo, hi = frame.height_range
+        t = (b.xyz[ids] @ item.rotation[2] + (item.origin[2]-lo))/(hi-lo)
+    else:
+        return np.broadcast_to(shades[1].astype(np.uint8), (len(ids), 3))
+    t = np.clip(t, 0, 1).astype(np.float32)[:, None]*2
+    return np.rint(shades[0] + (shades[1]-shades[0])*np.minimum(t, 1)
+                   + (shades[2]-shades[1])*np.maximum(t-1, 0)).astype(np.uint8)
+
+
+def _points(frame, size, depth, pixels):
+    camera = frame.camera
+    w, h = size
+    radius = frame.diameter*.5
+    for item in frame.clouds:
+        m = camera_matrix(camera, item.rotation, item.origin, frame.far)
+        for start in range(0, len(item.block.xyz), 65536):
+            pts = item.block.xyz[start:start+65536]
+            projected = pts @ m[:3, :3].T + m[:3, 3]
+            x = (projected[:, 0]+1)*(.5*w)
+            y = (1-projected[:, 1])*(.5*h)
+            ids = np.flatnonzero((x >= -radius) & (x < w+radius) & (y >= -radius) & (y < h+radius))
+            if not ids.size:
+                continue
+            colors = point_colors(frame, item, ids+start)
+            x, y = x[ids], y[ids]
+            z = projected[ids, 2]
+            x0 = np.ceil(x-radius-.5).astype(int)
+            y0 = np.ceil(y-radius-.5).astype(int)
+            for j in range(math.ceil(frame.diameter)):
+                for i in range(math.ceil(frame.diameter)):
+                    u, v = x0+i, y0+j
+                    keep = (u >= 0) & (u < w) & (v >= 0) & (v < h)
+                    keep &= (u+.5 < x+radius) & (v+.5 < y+radius)
+                    k = v[keep]*w+u[keep]
+                    d = z[keep]
+                    np.minimum.at(depth, k, d)
+                    front = d <= depth[k]
+                    pixels[k[front], :3] = colors[keep][front]
+
+
+def software_image(frame, size):
+    """按物理像素光栅化，与真实窗口的提交、呈现指标完全分开。"""
+    w, h = size
+    image = QImage(w, h, QImage.Format_RGBA8888)
+    image.fill(ink("instrument.scope"))
+    if not w or not h:
+        return image
+    pixels = np.frombuffer(image.bits(), np.uint8).reshape(-1, 4)
+    depth = np.full(w*h, np.inf)
+    _points(frame, size, depth, pixels)
+    return image
