@@ -6,7 +6,9 @@ SpatialView 是 Qt 原生的三维查看器。一个视口可以同时显示点�
 
 ## 打开工作台
 
-在仓库根目录运行 `uv run --locked main.py`，搜索 `SpatialView`。将[下载的资源](../THIRD-PARTY.md#spatial-demo)放入 `data/spatial/` 后点「重新读取」。首次分页会在同目录创建本地缓存。手册和测试均可离线运行，未提供文件时显示空态。Kit 不下载、不附带、不解析这些 Demo 文件。
+在仓库根目录运行 `uv run --locked main.py`，搜索 `SpatialView`。按[下载与存放指南](DEMO-DATA.md#spatial)准备一种场景即可。楼梯扫描和机器人 ZIP 放到 `data/spatial/`，博物馆模型放到 `data/spatial/splats32k/`。选择场景后点「重新读取」。激光地图首次分块加载会在本地创建缓存。手册和测试均可离线运行，未提供文件时显示空态。Kit 不下载、不附带、不解析这些 Demo 文件。
+
+要复现 [README 展墙](screenshots/gallery_dark.png)，使用[固定版本的 225 个模型和批量下载命令](DEMO-DATA.md#gallery)。用两个不同编号的模型即可试用「展墙」和「查看全部」。
 
 | 工作台 | 可以直接试什么 | 数据边界 |
 | --- | --- | --- |
