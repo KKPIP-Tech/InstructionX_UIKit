@@ -84,6 +84,8 @@ numpy>=2.0
 <a id="spatial-view"></a>
 #### SpatialView 空间视图（EXP）
 
+[完整接入指南](SpatialView.md) · [English](SpatialView.en.md) · [验证记录](superpowers/plans/spatial-progress.md)
+
 在「高级组件 → 图形与节点」打开独立空间视图。使用 [第三方数据说明](../THIRD-PARTY.md#spatial-demo) 中的下载链接，将原始 ZIP 放在 `data/spatial/` 后点击「重新读取」。不用联网也能打开空态。用户的应用只需要调用组件接口，运行时没有样本路径依赖。
 
 ```python
@@ -102,8 +104,10 @@ def show_points(parent, xyz, source, session):
 
 - 空间单位为米，右手坐标系 Z 向上，时间戳为整数纳秒。工作线程先构建只读块，GUI 线程原子替换场景。可传 `intensity`、`rgb`、`ring`、`label`、`source_ids` 和 `time_offset_ns`。过滤无效坐标时保留来源索引。相机独立修订。
 - 中键或左键拖动旋转，Shift 加中键或右键平移，Ctrl 加中键或滚轮定点缩放。中键单击固定世界旋转中心，C 清除。双指平移缩放。句号聚焦，R 复位，M 测量，Esc 取消。调用 `set_navigation(sensitivity=1, reverse_wheel=False)` 调整。
-- `set_config(point_size=2, color_mode="height")` 以物理像素设置点径。另有 `intensity`、`mono`、`rgb` 三种模式。三色序列 `colors` 和二元组 `height_range` 覆盖默认色带。用 `set_texts`、`set_translations` 自定义文案。
+- `set_config(point_size=2, color_mode="height")` 以物理像素设置点径。另有 `intensity`、`mono`、`rgb` 三种模式。用三色或五色 `colors`、`height_range` 与 `intensity_range` 覆盖默认色带和范围。`set_depth_range` 以米制区间裁剪观察深度。用 `set_texts`、`set_translations` 自定义文案。
 - `set_tool("select" | "measure" | "ground")` 切换工具。监听 `selection_changed` 与 `measurement_finished` 获取来源、世界坐标、三维长度、水平长度与高差。地面工具可指定 `plane_z`，近平行视角拒绝求交。
+- 通过 `set_runtime_policy`、`open_inbox`、`set_frame`、`apply_delta` 接入实时或回放快照。使用 `Entity`、`MeshAsset`、`Joint` 和 `Sensor` 描述孪生模型。组件默认只读，授权、联锁和执行均由宿主处理。
+- 大场景用 `set_scene_index` 绑定分层索引，按请求回交点云或高斯块。`GaussianBlock` 支持 0 到 3 阶球谐。高斯外观不参与精确测距。
 - `diagnostics()` 报告实际后端、失败原因、资源和修订。`frame_submitted` 是 Qt 提交时间，不能证明屏幕实际呈现。离屏使用软件路径，桌面默认 QRhi。组件处于实验阶段。
 
 #### 按用途查找示例
