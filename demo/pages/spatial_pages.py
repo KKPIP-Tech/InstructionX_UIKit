@@ -163,6 +163,7 @@ class PageReader(QObject):
         self.timer = QTimer(self)
         self.timer.setInterval(12)
         self.timer.timeout.connect(self._drain)
+        view.camera_changed.connect(self.observe)
         view.blocks_requested.connect(self._request)
         view.blocks_cancelled.connect(self._cancel)
         view.destroyed.connect(self.clear)
@@ -173,6 +174,11 @@ class PageReader(QObject):
         for _, future in self.pending.values():
             future.cancel()
         self.pending.clear()
+
+    def observe(self, *_):
+        # 完全命中缓存时不会再发加载请求，仍需在新计划生效后更新面板。
+        if self.sequence is not None and self.view.isVisible() and not self.timer.isActive():
+            self.timer.start()
 
     def _request(self, requests):
         if self.sequence is None:
@@ -216,7 +222,8 @@ class PageReader(QObject):
             else:
                 self.view.submit_cloud_blocks(deliveries)
         info = self.view.diagnostics()["pages"]
-        current = (info.get("visible"), info.get("resident"), info.get("exhausted"), len(info.get("failures", {})))
+        current = (info.get("visible"), info.get("resident"), len(info.get("display", ())),
+                   info.get("exhausted"), len(info.get("failures", {})))
         if current != self._last:
             self._last = current
             self.changed.emit()
