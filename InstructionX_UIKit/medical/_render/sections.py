@@ -38,6 +38,7 @@ class Grid:
                 (volume.frame_keys and len(volume.frame_keys) != volume.voxels.shape[0])):
             raise MedicalError("volume.geometry")
         self.volume = volume
+        self.bounds = None
         geo = volume.geometry
         basis = geo.affine[:3, :3]
         self.shape = np.array(volume.voxels.shape[::-1])
@@ -174,17 +175,41 @@ class VolumeScene:
     def samples(self):
         return self.source.voxels
 
-    def uniforms(self, d, encoding):
+    def block_values(self):
+        """密集体继续走原始管线。启发式只选择等价算法，不参与射线实际跳过判定。"""
+        ray = next((p for p in self.parts if p.name == "spaceView"), None)
+        if ray is None or ray.grid.bounds is None:
+            return None
+        bounds = ray.grid.bounds
+        if ray.mode == "composite":
+            if ray.transparent < 0.:
+                return None
+            high = (self.source.slope > 0.) != self.invert
+            # 取有界均匀子集估计稀疏度。着色器始终读取每个经过的块的完整界限。
+            candidates = bounds.reshape(-1, 2)[:, int(high)]
+            candidates = candidates[::1+(len(candidates)-1)//8192]
+            threshold = self.center+(ray.transparent-.5)*self.width*(-1. if self.invert else 1.)
+            cutoff = (threshold-self.source.intercept)/self.source.slope
+            sparse = candidates < cutoff if high else candidates > cutoff
+            if np.count_nonzero(sparse) < candidates.size*.25:
+                return None
+        return bounds
+
+    def uniforms(self, d, encoding, *, blocks=False):
         a = np.zeros((_ROWS, 4), dtype=np.float32)
         a[0] = (1. if d.isYUpInNDC() else -1., 32768. if self.samples.dtype.kind == "i" else 0.,
                 self.source.slope, self.source.intercept)
         a[1] = self.center, self.width, self.invert, self.linear
         a[2] = ink(self.background).getRgbF()
         a[3] = len(self.parts), encoding, 0, 0
+        if blocks:
+            from .block_index import EDGE
+            a[3, 2] = EDGE
         scale = np.array(self.shape*2, float)
         for i, part in enumerate(self.parts):
             part.uniforms(a[4+i*_STRIDE:4+(i+1)*_STRIDE], scale)
             if hasattr(part, "nodes"):
+                a[4+i*_STRIDE+8:4+i*_STRIDE+11, 3] = part.grid.shape
                 nodes = a[-128:].reshape(64, 2, 4)[:len(part.nodes)]
                 nodes[:, 0, 0] = part.nodes[:, 0]
                 nodes[:, 1] = part.nodes[:, 1:]

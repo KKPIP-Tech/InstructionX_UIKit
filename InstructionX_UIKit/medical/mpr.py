@@ -7,6 +7,7 @@ import numpy as np
 from PySide6.QtCore import Qt, Signal
 
 from ._mpr_scene import MprScene
+from ._render.block_index import BlockIndex
 from ._render.controls import ActionView
 from ._render.orbit import CameraDrag, navigation_tool, pan_pair, wheel_zoom
 from ._render.rays import RayBox, validate_crop
@@ -28,6 +29,7 @@ class MprView(MprScene, ActionView):
         super().__init__(parent, backend=backend)
         self._grid = self._world = self._scene = None
         self._bad = False
+        self._blocks = BlockIndex(self)
         self._crosshair = self._axis = None
         self._layers = []
         self._layout = "grid"
@@ -81,6 +83,7 @@ class MprView(MprScene, ActionView):
             self._refresh()
 
     def _clear(self):
+        self._blocks.request(None)
         self._init_view()
         self._grid = self._world = self._scene = None
         self._bad = False
@@ -106,6 +109,8 @@ class MprView(MprScene, ActionView):
                 self._publish("source")
                 raise
             self._grid = grid
+            if self._layout == "grid":
+                self._blocks.request(grid)
             self._world = grid.center.copy()
             self._center, self._width = self._initial_window(grid, center, width)
             self._default = self._center, self._width
@@ -130,6 +135,8 @@ class MprView(MprScene, ActionView):
                 self._grid.diameter/(.55*self._grid.minimum) > 4096):
             raise MedicalError("volume.steps")
         self._drag = None
+        if layout == "grid" and self._layout != layout and self._grid and self._grid.bounds is None:
+            self._blocks.request(self._grid)
         self._layout = layout
         self._active_name = layout if layout in _NAMES else "axial"
         self._buttons.clear()

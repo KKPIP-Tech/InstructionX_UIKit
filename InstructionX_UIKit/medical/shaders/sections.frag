@@ -10,6 +10,9 @@ layout(std140, binding = 0) uniform Sections {
 layout(location = 0) in vec2 sceneUV;
 layout(location = 0) out vec4 fragColor;
 layout(binding = 1) uniform sampler3D voxels;
+#ifdef BLOCK_INDEX
+layout(binding = 2) uniform sampler3D limits;
+#endif
 
 bool readValue(vec3 p, out float value)
 {
@@ -124,12 +127,59 @@ vec4 traceVolume(int k, vec2 uv)
     float depth = -1.0;
     float transparent = params.regions[k+11].w;
     int nodeCount = int(params.regions[k+11].x);
+#ifdef BLOCK_INDEX
+    // 步号始终相对原始入射点。整块不可能改变画面时直接前进到下一块，
+    // 保留块边界最后的零头，进入有效区后仍在原采样相位上取值。
+    float edge = params.info.z;
+    vec3 size = vec3(params.regions[k+8].w, params.regions[k+9].w, params.regions[k+10].w);
+    vec3 grid = size/max(1.0, edge);
+    vec3 invGrid = 1.0/ceil(grid);
+    vec3 farSide = step(vec3(0.0), dir);
+    int nextCell = 0;
+#endif
     for (int i = 0; i < count; ++i) {
         float travel = start + float(i)*stepSize;
         float ds = clamp(end-travel, 0.0, stepSize);
         float distance = travel+0.5*ds;
+        vec3 pos = origin+dir*distance;
+#ifdef BLOCK_INDEX
+        if (i >= nextCell) {
+            vec3 cell = clamp(floor(pos*grid), vec3(0.0), ceil(grid)-1.0);
+            vec2 bounds = textureLod(limits, (cell+0.5)*invGrid, 0.0).rg*65535.0;
+            // 对归一化采样和边界舍入额外外扩一个原始码值。
+            bounds += vec2(-1.0, 1.0);
+            vec2 values = (bounds-params.source.y)*params.source.z + params.source.w;
+            float low = min(values.x, values.y);
+            float high = max(values.x, values.y);
+            vec3 exitT = ((cell+farSide)/grid-origin)*invDir;
+            exitT = mix(exitT, vec3(1.0e20), lessThan(abs(dir),vec3(1.0e-12)));
+            float leave = min(end, min(exitT.x, min(exitT.y,exitT.z)));
+            nextCell = max(i+1, int(floor((leave-start)/stepSize)));
+            bool skip = false;
+            if (projection == 0.0) {
+                skip = grey(params.windowing.z > 0.5 ? low : high) <= transparent;
+            } else {
+                // 射线擦过体边时可能没有任何有效样本，不能把初始比较界当作命中。
+                if (!have) {
+                    float first;
+                    if (!readValue(pos, first)) {
+                        nextCell = i+1;
+                        continue;
+                    }
+                    best = first;
+                    have = true;
+                }
+                skip = projection == 1.0 ? high <= max(best, params.windowing.x-0.5*params.windowing.y)
+                                         : low >= min(best, params.windowing.x+0.5*params.windowing.y);
+            }
+            if (skip) {
+                i = nextCell-1;
+                continue;
+            }
+        }
+#endif
         float value;
-        if (!readValue(origin+dir*distance, value)) continue;
+        if (!readValue(pos, value)) continue;
         if (projection > 0.0) {
             if (!have || (projection == 1.0 ? value > best : value < best)) best = value;
             have = true;

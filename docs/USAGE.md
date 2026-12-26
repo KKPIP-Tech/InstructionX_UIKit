@@ -5114,6 +5114,8 @@ set_property(label, "role", "secondary")   # secondary / tertiary / hint
 
 `VolumeView.set_document(volume, step=None)` 只接受已标定规则体，默认以最小空间尺度的 0.55 倍固定步长取样。超过 4,096 步或 `max_bytes` 纹理预算时拒绝并通知宿主。`set_camera` 控制角度、缩放、正交或透视及世界焦点。`set_camera(focus=world, pan=(dx, dy))` 固定世界旋转中心并以逻辑像素平移显示，`camera()` 分别返回这两项。左键或中键绕当前屏幕方向旋转，Shift 或 Ctrl 加中键平移，滚轮围绕光标缩放，右键拖动调窗。三维传递函数预览沿用相同的旋转和平移手势。`set_crop` 的三对边界按 X、Y、Z 归一化到整个体素外盒。八个角点可拖拽，按住 Shift 沿纵深调整。方向键微调相机或焦点滑块。`set_controls(False)` 用全窗显示。
 
+在支持的 QRhi 设备上，较大的整数体会在后台按 16³ 体素建立极值索引。体绘制和多平面三维预览只跳过不会改变结果的区段，拖动和松手时沿用相同的物理步长与显示分辨率。索引最多 4 MiB，纹理预算不足、数据密集或设备不支持时可直接沿射线采样。用 `render_info()["block_index"]` 查看最近一次绘制是否使用索引，`block_upload_bytes` 统计索引累计上传字节数，已计入 `uploaded_bytes`。
+
 `set_mode` 支持 composite、mip、minip。`set_transfer` 接受位置、颜色及不透明度组成的节点，按严格递增的 0 到 1 排列。透明度按物理步长修正，累计至少 99.5% 后可终止采样。合成模式的 `pick(point)` 返回累计不透明度首次达到 10% 的样本，极值投影采用沿射线首次命中的极值。纯透明合成无可信点时为 None，单击不会读回整张图像。投影位置与裁剪框共用相机模型。
 
 #### 授权网格文件

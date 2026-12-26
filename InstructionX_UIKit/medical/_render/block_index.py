@@ -1,0 +1,96 @@
+# -*- coding: utf-8 -*-
+"""三维射线的保守极值分块。每块包括三线性插值需要的相邻边界。"""
+
+from threading import Event
+
+import numpy as np
+from PySide6.QtCore import QObject, QRunnable, QThreadPool
+
+from .._reply import ui_reply
+
+
+EDGE = 16
+MAX_BYTES = 4 << 20
+
+
+def shape_for(data):
+    """仅加速可无损存储为十六位整数的规则体，过大或过小都沿用逐点采样。"""
+    if data.ndim != 3 or data.dtype.kind not in "iu" or data.itemsize > 2 or data.size < 1 << 20:
+        return None
+    shape = tuple((n+EDGE-1)//EDGE for n in data.shape)
+    return shape if np.prod(shape)*4 <= MAX_BYTES else None
+
+
+def build(data, stop):
+    """按层组提取各块的上下界，不生成体数据副本。返回未归一化的原始整数。"""
+    shape = shape_for(data)
+    if shape is None:
+        return None
+    bounds = np.empty((*shape, 2), dtype=data.dtype)
+    for k in range(shape[0]):
+        if stop.is_set():
+            return None
+        planes = data[max(0, k*EDGE-1):(k+1)*EDGE+1]
+        for side, op in enumerate((np.minimum, np.maximum)):
+            values = op.reduce(planes, axis=0)
+            for axis in (0, 1):
+                # 半开核心区间加左右各一列。首末块限制在原件内。
+                indices = np.arange(0, values.shape[axis], EDGE)
+                sub = op.reduceat(values, indices, axis=axis)
+                sub = op(sub, values.take((indices-1).clip(min=0), axis=axis))
+                values = op(sub, values.take((indices+EDGE).clip(max=values.shape[axis]-1), axis=axis))
+            bounds[k, :, :, side] = values
+    bounds.flags.writeable = False
+    return bounds
+
+
+class _Work(QRunnable):
+    def __init__(self, grid, stop, reply):
+        super().__init__()
+        self.grid, self.stop, self.reply = grid, stop, reply
+
+    def run(self):
+        try:
+            result = build(self.grid.volume.voxels, self.stop)
+        except (MemoryError, ArithmeticError, ValueError):
+            result = None
+        self.reply(self.stop, result)
+
+
+class BlockIndex(QObject):
+    """每视口至多一个在途计算和一个待替换请求。老任务完成后才启动新任务。"""
+
+    def __init__(self, owner):
+        super().__init__(owner)
+        self._pending = self._active = None
+        self._reply = ui_reply(self._done)
+        owner.destroyed.connect(self.cancel)
+
+    def cancel(self):
+        self._pending = None
+        if self._active is not None:
+            self._active.set()
+
+    def request(self, grid, allowance=MAX_BYTES):
+        self.cancel()
+        if grid is None or self.parent().backend != "rhi":
+            return
+        shape = shape_for(grid.volume.voxels)
+        if shape and np.prod(shape)*4 <= allowance:
+            self._pending = grid
+            self._start()
+
+    def _start(self):
+        if self._pending is not None and self._active is None:
+            self._active = Event()
+            QThreadPool.globalInstance().start(_Work(self._pending, self._active, self._reply))
+
+    def _done(self, stop, bounds):
+        owner = self.parent()
+        self._active = None
+        if not stop.is_set():
+            if self._pending is owner._grid and bounds is not None:
+                self._pending.bounds = bounds
+                owner._refresh()
+            self._pending = None
+        self._start()
