@@ -50,6 +50,15 @@ def main():
     assert not view.preview_pose(next_pose) and not view.submit_intent()
     view.set_config(read_only=False)
     assert grant() and view.set_tool("target")
+    original_camera = view.camera
+    QTest.mousePress(view, Qt.LeftButton, pos=QPoint(280, 150))
+    QTest.mouseRelease(view, Qt.LeftButton, pos=QPoint(400, 210))
+    dragged = view.draft
+    assert view.camera == original_camera and dragged.translation == view.camera.ground(280., 150.)
+    QTest.mousePress(view, Qt.LeftButton, pos=QPoint(280, 150))
+    QTest.mouseRelease(view, Qt.LeftButton, pos=QPoint(350, 200))
+    assert np.allclose(view.draft.translation, view.camera.ground(350, 200))
+    assert view.undo_draft() and view.draft == dragged and view.undo_draft() and not view.draft
     QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(350, 190))
     draft = view.draft
     QTest.mouseClick(view, Qt.LeftButton, pos=QPoint(230, 180))

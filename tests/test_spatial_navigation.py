@@ -93,6 +93,16 @@ def main():
     assert m.start.source_id == 2 and m.end.source_id == 74
     view.grab()
     view.set_tool("ground")
+    QTest.mouseClick(view, Qt.LeftButton, pos=p)
+    for x in range(20):
+        move(p+QPoint(40+x, 27), Qt.NoButton)
+    QTest.qWait(45)
+    assert np.allclose(view._hover_hit, home.ground(459., 327.))
+    assert not view.measurement
+    view.grab()
+    QTest.mouseClick(view, Qt.LeftButton, pos=p+QPoint(75, 20))
+    assert view.measurement and view._hover_hit is None and not view._hover_timer.isActive()
+    view.set_tool("ground")
     view.set_camera(replace(home, basis=upright(0., 0.)))
     QTest.mouseClick(view, Qt.LeftButton, pos=p)
     assert view._anchor is None and view._hint == "parallel"
