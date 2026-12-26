@@ -206,7 +206,6 @@ def main():
     app.setQuitOnLastWindowClosed(False)
     ThemeManager.instance().apply(app)
     ThemeManager.instance().set_mode(args.theme)
-    screen = screen4k(app)
     failed = []
     with checked_callbacks():
         for case in args.cases:
@@ -218,6 +217,8 @@ def main():
             view.set_gaussian_policy(GaussianPolicy(record_limit=(32 if case == "G1" else 64) << 20))
             reader = Reader(source, view)
             try:
+                # Windows 在前一窗口关闭后可能重建 QScreen 包装对象。
+                screen = screen4k(app)
                 expose(view, screen)
                 home = Camera(view.width(), view.height())
                 env = dict(environment(app, args.theme, screen, source), device=device(view), case=case,
