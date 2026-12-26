@@ -44,10 +44,39 @@ def fixed_parts(v):
     assert not v._fixed_parts
 
 
+def matrix_batch():
+    from types import SimpleNamespace
+    from InstructionX_UIKit.spatial import Camera, FrameMeta, MeshAsset, SpatialScene, Entity, Pose, TransformTree
+    from InstructionX_UIKit.spatial.mesh_gpu import _instances
+    from InstructionX_UIKit.spatial.mesh import instance
+    from InstructionX_UIKit.spatial.twin import _transform_parts
+
+    offset = 1.e8
+    mesh = MeshAsset("m", np.eye(3), [[0, 1, 2]])
+    scene = SpatialScene(FrameMeta(), meshes=(mesh,), entities=tuple(
+        Entity(str(i), mesh.mesh_id, pose=Pose((offset+i, 2, 3), (i, .3, .4, .5)), scale=.01+i*.002)
+        for i in range(112)))
+    parts = _transform_parts(scene, None, TransformTree(()), 0, {}, {})
+    frame = SimpleNamespace(camera=Camera(2560, 1440, target=(offset+20, 1, 3)), middle=.2, far=120., selected="32")
+    for y_up in (True, False):
+        for zero in (True, False):
+            buf = _instances(frame, parts, y_up, zero)
+            for i, part in enumerate(parts):
+                matrix, color, light = instance(frame, part)
+                if not y_up:
+                    matrix[1] *= -1
+                if zero:
+                    matrix[2] = .5*(matrix[2]+matrix[3])
+                np.testing.assert_allclose(buf[i, :4], matrix.T, atol=1.e-7)
+                np.testing.assert_allclose(buf[i, 4, :3], color)
+                np.testing.assert_allclose(buf[i, 5, :3], light)
+
+
 def main():
     app = QApplication.instance() or QApplication([])
     v = SpatialView()
     fixed_parts(v)
+    matrix_batch()
     v.set_runtime_policy(RuntimePolicy(mode="simulation", synchronized=True))
     meta = FrameMeta(source="simulation", session="test")
     blocks, _ = Inputs("S1", limit=120000).static()
