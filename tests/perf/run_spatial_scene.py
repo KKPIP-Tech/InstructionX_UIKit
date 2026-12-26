@@ -28,16 +28,19 @@ from tests.perf.qt_workspace import dispose
 from tests.perf.spatial_capture import Recorder, device, environment, observe
 from tests.perf.spatial_freshness import MS, age_stats, new_content, periods, responsiveness, table
 from tests.perf.spatial_inputs import COUNTS, Inputs
+from tests.perf.spatial_pages import Reader, page_camera
 from tests.perf.spatial_host import Simulation, Workbench, click
 from tests.perf.spatial_stream import Stream, dynamic_scene, scan_ring
 
 
-SCENES = ("S1", "L1", "S2", "S3", "S4", "R1")
+SCENES = ("S1", "L1", "S2", "S3", "S4", "R1", "L2-near", "L2-cross")
 
 
 def trace_camera(camera, case, t):
     """60 秒回路。全量俯视段也持续改变位置，不能用静止画面提高计数。"""
     t = t % 60.
+    if case.startswith("L2-"):
+        return page_camera(camera, case, t)
     if case == "L1" and t < 15:
         return replace(camera, target=(.2*sin(t), .08*cos(t), 1.65), basis=upright(.06*sin(t), pi/2))
     if t < 15:
@@ -84,7 +87,11 @@ class Scene:
             self.view.set_layer_visible(key, True)
         self.meta = FrameMeta(source="benchmark", session=uuid4().hex)
         self.inputs, self.cameras, self.actions = [], {}, []
-        self.source_blocks, self.digest = source.static()
+        self.reader = Reader(source, self.view) if source.paged else None
+        if self.reader:
+            self.source_blocks, self.digest = (), self.reader.files.meta["sha256"]
+        else:
+            self.source_blocks, self.digest = source.static()
         self.dynamic = case in {"S2", "S3", "S4", "R1"}
         self.stream = None
         if self.dynamic:
@@ -107,6 +114,9 @@ class Scene:
         QTest.qWait(200)
         self.view.set_camera(self.home)
         QTest.qWait(250)
+        if self.reader:
+            self.reader.prepare(trace_camera(self.home, case, 0))
+            QTest.qWait(300)
         self.device = device(self.view)
         self.start_uploads = 0
         self.last = None
@@ -180,7 +190,7 @@ class Scene:
         revision = self.view._camera_revision
         self.inputs.append(dict(input_ns=stamp, camera_revision=revision, scope=self.view.scene.scope, seconds=t))
         self.cameras[revision] = camera
-        if 30 <= t < 60 and self.case != "L1":
+        if 30 <= t < 60 and self.case != "L1" and not self.reader:
             self.interact(t)
         # 覆盖窗口暂时停绘后的恢复，用超时重试而非连续产生积压输入。
         self.timer.start(250)
@@ -215,11 +225,17 @@ class Scene:
 
     def close(self):
         self.conclude()
+        if self.reader:
+            self.reader.close()
         dispose(self.window)
         if self.host:
             self.host.directory.cleanup()
 
     def run(self, folder, env):
+        if self.reader and self.inputs:
+            self.reader.reset()
+            self.reader.prepare(trace_camera(self.home, self.case, 0))
+            QTest.qWait(200)
         if self.dynamic and self.stream is not None:
             self.meta = replace(self.meta, session=uuid4().hex)
             self.view.activate_session(self.meta.source, self.meta.session)
@@ -264,7 +280,7 @@ class Scene:
                     errors.append("实例或三角面峰值不足")
                 if any(r["resync"] for r in observed) or observed[-1]["rejected"] != observed[0]["rejected"]:
                     errors.append("正常轮出现重同步或遥测拒收")
-        if self.case != "L1" and (not all(x["success"] for x in self.actions)
+        if not self.reader and self.case != "L1" and (not all(x["success"] for x in self.actions)
                                   or {x["kind"] for x in self.actions} != {"pick", "measure"}):
             errors.append("拾取或测量操作覆盖不足")
         if fixed and first_upload != last_upload:
@@ -284,6 +300,9 @@ class Scene:
         data, tail, stats = new_content(rows, shown, start, stop)
         table(folder/"display_joined.csv", data)
         info["display"] = stats
+        if self.reader:
+            info["paging"] = self.reader.report(folder, data, start, stop)
+            errors.extend(info["paging"]["issues"])
         if not stats["initial_available"] or not stats["frames"]:
             errors.append("缺少首帧或完整显示区间")
         active = [r for r in data if r["camera_revision"] in self.cameras]
@@ -348,7 +367,8 @@ def main():
     failures = []
     with checked_callbacks():
         for case in args.scene:
-            source = Inputs("S1" if case in {"S2", "S3", "S4", "R1"} else case, limit=args.limit)
+            workload = "L2" if case.startswith("L2-") else "S1" if case in {"S2", "S3", "S4", "R1"} else case
+            source = Inputs(workload, limit=args.limit)
             screen = screen4k(app)
             env = environment(app, args.theme, screen, source)
             load = Scene(app, screen, case, args, source)
