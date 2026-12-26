@@ -52,8 +52,7 @@ _SUPPORT = {
     "hero_section": (layouts.HeroSection, layouts.create_hero_section, layouts.HeroIllustration),
     "media_left_right": (layouts.MediaLeftRight, layouts.create_media_left_right, layouts.MediaSection),
     "line_primitive": (LinePrimitiveView,),
-    "spatial_view": (components.SpatialView, spatial.Camera, spatial.CloudBlock, spatial.SpatialScene,
-                     spatial.FrameMeta, spatial.SceneDelta, spatial.Selection, spatial.Measurement),
+    "spatial_view": (components.SpatialView, *(getattr(spatial, name) for name in spatial.__all__)),
     "blueprint": (
         blueprint.BlueprintCanvas, blueprint.BlueprintGraph, blueprint.BlueprintNode,
         blueprint.BlueprintGroup, blueprint.Pin, blueprint.PinDirection, blueprint.Edge,
@@ -227,6 +226,8 @@ def import_line(key: str, owner: str) -> str:
     target = next(obj for obj in targets(key) if obj.__name__ == owner)
     if target.__module__.startswith("InstructionX_UIKit.medical."):
         return f"from InstructionX_UIKit.medical import {owner}"
+    if key == "spatial_view" and getattr(spatial, owner, None) is target:
+        return f"from InstructionX_UIKit.spatial import {owner}"
     for module in (components, layouts, spatial, charts, blueprint, code_editor, anim, kit):
         if getattr(module, owner, None) is target:
             return f"from {module.__name__} import {owner}"

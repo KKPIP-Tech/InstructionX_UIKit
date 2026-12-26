@@ -267,7 +267,10 @@ _FIELDS = {
 
 from .medical_notes import FIELDS as _MEDICAL_FIELDS
 
+from .spatial_notes import FIELDS as _SPATIAL_FIELDS
+
 _FIELDS.update(_MEDICAL_FIELDS)
+_FIELDS.update(_SPATIAL_FIELDS)
 
 
 def field_note(owner, name):
