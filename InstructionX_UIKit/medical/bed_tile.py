@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QPainter
 
-from ..icons import get_pixmap, ICONOIR_ICONS
+from ..icons import ICONOIR_ICONS
 from ..theme import T
 from ._render.controls import box
 from ._render.view import ink, label, pen
@@ -28,7 +28,6 @@ class BedTile(StatusWidget):
         super().__init__(parent)
         self._selected = False
         self._pressed = None
-        self._icons = {}
         self._sync()
 
     @staticmethod
@@ -74,7 +73,6 @@ class BedTile(StatusWidget):
         return status
 
     def _sync(self):
-        self._icons.clear()
         data = self.displayed_state()
         parts = [data.get("room"), data.get("label"), data.get("suffix"), self._status(),
                  (data.get("occupancy") or {}).get("text"), (data.get("link") or {}).get("text"),
@@ -128,15 +126,6 @@ class BedTile(StatusWidget):
     def focusOutEvent(self,event):
         super().focusOutEvent(event)
         self.update()
-
-    def _icon(self,p,name,x,y,size,role):
-        if name:
-            key = name,size,role
-            if key not in self._icons:
-                if len(self._icons)>=12:
-                    self._icons.clear()
-                self._icons[key] = get_pixmap(name,size,T("color."+role))
-            p.drawPixmap(int(x),int(y),self._icons[key])
 
     def paintEvent(self,event):
         with QPainter(self) as p:

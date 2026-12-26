@@ -13,7 +13,7 @@ from ._status_widget import StatusWidget
 from ._wave_scene import line
 from .source import MedicalError
 from ..components import Button
-from ..icons import get_pixmap, icon_names
+from ..icons import ICONOIR_ICONS
 from ..theme import T
 
 
@@ -35,7 +35,6 @@ class CallTile(StatusWidget):
         self._slots = []
         self._observed = {}
         self._meta = ()
-        self._icons = {}
         self._sync()
 
     @staticmethod
@@ -47,7 +46,7 @@ class CallTile(StatusWidget):
             value = values.get(key, "")
             if not isinstance(value, str) or len(value) > 256 or key == "location" and not value:
                 raise MedicalError("call.location")
-        if values.get("icon") and values["icon"] not in icon_names():
+        if values.get("icon") and values["icon"] not in ICONOIR_ICONS:
             raise MedicalError("call.icon")
         for key in ("call", "talk"):
             data = values.get(key)
@@ -71,7 +70,6 @@ class CallTile(StatusWidget):
             seen.add(key)
 
     def _sync(self):
-        self._icons.clear()
         current = self._feed.current
         self._observed.clear()
         self._meta = current.values.get("actions", ()) if current else ()
@@ -171,12 +169,6 @@ class CallTile(StatusWidget):
 
     def minimumSizeHint(self):
         return QSize(242, 176+36*self._rows())
-
-    def _icon(self, p, name, x, y, size, role):
-        key = (name, size, role)
-        if key not in self._icons:
-            self._icons[key] = get_pixmap(name, size, T("color."+role))
-        p.drawPixmap(int(x), int(y), self._icons[key])
 
     def paintEvent(self, event):
         p = QPainter(self)
