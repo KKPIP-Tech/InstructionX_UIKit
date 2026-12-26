@@ -13,6 +13,7 @@ from ._mesh_feed import MeshFeed
 from ._mesh_scene import MeshSceneUI
 from ._render.controls import ActionView
 from ._render.mesh_geometry import DrawPart, FaceIndex, MeshScene, apply, corners, section_lines, validate_pose
+from ._render.orbit import CameraDrag, navigation_tool, orbit
 from ._render.sections import rotation
 from .documents import Mesh
 from .source import MedicalError
@@ -315,6 +316,7 @@ class MeshView(MeshSceneUI, ActionView):
 
     def reset_view(self):
         """以可见分区的包围盒重新适配相机。"""
+        self._drag = None
         self._fit()
         self.set_camera(angles=self._initial, zoom=1., pan=(0., 0.))
 
@@ -528,6 +530,9 @@ class MeshView(MeshSceneUI, ActionView):
             self.set_opacity(key[6:], t)
 
     def mousePressEvent(self, event):
+        if self._drag:
+            event.accept()
+            return
         pt = event.position()
         self.setFocus(Qt.MouseFocusReason)
         if event.button() == Qt.LeftButton:
@@ -542,14 +547,24 @@ class MeshView(MeshSceneUI, ActionView):
         if event.button() == Qt.LeftButton and self._has_layer() and self._layer_tool._press(pt):
             self._drag = ("measure",)
             return
-        tool = "pan" if event.button() in (Qt.MiddleButton, Qt.RightButton) else self._tool
-        self._drag = (tool, pt, self._angles, self._pan, self._fraction())
+        tool = "pan" if event.button() == Qt.RightButton else navigation_tool(event, self._tool)
+        if tool in ("rotate", "pan"):
+            self._drag = CameraDrag(event, tool, self._region(), self._angles, self._pan)
+            self._focus = None
+        elif tool == "cut":
+            self._drag = (tool, pt, self._fraction())
+        else:
+            return super().mousePressEvent(event)
         event.accept()
 
     def mouseMoveEvent(self, event):
         if not self._drag:
             return super().mouseMoveEvent(event)
         pt = event.position()
+        if isinstance(self._drag, CameraDrag):
+            self._drag.update(pt, self.set_camera)
+            event.accept()
+            return
         if self._drag[0] == "track":
             self._slide(self._drag[1], pt)
             return
@@ -557,23 +572,25 @@ class MeshView(MeshSceneUI, ActionView):
             if self._has_layer():
                 self._layer_tool._move(pt)
             return
-        tool, start, angles, pan, clip = self._drag
-        dx, dy = (pt-start).toTuple()
-        if tool == "rotate":
-            self.set_camera(angles=(angles[0]-dy*.42, angles[1]+dx*.42, angles[2]))
-        elif tool == "pan":
-            self.set_camera(pan=(pan[0]+dx, pan[1]+dy))
-        else:
-            self._axis_clip(self._axis(), np.clip(clip+dx/max(1., self._region().width()), 0., 1.))
+        _, start, clip = self._drag
+        dx = pt.x()-start.x()
+        self._axis_clip(self._axis(), np.clip(clip+dx/max(1., self._region().width()), 0., 1.))
 
     def mouseReleaseEvent(self, event):
         if not self._drag:
             return super().mouseReleaseEvent(event)
+        if isinstance(self._drag, CameraDrag):
+            if event.button() == self._drag.button:
+                drag, self._drag = self._drag, None
+                if drag.finish(event, self.set_camera):
+                    self.accept_pick(self.pick(event.position()))
+            event.accept()
+            return
         drag, self._drag = self._drag, None
         pt = event.position()
         if drag[0] == "measure" and self._has_layer():
             self._layer_tool._release(pt)
-        elif drag[0] in ("pan", "rotate", "cut") and (pt-drag[1]).manhattanLength() < 4.:
+        elif drag[0] == "cut" and (pt-drag[1]).manhattanLength() < 4.:
             self.accept_pick(self.pick(pt))
         event.accept()
 
@@ -606,9 +623,9 @@ class MeshView(MeshSceneUI, ActionView):
             if self._focus in self._tracks:
                 self._increment(self._focus, delta)
             else:
-                angles = list(self._angles)
-                angles[int(key in (Qt.Key_Left, Qt.Key_Right))] += delta*5.
-                self.set_camera(angles=angles)
+                horizontal = key in (Qt.Key_Left, Qt.Key_Right)
+                self.set_camera(angles=orbit(self._angles, delta if horizontal else 0,
+                                             0 if horizontal else delta, np.deg2rad(5.)))
         else:
             super().keyPressEvent(event)
 
