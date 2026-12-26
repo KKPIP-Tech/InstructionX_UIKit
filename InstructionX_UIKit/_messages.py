@@ -2,6 +2,9 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "spatial.pageLoading": ("正在载入可见分块", "Loading visible blocks"),
+    "spatial.pageError": ("分块缺失或超出预算", "Unavailable blocks or over budget"),
+    "spatial.partial": ("粗略预览 · 等待精确几何", "Preview · Awaiting exact geometry"),
     "spatial.editing": ("目标草稿 · 再点确定朝向，回车提交", "Draft · Aim with a click, press Enter to submit"),
     "spatial.ready": ("选择目标位置", "Pick a target location"),
     "spatial.pending": ("意图已发出", "Request sent"),

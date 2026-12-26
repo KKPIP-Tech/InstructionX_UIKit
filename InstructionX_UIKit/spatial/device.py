@@ -3,6 +3,7 @@
 
 from functools import lru_cache
 from pathlib import Path
+from time import monotonic_ns
 
 import numpy as np
 from PySide6.QtCore import Signal
@@ -95,13 +96,14 @@ class Resources:
         return self.create(pipe)
 
 
-def point_data(block):
-    data = np.zeros((len(block.xyz), 7), np.float32)
-    data[:, :3] = block.xyz
+def point_data(block, rows=slice(None)):
+    xyz = block.xyz[rows]
+    data = np.zeros((len(xyz), 7), np.float32)
+    data[:, :3] = xyz
     if block.intensity is not None:
-        data[:, 3] = block.intensity
+        data[:, 3] = block.intensity[rows]
     if block.rgb is not None:
-        data[:, 4:] = block.rgb
+        data[:, 4:] = block.rgb[rows]
     return data
 
 
@@ -111,9 +113,10 @@ class PointBuffer(Resources):
         self.block = None
         self.capacity = 0
 
-    def prepare(self, d, batch, item, frame, size):
-        b = item.block
-        uploaded = 0
+        self.partial = None
+        self.offset = 0
+
+    def upload(self, d, batch, b, limit=None):
         if self.capacity < len(b.xyz):
             self.release()
             self.capacity = len(b.xyz)
@@ -121,11 +124,21 @@ class PointBuffer(Resources):
             self.vertex = self.buffer(d, Usage.VertexBuffer, 28*self.capacity)
             self.srb = self.bindings(d, [Binding.uniformBuffer(0, Binding.StageFlag.VertexStage, self.uniform)])
             self.block = None
-        if self.block is not b:
-            data = point_data(b)
-            batch.uploadStaticBuffer(self.vertex, 0, data.tobytes())
-            uploaded = data.nbytes
-            self.block = b
+        if self.block is b:
+            return 0
+        if self.partial is not b:
+            self.partial, self.offset, self.block = b, 0, None
+        end = min(len(b.xyz), self.offset+limit//28) if limit is not None else len(b.xyz)
+        data = point_data(b, slice(self.offset, end))
+        batch.uploadStaticBuffer(self.vertex, self.offset*28, data.tobytes())
+        self.offset = end
+        if end == len(b.xyz):
+            self.block, self.partial = b, None
+        return data.nbytes
+
+    def prepare(self, d, batch, item, frame, size):
+        b = item.block
+        uploaded = self.upload(d, batch, b)
         m = camera_matrix(frame.camera, item.rotation, item.origin, frame.far)
         params = np.empty((9, 4), np.float32)
         params[:4] = clip_matrix(d, m).T
@@ -149,6 +162,8 @@ class DeviceState(Resources):
         self.key = self.quad = self.grid_pipe = None
         self.uploads = self.dynamic_uploads = self.frames = 0
         self.caps = {}
+        self.page_bytes = self.page_ns = 0
+        self.completed = []
 
     def release(self):
         super().release()
@@ -156,6 +171,7 @@ class DeviceState(Resources):
         for block in self.blocks.values():
             block.release()
         self.blocks.clear()
+        self.completed.clear()
         self.visible = []
         self.pipe = None
         self.pipelines.clear()
@@ -165,6 +181,7 @@ class DeviceState(Resources):
         meshes = self.meshes.info()
         return dict(**meshes, resident_bytes=self.nbytes + meshes["mesh_resident_bytes"] + sum(b.nbytes for b in self.blocks.values()),
                     uploaded_bytes=self.uploads, dynamic_uploaded_bytes=self.dynamic_uploads,
+                    page_upload_bytes=self.page_bytes, page_upload_ns=self.page_ns,
                     frames=self.frames, capabilities=self.caps.copy(), resident_blocks=len(self.blocks))
 
     def _point_pipeline(self, device, target, srb, quad, batch):
@@ -220,6 +237,25 @@ class DeviceState(Resources):
             self.visible.append(state)
         for k in self.blocks.keys() - frame.retained:
             self.blocks.pop(k).release()
+        self.completed.clear()
+        self.page_bytes = self.page_ns = 0
+        start = monotonic_ns()
+        for item in frame.uploads:
+            budget, deadline = frame.limits
+            remaining = budget-self.page_bytes
+            if remaining < 28 or self.page_ns >= deadline:
+                break
+            block = item.block
+            k = False, block.layer, block.block_id
+            if k not in self.blocks:
+                self.blocks[k] = PointBuffer()
+            buffer = self.blocks[k]
+            n = buffer.upload(d, batch, block, remaining)
+            self.uploads += n
+            self.page_bytes += n
+            if buffer.block is block:
+                self.completed.append(block)
+            self.page_ns = monotonic_ns()-start
         if self.visible:
             self.pipe = self._point_pipeline(d, target, self.visible[0].srb, frame.diameter > 1, batch)
 
@@ -269,6 +305,7 @@ class SpatialSurface(QRhiWidget):
         owner = self.parentWidget()
         if owner is not None and getattr(owner, "_surface", None) is self:
             owner._generation += 1
+            owner._device_changed()
 
     def _overlay(self, cb, target, frame):
         from PySide6.QtCanvasPainter import QCanvasPainterFactory, QCanvasRhiPaintDriver
@@ -312,6 +349,8 @@ class SpatialSurface(QRhiWidget):
                 driver.renderPaint()
             finally:
                 cb.endPass()
+            if frame.uploads:
+                self.parentWidget()._uploaded_pages(self.state.completed)
             self.painted = frame.version
             self.state.frames += 1
         except Exception as exc:

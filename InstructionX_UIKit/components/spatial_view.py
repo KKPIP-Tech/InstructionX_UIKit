@@ -23,17 +23,21 @@ from ..spatial.guides import compass, legend, ruler
 from ..spatial.intent import Intents
 from ..spatial.navigation import Navigation
 from ..spatial.overlay import telemetry
+from ..spatial.paging import Paging
 from ..spatial.realtime import Realtime
 from ..spatial.picking import Measurement, Selection, pick_clouds
 from ..spatial.render import CloudDraw, extent, snapshot, software_image
 from ..theme import ThemeManager
 
 
-class SpatialView(Navigation, Realtime, Intents, QWidget):
+class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
     """实验性原生空间视口。只读空态可直接嵌入，地图与相机分别修订。"""
 
     backend_changed = Signal(str)
     resync_requested = Signal(str)
+    blocks_requested = Signal(object)
+    blocks_cancelled = Signal(object)
+    block_failed = Signal(str, str)
     camera_changed = Signal(object)
     scene_changed = Signal(int)
     frame_submitted = Signal(object)
@@ -74,6 +78,7 @@ class SpatialView(Navigation, Realtime, Intents, QWidget):
         self._plane_z = 0.
         self._selection = self._anchor = self._measurement = None
         self._init_navigation()
+        self._init_paging()
         self._init_intents()
         self._init_realtime()
         self._last_submit_ns = None
@@ -127,6 +132,7 @@ class SpatialView(Navigation, Realtime, Intents, QWidget):
             old.hide()
             old.deleteLater()
         self._generation += 1
+        self._device_changed()
 
     @Slot(str)
     def _fallback(self, reason):
@@ -156,7 +162,7 @@ class SpatialView(Navigation, Realtime, Intents, QWidget):
                     parts=len(self._parts), missing_meshes=tuple(p.entity.entity_id for p in self._parts if p.missing),
                     points=sum(len(c.xyz) for c in self.scene.clouds),
                     invalid_points=sum(c.invalid_count for c in self.scene.clouds))
-        info.update(mode=self._policy.mode, quality=self._policy.quality, rejected=self._rejected,
+        info.update(pages=self._page_stats(), mode=self._policy.mode, quality=self._policy.quality, rejected=self._rejected,
                     intent=self.intent_state, read_only=self._read_only, authorized=self._grant is not None,
                     dynamic_ns=self.frame.stamp_ns if self.frame else None,
                     states=self.source_states(), history=len(self._history), segment=self._segment,
@@ -217,6 +223,7 @@ class SpatialView(Navigation, Realtime, Intents, QWidget):
     def reset_stream(self):
         self.revoke_intents()
         self._intent_state = type(self._intent_state)()
+        self._reset_pages()
         self._session = None
         self._close_inbox()
         self._clear_dynamic()
@@ -254,6 +261,9 @@ class SpatialView(Navigation, Realtime, Intents, QWidget):
             raise ValueError("revision")
         draws, parts = self._prepare_scene(scene)
         previous = self.scene
+        if self._index is not None and (scene.scope != previous.scope or
+                any(b.block_id in self._index.by_id for b in scene.clouds)):
+            raise ValueError("index")
         self._parts = parts
         self._scene, self._draws, self._session = scene, draws, scene.scope
         if scene is not previous:
@@ -262,10 +272,12 @@ class SpatialView(Navigation, Realtime, Intents, QWidget):
             self._anchor = self._measurement = None
             if self.selection is not None:
                 old = next((b for b in previous.clouds if b.block_id == self.selection.object_id), None)
-                if old is None or old not in scene.clouds:
+                if self.selection.object_id not in self._pages and (old is None or old not in scene.clouds):
                     self.clear_selection()
         self._resync = False
         self._guard_intent()
+        self._refine = None
+        self._schedule_pages()
         self._refresh()
         self.scene_changed.emit(scene.revision)
 
@@ -289,6 +301,10 @@ class SpatialView(Navigation, Realtime, Intents, QWidget):
         key = _key(layer)
         if self.layer_visible(key) != bool(visible):
             (self._hidden.discard if visible else self._hidden.add)(key)
+            if not visible and self.selection is not None and self.selection.layer == key:
+                self.clear_selection()
+            self._refine = None
+            self._schedule_pages()
             self._refresh()
 
     def layer_visible(self, layer):
@@ -301,10 +317,19 @@ class SpatialView(Navigation, Realtime, Intents, QWidget):
         items = tuple(item for item in self._draws if self.layer_visible(item.block.layer))
         if self._scans and self.layer_visible("scan") and self._states["scan"].current:
             items += tuple(item for item in self._scans if self.layer_visible(item.block.layer))
-        return items
+        return items + self._indexed_clouds()
+
+    def _bounds(self):
+        bounds = extent(self._draw_clouds() + self._draw_parts())
+        pages = self._index.bounds(self._hidden) if self._index is not None else None
+        if pages is None:
+            return bounds
+        if bounds is None:
+            return pages
+        return (tuple(map(min, bounds[0], pages[0])), tuple(map(max, bounds[1], pages[1])))
 
     def fit_scene(self):
-        bounds = extent(self._draw_clouds() + self._draw_parts())
+        bounds = self._bounds()
         if bounds is None:
             return False
         self.set_camera(self.camera.fitted(*bounds))
@@ -315,7 +340,7 @@ class SpatialView(Navigation, Realtime, Intents, QWidget):
             if camera not in ("orbit", "top", "follow"):
                 raise ValueError("camera")
             camera = self.camera.view(("orbit", "top", "follow").index(camera))
-            bounds = extent(self._draw_clouds() + self._draw_parts())
+            bounds = self._bounds()
             if bounds is not None and camera.camera != 2:
                 camera = camera.fitted(*bounds)
         if not isinstance(camera, Camera):
@@ -324,6 +349,8 @@ class SpatialView(Navigation, Realtime, Intents, QWidget):
         if current != self.camera:
             self._camera = current
             self._camera_revision += 1
+            self._refine = None
+            self._schedule_pages()
             self._refresh()
             self.camera_changed.emit(current)
 
@@ -335,6 +362,7 @@ class SpatialView(Navigation, Realtime, Intents, QWidget):
             return False
         if self._tool == "target" and tool != self._tool:
             self.cancel_draft()
+        self._refine = None
         self._tool = tool
         self._plane_z = float(plane_z)
         self._anchor = self._measurement = None
@@ -362,6 +390,8 @@ class SpatialView(Navigation, Realtime, Intents, QWidget):
         return self._measurement
 
     def clear_selection(self):
+        self._refine = None
+        self._schedule_pages()
         if self._selection is not None:
             self._selection = None
             self.selection_changed.emit(None)
@@ -385,6 +415,7 @@ class SpatialView(Navigation, Realtime, Intents, QWidget):
 
     def _click(self, pos, middle):
         self._hint = ""
+        self._refine = None
         if middle:
             hit = self.pick(*pos)
             self.set_camera(self.camera.with_pin(hit.point if hit else None))
@@ -400,8 +431,31 @@ class SpatialView(Navigation, Realtime, Intents, QWidget):
                 self._hint = "parallel"
         else:
             hit = self.pick(*pos)
+        if hit is not None and hit.approximate and hit.object_id in self._pages:
+            self._refine = hit, pos, self._page_context(), self._tool
+            self._hint = "partial"
+            self._schedule_pages()
+        self._accept_hit(hit)
+
+    def _finish_refinement(self):
+        coarse, pos, context, tool = self._refine
+        if self._page_context() != context or self._tool != tool:
+            self._refine = None
+            return
+        if coarse.object_id in self._plan.display or self._plan.holes:
+            return
+        self._refine = None
+        hit = self.pick(*pos)
+        self._hint = ""
+        if hit is None or hit.approximate:
+            self._hint = "precise"
+        elif hit.object_id in self._pages:
+            self._accept_hit(hit)
+
+    def _accept_hit(self, hit):
         if self._tool == "select":
             self._selection = hit
+            self._schedule_pages()
             self.selection_changed.emit(hit)
         elif hit is None or hit.approximate:
             self._hint = self._hint or "precise"
@@ -421,7 +475,14 @@ class SpatialView(Navigation, Realtime, Intents, QWidget):
             ruler(self, painter, frame)
         if self.layer_visible("legend") and self.layer_visible("cloud"):
             legend(self, painter, frame)
-        if not self._draws and not self._frame and not self._parts:
+        if self._index is not None:
+            status = ("pageError" if self._faults or self._exhausted else "pageLoading" if self._plan.holes
+                      else "partial" if self._plan.coarse else "")
+            if status:
+                box = QRectF(12, 48, min(270, max(0, self.width()-24)), 26)
+                painter.fillRect(box, ink("bg.base", .92))
+                label(painter, box, self._text(status), "text.primary", "sm")
+        if not self._draws and not self._frame and not self._parts and self._index is None:
             label(painter, QRectF(self.rect()), self._text("empty"), "text.secondary")
         cam = frame.camera
         painter.setPen(pen("instrument.selected", 2))
@@ -455,12 +516,14 @@ class SpatialView(Navigation, Realtime, Intents, QWidget):
 
     def on_ui_deactivated(self):
         self._active = False
+        self._hide_pages()
         self.revoke_intents()
         self._timer.stop()
         self._cancel_navigation()
 
     def on_ui_activated(self):
         self._active = True
+        self._schedule_pages()
         self.drain_inbox()
         self.refresh_sources()
         self._sync_timer()
@@ -494,7 +557,9 @@ class SpatialView(Navigation, Realtime, Intents, QWidget):
     def event(self, event):
         if hasattr(self, "_drag") and self._navigation_event(event):
             return True
-        if event.type() == QEvent.DevicePixelRatioChange and hasattr(self, "_version"):
+        if event.type() == QEvent.DevicePixelRatioChange and hasattr(self, "_index"):
+            self._refine = None
+            self._schedule_pages()
             self._refresh()
         return super().event(event)
 

@@ -70,6 +70,9 @@ class Realtime:
         self.revoke_intents()
         mode_changed = self._policy.mode != policy.mode
         self._policy = policy
+        if policy.quality == "fixed":
+            self._pressure = self._pressure_begin = 0
+        self._schedule_pages()
         if mode_changed:
             self._close_inbox()
             self._clear_dynamic()
@@ -248,6 +251,8 @@ class Realtime:
                 self._update_part_selection(parts)
         if pose is not None and states["pose"].current:
             self._pose = pose
+            if self._index is not None and self._paging.near_distance:
+                self._schedule_pages()
             if frame.track and (not self._history or self._history[-1][1] != frame.sample("pose")):
                 self._history.append((self._segment, frame.sample("pose"), pose.translation))
             cam = self.camera.follow(pose.translation)
