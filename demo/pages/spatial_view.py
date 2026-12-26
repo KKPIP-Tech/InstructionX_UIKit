@@ -287,6 +287,7 @@ class SpatialWorkbench(AdaptiveControls, Card):
         self.art = ComboBox(parent=self, placeholder="选择文件")
         self.art.setAccessibleName("本地高斯模型")
         self.art.currentIndexChanged.connect(self._pick_art)
+        self.art.activated.connect(self._refocus_art)
         self.turn = _button(self, "自动旋转", self._toggle_spin)
         self.alpha = Slider(minimum=1, maximum=100, parent=self)
         self.alpha.setAccessibleName("高斯不透明度，百分比")
@@ -305,8 +306,13 @@ class SpatialWorkbench(AdaptiveControls, Card):
     def _opacity(self, value):
         self.view.set_gaussian_policy(replace(self.view.gaussian_policy, opacity=value/100.))
 
+    def _refocus_art(self, index):
+        """总览或平移后再次激活同一项，也要把镜头移回该件。"""
+        if isinstance(self.gallery, spatial_gallery.Gallery):
+            self._pick_art(index)
+
     def _pick_art(self, index):
-        if index < 0 or not self.artworks:
+        if not 0 <= index < len(self.artworks):
             return
         if isinstance(self.gallery, spatial_gallery.Gallery):
             block = self.gallery.index.by_id[self.artworks[index].stem]
@@ -577,6 +583,7 @@ class SpatialWorkbench(AdaptiveControls, Card):
     def _layer(self, visible):
         key = self.sender().property("spatialLayer")
         self.view.set_layer_visible(key, visible)
+        self.pages.observe()
         if key == "scan":
             self.replay.set_scan(visible)
 

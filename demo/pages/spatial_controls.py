@@ -143,14 +143,20 @@ class ObjectInspector(QWidget):
             path = board.artworks[key]
             self._properties([("文件", path.name), ("坐标", "局部"), ("类型", "高斯外观")])
             if board.gallery_mode.current():
-                board.art.setCurrentIndex(key)
+                self._locate_art(key)
+
+    def _locate_art(self, key):
+        if self.board.art.currentIndex() == key:
+            self.board._refocus_art(key)
+        else:
+            self.board.art.setCurrentIndex(key)
 
     def _focus(self, index):
         kind, key = index.data(Qt.UserRole)
         if kind == "part":
             self.board.view.select_object(key, focus=True)
         elif kind == "art":
-            self.board.art.setCurrentIndex(key)
+            self._locate_art(key)
         elif kind == "station":
             self.board.angles.set_current(2)
 
