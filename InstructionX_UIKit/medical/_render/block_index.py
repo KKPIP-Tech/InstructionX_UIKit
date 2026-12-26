@@ -2,6 +2,7 @@
 """三维射线的保守极值分块。每块包括三线性插值需要的相邻边界。"""
 
 from threading import Event
+from weakref import ref
 
 import numpy as np
 from PySide6.QtCore import QObject, QRunnable, QThreadPool
@@ -64,14 +65,17 @@ def build(data, stop):
 class _Work(QRunnable):
     def __init__(self, grid, stop, reply):
         super().__init__()
-        self.grid, self.stop, self.reply = grid, stop, reply
+        # 等待全局线程池调度时不延长旧来源的寿命。
+        self.data = ref(grid.volume.voxels)
+        self.stop, self.reply = stop, reply
 
     def run(self):
         try:
-            result = build(self.grid.volume.voxels, self.stop)
+            data = self.data()
+            result = None if self.stop.is_set() or data is None else build(data, self.stop)
         except (MemoryError, ArithmeticError, ValueError):
             result = None
-        self.reply(self.stop, result)
+        self.reply(self.stop, None if self.stop.is_set() else result)
 
 
 class BlockIndex(QObject):
@@ -85,6 +89,10 @@ class BlockIndex(QObject):
 
     def cancel(self):
         self._pending = None
+        self.suspend()
+
+    def suspend(self):
+        """保留当前网格的需求，停止后台计算。"""
         if self._active is not None:
             self._active.set()
 
@@ -96,10 +104,12 @@ class BlockIndex(QObject):
         block_bytes = 8 if grid.volume.voxels.dtype.kind == 'f' else 4
         if shape and np.prod(shape)*block_bytes <= allowance:
             self._pending = grid
-            self._start()
+            self.resume()
 
-    def _start(self):
-        if self._pending is not None and self._active is None:
+    def resume(self):
+        """只在需要呈现三维视口时计算，取消中的任务交由完成通知串行接续。"""
+        if (self._pending is not None and self._active is None
+                and self.parent().backend == "rhi" and self.parent()._running()):
             self._active = Event()
             QThreadPool.globalInstance().start(_Work(self._pending, self._active, self._reply))
 
@@ -111,4 +121,4 @@ class BlockIndex(QObject):
                 self._pending.bounds = bounds
                 owner._refresh()
             self._pending = None
-        self._start()
+        self.resume()
