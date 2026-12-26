@@ -111,14 +111,21 @@ class Bins(Resources):
         self.capacity = self.records = self.count = 0
         self.bindings_generation += 1
 
-    def _allocate(self, d, total, max_records, size, stats):
-        if total <= self.capacity and self.records == max_records:
+    def _allocate(self, d, total, record_limit, size, stats):
+        tiles = ((size[0]+15)//16, (size[1]+15)//16)
+        count = tiles[0]*tiles[1]
+        required = min(record_limit, total*count)
+        if (total <= self.capacity <= max(65536, 4*total) and required <= self.records <= record_limit
+                and self.tiles == tiles):
             return
+        # 连续到页时保留已有排序容量，投影槽按需增长。跨场景或大幅缩小时归还。
+        grow = self.capacity < total
+        slots = max(total, self.capacity+self.capacity//2) if grow else total
+        capacity = min(slots, d.resourceLimit(QRhi.ResourceLimit.MaxThreadGroupsPerDimension)*256)
         self._release_stages()
-        self.capacity = total
-        self.records = max_records
-        self.tiles = ((size[0]+15)//16, (size[1]+15)//16)
-        count = self.tiles[0]*self.tiles[1]
+        self.capacity = capacity
+        self.records = min(record_limit, capacity*count)
+        self.tiles = tiles
         storage = Usage.StorageBuffer
         self.limits = self.stages.buffer(d, Usage.UniformBuffer, 16, dynamic=True)
         self.ellipses = self.stages.buffer(d, storage, self.capacity*48)
@@ -161,8 +168,7 @@ class Bins(Resources):
         if policy.record_limit > 1 << 27:
             raise RuntimeError("capacity")
         # 不为小场景预留超过其物理上限的记录。每个基元最多覆盖整个目标各一次。
-        limit = min(policy.record_limit, n*((size[0]+15)//16)*((size[1]+15)//16))
-        self._allocate(d, n, limit, size, stats)
+        self._allocate(d, n, policy.record_limit, size, stats)
         self.count = n
         self.selected.clear()
         proj = np.asarray(frame.camera.basis)
