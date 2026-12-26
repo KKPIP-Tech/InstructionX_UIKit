@@ -30,24 +30,49 @@ def _run(cb, srb, pipe, x, y=1):
 class _Source(Resources):
     """位姿与投影单独上传，球谐阶数决定静态原始步长。"""
 
-    def __init__(self, d, batch, block):
+    def __init__(self, d, block):
         super().__init__()
         self.block = block
         self.srb = None
-        n = len(block.centers)
         self.step = 11+3*block.sh.shape[1]
-        self.projection = self.buffer(d, Usage.UniformBuffer, 160, dynamic=True)
-        self.raw = self.buffer(d, Usage.StorageBuffer, block.nbytes)
-        for start in range(0, n, 65536):
-            sl = slice(start, start+65536)
-            length = min(n-start, 65536)
-            a = np.empty((length, self.step), np.float32)
+        self.offset = 0
+        try:
+            self.projection = self.buffer(d, Usage.UniformBuffer, 160, dynamic=True)
+            self.raw = self.buffer(d, Usage.StorageBuffer, block.nbytes)
+        except Exception:
+            self.release()
+            raise
+
+    def upload(self, batch, limit=None):
+        """按四字节对齐，允许单个球谐基元横跨多个提交。不保留额外的整块副本。"""
+        block = self.block
+        stride = self.step*4
+        begin = self.offset
+        end = block.nbytes
+        if limit is not None:
+            end = min(end, begin + limit//4*4)
+        while self.offset < end:
+            start, skip = divmod(self.offset, stride)
+            stop = min((end+stride-1)//stride, start+(4096 if limit is not None else 65536))
+            sl = slice(start, stop)
+            a = np.empty((stop-start, self.step), np.float32)
             a[:, :3] = block.centers[sl]
             a[:, 3] = block.opacity[sl]
             a[:, 4:8] = block.rotations[sl]
             a[:, 8:11] = block.scales[sl]
-            a[:, 11:] = block.sh[sl].reshape(length, -1)
-            batch.uploadStaticBuffer(self.raw, start*self.step*4, a.tobytes())
+            a[:, 11:] = block.sh[sl].reshape(stop-start, -1)
+            n = min(end-self.offset, a.nbytes-skip)
+            batch.uploadStaticBuffer(self.raw, self.offset, memoryview(a).cast("B")[skip:skip+n].tobytes())
+            self.offset += n
+            if limit is not None:
+                break
+        return self.offset-begin
+
+    def release(self):
+        if self.srb is not None and isValid(self.srb):
+            self.srb.deleteLater()
+        self.srb = None
+        super().release()
 
     def update(self, batch, matrix, origin, basis, offset, size, tiles, policy):
         data = np.zeros((10, 4), dtype=np.float32)
@@ -115,6 +140,18 @@ class Bins(Resources):
             (rw, self.scratch), (read, stats)])
         self.project = None
 
+    def retain(self, blocks):
+        for block in self.sources.keys() - blocks:
+            self.sources.pop(block).release()
+
+    def upload(self, d, batch, block, limit=None):
+        if block not in self.sources:
+            self.sources[block] = _Source(d, block)
+        source = self.sources[block]
+        sent = source.upload(batch, limit)
+        self.uploads += sent
+        return sent, source.offset == block.nbytes
+
     def prepare(self, d, batch, frame, size, stats):
         blocks = tuple(sorted(frame.gaussians, key=lambda b: b.block_id))
         n = sum(len(b.centers) for b in blocks)
@@ -128,12 +165,6 @@ class Bins(Resources):
         self._allocate(d, n, limit, size, stats)
         self.count = n
         self.selected.clear()
-        for block in self.sources.keys() - frame.retained_gaussians:
-            old = self.sources.pop(block)
-            if old.srb is not None:
-                old.srb.deleteLater()
-                old.srb = None
-            old.release()
         proj = np.asarray(frame.camera.basis)
         basis = sh_basis(-proj[2], 3).reshape(4, 4)
         proj *= np.array((frame.camera.scale*size[0]/frame.camera.width,
@@ -141,9 +172,7 @@ class Bins(Resources):
         origin = np.asarray(frame.camera.center)+np.asarray(frame.camera.basis[2])*frame.middle
         offset = 0
         for b in blocks:
-            if b not in self.sources:
-                self.sources[b] = _Source(d, batch, b)
-                self.uploads += b.nbytes
+            self.upload(d, batch, b)
             handle = self.sources[b]
             if handle.srb is None:
                 # SRB 的寿命同时受资产和中间缓冲约束。

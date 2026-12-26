@@ -57,8 +57,12 @@ class MeshPass(Resources):
         self.pipe = None
         self.draws = []
 
-    def release(self):
+    def reset_pipeline(self):
         super().release()
+        self.pipe = None
+
+    def release(self):
+        self.reset_pipeline()
         for state in self.assets.values():
             state.release()
         self.assets.clear()
