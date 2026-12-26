@@ -61,7 +61,7 @@ class BlockInfo:
 
     @property
     def estimated_bytes(self):
-        # 当前点格式为七个 float32，高斯按指定格式或完整 SH3 估算。
+        # 预留完整 XYZ、强度和 RGB 的七个 float32。缺列点块按实存储，预算仍取保守上界。
         return self.count * (max(self.bytes_per_element, 28) if self.kind == "cloud"
                              else self.bytes_per_element or 236)
 
