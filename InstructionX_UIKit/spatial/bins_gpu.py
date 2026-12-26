@@ -143,8 +143,28 @@ class Bins(Resources):
             (uniform, self.limits), (read, self.bounds), (rw, self.counts), (read, self.offsets),
             (write, self.order), (rw, stats)])
         self.sort = _bind(self.stages, d, "order", [
-            (uniform, self.limits), (read, self.ellipses), (read, self.offsets), (rw, self.order),
-            (rw, self.scratch), (read, stats)])
+            (uniform, self.limits), (read, self.ellipses), (read, self.offsets), (read, self.order),
+            (write, self.scratch), (read, stats)])
+        self.groups = (count+(self.records+255)//256+255)//256
+        if max(self.groups, 256) > d.resourceLimit(QRhi.ResourceLimit.MaxThreadGroupsPerDimension):
+            raise RuntimeError("dispatch")
+        # 奇数次归并写 order，偶数次回写 scratch。偶数遍只为未完成的短块收尾。
+        self.merges = []
+        self._merge_init = []
+        step = 256
+        while step < min(capacity, self.records) or len(self.merges) % 2:
+            final = len(self.merges) % 2
+            before, after = (self.order, self.scratch) if final else (self.scratch, self.order)
+            params = self.stages.buffer(d, Usage.UniformBuffer, 16, dynamic=True)
+            self._merge_init.append((params, np.asarray((step, final, self.tiles[0], 0), np.uint32).tobytes()))
+            srb = self.stages.bindings(d, [
+                uniform(0, _Compute, params), read(1, _Compute, self.ellipses),
+                read(2, _Compute, self.offsets), read(3, _Compute, before),
+                write(4, _Compute, after), read(5, _Compute, stats)])
+            if not self.merges:
+                self.merge = compute_pipeline(self.stages, d, "merge.comp", srb)
+            self.merges.append(srb)
+            step *= 2
         self.project = None
 
     def retain(self, blocks):
@@ -170,6 +190,9 @@ class Bins(Resources):
         # 不为小场景预留超过其物理上限的记录。每个基元最多覆盖整个目标各一次。
         self._allocate(d, n, policy.record_limit, size, stats)
         self.count = n
+        for params, data in self._merge_init:
+            batch.updateDynamicBuffer(params, 0, data)
+        self._merge_init.clear()
         self.selected.clear()
         proj = np.asarray(frame.camera.basis)
         basis = sh_basis(-proj[2], 3).reshape(4, 4)
@@ -215,7 +238,9 @@ class Bins(Resources):
             cb.endComputePass()
         _run(cb, *self.prefix, 1)
         _run(cb, *self.scatter, (self.count+255)//256)
-        _run(cb, *self.sort, *self.tiles)
+        _run(cb, *self.sort, 256, self.groups)
+        for srb in self.merges:
+            _run(cb, srb, self.merge, *self.tiles)
 
     @property
     def resident_bytes(self):
