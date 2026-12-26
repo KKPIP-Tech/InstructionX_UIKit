@@ -380,10 +380,12 @@ def _():
 
 @check("popover: 四方位亮/暗截图、箭头形态 / 对齐 / 填色 / 接缝断言")
 def _():
+    from PySide6.QtCore import QAbstractAnimation, QSize
     from PySide6.QtGui import QColor
-    from PySide6.QtWidgets import QPushButton, QWidget
+    from PySide6.QtWidgets import QLabel, QPushButton, QWidget
 
     from InstructionX_UIKit.components.popover import Popover
+    from tests.perf.qt_window_check import wait_for_scene
 
     tm = ThemeManager.instance()
     SHOTS.mkdir(parents=True, exist_ok=True)
@@ -404,18 +406,22 @@ def _():
                 anchor.resize(90, 32)
                 host.show()
                 settle(_APP, 100)
-                from PySide6.QtCore import QSize
-                from PySide6.QtWidgets import QLabel
                 body = QLabel("")
                 body.setFixedSize(QSize(64, 36))
                 # 无标题 + 透明空标签：卡体填充 / 接缝断言不受内容像素干扰
                 pop = Popover("", body)
                 pops.append(pop)
                 pop.show_for(anchor, placement=placement)
-                # 入场动画：120ms 淡入 + 上移
+                # 繁忙时事件循环可能在首个动画帧前被挂起，按动画自身的时间线验收。
+                animations = (pop._anim_opacity, pop._anim_pos)
+                assert_true(all(a.duration() == 120 and a.state() == QAbstractAnimation.Running
+                                for a in animations), f"{placement}/{mode} 应启动 120ms 淡入与位移动画")
                 assert_true(pop.windowOpacity() < 1.0,
                             f"{placement}/{mode} 缺少淡入入场动画")
-                settle(_APP, 350)
+                wait_for_scene(lambda: all(a.state() == QAbstractAnimation.Stopped for a in animations),
+                               f"{placement}/{mode} 入场动画自然结束")
+                assert_true(all(a.currentTime() == a.totalDuration() for a in animations),
+                            f"{placement}/{mode} 入场动画未运行到末帧")
                 assert_true(abs(pop.windowOpacity() - 1.0) < 1e-6,
                             f"{placement}/{mode} 动画结束后透明度应恢复 1")
                 pm = pop.grab()
