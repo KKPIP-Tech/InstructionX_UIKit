@@ -7,7 +7,7 @@ def medical_sources(parent=None, *, root=None):
 
     将配套文件放入指定目录后点击「重新读取」。运行独立脚本时，默认从当前工作目录查找。
 
-    示例仅核验 PTB-XL v1.0.3 的一对文件，不自动下载或上传数据。实际应用由开发者提供输入。
+    示例仅核验指定的头文件和信号文件，不自动下载或上传数据。实际应用由开发者提供输入。
     """
     from pathlib import Path
     from PySide6.QtCore import Qt, QUrl
@@ -26,14 +26,14 @@ def medical_sources(parent=None, *, root=None):
         def __init__(self, parent=None, *, root=None):
             super().__init__(parent)
             self.root = Path.cwd() if root is None else Path(root)
-            self.setWindowTitle("PTB-XL 十二导联心电数据")
+            self.setWindowTitle("WFDB 十二导联心电数据")
             self.body = QVBoxLayout(self)
             self.body.setSpacing(T("layout.gutter"))
             if parent is not None:
                 self.body.setContentsMargins(0, 0, 0, 0)
 
             header = self.row()
-            title = QLabel("PTB-XL  v1.0.3", self)
+            title = QLabel("本地心电预览", self)
             set_font(title, "title.lg", "semibold")
             header.addWidget(title)
             header.addStretch()
@@ -60,7 +60,7 @@ def medical_sources(parent=None, *, root=None):
             self.line("本地目录  ·  " + directory)
 
             actions = self.row()
-            browse = Button("打开 PhysioNet 下载目录", variant="primary", size="lg", parent=self)
+            browse = Button("打开下载目录", variant="primary", size="lg", parent=self)
             copy = Button("复制链接", size="lg", parent=self)
             actions.addWidget(browse)
             actions.addWidget(copy)
@@ -97,7 +97,7 @@ def medical_sources(parent=None, *, root=None):
 
         def copy_link(self):
             QApplication.clipboard().setText(url)
-            self.status.setText("已复制 PhysioNet 下载目录链接。")
+            self.status.setText("已复制下载目录链接。")
 
         def refresh(self):
             self.signal = None
@@ -109,12 +109,12 @@ def medical_sources(parent=None, *, root=None):
             except OSError:
                 message = "无法读取本地文件，请检查目录和访问权限。"
             except ValueError:
-                message = "文件校验失败。请重新下载 PTB-XL v1.0.3 的原始文件对。"
+                message = "文件校验失败。请从下载目录重新获取配套的两个原始文件。"
             else:
                 if self.chart is None:
                     self.chart = EcgView(self)
                     self.chart.set_paper_controls(speeds=(12.5, 25, 50), gains=(2.5, 5, 10, 20), pulse=(1, 200))
-                    self.chart.set_source_label("PTB-XL")
+                    self.chart.set_source_label("心电 WFDB")
                     self.chart.setMinimumHeight(T("space.16") * 7)
                     self.body.insertWidget(self.body.indexOf(self.state), self.chart)
                 if not self.lead.count():
@@ -147,7 +147,7 @@ def medical_sources(parent=None, *, root=None):
 
 
 def _local_record(root=None):
-    """仅允许经 PhysioNet 摘要核对的完整文件对，不拆分或分发原始记录。"""
+    """仅允许通过摘要核验的完整文件对，不拆分或分发原始记录。"""
     from hashlib import sha256
     from pathlib import Path
     from InstructionX_UIKit.medical import SourceSet, SourceToken, read_wfdb
@@ -211,7 +211,7 @@ def medical_ecg(parent=None, *, root=None):
             content.setSpacing(T("layout.inline.gap"))
             self.view = EcgView(self)
             self.view.set_paper_controls(speeds=(12.5, 25, 50), gains=(2.5, 5, 10, 20), pulse=(1, 200))
-            self.view.set_source_label("PTB-XL")
+            self.view.set_source_label("心电 WFDB")
             self.view.lead_selected.connect(self.describe)
             content.addWidget(self.view, 1)
             controls = QHBoxLayout()
@@ -229,7 +229,7 @@ def medical_ecg(parent=None, *, root=None):
             try:
                 self.record = _local_record(root)
             except (OSError, ValueError):
-                self.view.set_texts({"empty": "请在数据来源页核对本地 PTB-XL 文件对"})
+                self.view.set_texts({"empty": "请在十二导联心电数据页核对本地 WFDB 文件对"})
                 self.mode.setEnabled(False)
             else:
                 self.switch(0)
@@ -300,7 +300,7 @@ def medical_caliper(parent=None, *, root=None):
 
 
 def _ct_samples(root=None):
-    """优先预览全身鲨鱼扫描，仍可选用 ImSURE 的规则体模。"""
+    """优先预览全身鲨鱼扫描，也可选择规则体模。"""
     from pathlib import Path
 
     directory = "data/medical/shark/v1"
@@ -385,7 +385,7 @@ def _imsure(root=None):
                            digest="f0bd769665c26d01bb5628b07ffa30336023d978084114a8a5c002cb84c19038",
                            prefix="Anisotropic Phantom/DICOM/IMAGE/")
 
-    return dict(key="imsure", path=path, load=source, directory=directory, name=name, title="ImSURE 体模",
+    return dict(key="imsure", path=path, load=source, directory=directory, name=name, title="各向异性体模",
                 url="https://figshare.com/articles/dataset/ImSURE_Anisotropic_Phantom/16669222")
 
 
@@ -493,7 +493,7 @@ def _file_example(parent, build, load, apply, *, directory=False, prompt="选择
             from PySide6.QtCore import QUrl
             from PySide6.QtGui import QDesktopServices
             if not QDesktopServices.openUrl(QUrl(self.sample["url"])):
-                self.status.setText("无法打开下载页，请查看第三方来源说明。")
+                self.status.setText("无法打开下载页，请检查系统浏览器设置。")
 
         def showEvent(self, event):
             super().showEvent(event)
@@ -748,7 +748,7 @@ def medical_image(parent=None, *, root=None):
         if isinstance(result, list):
             view.install()
             view.set_interpolation(True)
-            view.set_document(result, title="DenPAR  /  口内牙片")
+            view.set_document(result, title="口内牙片")
             return "4 张原始牙片 · 滚轮切图 · Ctrl + 滚轮缩放 · 无物理标定"
         token, rows, docs, skipped = result
         row = rows[0]
@@ -756,7 +756,7 @@ def medical_image(parent=None, *, root=None):
         view.install(docs[row.key], token, row.title)
         return f"首组 {row.count} 帧。{skipped} 项无法载入。仅供开发预览。"
 
-    pictures = dict(_denpar(root), title="DenPAR 高清牙片")
+    pictures = dict(_denpar(root), title="高清牙片")
     return _file_example(parent, _series_reader, load, apply, directory=True,
                          prompt="选择 DICOM 目录", sample=(*_ct_samples(root), pictures))
 
@@ -1168,7 +1168,7 @@ def medical_volume(parent=None, *, root=None):
 
 
 def _tanner(root=None):
-    """读取论文公开的基线原始扫描。文件标识只用于本地版本核验。"""
+    """读取基线原始扫描。文件标识只用于本地版本核验。"""
     from hashlib import sha256
     from pathlib import Path
     from InstructionX_UIKit.medical import SourceSet
@@ -1268,7 +1268,7 @@ def medical_surface_measure(parent=None, *, root=None):
 
 
 def _denpar(root=None):
-    """仅打开摘要完全匹配的论文发布包。"""
+    """仅打开摘要完全匹配的原始压缩包。"""
     from pathlib import Path
     from InstructionX_UIKit.medical import SourceSet
 
@@ -1351,7 +1351,7 @@ def medical_odontogram(parent=None, *, root=None):
 
     点击牙冠选择牙位，点击中央或外围选牙面。按住 Ctrl 多选，Shift 拖动框选。方向键定位，数字 1 至 5 切换上、右、下、左和中央牙面。
 
-    数据来自 DenPAR 配套表。不同片号独立显示，未出现的牙位无记录。选中牙面只演示操作，不能视作论文中的检查结果。
+    不同片号独立显示，未出现的牙位无记录。选中牙面只演示操作，不代表检查结果。
     """
     from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel
     from InstructionX_UIKit.components import Button, SpinBox
@@ -1423,13 +1423,13 @@ def medical_odontogram(parent=None, *, root=None):
         flagged = sum(not row[3] for row in view.entries)
         return f"1,000 条记录，其中有 {flagged} 条编号或方向需核对，已暂停展示。"
 
-    result = _file_example(parent, Reader, load, apply, prompt="打开 DenPAR 原包", sample=_denpar(root))
+    result = _file_example(parent, Reader, load, apply, prompt="打开牙片原包", sample=_denpar(root))
     apply(result.view, None)
     return result
 
 
 def _mimic(root=None, *, tables=("patients", "admissions")):
-    """仅对指定的 PhysioNet 公开演示表核对原始压缩文件摘要。"""
+    """仅对指定的演示表核对原始压缩文件摘要。"""
     from pathlib import Path
     from InstructionX_UIKit.medical import SourceSet
 
@@ -1485,7 +1485,7 @@ def medical_patient_banner(parent=None, *, root=None):
 
     切换就诊行，观察四个实例同步更新。点击遮蔽按钮同时遮蔽全部字段，再次点击可返回对照模式。
 
-    只在本地读取 PhysioNet 演示库中的指定两张表，日期采用发布方偏移后的值。不推断姓名、出生日期或临床提示。
+    只在本地读取指定的两张表，日期采用发布方偏移后的值。不推断姓名、出生日期或临床提示。
     """
     from PySide6.QtWidgets import QVBoxLayout, QHBoxLayout, QWidget, QScrollArea, QLabel
     from InstructionX_UIKit.components import Button, SpinBox
@@ -1883,7 +1883,7 @@ def _research_cache(folder, name, size, digest, raw_size, raw_digest, cancel, *,
 
 
 def _edlow_movie(root=None):
-    """对已核验的论文原视频使用逐帧时间与亮度摘要，保留无插值的原始像素网格。"""
+    """对已核验的原视频使用逐帧时间与亮度摘要，保留无插值的原始像素网格。"""
     from hashlib import sha256
     from pathlib import Path
     import numpy as np
@@ -1936,7 +1936,7 @@ def _edlow_movie(root=None):
 
     return dict(key="edlow-video", path=path, load=Movie, verify=verify, movie=movie, directory=directory,
                 name=name, count=count, index_sha=index_sha, title="高清轴位视频",
-                hint="放入原始视频后运行 tools/prepare_medical_movie.py，详见第三方说明。",
+                hint="放入原始视频后运行 tools/prepare_medical_movie.py 生成本地索引。",
                 url="https://zenodo.org/records/5132897")
 
 
@@ -2033,7 +2033,7 @@ def _functional_mr(source, token, cancel):
         study = []
         for i, (item, echo) in enumerate(source):
             scan = open_nifti(item, token, key=f"echo-{i+1}", cancel=cancel)
-            # 这组文件的空间单位标志缺失。仅对已逐份核验的论文原件引用其 0.5 mm 采样说明。
+            # 这组文件的空间单位标志缺失。仅对已逐份核验的原件采用其 0.5 mm 采样说明。
             matrix = scan.geometry.affine
             if (scan.shape != (256, 480, 360) or scan.dimensions["selected"] != "qform"
                     or scan.dimensions["units"] != 0 or matrix is None
@@ -2488,7 +2488,7 @@ def medical_transfer_function(parent=None, *, root=None):
 
     双击曲线区或颜色条添加节点，拖动已有手柄，按 Delete 删除内点。翻页键选择前后节点。按 Ctrl+Z 撤销一次完整拖动。
 
-    示例使用论文的首回波原始体，直方图显示非零信号。也可选择自有三维标量 NIfTI、NRRD 或 MetaImage 文件。
+    示例使用首回波原始体，直方图显示非零信号。也可选择自有三维标量 NIfTI、NRRD 或 MetaImage 文件。
     """
     from dataclasses import replace
     import numpy as np
@@ -2977,7 +2977,7 @@ def medical_segmentation(parent=None, *, root=None):
             if active:
                 frame, mask = self.original
                 self.layer.set_document(mask)
-                self.image.set_document(frame, title="DenPAR  ·  503" if frame.ref.token.source_id == "denpar" else "")
+                self.image.set_document(frame, title="口内片  ·  503" if frame.ref.token.source_id == "denpar" else "")
                 self.numbers = [s.number for s in mask.segments]
                 for s, (check, color, button) in zip(mask.segments, self.controls):
                     with QSignalBlocker(check), QSignalBlocker(color):
@@ -3041,7 +3041,7 @@ def medical_landmarks(parent=None, *, root=None):
 
     拖动点修订位置，点击表格选中点对，Delete 移除当前端，再单击补齐。只有提供来源和确认过的映射才计算残差。
 
-    演示点在局部窗口内分别取原始信号峰值，仅演示交互，不是论文标注，不判断配准合格与否。自选两份 NIfTI 仅供并排查看。
+    演示点在局部窗口内分别取原始信号峰值，仅演示交互，未做人工标注或配准判定。自选两份 NIfTI 仅供并排查看。
     """
     import numpy as np
     from PySide6.QtCore import Qt, QSignalBlocker
@@ -3335,7 +3335,7 @@ def medical_report(parent=None, *, root=None):
 
     source = dict(key="qin-t2", load=sample, path=folder/"sr-00.dcm",
                   url="https://www.cancerimagingarchive.net/collection/qin-prostate-repeatability/",
-                  hint="可从下载页获取 T2、SEG 和 SR。目录及校验方法见第三方说明。")
+                  hint="请从下载页获取配套的 T2、SEG 和 SR 文件。")
     return _file_example(parent, Panel, load, Panel.apply, directory=True,
                          prompt="选择报告目录", sample=source)
 
@@ -3343,7 +3343,7 @@ def medical_report(parent=None, *, root=None):
 def medical_dental_grid(parent=None, *, root=None):
     """浏览口内片与全景片的网格，在右侧查看原图，旋转、镜像和测量像素间隔。
 
-    单击切换，拖动换位，滚轮缩放，中键平移。选区工具显示论文原始框。按 R 旋转、H 镜像、0 适配、Esc 清除。
+    单击切换，拖动换位，滚轮缩放，中键平移。选区工具显示原始标注框。按 R 旋转、H 镜像、0 适配、Esc 清除。
 
     口内片取自不同记录，牙位和局部框分别来自表格及标注，不能按序互认。全景片独立展示。示例不授予患者标尺。
     """
@@ -3462,7 +3462,7 @@ def medical_dental_grid(parent=None, *, root=None):
 
 
 def _wave_sources(parent, root, *, measure):
-    """示例只展示校验过的论文记录或使用者主动选择的本地文件。"""
+    """示例只展示校验过的记录或使用者主动选择的本地文件。"""
     from hashlib import sha256
     from pathlib import Path
     from dataclasses import replace
@@ -3533,7 +3533,7 @@ def _wave_sources(parent, root, *, measure):
         source = doc.token.source_id
         width = 3 if measure else 6
         panel.groups = [names[i:i+width] for i in range(0,len(names),width)]
-        view.set_source_label({"eegmmi":"EEGMMIDB", "ptb-xl":"PTB-XL"}.get(source, "本地记录"))
+        view.set_source_label({"eegmmi":"脑电 EDF+", "ptb-xl":"心电 WFDB"}.get(source, "本地记录"))
         view.set_window((2.5 if measure else 10.) if source != "ptb-xl" else (1.2 if measure else 5.))
         view.set_channels(panel.groups[0])
         view.set_document(doc)
@@ -3571,7 +3571,7 @@ def medical_electrodes(parent=None, *, root=None):
 
     滚轮放大到密集区域，拖动平移。点击电极或使用方向键选择，Home 复位。上方可切换阻抗值和标签。
 
-    两组论文数据相互独立。第一组只有阻抗，位置由 Demo 示意。第二组只有实测位置。接触状态需手动开启模拟。
+    两组数据相互独立。第一组只有阻抗，位置由 Demo 示意。第二组只有实测位置。接触状态需手动开启模拟。
     """
     import csv
     import io
@@ -3642,7 +3642,7 @@ def medical_electrodes(parent=None, *, root=None):
                 raise ValueError
             scale = .92/max(angle for _, _, angle in pos.values())
             points = tuple(Electrode(k, k, x*a*scale, y*a*scale) for k, (x, y, a) in pos.items())
-            return token, points, {}, "ds004460", "ALS 坐标投影  ·  无阻抗记录"
+            return token, points, {}, "128 点实测", "ALS 坐标投影  ·  无阻抗记录"
         # 原件不含电极位置。Demo 仅按标签选取 19 点并示意其位置。
         coords = (("Fp1", -.26, .80), ("Fp2", .26, .80),
                   ("F7", -.68, .49), ("F3", -.39, .44), ("Fz", 0., .44), ("F4", .39, .44), ("F8", .68, .49),
@@ -3662,7 +3662,7 @@ def medical_electrodes(parent=None, *, root=None):
         if len(values) != len(coords):
             raise ValueError
         points = tuple(Electrode(k, k, x, y) for k, x, y in coords)
-        return token, points, values, "ds002336", "原始阻抗  ·  示意位置"
+        return token, points, values, "19 点阻抗", "原始阻抗  ·  示意位置"
 
     class Preview(ElectrodeMap):
         def __init__(self, parent):
@@ -3923,7 +3923,7 @@ def medical_metric(parent=None, *, root=None):
 
         def push(self, *, initial=False):
             i = self.i
-            name = "BIDMC 01" if self.token.source_id == "bidmc" else "本地回放"
+            name = "监护记录 01" if self.token.source_id == "bidmc" else "本地回放"
             self.time.setText(f"{name}  ·  {stamp(i)}")
             self.rev += 1
             now = monotonic_ns()
@@ -3953,7 +3953,7 @@ def medical_metric(parent=None, *, root=None):
         if data:
             return f"原始 {len(data[1])} 个时刻  ·  末两卡复用记录演示冻结和断流，可点卡切换冻结。"
 
-    return _file_example(parent, Grid, load, apply, prompt="打开 BIDMC CSV", sample=sample)
+    return _file_example(parent, Grid, load, apply, prompt="打开监护 CSV", sample=sample)
 
 
 def medical_clinical_edit(parent=None, *, root=None):
@@ -4117,7 +4117,7 @@ def _lab_snapshot(source, token, cancel, *, full=False):
             continue
         flag = row["flag"]
         fields = dict(name=names[code], code=code, value=row["value"], unit=row["valueuom"], flag=flag,
-                      source="MIMIC-IV", stamp=row["storetime"] or row["charttime"],
+                      source="labevents", stamp=row["storetime"] or row["charttime"],
                       tone="critical" if flag=="abnormal" else "plain")
         yield DisplayEvent(DocumentRef(token,str(i)),fields)
 
@@ -4519,7 +4519,7 @@ def medical_web_parts(parent=None, *, root=None):
 
     切换资源树、响应头和原始载荷，选择不同的实例查看 UID、分段位置、状态及原因码。可另选本地查询 JSON。
 
-    论文样本仅提供 MR 文件。Demo 抽取实例标识，在本地模拟乱序取回及部分失败的存储响应。不会联网收发医疗信息。
+    示例文件仅包含 MR 图像。Demo 抽取实例标识，在本地模拟乱序取回及部分失败的存储响应。不会联网收发医疗信息。
     """
     from hashlib import sha256
     import json
@@ -4590,11 +4590,11 @@ def medical_web_parts(parent=None, *, root=None):
             ("warning",0xB000):"模拟存储时调整了部分数据元素。",
             ("failed",0xC122):"模拟接收端无法解析部分数据元素。",
         })
-        return "论文 MR 实例，Demo 模拟乱序取回和存储回执，未发送请求。" if current else f"{len(parts)} 个本地查询结果"
+        return "本地 MR 实例，Demo 模拟乱序取回和存储回执，未发送请求。" if current else f"{len(parts)} 个本地查询结果"
 
     sample_data = dict(key="qin-t2", load=sample, path=folder/"sr-00.dcm",
                        url="https://www.cancerimagingarchive.net/collection/qin-prostate-repeatability/",
-                       hint="可从发布方获取 T2、SEG 和 SR 文件。目录和校验方法见第三方说明。")
+                       hint="请从下载页获取配套的 T2、SEG 和 SR 文件。")
     return _file_example(parent, DicomWebPartsView, load, apply, prompt="选择查询 JSON", sample=sample_data)
 
 
@@ -4617,7 +4617,7 @@ def medical_hl7(parent=None, *, root=None):
             lines = ["MSH|^~\\&|DEMO|LOCAL|UIKIT|LOCAL|||ORU^R01|SIM|T|2.5.1||||||UNICODE UTF-8"]
             for n,item in enumerate(islice(records,6),1):
                 v = item.values
-                lines.append(f"OBX|{n}|ST|{encode(v['code'])}^{encode(v['name'])}^MIMIC-IV||"
+                lines.append(f"OBX|{n}|ST|{encode(v['code'])}^{encode(v['name'])}^labevents||"
                              f"{encode(v['value'])}|{encode(v['unit'])}")
             source = SourceSet({"message":("\r".join(lines)+"\r").encode()})
         return read_hl7(source, DocumentRef(token,"message"), cancel=cancel)
@@ -4744,7 +4744,7 @@ def medical_wst(parent=None, *, root=None):
             entity = branch(act,"subject/registrationRequest/subject1/assignedEntity")
             branch(entity,"id/item",root="2.16.156.10011.1.26",extension="SIM-UNIT")
             branch(entity,"name/item/part",value=unit)
-            branch(act,"extension/component/observation/value",value="MIMIC-IV")
+            branch(act,"extension/component/observation/value",value="transfers")
             ET.indent(msg)
             source=SourceSet({"xml":ET.tostring(msg,encoding="utf8",xml_declaration=False)})
         return read_wst846(source, DocumentRef(token,"wst"),part=3,edition="2024",template=template,cancel=cancel)
@@ -4768,7 +4768,7 @@ def medical_vendor(parent=None, *,root=None):
 
     可按字段筛选，切换全部、已映射与未映射。点击撤销会移除当前对照，再按读取示例重新授权。
 
-    公开 BIDMC 原始表只提供数据，时间映射到毫秒和未映射列由 Demo 设定。也可打开相同列名的本地 CSV。
+    监护记录只提供数据，时间映射到毫秒和未映射列由 Demo 设定。也可打开相同列名的本地 CSV。
     """
     from hashlib import sha256
     from pathlib import Path
@@ -4798,7 +4798,7 @@ def medical_vendor(parent=None, *,root=None):
         lines=raw.splitlines(keepends=True)
         if tuple(key.strip() for key in lines[0].decode("utf-8-sig").split(","))!=schema:
             raise ValueError
-        ident=VendorIdentity("demo","BIDMC CSV" if token.source_id!="manual" else "CSV","Demo","1")
+        ident=VendorIdentity("demo","监护 CSV" if token.source_id!="manual" else "CSV","Demo","1")
         table=VendorDictionary(ident,"Demo 1.0",(
             VendorRule(schema[0],"sample.time",units[0],"ms",scale="1000"),
             VendorRule(schema[1],"display.hr",units[1]),
@@ -4962,7 +4962,7 @@ def medical_curved(parent=None, *, root=None):
 
 
 def _periodontal_public(source, cancel):
-    """只读一份已核验的 NHANES 转存文件。只解开 168 列位点，不取身份或其他记录字段。"""
+    """只读一份已核验的牙周记录转存文件。只解开 168 列位点，不取身份或其他记录字段。"""
     from compression import zstd
     from hashlib import sha256
     from re import finditer, escape
