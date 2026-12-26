@@ -32,10 +32,11 @@ def parts(view, p, frame):
     for part in frame.parts:
         entity = part.entity
         center = part.transform[:3, 3]
-        if part.missing:
+        selected = entity.entity_id == frame.selected
+        if part.missing or selected and part.mesh:
             # 明确显示缺失资产的空间范围，禁止使用占位盒做精确测量。
             lo, hi = part.bounds
-            p.setPen(pen("instrument.uncovered", 1.4, dashed=True))
+            p.setPen(pen("instrument.selected" if selected else "instrument.uncovered", 1.4, dashed=True))
             for axis in range(3):
                 for i in (0, 1):
                     for j in (0, 1):
@@ -58,13 +59,16 @@ def parts(view, p, frame):
                 p.setBrush(ink("instrument.actual", .12))
                 p.setPen(pen("instrument.actual", 1., opacity=.7))
                 p.drawPolygon(polygon)
-        if entity.label and view.layer_visible("labels"):
-            x, y = frame.camera.project(center)
-            box = QRectF(x+14, y-39, 116, 24)
+        if (entity.label or selected) and view.layer_visible("labels"):
+            x, y = frame.camera.project(view.selection.point if selected else center)
+            box = QRectF(max(0, min(x+20, frame.camera.width-150)), max(0, min(y-52, frame.camera.height-28)), 144, 26)
+            if selected:
+                p.setPen(pen("instrument.selected", 1.6))
+                p.drawLine(QPointF(x, y), box.center())
             p.setBrush(ink("bg.base", .92))
             p.setPen(pen("instrument.selected", 1.))
             p.drawRoundedRect(box, 5, 5)
-            label(p, box.adjusted(4, 0, -4, 0), entity.label, "text.primary", "sm")
+            label(p, box.adjusted(4, 0, -4, 0), entity.label or entity.entity_id, "text.primary", "sm")
 
 
 def _intent(view, p, camera):

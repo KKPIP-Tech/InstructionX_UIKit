@@ -68,6 +68,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
         self._fixed = "map"
         self._resync = False
         self._camera = Camera(max(1, self.width()), max(1, self.height()))
+        self._depth_range = None
         self._diameter = 2.
         self._colors = self._height_range = None
         self._color_mode = "height"
@@ -326,6 +327,29 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
     def layer_visible(self, layer):
         return layer not in self._hidden
 
+    def set_depth_range(self, limits=None):
+        """按相机中心沿观察者方向的有符号米数裁剪可见深度。None 恢复全场景。"""
+        self._check_thread()
+        pair = None
+        if limits is not None:
+            lo, hi = map(float, limits)
+            if not all(map(isfinite, (lo, hi, hi-lo))) or hi-lo < 1.e-9:
+                raise ValueError("depth_range")
+            pair = lo, hi
+        if self._depth_range != pair:
+            self._depth_range = pair
+            self._refine = None
+            self._anchor = self._measurement = None
+            if self.selection and pair:
+                z = self.camera.depth(self.selection.point)-self.camera.depth(self.camera.center)
+                if not pair[0] <= z <= pair[1]:
+                    self.clear_selection()
+            self._refresh()
+
+    @property
+    def depth_range(self):
+        return self._depth_range
+
     def set_gaussian_policy(self, policy):
         """设置透明合成阈值和容量。所有阈值变更都触发完整重绘。"""
         self._check_thread()
@@ -432,6 +456,22 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
             self._selection = None
             self.selection_changed.emit(None)
             self._refresh()
+
+    def select_object(self, object_id, *, focus=False):
+        """为键盘或宿主树选择可见部件。对象中心是定位锚点，不用于表面测量。"""
+        self._check_thread()
+        part = next((p for p in self._draw_parts() if p.entity.entity_id == object_id), None)
+        if part is None:
+            return False
+        point = tuple(float((lo+hi)*.5) for lo, hi in zip(*part.bounds))
+        rev = part.mesh.revision if part.mesh is not None else 0
+        self._selection = Selection.at(self.scene, snapshot(self), part.entity.layer, object_id, rev, None,
+                                       point, "object", approximate=True)
+        self.selection_changed.emit(self._selection)
+        if focus:
+            self.focus_selection()
+        self._refresh()
+        return True
 
     def focus_selection(self):
         if self.selection is None:

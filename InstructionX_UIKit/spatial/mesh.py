@@ -9,10 +9,10 @@ from .render import camera_matrix
 
 def instance(frame, part):
     linear = part.transform[:3, :3]
-    matrix = camera_matrix(frame.camera, linear, part.transform[:3, 3], frame.far)
+    matrix = camera_matrix(frame.camera, linear, part.transform[:3, 3], frame.far, frame.middle)
     light = np.asarray(frame.camera.basis[2]) + np.array((-.4, .3, .7))
     local = linear.T @ light
-    color = ink(part.entity.role).getRgbF()[:3]
+    color = ink("instrument.selected" if part.entity.entity_id == frame.selected else part.entity.role).getRgbF()[:3]
     return matrix, color, local/max(np.linalg.norm(local), 1.e-12)
 
 
@@ -48,7 +48,7 @@ def pick_parts(scene, frame, pos, point_hit):
         for start in range(0, len(mesh.faces), 32768):
             tri = vertices[mesh.faces[start:start+32768]]
             hit, s, t, z = _weights(tri, 0., 0.)
-            ids = np.flatnonzero(hit & (z > nearest))
+            ids = np.flatnonzero(hit & (z > nearest) & (np.abs(z-frame.middle) <= frame.far))
             if len(ids):
                 n = int(ids[np.argmax(z[ids])])
                 nearest = float(z[n])
@@ -93,6 +93,7 @@ def draw_meshes(frame, size, depth, pixels):
             rows = np.flatnonzero((span > 0).all(axis=1))
             for f, x, y in _pixel_batches(lo, span, rows):
                 mask, s, t, z = _weights(tri[f], x+.5, y+.5)
+                mask &= np.abs(z) <= 1.
                 k = x+y*w
                 np.minimum.at(depth, k[mask], z[mask])
                 ok = mask & (z <= depth[k])

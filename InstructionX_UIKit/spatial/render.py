@@ -53,12 +53,13 @@ def visible(camera, bounds, pad=0):
     return bool(np.all(offset*camera.scale <= np.array((camera.width, camera.height))*.5 + pad))
 
 
-def camera_matrix(camera, rotation, origin, far):
+def camera_matrix(camera, rotation, origin, far, middle=0.):
     """输出右手、Y 向上、深度 [-1,1] 的裁剪变换。"""
     matrix = np.eye(4)
     axes = np.asarray(camera.basis)
     matrix[:3, :3] = axes @ rotation
     matrix[:3, 3] = axes @ (np.asarray(origin, float)-camera.center)
+    matrix[2, 3] -= middle
     matrix[:3] *= np.array((2*camera.scale/camera.width, 2*camera.scale/camera.height, -1/far))[:, None]
     return matrix
 
@@ -91,6 +92,8 @@ class DrawFrame:
     gaussians: tuple = ()
     gaussian_policy: object = None
     retained_gaussians: frozenset = frozenset()
+    middle: float = 0.
+    selected: str | None = None
 
 
 def snapshot(view):
@@ -105,6 +108,10 @@ def snapshot(view):
         lo, hi = bounds
         z = (lo[2], max(lo[2]+1.e-6, hi[2]))
         depth += float(np.linalg.norm(np.maximum(np.abs(lo-cam.center), np.abs(hi-cam.center))))
+    middle = 0.
+    if view.depth_range is not None:
+        lo, hi = view.depth_range
+        depth, middle = (hi-lo)*.5, (hi+lo)*.5
     clouds = tuple(c for c in items if visible(cam, c.bounds, view._diameter))
     scene = view.scene
     retained = frozenset((c.dynamic, c.block.layer, c.block.block_id) for c in items)
@@ -119,7 +126,8 @@ def snapshot(view):
                      view._page_uploads(), (view.paging_policy.upload_bytes, view.paging_policy.upload_ns),
                      tuple(b for b in splats if visible(cam, b.bounds, 4)), view.gaussian_policy,
                      frozenset(scene.gaussians).union(p.payload for p in view._pages.values()
-                                                     if not isinstance(p.payload, CloudBlock)))
+                                                     if not isinstance(p.payload, CloudBlock)), middle,
+                     view.selection.object_id if view.selection and view.selection.snap in ("triangle", "object") else None)
 
 
 def point_colors(frame, item, ids):
@@ -144,13 +152,13 @@ def _points(frame, size, depth, pixels):
     w, h = size
     radius = frame.diameter*.5
     for item in frame.clouds:
-        m = camera_matrix(camera, item.rotation, item.origin, frame.far)
+        m = camera_matrix(camera, item.rotation, item.origin, frame.far, frame.middle)
         for start in range(0, len(item.block.xyz), 65536):
             pts = item.block.xyz[start:start+65536]
             projected = pts @ m[:3, :3].T + m[:3, 3]
             x = (projected[:, 0]+1)*(.5*w)
             y = (1-projected[:, 1])*(.5*h)
-            ids = np.flatnonzero((x >= -radius) & (x < w+radius) & (y >= -radius) & (y < h+radius))
+            ids = np.flatnonzero((np.abs(projected[:, 2]) <= 1.) & (x >= -radius) & (x < w+radius) & (y >= -radius) & (y < h+radius))
             if not ids.size:
                 continue
             colors = point_colors(frame, item, ids+start)
@@ -190,7 +198,7 @@ def software_image(frame, size, gaussian_stats=None):
     _points(frame, size, depth, pixels)
     if frame.gaussians:
         from .splat import build_tiles, compose
-        tiles = build_tiles(frame.camera, frame.gaussians, size, frame.far, frame.gaussian_policy)
+        tiles = build_tiles(frame.camera, frame.gaussians, size, frame.far, frame.gaussian_policy, middle=frame.middle)
         info = compose(tiles, depth, pixels, frame.gaussian_policy)
         if gaussian_stats is not None:
             gaussian_stats.update(info)
