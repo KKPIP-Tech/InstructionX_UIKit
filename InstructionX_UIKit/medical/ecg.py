@@ -14,7 +14,7 @@ from ._render.view import clipped, ink, label, pen
 from ._signals import SECOND
 from ._wave_scene import (
     AMBER, BAR, BRIGHT, CAPTION, CYAN, GRID, MINT, SCOPE,
-    Lane, draw_gap, draw_trace, line, rate_label, ticks, time_label,
+    Lane, baseline, draw_gap, draw_trace, line, rate_label, ticks, time_label,
 )
 from .wave import WaveformView
 
@@ -579,23 +579,23 @@ class EcgView(WaveformView):
                 zero = y+row/2
                 p.setPen(pen(GRID, .8))
                 line(p, x, y+row, x+width, y+row)
-                p.setPen(pen(GRID, .85, True, .6))
-                line(p, rect.x(), zero, rect.right(), zero)
+                unit = row*.39*self._gain/10
+                ratio = _mv(data.channel) if data else None
+                lane = Lane(key, QRectF(rect.x(), y, rect.width(), row), (a, b), zero, unit*(ratio or 1.), color)
+                self._plots.append(lane)
+                direct = baseline(p, lane, data if ratio is not None else None, .6, 1.28)
                 label(p, QRectF(x, y, gutter-9, row), self._title(lead), color,
                       "md" if row >= 37 else "xs", align=Qt.AlignLeft, weight="semibold")
-                unit = row*.39*self._gain/10
                 p.setPen(pen(CAPTION, 1))
                 xx = rect.x()-10
                 line(p, xx, zero-unit/2, xx, zero+unit/2)
                 for sign in (-1, 1):
                     line(p, xx, zero+sign*unit/2, xx+4, zero+sign*unit/2)
-                ratio = _mv(data.channel) if data else None
-                lane = Lane(key, QRectF(rect.x(), y, rect.width(), row), (a, b), zero, unit*(ratio or 1.), color)
-                self._plots.append(lane)
                 if ratio is None:
                     label(p, lane.rect, self._text("noPair" if data else "missing"), CAPTION, "xs")
                     continue
-                draw_trace(p, lane, data, self.devicePixelRatioF(), width=1.28)
+                if not direct:
+                    draw_trace(p, lane, data, self.devicePixelRatioF(), width=1.28)
                 for gap in data.gaps((a, b)):
                     if gap[1] <= self._window.start_ns:
                         continue

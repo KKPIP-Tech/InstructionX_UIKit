@@ -31,6 +31,16 @@ def line(p, x1, y1, x2, y2):
     p.drawLine(QPointF(x1, y1), QPointF(x2, y2))
 
 
+def baseline(p, lane, data, opacity, width):
+    stroke = pen(GRID, .85, True, opacity)
+    lines = getattr(p, "wave_lines", None)
+    if lines is not None and data is not None and lines.trace(lane, data, width, stroke):
+        return True
+    p.setPen(stroke)
+    line(p, lane.rect.left(), lane.zero, lane.rect.right(), lane.zero)
+    return False
+
+
 def ticks(start, end, count):
     want = (end-start)/max(count, 1)
     unit = 10**floor(log10(max(1, want)))
@@ -236,9 +246,9 @@ class WaveScene:
             gain = self._gain * self._gains.get(name, 1.)
             p.setPen(pen(GRID, .8, False, .68))
             line(p, 16, y+row, area.right()+10, y+row)
-            p.setPen(pen(GRID, .85, True, .8))
-            line(p, area.x(), center, area.right(), center)
             rect = QRectF(area.x(), y, area.width(), row)
+            scale = .39*row*gain/data.scale if data is not None else 1.
+            direct = baseline(p, Lane(name, rect, (start, end), center, scale, color), data, .8, 1.4)
             x = 20 if area.x() >= 104 else 10
             title = data.channel.label or name if data else name
             label(p, QRectF(x, y - (10 if row > 42 else 0), area.x()-x-6, row), title, color,
@@ -259,9 +269,10 @@ class WaveScene:
             for part, span in ranges:
                 if span[1] <= span[0]:
                     continue
-                lane = Lane(name, part, span, center, .39*row*gain/data.scale, color)
+                lane = Lane(name, part, span, center, scale, color)
                 self._plots.append(lane)
-                draw_trace(p, lane, data, self.devicePixelRatioF())
+                if not direct:
+                    draw_trace(p, lane, data, self.devicePixelRatioF())
                 for gap in data.gaps(span):
                     if gap[1] <= self._window.start_ns or gap[0] >= self._window.end_ns:
                         continue

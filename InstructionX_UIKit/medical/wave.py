@@ -75,6 +75,18 @@ class WaveformView(WaveScene, ActionView):
         self._notify_key = None
         self._file_end = None
 
+    def _create_surface(self):
+        if self._requested == "canvas":
+            return super()._create_surface()
+        from ._render.wave_device import WaveSurface
+        return WaveSurface(self)
+
+    @property
+    def backend(self):
+        if self._surface is not None and self._requested == "auto":
+            return "rhi"
+        return super().backend
+
     @property
     def document(self):
         return self._window
