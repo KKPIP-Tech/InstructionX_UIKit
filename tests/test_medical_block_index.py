@@ -58,8 +58,10 @@ from InstructionX_UIKit.medical._render.sections import Grid, VolumeScene
 def check_index(a):
     result = blocks.build(a, Event())
     assert not result.flags.writeable and result.dtype == a.dtype
+    size = blocks.EDGE
+    assert result.shape[:3] == tuple((n+size-1)//size for n in a.shape)
     for pos in np.ndindex(result.shape[:3]):
-        cube = tuple(slice(max(0, n*16-1), (n+1)*16+1) for n in pos)
+        cube = tuple(slice(max(0, n*size-1), (n+1)*size+1) for n in pos)
         actual = a[cube]
         assert tuple(result[pos]) == (actual.min(), actual.max()), pos
     return result
@@ -79,6 +81,8 @@ stop.set()
 data = np.full((115, 107, 97), -2048, np.int16)
 data[5:110, 9:89, 32] = 230
 data[81, 80, 47] = 32000
+data[7, 8, 15] = 31999
+data[8, 7, 16] = -31000
 data[11, 6, 0] = -32768
 data[-1, -1, -1] = 32767
 assert blocks.build(data, stop) is None
