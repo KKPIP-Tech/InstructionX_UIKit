@@ -251,7 +251,7 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 
 ### 三维扫描和实测位姿
 
-- François Pomerleau、Ming Liu、Francis Colas 等，*Challenging data sets for point cloud registration algorithms*，ETH Zurich，2025。 [数据目录与作者清单](https://doi.org/10.3929/ethz-b-000721626) · [配套论文](https://doi.org/10.3929/ethz-a-010148020) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
+- François Pomerleau、Ming Liu、Francis Colas、Roland Y. Siegwart，*Challenging data sets for point cloud registration algorithms*，ETH Zurich，2025。[数据目录](https://www.research-collection.ethz.ch/items/100a8c95-7d38-4e80-a3ce-0e211153a22b) · [数据集 DOI](https://doi.org/10.3929/ethz-b-000721626) · [配套论文](https://doi.org/10.3929/ethz-a-010148020) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。
 - [下载 stairs_26-Aug-2011-14_26_14.zip](https://www.research-collection.ethz.ch/bitstreams/745b3beb-5294-4914-b7b6-b7a749d12634/download)（2,919,579,746 字节）。放入 `data/spatial/`，可保留原始 ZIP，也可将同名目录解压到此处。主楼、住宅、凉亭、林地和空旷区域等同格式序列可在数据目录另选。
 - 预览使用作者的 `vtk/globalMap.vtk`、`leica/pose_scanner_leica.csv` 与 `csv_global/PointCloud*.csv`，按采集编号对应位置和扫描。Demo 将坐标分块、按高度或强度着色，并对视角适配范围做稳健估计，保留原始坐标。测站间的移动仅用于演示，不能作为连续定位真值。仓库、发行包与 UIKit 均不含这些数据。
 - 数据只供本地按需读取。Demo 不主动联网，缺少文件时可自行下载并重新读取。测试使用独立构造的小型数据验证格式，发现本地样本时追加真实读取。
@@ -264,7 +264,8 @@ DICOM 元素、序列、阅片、窗宽窗位、方向、标注、十字线、�
 ### 三维高斯外观
 
 - cfahlgren1，[The Met in 3D · met-splats-ply](https://huggingface.co/datasets/cfahlgren1/met-splats-ply/blob/main/README.md)，数据集标记为 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。验证所用上游快照为 `20715946bd3db099180d3acf2a56513e64c22f8e`。本地预览可从 [360 件藏品目录](https://huggingface.co/datasets/cfahlgren1/met-splats-ply/tree/main/splats32k) 选择一件或多件，放在 `data/spatial/` 或其 `splats32k/` 子目录。
-- [首选示例 22860.ply](https://huggingface.co/datasets/cfahlgren1/met-splats-ply/resolve/main/splats32k/22860.ply)，SHA-256 为 `2d1baa73a2219cd00d4088f4c4315de47189b998d147a1a67daee9e6fdc4d499`。题材为大都会艺术博物馆的 [Sallet in the Shape of a Lion’s Head](https://www.metmuseum.org/art/collection/search/22860)。每件来自一张开放照片的单图重建，未见部分由模型推断，不能用于尺寸或碰撞判断。
+- 原始照片和藏品元数据来自[大都会艺术博物馆开放获取计划](https://www.metmuseum.org/hubs/open-access)（CC0 1.0）。cfahlgren1 使用 Speri Labs 的 Idol 和 AK 的 Idol Turbo 适配器，从每件藏品的一张照片重建三维高斯模型。照片中不可见的部分由模型推断，不能用于尺寸或碰撞判断。
+- [首选示例 22860.ply](https://huggingface.co/datasets/cfahlgren1/met-splats-ply/resolve/main/splats32k/22860.ply)，SHA-256 为 `2d1baa73a2219cd00d4088f4c4315de47189b998d147a1a67daee9e6fdc4d499`。对应大都会艺术博物馆藏品 [Sallet in the Shape of a Lion’s Head](https://www.metmuseum.org/art/collection/search/22860)。
 - Demo 只负责本地读取、坐标朝向转换、尺度和透明度解码，以及藏品的排列。原件、索引和衍生缓存均不进入仓库、组件包或安装包。算法背景可参阅 Kerbl 等的 [3D Gaussian Splatting](https://repo-sam.inria.fr/fungraph/3d-gaussian-splatting/)，没有引入其代码或运行依赖。
 
 <a name="7-维护约定"></a>
