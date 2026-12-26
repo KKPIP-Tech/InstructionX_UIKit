@@ -4,7 +4,7 @@
 from math import atan2, cos, degrees, hypot, pi, sin
 
 import numpy as np
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QEvent, QPointF, Qt
 
 from .sections import rotation
 
@@ -56,6 +56,31 @@ def navigation_tool(event, left="rotate"):
     if event.button() == Qt.LeftButton:
         return left
     return None
+
+
+class CameraInput:
+    """只在三维手势期间接管取消和缩放中的平移基准。保持拖出绘图区后的正常松手。"""
+
+    def event(self, event):
+        kind = event.type()
+        if isinstance(getattr(self, "_drag", None), CameraDrag):
+            if kind in (QEvent.UngrabMouse, QEvent.WindowDeactivate, QEvent.Hide, QEvent.EnabledChange):
+                self._drag = None
+            elif kind == QEvent.KeyPress and event.key() == Qt.Key_Escape:
+                self._drag = None
+                event.accept()
+                return True
+            elif kind == QEvent.MouseMove and not event.buttons() & self._drag.button:
+                # 失去系统捕获后可能没有松手事件，后续悬停不得继续移动模型。
+                self._drag = None
+        return super().event(event)
+
+    def _wheel_camera(self, event, apply, rect, zoom, pan, **limits):
+        drag = self._drag
+        anchor = wheel_zoom(event, apply, rect, zoom, pan, **limits)
+        if anchor is not None and drag is self._drag and isinstance(drag, CameraDrag) and drag.tool == "pan":
+            # 混合输入时，缩放已将目标移至新锚点。后续平移从锚点继续。
+            drag.pan = (anchor.x()-drag.last[0], anchor.y()-drag.last[1])
 
 
 class CameraDrag:
@@ -110,4 +135,7 @@ def wheel_zoom(event, apply, rect, zoom, pan, *, minimum=.05, maximum=64.):
         offset = event.position()-rect.center()
         anchor = offset-(offset-QPointF(*pan))*(target/zoom)
         apply(zoom=target, pan=anchor.toTuple())
+        event.accept()
+        return anchor
     event.accept()
+    return None
