@@ -3,6 +3,7 @@
 
 from collections import deque
 from dataclasses import replace
+from itertools import chain
 from time import monotonic_ns
 
 import numpy as np
@@ -13,6 +14,63 @@ from .render import CloudDraw
 from .stream import RuntimePolicy, SpatialFrame, SpatialInbox, source_state
 from .transform import Pose, TransformTree
 from .twin import _transform_parts
+
+
+class _Trajectory:
+    """保留原始纳秒与双精度坐标。按需扩容，回绕时只拼接跨边界的连续轨迹。"""
+
+    def __init__(self, limit, rows=()):
+        self.limit = limit
+        self.samples = deque(maxlen=limit)
+        self.breaks = deque()
+        self.xyz = np.empty((min(limit, 256), 3), np.float64)
+        self.serial = 0
+        for row in rows:
+            self.append(row)
+
+    def __len__(self):
+        return len(self.samples)
+
+    def __iter__(self):
+        return iter(self.samples)
+
+    def clear(self):
+        self.samples.clear()
+        self.breaks.clear()
+        self.serial = 0
+
+    def append(self, row):
+        if self.samples and self.samples[-1][:2] == row[:2]:
+            # 同一观测在后续快照中可能校正坐标，不能额外画一段零时间的轨迹。
+            if self.samples[-1][2] != row[2]:
+                self.samples[-1] = row
+                self.xyz[(self.serial-1) % len(self.xyz)] = row[2]
+            return
+        if self.serial == len(self.xyz) < self.limit:
+            expanded = np.empty((min(2*len(self.xyz), self.limit), 3), np.float64)
+            expanded[:self.serial] = self.xyz
+            self.xyz = expanded
+        if self.samples and self.samples[-1][0] != row[0]:
+            self.breaks.append(self.serial)
+        self.samples.append(row)
+        self.xyz[self.serial % len(self.xyz)] = row[2]
+        self.serial += 1
+        if self.breaks and self.breaks[0] <= self.serial-len(self.samples):
+            self.breaks.popleft()
+
+    def lines(self):
+        """按最旧到最新返回连续折线。断流、回环或新会话均不跨段连线。"""
+        n = len(self.xyz)
+        start = self.serial-len(self.samples)
+        for end in chain(self.breaks, (self.serial,)):
+            length = end-start
+            if length > 1:
+                first = start % n
+                if first+length <= n:
+                    yield self.xyz[first:first+length]
+                else:
+                    yield np.concatenate((self.xyz[first:], self.xyz[:first+length-n]))
+            start = end
 
 
 class _Wakeup(QObject):
@@ -35,7 +93,7 @@ class Realtime:
         self._wakeup = None
         self._policy = RuntimePolicy()
         self._inbox = self._stream_connection = None
-        self._history = deque(maxlen=self._policy.history)
+        self._history = _Trajectory(self._policy.history)
         self._segment = 0
         self._rejected = 0
         self._clear_dynamic()
@@ -92,7 +150,8 @@ class Realtime:
             self._hide_preview()
             self._parts = self._prepare_scene(self.scene)[1]
             self.clear_selection()
-        self._history = deque(self._history, maxlen=policy.history)
+        if self._history.limit != policy.history:
+            self._history = _Trajectory(policy.history, self._history)
         self.refresh_sources()
         self._status_transition()
         self._update_feedback()
@@ -356,7 +415,7 @@ class Realtime:
             self._pose_stamp_ns = frame.sample("pose")
             if self._index is not None and self._paging.near_distance:
                 self._schedule_pages()
-            if frame.track and (not self._history or self._history[-1][1] != frame.sample("pose")):
+            if frame.track:
                 self._history.append((self._segment, frame.sample("pose"), pose.translation))
         elif self._states.get("pose") and self._states["pose"].current:
             self._segment += 1
