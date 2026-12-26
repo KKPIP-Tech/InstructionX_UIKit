@@ -64,7 +64,11 @@ def parts(view, p, frame):
             box = QRectF(max(0, min(x+20, frame.camera.width-150)), max(0, min(y-52, frame.camera.height-28)), 144, 26)
             if selected:
                 p.setPen(pen("instrument.selected", 1.6))
-                p.drawLine(QPointF(x, y), box.center())
+                start = QPointF(x, y)
+                direction = box.center()-start
+                length = hypot(direction.x(), direction.y())
+                if length > 8:
+                    p.drawLine(start+direction*(8/length), box.center())
             p.setBrush(ink("bg.base", .92))
             p.setPen(pen("instrument.selected", 1.))
             p.drawRoundedRect(box, 5, 5)
