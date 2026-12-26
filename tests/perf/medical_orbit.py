@@ -3,16 +3,18 @@
 
 从仓库根目录执行 python -m tests.perf.medical_orbit --out temp/orbit --seconds 8。
 默认使用手册尺寸，--fullscreen 以整屏展示单一视口。功能测试不要求设备或外部文件。
+默认从独立输入线程送到 Qt 顶层窗口，--widget-timer 复现早期在控件上直接发送事件的基线。
 """
 
 from argparse import ArgumentParser
 from math import sin
 from pathlib import Path
-from time import perf_counter_ns as now
+from threading import Event, Lock, Thread
+from time import perf_counter_ns as now, sleep
 from unittest.mock import patch
 
 import numpy as np
-from PySide6.QtCore import QEvent, QPointF, QTimer, Qt
+from PySide6.QtCore import QEvent, QObject, QPointF, QTimer, Qt, Signal, Slot
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QWidget
@@ -80,12 +82,14 @@ def center(view):
     return r.center()
 
 
-def send(view, kind, point):
+def send(view, kind, point, *, via_window=False):
     button = Qt.MiddleButton
-    event = QMouseEvent(kind, point, view.mapToGlobal(point),
+    recipient = view.window().windowHandle() if via_window else view
+    pos = view.mapTo(view.window(), point) if via_window else point
+    event = QMouseEvent(kind, pos, view.mapToGlobal(point),
                         Qt.NoButton if kind == QEvent.MouseMove else button,
                         Qt.NoButton if kind == QEvent.MouseButtonRelease else button, Qt.NoModifier)
-    QApplication.sendEvent(view, event)
+    QApplication.sendEvent(recipient, event)
     assert event.isAccepted()
 
 
@@ -107,7 +111,62 @@ def check(view):
     send(view, QEvent.MouseButtonRelease, p-QPointF(0, 35.25))
     np.testing.assert_allclose(old, basis(view), atol=1.e-8)
 
-def measure(app, window, view, key, source, root, seconds):
+
+class PointerSource(QObject):
+    """按独立单调时钟发出位置。界面线程至多挂一项通知，时间戳保留最新输入的排队时间。"""
+
+    queued = Signal()
+
+    def __init__(self, window, motion):
+        super().__init__(window)
+        self.motion = motion
+        self._lock = Lock()
+        self._stop = Event()
+        self._pending = False
+        self._thread = Thread(target=self._produce)
+        self.samples = []
+        self.queued.connect(self._deliver, Qt.QueuedConnection)
+
+    def start(self):
+        self._thread.start()
+
+    def _produce(self):
+        due = now()
+        while not self._stop.is_set():
+            due += 4_000_000
+            sleep(max(0., (due-now())/NS))
+            sample = now()
+            if sample >= due+4_000_000:
+                # 不把错过的节拍伪造成同时到达的一批鼠标移动。
+                due = sample
+            with self._lock:
+                if self._stop.is_set():
+                    return
+                self.samples.append(sample)
+                if self._pending:
+                    continue
+                self._pending = True
+            self.queued.emit()
+
+    @Slot()
+    def _deliver(self):
+        with self._lock:
+            self._pending = False
+            sample = self.samples[-1]
+        if not self._stop.is_set():
+            self.motion(sample)
+
+    def stop(self):
+        self._stop.set()
+
+    def finish(self):
+        self.stop()
+        if self._thread.ident is not None:
+            self._thread.join()
+        self.motion = None
+
+
+def measure(app, window, view, key, source, root, seconds, *, widget_timer=False):
     """追踪每次鼠标位置对应的内容版本。每轮输入后保留独立尾帧并核对它确实显示。"""
     from PySide6 import __version__
     from tests.perf.medical_capture import check_view, identity, observe
@@ -125,9 +184,8 @@ def measure(app, window, view, key, source, root, seconds):
     device = check_view(view, size)
     before = center(view)
     inputs, states = {}, {}
-    timer = QTimer(window)
-    timer.setTimerType(Qt.PreciseTimer)
-    timer.setInterval(4)
+    deliveries = []
+    released = False
     duration = seconds*NS
 
     def record(n, info):
@@ -140,41 +198,63 @@ def measure(app, window, view, key, source, root, seconds):
         states[n] = value
         app.submit(key, n, basis=value)
 
-    def motion():
-        mark = now()
+    def motion(mark):
+        nonlocal released
+        queued_until = now()
         elapsed = (mark-origin)/NS
         point = before+QPointF(104*sin(elapsed*1.45), 47*sin(elapsed*2.9))
         released = mark >= stop+NS//3
         if released:
             timer.stop()
-        send(view, QEvent.MouseButtonRelease if released else QEvent.MouseMove, point)
-        inputs[view.render_info()["version"]] = (mark, now(), point.toTuple())
+        send(view, QEvent.MouseButtonRelease if released else QEvent.MouseMove, point, via_window=not widget_timer)
+        version = view.render_info()["version"]
+        processed = now()
+        deliveries.append([mark, queued_until, processed, version])
+        if version in inputs:
+            app.errors.append("手势未更新相机版本")
+        inputs[version] = (mark, processed, point.toTuple())
 
     def launch(begin, start, end):
         nonlocal origin, stop
         origin, stop = begin, end
         view.set_submit_observer(record)
-        send(view, QEvent.MouseButtonPress, before)
+        send(view, QEvent.MouseButtonPress, before, via_window=not widget_timer)
+        assert view._drag is not None
         timer.start()
 
     def conclude():
         timer.stop()
         view.set_submit_observer(None)
-        timer.deleteLater()
-        assert not view._drag and device == check_view(view, size)
+        assert released and not view._drag and device == check_view(view, size)
 
     origin = stop = 0
-    timer.timeout.connect(motion)
-    rows, seen, base, maximum, _, issues = observe(
-        app, window, root, duration, prepare=lambda: None, launch=launch, conclude=conclude)
+    if widget_timer:
+        timer = QTimer(window)
+        timer.setTimerType(Qt.PreciseTimer)
+        timer.setInterval(4)
+        timer.timeout.connect(lambda: motion(now()))
+    else:
+        timer = PointerSource(window, motion)
+    try:
+        rows, seen, base, maximum, _, issues = observe(
+            app, window, root, duration, prepare=lambda: None, launch=launch, conclude=conclude)
+    finally:
+        if widget_timer:
+            timer.stop()
+        else:
+            timer.finish()
+        timer.deleteLater()
     start = base["start_ns"]
     first, visible = timeline(rows, seen, key, start, stop)
     shown = [(t+start, n) for t, n in visible if t < duration]
     save(root/"input.json", inputs)
+    save(root/"dispatch.json", dict(deliveries=deliveries, samples=[] if widget_timer else timer.samples))
     assert not issues and len(shown) >= 2, issues
     assert all(n in inputs and t >= inputs[n][0] for t, n in shown)
     assert all(states[a] != states[b] for (_, a), (_, b) in zip(shown, shown[1:]))
-    final = next(t+start for t, n in visible if n == max(inputs))
+    final = next((t+start for t, n in visible if n == max(inputs)), None)
+    if final is None:
+        raise RuntimeError("松手后的最终相机姿态没有独立实显记录，请核实目标区域和系统丢帧")
     np.testing.assert_allclose(states[max(inputs)], basis(view).ravel(), atol=1.e-8)
 
     def stats(ns):
@@ -185,7 +265,9 @@ def measure(app, window, view, key, source, root, seconds):
                   block_index=baseline["block_index"], duration_s=seconds, max_event_ms=maximum/1.e6,
                   release_ms=(final-inputs[max(inputs)][0])/1.e6, frame=metrics(first, visible, duration),
                   input_to_display_ms=stats([t-inputs[n][0] for t, n in shown]),
-                  handler_ms=stats([b-a for a, b, _ in inputs.values() if start <= a < stop]))
+                  dispatch="widget_timer" if widget_timer else "window",
+                  queue_ms=stats([b-a for a, b, _, _ in deliveries if start <= a < stop]),
+                  handler_ms=stats([c-b for a, b, c, _ in deliveries if start <= a < stop]))
     save(root/"summary.json", result)
     print(key, source, size, "实显帧率", round(result["frame"]["fps"], 2), "输入到显示毫秒",
           result["input_to_display_ms"], "松手毫秒", result["release_ms"], flush=True)
@@ -201,6 +283,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--seconds", type=int, default=8)
     parser.add_argument("--fullscreen", action="store_true")
+    parser.add_argument("--widget-timer", action="store_true")
     options = parser.parse_args()
     if not 1 <= options.seconds <= 600:
         parser.error("每项请使用 1 到 600 秒")
@@ -226,7 +309,8 @@ def main():
                 QTest.qWait(500)
                 check(view)
                 QTest.qWait(300)
-                measure(app, window, view, key, source, options.out/key, options.seconds)
+                measure(app, window, view, key, source, options.out/key, options.seconds,
+                        widget_timer=options.widget_timer)
             finally:
                 dispose(window)
 
