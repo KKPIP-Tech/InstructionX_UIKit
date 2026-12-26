@@ -2,11 +2,13 @@
 """基于事件快照的原生小型状态视图，保留 QWidget 输入和语言作用域。"""
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor, QPixmapCache
 from PySide6.QtWidgets import QWidget
 
 from ._display_feed import DisplayFeed
+from ..icons import get_pixmap
 from ..i18n import tr, watch
-from ..theme import ThemeManager
+from ..theme import T, ThemeManager
 
 
 class StatusWidget(QWidget):
@@ -22,6 +24,18 @@ class StatusWidget(QWidget):
         self.setFocusPolicy(Qt.StrongFocus)
         ThemeManager.instance().theme_changed.connect(self._sync)
         watch(self, "_sync")
+
+    def _icon(self, painter, name, x, y, size, role):
+        """复用同名、同尺寸与同色的图标。仅标准图标进入 Qt 的有界位图缓存。"""
+        if not name:
+            return
+        color = QColor(T("color."+role))
+        key = f"InstructionX.medical.icon/{name}/{size}/{color.rgba()}"
+        pixmap = QPixmapCache.find(key)
+        if pixmap is None:
+            pixmap = get_pixmap(name, size, color)
+            QPixmapCache.insert(key, pixmap)
+        painter.drawPixmap(int(x), int(y), pixmap)
 
     def _text(self, key, **fields):
         if key in self._texts:
