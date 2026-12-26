@@ -336,9 +336,9 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
             self._measurement = Measurement(start, end) if start and end else None
 
     def set_scene(self, scene):
-        self._install_scene(scene, loop_closure=False)
+        self._install_scene(scene, loop_closure=False, replace_all=True)
 
-    def _install_scene(self, scene, *, loop_closure):
+    def _install_scene(self, scene, *, loop_closure, replace_all=False):
         self._check_thread()
         if not isinstance(scene, SpatialScene):
             raise TypeError("scene")
@@ -368,6 +368,9 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         if previous.gaussians != scene.gaussians:
             self._gaussian_stats = {}
         if scene is not previous:
+            # 普通增量可高频到达，不能令提示只闪一帧。完整快照和回环才切断旧拾取上下文。
+            if replace_all or loop_closure or self._resync:
+                self._hint = ""
             if self._frame is not None and not hold:
                 self._clear_dynamic(reset_history=False)
             self._hide_preview()
@@ -424,6 +427,8 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         if self.layer_visible(key) != bool(visible):
             (self._hidden.discard if visible else self._hidden.add)(key)
             self._hide_preview()
+            if self._hint == "precise" and key not in ("axes", "scale", "legend", "ground", "labels"):
+                self._hint = ""
             if not visible:
                 def affected(hit):
                     return hit is not None and (hit.layer == key or key == "scan" and hit.dynamic)
@@ -451,6 +456,8 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         if self._depth_range != pair:
             self._hide_preview()
             self._depth_range = pair
+            if self._hint in ("clipped", "precise"):
+                self._hint = ""
             self._cancel_refinement()
             self._schedule_pages()
             self._anchor = self._measurement = None
@@ -573,6 +580,10 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
             self._hide_preview()
             self._camera = current
             self._camera_revision += 1
+            if self._hint == "clipped" or (self._hint == "parallel" and
+                                           current.ground(0., 0., self._plane_z) is not None):
+                self._hint = ""
+                self._update_feedback()
             self._cancel_refinement()
             self._schedule_pages()
             self._refresh()
@@ -681,15 +692,16 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
 
     def _click(self, pos, middle):
         self._hide_preview()
-        self._hint = ""
         self._cancel_refinement()
         if middle:
+            self._set_hit_hint("")
             hit = self.pick(*pos)
             self.set_camera(self.camera.with_pin(hit.point if hit else None))
             return
         if self._tool == "target":
             self._target_at(pos)
             return
+        self._hint = ""
         if self._tool == "ground":
             p = self.camera.ground(*pos, self._plane_z)
             hit = (Selection.at(self.scene, snapshot(self), "ground", "", 0, None, p, "plane")

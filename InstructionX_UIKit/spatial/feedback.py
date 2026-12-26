@@ -73,6 +73,13 @@ class Feedback:
             self._follow_warning = lost
             self._update_feedback()
 
+    def _set_hit_hint(self, key):
+        """让拾取与目标操作的临时提示在画面和读屏摘要中同时变化。"""
+        if key != self._hint:
+            self._hint = key
+            self._update_feedback()
+            self._refresh()
+
     def _update_feedback(self):
         if not hasattr(self, "_spoken"):
             return

@@ -191,8 +191,7 @@ class Intents:
         point = drag.camera.ground(*pos, self._plane_z)
         origin = drag.camera.ground(*drag.start, self._plane_z)
         if point is None or origin is None:
-            self._hint = "parallel"
-            self._refresh()
+            self._set_hit_hint("parallel")
             return
         if drag.previous is None:
             yaw = atan2(point[1]-origin[1], point[0]-origin[0])
@@ -203,7 +202,7 @@ class Intents:
         if not drag.staged:
             self._undo.append(drag.previous)
             drag.staged = True
-        self._hint = ""
+        self._set_hit_hint("")
         self._draft = pose
         if self.intent_state.phase != "editing":
             self._phase("editing")
@@ -213,9 +212,10 @@ class Intents:
     def _target_at(self, pos):
         world = self.camera.ground(*pos, self._plane_z)
         if world is None:
-            self._hint = "parallel"
-            self._refresh()
-        elif self._draft is None:
+            self._set_hit_hint("parallel")
+            return
+        self._set_hit_hint("")
+        if self._draft is None:
             self.preview_pose(Pose(world))
         else:
             x, y, _ = self._draft.translation
