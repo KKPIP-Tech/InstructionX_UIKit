@@ -968,3 +968,128 @@ def metrics_panel(scene):
 
 
 builders.update(W03=caliper, W04=electrode, W05=metrics_panel)
+
+
+def banner(scene):
+    from PySide6.QtWidgets import QWidget
+    host = _place(scene, QWidget(scene.window), 1320, 320)
+    v = m.PatientBanner(host)
+    scene.description = "连续缩放信息栏并更换三个字段，核对换行、代次和命中区"
+    scene.parameters = dict(fields=3, min_width=210, max_width=1300)
+
+    def move(i):
+        width = round(755+545*sin(i*.036))
+        values = [dict(key="person", kind="identity", label="对象", value=f"R{i:07d}"),
+                  dict(key="code", label="编号", value=f"C{i:07d}"),
+                  dict(key="flag", kind="flag", value=f"F{i:07d}", tone="warning")]
+        v.set_document(m.DisplayEvent(m.DocumentRef(TOKEN, "banner", i), dict(fields=values)))
+        v.resize(width, v.heightForWidth(width))
+
+    def read():
+        fields = [f["value"] for f in v.displayed_fields()]
+        assert fields == [f"{s}{scene.index:07d}" for s in "RCF"]
+        if v.isVisible():
+            assert len(v._hits) == 3 and all(v.rect().contains(r.toRect()) for r in v._hits.values())
+            assert host.rect().contains(v.geometry())
+        return dict(fields=fields, size=v.size().toTuple())
+
+    scene.move = move
+    scene.register(scene.target, host, read, paints=(v,))
+
+
+def clinical_edit(scene):
+    from PySide6.QtCore import QLocale
+    from PySide6.QtWidgets import QScrollArea, QWidget, QVBoxLayout
+    scroll = _place(scene, QScrollArea(scene.window), 860, 620)
+    body = QWidget(scroll)
+    layout = QVBoxLayout(body)
+    items = []
+    for j in range(128):
+        w = m.ClinicalValueEdit(body, compact=True)
+        if j % 4 == 2:
+            w.configure(mode="text", terms=["甲", "乙"])
+        else:
+            w.configure(units=("u",), comparators=("", "<"), locale=QLocale.c())
+        layout.addWidget(w)
+        items.append(w)
+    scroll.setWidget(body)
+    scroll.setWidgetResizable(True)
+    scene.description = "百二十八项滚动编辑，交替清空、输入零、定性文本及带比较符的数值"
+    scene.parameters = dict(items=128, modes=["empty", "zero", "text", "less"])
+
+    def move(i):
+        w = items[i % 128]
+        if i % 4 == 2:
+            w.set_value("甲" if i//128 % 2 else "乙")
+        else:
+            w.set_value(("", "0", "", f"<0.{i:04d}")[i % 4], unit="u")
+        scroll.ensureWidgetVisible(w)
+        field = w._options.lineEdit() if i % 4 == 2 else w._line
+        field.selectAll()
+        field.insert(field.text() or "1")
+        if i % 4 == 0:
+            field.backspace()
+
+    def read():
+        i = scene.index
+        w = items[i % 128]
+        value = w.value()
+        if scroll.isVisible():
+            assert not w.visibleRegion().isEmpty()
+        assert value["state"] == ("empty", "number", "text", "number")[i % 4]
+        if i % 4 == 1:
+            assert value["number"] == 0
+        elif i % 4 == 2:
+            assert value["text"] == ("甲" if i//128 % 2 else "乙")
+        elif i % 4 == 3:
+            assert value["comparator"] == "<" and value["raw"] == f"<0.{i:04d}"
+        return dict(item=i % 128, state=value["state"], raw=value["raw"],
+                    scroll=scroll.verticalScrollBar().value())
+
+    scene.move = move
+    scene.register(scene.target, scroll, read,
+                   paints=tuple(w._options.lineEdit() if j % 4 == 2 else w._line for j, w in enumerate(items)))
+
+
+def result_table(scene):
+    from InstructionX_UIKit.components import DataGrid
+    w = _place(scene, DataGrid(parent=scene.window), 1080, 670)
+    model = m.ResultTableModel(w)
+    model.set_columns([(k, k) for k in ("name", "value", "unit", "flag", "source", "stamp", "status")])
+    w.set_model(model)
+    delegate = m.ResultCellDelegate(w)
+    count = 100000
+    model.set_document(TOKEN, (m.DisplayEvent(m.DocumentRef(TOKEN, str(j), 0),
+                       dict(name=f"N{j:06d}", value=str(j), flag="A", tone="accent",
+                            unit="u", source="S", stamp="t")) for j in range(count)))
+    revisions = [0]*count
+    scene.description = "十万行结果表连续定位、重排数值列并同步刷新标志"
+    scene.parameters = dict(rows=count, columns=7, reorder=24)
+
+    def move(i):
+        key = i*691 % count
+        header = w.horizontalHeader()
+        header.moveSection(header.visualIndex(1), 5 if i//24 % 2 else 1)
+        idx = model.index_for(str(key), "value")
+        w.scrollTo(idx, w.ScrollHint.PositionAtCenter)
+        revisions[key] += 1
+        d = dict(value=f"<{i}.00", flag="B" if i % 2 else "C")
+        assert model.apply_event(m.DisplayEvent(m.DocumentRef(TOKEN, str(key), revisions[key]), d, full=False))
+
+    def read():
+        i = scene.index
+        key = str(i*691 % count)
+        idx = model.index_for(key, "value")
+        assert delegate is not None and model.rowCount() == count
+        assert model.data(idx) == f"<{i}.00" and model.data(model.index_for(key, "flag")) == ("B" if i % 2 else "C")
+        assert w.horizontalHeader().visualIndex(1) == (5 if i//24 % 2 else 1)
+        if w.isVisible():
+            assert w.visualRect(idx).intersects(w.viewport().rect())
+        return dict(row=key, value=model.data(idx), flag=model.data(model.index_for(key, "flag")),
+                    column=w.horizontalHeader().visualIndex(1))
+
+    scene.move = move
+    scene.register(scene.target, w, read, paints=(w.viewport(),))
+
+
+builders.update(H01=banner, H02=clinical_edit, H03=result_table)
