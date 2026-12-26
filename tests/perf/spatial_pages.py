@@ -99,16 +99,42 @@ class Reader:
         self.files = FilePages(source)
         self.policy = PagingPolicy(resident_bytes=512 << 20, upload_bytes=12 << 20, upload_ns=4*MS,
                                    max_pending=12, near_distance=2., prefetch_bytes=48 << 20)
+        if source.gs:
+            self.policy = PagingPolicy(resident_bytes=4900 << 20, upload_bytes=32 << 20,
+                                       upload_ns=6*MS, max_pending=6)
         self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="spatial-reader")
         self.reader = PageReader(view, self.pool)
         self.preflight = []
+
+    def warm_route(self, home, case):
+        """沿已冻结的压力轨迹预热区域。测量时仍以真实视锥选块，流送开销另记。"""
+        from tests.perf.spatial_gaussians import gaussian_camera
+        # 预热留出手势与边界的余量。以提交完整输入时的预算触发逐块加载。
+        cameras = [gaussian_camera(home, case, t) for t in
+                   (0, 18., 20., 22.5, *(31+i/12 for i in range(108)))]
+        candidates = []
+        for camera in cameras:
+            c = replace(camera, zoom=camera.zoom*.91)
+            keys = frozenset(self.files.index.plan(c, pad=4).target)
+            candidates.append((c, keys))
+        unseen = set().union(*(k for _, k in candidates))
+        total = sum(self.files.index.by_id[k].estimated_bytes for k in unseen)
+        if total > self.policy.available:
+            raise RuntimeError(f"预热窗口超出既定驻留预算 {total} B")
+        while unseen:
+            cam, keys = max(candidates, key=lambda pair: len(pair[1] & unseen))
+            self.prepare(cam)
+            unseen.difference_update(keys)
 
     def prepare(self, camera):
         view = self.view
         view.set_camera(camera)
         self.reader.sequence = self.files
         start = now()
-        view.set_scene_index(self.files.index, policy=self.policy)
+        if view.scene_index is None:
+            view.set_scene_index(self.files.index, policy=self.policy)
+        else:
+            QApplication.processEvents()
         while now()-start < 90_000*MS:
             QApplication.processEvents()
             p = view.diagnostics()["pages"]

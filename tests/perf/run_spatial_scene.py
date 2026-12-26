@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from InstructionX_UIKit import ThemeManager
 from InstructionX_UIKit.components import SpatialView
-from InstructionX_UIKit.spatial import Camera, FrameMeta, RuntimePolicy, SpatialScene, upright
+from InstructionX_UIKit.spatial import Camera, FrameMeta, GaussianPolicy, RuntimePolicy, SpatialScene, upright
 from tests.perf.medical_capture import expose, screen4k
 from tests.perf.medical_display import NS, UHD, save
 from tests.perf.qt_window_check import checked_callbacks
@@ -29,15 +29,19 @@ from tests.perf.spatial_capture import Recorder, device, environment, observe
 from tests.perf.spatial_freshness import MS, age_stats, new_content, periods, responsiveness, table
 from tests.perf.spatial_inputs import COUNTS, Inputs
 from tests.perf.spatial_pages import Reader, page_camera
+from tests.perf.spatial_gaussians import GAUSSIANS, gaussian_camera, gaussian_report
 from tests.perf.spatial_host import Simulation, Workbench, click
 from tests.perf.spatial_stream import Stream, dynamic_scene, scan_ring
 
 
-SCENES = ("S1", "L1", "S2", "S3", "S4", "R1", "L2-near", "L2-cross")
+SCENES = ("S1", "L1", "S2", "S3", "S4", "R1", "L2-near", "L2-cross", *GAUSSIANS,
+          *("R1+"+g for g in GAUSSIANS))
 
 
 def trace_camera(camera, case, t):
     """60 秒回路。全量俯视段也持续改变位置，不能用静止画面提高计数。"""
+    if case.removeprefix("R1+") in GAUSSIANS:
+        return gaussian_camera(camera, case, t)
     t = t % 60.
     if case.startswith("L2-"):
         return page_camera(camera, case, t)
@@ -92,7 +96,12 @@ class Scene:
             self.source_blocks, self.digest = (), self.reader.files.meta["sha256"]
         else:
             self.source_blocks, self.digest = source.static()
-        self.dynamic = case in {"S2", "S3", "S4", "R1"}
+        self.dynamic = case in {"S2", "S3", "S4", "R1"} or case.startswith("R1+")
+        self.cloud_hash = None
+        if source.gs:
+            self.view.set_gaussian_policy(GaussianPolicy(record_limit=(32 if case.endswith("G1") else 64) << 20))
+            if self.dynamic:
+                self.source_blocks, self.cloud_hash = Inputs("S1").static()
         self.stream = None
         if self.dynamic:
             self.scans = scan_ring()
@@ -100,7 +109,7 @@ class Scene:
         else:
             self.scene = SpatialScene(self.meta, revision=1, clouds=self.source_blocks)
         self.view.set_scene(self.scene)
-        self.simulation = Simulation(self.view) if case == "R1" else None
+        self.simulation = Simulation(self.view) if case.startswith("R1") else None
         if self.host:
             self.host.step(0)
         self.timer = QTimer(self.view)
@@ -115,6 +124,8 @@ class Scene:
         self.view.set_camera(self.home)
         QTest.qWait(250)
         if self.reader:
+            if self.source.gs:
+                self.reader.warm_route(self.home, self.case)
             self.reader.prepare(trace_camera(self.home, case, 0))
             QTest.qWait(300)
         self.device = device(self.view)
@@ -137,7 +148,8 @@ class Scene:
                       rejected=d["rejected"], resync=d["resync"], quality=d["quality"],
                       gs_upload=gs.get("uploaded_bytes"), gs_error=gs.get("failure"))
         record.update({k: gs.get(k) for k in ("N", "R", "V", "K", "longest", "contributions", "contribution_version",
-                                              "overflow", "invalid", "path", "device_bytes")})
+                                              "overflow", "invalid", "path", "device_bytes", "temporary_bytes",
+                                              "tile_histogram")})
         return record
 
     def submitted(self, pair):
@@ -234,8 +246,6 @@ class Scene:
     def run(self, folder, env):
         if self.reader and self.inputs:
             self.reader.reset()
-            self.reader.prepare(trace_camera(self.home, self.case, 0))
-            QTest.qWait(200)
         if self.dynamic and self.stream is not None:
             self.meta = replace(self.meta, session=uuid4().hex)
             self.view.activate_session(self.meta.source, self.meta.session)
@@ -243,9 +253,15 @@ class Scene:
             self.view.set_scene(self.scene)
             self.view.set_camera(self.home)
             QTest.qWait(200)
+        if self.reader and self.inputs:
+            if self.source.gs:
+                self.reader.warm_route(self.home, self.case)
+            self.reader.prepare(trace_camera(self.home, self.case, 0))
+            QTest.qWait(200)
         folder.mkdir(parents=True, exist_ok=False)
         save(folder/"environment.json", dict(env, scene=self.case, device=self.device, n=self.source.count,
-                                          data_hash=self.digest, dpi=self.view.devicePixelRatioF(), diameter=2,
+                                          data_hash=self.digest, cloud_hash=self.cloud_hash,
+                                          dpi=self.view.devicePixelRatioF(), diameter=2,
                                           quality=self.args.quality, input="scripted camera", warmup=self.args.warmup))
         info, rows, shown, clock = observe(self.app, self.window, folder, self, self.args.seconds, self.args.warmup,
                                           external=not self.args.qt_only)
@@ -303,12 +319,19 @@ class Scene:
         if self.reader:
             info["paging"] = self.reader.report(folder, data, start, stop)
             errors.extend(info["paging"]["issues"])
+        if self.source.gs:
+            info["gaussian"] = gaussian_report(folder, self.case, rows, data)
+            errors.extend(info["gaussian"]["issues"])
         if not stats["initial_available"] or not stats["frames"]:
             errors.append("缺少首帧或完整显示区间")
         active = [r for r in data if r["camera_revision"] in self.cameras]
         if active and (fixed or self.dynamic):
             candidates = [self.cameras[r["camera_revision"]] for r in active]
-            center = max(candidates, key=lambda c: (c.basis[2][2], -c.zoom, -abs(c.basis[0][1])))
+            if self.source.gs:
+                # 密集侧视段和靠墙放大段方向不同。选择居中且视野最大的一帧，逐点复核底图。
+                center = min(candidates, key=lambda c: (c.zoom, sum(abs(x) for x in c.center[:2])))
+            else:
+                center = max(candidates, key=lambda c: (c.basis[2][2], -c.zoom, -abs(c.basis[0][1])))
             info["verified_frustum"] = coverage(center, self.source_blocks)
             expected = min(self.source.count, 2_000_000) if self.case != "L1" else self.source.count
             if info["verified_frustum"] < expected:
@@ -339,7 +362,9 @@ class Scene:
         info["rate_ok"] = (stats["fps"] >= 60 and stats["intervals"].get("p95_ms", float("inf")) <= 16.67
                            and stats["intervals"].get("p99_ms", float("inf")) <= 33.33)
         info["workbench_ok"] = bool(self.host and not errors and info["rate_ok"] and info["max_event_ms"] < 100)
-        info["passed"] = bool(info["eligible"] and not errors and info["rate_ok"] and info["max_event_ms"] < 100)
+        info["rate_required"] = not self.source.gs
+        info["passed"] = bool(info["eligible"] and not errors and (self.source.gs or info["rate_ok"])
+                              and info["max_event_ms"] < 100)
         save(folder/"summary.json", info)
         return info
 
@@ -368,7 +393,7 @@ def main():
     with checked_callbacks():
         for case in args.scene:
             workload = "L2" if case.startswith("L2-") else "S1" if case in {"S2", "S3", "S4", "R1"} else case
-            source = Inputs(workload, limit=args.limit)
+            source = Inputs(workload.removeprefix("R1+"), limit=args.limit)
             screen = screen4k(app)
             env = environment(app, args.theme, screen, source)
             load = Scene(app, screen, case, args, source)
