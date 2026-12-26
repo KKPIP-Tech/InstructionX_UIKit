@@ -170,6 +170,7 @@ class SceneIndex:
 
         for root in roots:
             visit(root, 0)
+        del visit
         if len(levels) != len(items):
             raise ValueError("cycle")
         visited, chain = set(), set()
@@ -186,6 +187,7 @@ class SceneIndex:
 
         for b in items:
             dependencies(b.block_id)
+        del dependencies
         boxes = np.asarray([b.bounds for b in items], dtype=float).reshape(-1, 2, 3)
         centers = boxes[:, 0]*.5+boxes[:, 1]*.5
         half = boxes[:, 1]*.5-boxes[:, 0]*.5
@@ -349,5 +351,7 @@ class SceneIndex:
                 keep.update(group)
                 extra.append(key)
                 enqueue(key)
+        # 递归闭包会持有自身及本轮的可见集、驻留集和依赖表。解除自引用后即可随调用释放。
+        del require, visit, available, enqueue
         return PagePlan(tuple(ordered), tuple(display), tuple(target), tuple(holes),
                         frozenset(preferred), frozenset(keep), tuple(coarse), tuple(extra))
