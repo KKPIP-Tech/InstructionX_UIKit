@@ -108,7 +108,8 @@ def pick_clouds(scene, frame, pos, radius, dpr):
             # 同一像素足迹先比可见深度；其余位置在容差内吸附最近样点。
             inside = np.maximum(abs(dx[ids]), abs(dy[ids])) <= diameter*.5
             rank = np.where(inside, 0., dist)
-            i = np.lexsort((ids, dist, -depth, rank))[0]
+            order = ids if b.source_ids is None else b.source_ids[(ids if rows is None else rows[ids])+start]
+            i = np.lexsort((order, dist, -depth, rank))[0]
             row = int(ids[i] if rows is None else rows[ids[i]])+start
             score = float(rank[i]), -float(depth[i]), float(dist[i]), b.block_id, b.source_id(row)
             if best is not None and best <= score:

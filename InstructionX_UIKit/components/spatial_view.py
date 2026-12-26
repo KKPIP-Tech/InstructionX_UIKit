@@ -623,7 +623,17 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         if not (0 <= x < self.width() and 0 <= y < self.height()):
             return None
         frame = snapshot(self)
-        cloud = pick_clouds(self.scene, frame, (x, y), radius, self.devicePixelRatioF())
+        dpr = self.devicePixelRatioF()
+        cloud = pick_clouds(self.scene, frame, (x, y), radius, dpr)
+        if cloud is not None and frame.parts:
+            # 容差只用于空白处吸附。相邻样点不能盖住射线直接命中的表面，
+            # 被网格遮住的点也不能从轮廓外侧选中。
+            px, py = frame.camera.project(cloud.point)
+            if max(abs(px-x), abs(py-y)) > frame.diameter/(2*dpr):
+                direct = pick_parts(self.scene, frame, (x, y), None)
+                if direct is not None:
+                    return direct
+                return cloud if pick_parts(self.scene, frame, (px, py), cloud) is cloud else None
         return pick_parts(self.scene, frame, (x, y), cloud)
 
     def _click(self, pos, middle):
