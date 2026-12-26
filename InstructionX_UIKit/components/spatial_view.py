@@ -1,0 +1,327 @@
+# -*- coding: utf-8 -*-
+"""空间视图。Qt 设备仅由内部表面持有，公共接口只接收独立快照。"""
+
+from __future__ import annotations
+
+from math import isfinite
+from time import monotonic_ns
+
+from PySide6.QtCore import QEvent, QRectF, QSize, Qt, Signal, Slot
+from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPixmap
+from PySide6.QtWidgets import QWidget
+from shiboken6 import isValid
+
+from .._instruments.drawing import label
+from .._viewport_activity import ViewportActivity
+from ..i18n import bind_text, tr, watch
+from ..spatial import Camera, SceneDelta, SpatialScene
+from ..spatial.model import _key
+from ..spatial.render import CloudDraw, extent, snapshot, software_image
+from ..theme import ThemeManager
+
+
+class SpatialView(QWidget):
+    """实验性原生空间视口。只读空态可直接嵌入，地图与相机分别修订。"""
+
+    backend_changed = Signal(str)
+    resync_requested = Signal(str)
+    camera_changed = Signal(object)
+    scene_changed = Signal(int)
+    frame_submitted = Signal(object)
+
+    def __init__(self, parent=None, *, backend="auto"):
+        super().__init__(parent)
+        if backend not in {"rhi", "auto", "raster"}:
+            raise ValueError("backend")
+        self._backend = backend
+        self._surface = None
+        self._generation = self._version = self._camera_revision = 0
+        self._failure = ""
+        self._active = False
+        self._activity = ViewportActivity(self)
+        self._scene = SpatialScene()
+        self._session = None
+        self._fixed = "map"
+        self._resync = False
+        self._camera = Camera(max(1, self.width()), max(1, self.height()))
+        self._diameter = 2.
+        self._colors = self._height_range = None
+        self._color_mode = "height"
+        self._hidden = set()
+        self._custom_text = {}
+        self._read_only = True
+        self._last_submit_ns = None
+        self._draws = ()
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setMouseTracking(True)
+        self.setAttribute(Qt.WA_OpaquePaintEvent)
+        ThemeManager.instance().theme_changed.connect(self._refresh)
+        bind_text(self, "spatial.name", "accessibleName")
+        bind_text(self, "spatial.help", "accessibleDescription")
+        watch(self, "_refresh")
+        self._setup_surface()
+
+    def _setup_surface(self):
+        if self._backend == "raster" or QGuiApplication.platformName() in ("minimal", "minimalegl", "offscreen"):
+            if self._backend == "rhi":
+                self._failure = "platform"
+            return
+        try:
+            from ..spatial.device import SpatialSurface
+            surface = SpatialSurface(self)
+        except (ImportError, OSError, RuntimeError) as error:
+            self._failure = str(error)
+            return
+        self._surface = surface
+        self._failure = ""
+        surface.setAttribute(Qt.WA_TransparentForMouseEvents)
+        surface.setAttribute(Qt.WA_OpaquePaintEvent)
+        surface.setFocusPolicy(Qt.NoFocus)
+        surface.setGeometry(self.rect())
+        surface.failed.connect(self._fallback, Qt.QueuedConnection)
+        surface.frameSubmitted.connect(self._submitted)
+        surface.show()
+
+    @property
+    def backend(self):
+        return "rhi" if self._surface is not None else "raster"
+
+    @property
+    def camera(self):
+        return self._camera
+
+    @property
+    def scene(self):
+        return self._scene
+
+    def _unlink(self):
+        old, self._surface = self._surface, None
+        if old is not None:
+            old.hide()
+            old.deleteLater()
+        self._generation += 1
+
+    @Slot(str)
+    def _fallback(self, reason):
+        if self.sender() is self._surface and self._surface is not None:
+            self._unlink()
+            self._failure = reason
+            self.backend_changed.emit(self.backend)
+            self._refresh()
+
+    def rebuild_surface(self):
+        self._unlink()
+        self._setup_surface()
+        self.backend_changed.emit(self.backend)
+        self._refresh()
+
+    def _submitted(self):
+        if self._surface is None or self.sender() is not self._surface or self._surface.painted is None:
+            return
+        self._last_submit_ns = monotonic_ns()
+        self.frame_submitted.emit((self._surface.painted, self._last_submit_ns))
+
+    def diagnostics(self):
+        info = dict(backend=self.backend, generation=self._generation, failure=self._failure,
+                    camera_revision=self._camera_revision, revision=self.scene.revision,
+                    version=self._version, active=self._active, dpr=self.devicePixelRatioF(),
+                    resync=self._resync, submitted_ns=self._last_submit_ns, scope=self.scene.scope,
+                    points=sum(len(c.xyz) for c in self.scene.clouds),
+                    invalid_points=sum(c.invalid_count for c in self.scene.clouds))
+        if self._surface is not None:
+            info.update(self._surface.state.info())
+        return info
+
+    def set_texts(self, texts):
+        self._custom_text = dict(texts or {})
+        self._refresh()
+
+    def _text(self, key, **values):
+        if key in self._custom_text:
+            return self._custom_text[key].format(**values)
+        return tr(self, "spatial."+key, **values)
+
+    def set_config(self, *, fixed_frame=None, camera=None, read_only=None, point_size=None,
+                   color_mode=None, colors=None, height_range=None):
+        """点径以物理像素为单位。传空颜色序列或空高度区间恢复主题和自动范围。"""
+        fixed = self._fixed if fixed_frame is None else _key(fixed_frame)
+        if fixed != self._fixed and self._session is not None:
+            raise ValueError("fixed_frame")
+        mode = self._color_mode if color_mode is None else color_mode
+        size = self._diameter if point_size is None else float(point_size)
+        if not 1 <= size <= 32 or mode not in ("height", "mono", "intensity", "rgb"):
+            raise ValueError("points")
+        gradient = self._colors if colors is None else tuple(QColor(c) for c in colors)
+        if gradient and (len(gradient) != 3 or not all(c.isValid() for c in gradient)):
+            raise ValueError("colors")
+        z = self._height_range if height_range is None else tuple(map(float, height_range))
+        if z and (len(z) != 2 or not all(map(isfinite, z)) or z[0] >= z[1]):
+            raise ValueError("height_range")
+        if camera is not None and camera not in ("orbit", "top", "follow"):
+            raise ValueError("camera")
+        self._diameter, self._color_mode = size, mode
+        self._colors, self._height_range, self._fixed = gradient, z, fixed
+        if read_only is not None:
+            self._read_only = bool(read_only)
+        if camera is not None:
+            self.set_camera(camera)
+        self._refresh()
+
+    def activate_session(self, source, session, *, epoch=0, clock_id="monotonic"):
+        if type(epoch) is not int or epoch < 0:
+            raise ValueError("epoch")
+        scope = _key(source), _key(session), epoch, _key(clock_id)
+        if self._session != scope:
+            self.reset_stream()
+            self._session = scope
+
+    def reset_stream(self):
+        self._session = None
+        self._scene = SpatialScene(fixed_frame=self._fixed)
+        self._draws = ()
+        self._resync = False
+        self._generation += 1
+        self._refresh()
+
+    def _prepare_scene(self, scene):
+        if scene.fixed_frame != self._fixed:
+            raise ValueError("fixed_frame")
+        if any(b.frame_id != scene.fixed_frame for b in scene.clouds):
+            raise ValueError("transform")
+        return tuple(CloudDraw.make(b) for b in scene.clouds if len(b.xyz))
+
+    def set_scene(self, scene):
+        if not isinstance(scene, SpatialScene):
+            raise TypeError("scene")
+        if self._session is not None and scene.scope != self._session:
+            raise ValueError("scope")
+        if scene.revision < self.scene.revision or scene.stamp_ns < self.scene.stamp_ns:
+            raise ValueError("revision")
+        draws = self._prepare_scene(scene)
+        self._scene, self._draws, self._session = scene, draws, scene.scope
+        self._resync = False
+        self._refresh()
+        self.scene_changed.emit(scene.revision)
+
+    def apply_delta(self, delta):
+        if not isinstance(delta, SceneDelta):
+            raise TypeError("delta")
+        if self._resync:
+            return False
+        try:
+            self.set_scene(delta.apply(self.scene))
+        except ValueError as error:
+            self._resync = True
+            self.resync_requested.emit(str(error))
+            return False
+        return True
+
+    def set_layer_visible(self, layer, visible):
+        key = _key(layer)
+        if self.layer_visible(key) != bool(visible):
+            (self._hidden.discard if visible else self._hidden.add)(key)
+            self._refresh()
+
+    def layer_visible(self, layer):
+        return layer not in self._hidden
+
+    def _draw_clouds(self):
+        return tuple(item for item in self._draws if self.layer_visible(item.block.layer))
+
+    def fit_scene(self):
+        bounds = extent(self._draw_clouds())
+        if bounds is None:
+            return False
+        self.set_camera(self.camera.fitted(*bounds))
+        return True
+
+    def set_camera(self, camera):
+        if isinstance(camera, str):
+            if camera not in ("orbit", "top", "follow"):
+                raise ValueError("camera")
+            camera = self.camera.view(("orbit", "top", "follow").index(camera))
+            bounds = extent(self._draw_clouds())
+            if bounds is not None and camera.camera != 2:
+                camera = camera.fitted(*bounds)
+        if not isinstance(camera, Camera):
+            raise TypeError("camera")
+        current = camera.resized(self.width(), self.height())
+        if current != self.camera:
+            self._camera = current
+            self._camera_revision += 1
+            self._refresh()
+            self.camera_changed.emit(current)
+
+    def _overlay(self, painter, frame):
+        if not self._draws:
+            label(painter, QRectF(self.rect()), self._text("empty"), "text.secondary")
+
+    def sizeHint(self):
+        return QSize(960, 540)
+
+    def minimumSizeHint(self):
+        return QSize(240, 160)
+
+    def _refresh(self):
+        self._version += 1
+        if self._active:
+            (self._surface if self._surface is not None else self).update()
+
+    def on_ui_deactivated(self):
+        self._active = False
+
+    def on_ui_activated(self):
+        self._active = True
+        self._refresh()
+
+    def _suspend(self):
+        self.on_ui_deactivated()
+
+    def _restore(self):
+        self.on_ui_activated()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._activity.attach():
+            self._restore()
+
+    def hideEvent(self, event):
+        activity = getattr(self, "_activity", None)
+        if activity is not None and isValid(activity):
+            activity.detach()
+            self._suspend()
+        super().hideEvent(event)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self._surface is not None:
+            self._surface.setGeometry(self.rect())
+        self.set_camera(self.camera)
+        self._refresh()
+
+    def event(self, event):
+        if event.type() == QEvent.DevicePixelRatioChange and hasattr(self, "_version"):
+            self._refresh()
+        return super().event(event)
+
+    def grab(self, *args):
+        if args or self._surface is None:
+            return super().grab(*args)
+        image = self._surface.grabFramebuffer()
+        image.setDevicePixelRatio(self.devicePixelRatioF())
+        return QPixmap.fromImage(image)
+
+    def paintEvent(self, event):
+        if self._surface is not None:
+            return
+        frame = snapshot(self)
+        dpr = self.devicePixelRatioF()
+        image = software_image(frame, (round(self.width()*dpr), round(self.height()*dpr)))
+        image.setDevicePixelRatio(dpr)
+        p = QPainter(self)
+        try:
+            p.drawImage(0, 0, image)
+            p.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing)
+            self._overlay(p, frame)
+        finally:
+            p.end()

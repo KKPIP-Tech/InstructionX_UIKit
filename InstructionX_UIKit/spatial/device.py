@@ -1,0 +1,291 @@
+# -*- coding: utf-8 -*-
+"""空间视图的原生 QRhi 表面。一个相机快照覆盖全部几何和标注。"""
+
+from functools import lru_cache
+from pathlib import Path
+
+import numpy as np
+from PySide6.QtCore import Signal
+from PySide6.QtGui import (
+    QRhi, QRhiBuffer, QRhiDepthStencilClearValue, QRhiGraphicsPipeline as Pipeline,
+    QRhiShaderResourceBinding as Binding, QRhiShaderStage as Stage,
+    QRhiVertexInputAttribute as Attribute, QRhiVertexInputBinding as Stream,
+    QRhiVertexInputLayout, QRhiViewport, QShader,
+)
+from PySide6.QtWidgets import QRhiWidget
+from shiboken6 import isValid
+
+from .._instruments.drawing import ink
+from .render import camera_matrix, snapshot
+
+Usage = QRhiBuffer.UsageFlag
+
+
+@lru_cache(maxsize=32)
+def shader(name):
+    result = QShader.fromSerialized((Path(__file__).parent / "shaders" / (name+".qsb")).read_bytes())
+    if not result.isValid():
+        raise ValueError(name)
+    return result
+
+
+def features(device):
+    return dict(api=device.backendName(), **{k: device.isFeatureSupported(getattr(QRhi.Feature, k))
+                for k in ("Instancing", "VertexShaderPointSize", "Compute", "ElementIndexUint",
+                          "ReadBackNonUniformBuffer", "Timestamps")})
+
+
+def clip_matrix(device, matrix):
+    result = matrix.copy()
+    if not device.isYUpInNDC():
+        result[1] *= -1
+    if device.isClipDepthZeroToOne():
+        result[2] = .5*(result[2]+result[3])
+    return result
+
+
+class Resources:
+    """按逆创建次序归还 QRhi 资源，允许设备先于 Python 对象销毁。"""
+
+    def __init__(self):
+        self.items = []
+        self.nbytes = 0
+
+    def create(self, resource, size=0):
+        self.items.append(resource)
+        if not resource.create():
+            raise RuntimeError(type(resource).__name__)
+        self.nbytes += size
+        return resource
+
+    def release(self):
+        for resource in reversed(self.items):
+            if isValid(resource):
+                resource.deleteLater()
+        self.items.clear()
+        self.nbytes = 0
+
+    def buffer(self, d, usage, size, *, dynamic=False):
+        kind = QRhiBuffer.Type.Dynamic if dynamic else QRhiBuffer.Type.Static
+        return self.create(d.newBuffer(kind, usage, int(size)), size)
+
+    def bindings(self, d, entries):
+        srb = d.newShaderResourceBindings()
+        srb.setBindings(entries)
+        return self.create(srb)
+
+    def pipeline(self, d, target, srb, names, streams, attributes, topology, *, depth=True, blend=False):
+        layout = QRhiVertexInputLayout()
+        layout.setBindings(streams)
+        layout.setAttributes(attributes)
+        pipe = d.newGraphicsPipeline()
+        pipe.setShaderStages([Stage(Stage.Type.Vertex, shader(names[0])),
+                              Stage(Stage.Type.Fragment, shader(names[1]))])
+        pipe.setVertexInputLayout(layout)
+        pipe.setTopology(topology)
+        pipe.setDepthTest(depth)
+        pipe.setDepthWrite(depth and not blend)
+        if blend:
+            b = Pipeline.TargetBlend()
+            b.enable = True
+            pipe.setTargetBlends([b])
+        pipe.setShaderResourceBindings(srb)
+        pipe.setRenderPassDescriptor(target.renderPassDescriptor())
+        pipe.setSampleCount(target.sampleCount())
+        return self.create(pipe)
+
+
+def point_data(block):
+    data = np.zeros((len(block.xyz), 7), np.float32)
+    data[:, :3] = block.xyz
+    if block.intensity is not None:
+        data[:, 3] = block.intensity
+    if block.rgb is not None:
+        data[:, 4:] = block.rgb
+    return data
+
+
+class PointBuffer(Resources):
+    def __init__(self):
+        super().__init__()
+        self.block = None
+        self.capacity = 0
+
+    def prepare(self, d, batch, item, frame, size):
+        b = item.block
+        uploaded = 0
+        if self.capacity < len(b.xyz):
+            self.release()
+            self.capacity = len(b.xyz)
+            self.uniform = self.buffer(d, Usage.UniformBuffer, 144, dynamic=True)
+            self.vertex = self.buffer(d, Usage.VertexBuffer, 28*self.capacity)
+            self.srb = self.bindings(d, [Binding.uniformBuffer(0, Binding.StageFlag.VertexStage, self.uniform)])
+            self.block = None
+        if self.block is not b:
+            data = point_data(b)
+            batch.uploadStaticBuffer(self.vertex, 0, data.tobytes())
+            uploaded = data.nbytes
+            self.block = b
+        m = camera_matrix(frame.camera, item.rotation, item.origin, frame.far)
+        params = np.empty((9, 4), np.float32)
+        params[:4] = clip_matrix(d, m).T
+        lo, hi = frame.height_range
+        params[4] = np.array((*item.rotation[2], item.origin[2]-lo))/(hi-lo)
+        mode = {"height": 0, "intensity": 1 if b.intensity is not None else 2,
+                "mono": 2, "rgb": 3 if b.rgb is not None else 2}[frame.mode]
+        params[5] = frame.diameter/size.width(), frame.diameter/size.height(), mode, 0
+        params[6:] = [color.getRgbF() for color in frame.colors]
+        batch.updateDynamicBuffer(self.uniform, 0, params.tobytes())
+        return uploaded
+
+
+class DeviceState(Resources):
+    def __init__(self):
+        super().__init__()
+        self.blocks = {}
+        self.pipelines = {}
+        self.key = self.quad = None
+        self.uploads = self.dynamic_uploads = self.frames = 0
+        self.caps = {}
+
+    def release(self):
+        super().release()
+        for block in self.blocks.values():
+            block.release()
+        self.blocks.clear()
+        self.visible = []
+        self.pipe = None
+        self.pipelines.clear()
+        self.key = self.quad = None
+
+    def info(self):
+        return dict(resident_bytes=self.nbytes + sum(b.nbytes for b in self.blocks.values()),
+                    uploaded_bytes=self.uploads, dynamic_uploaded_bytes=self.dynamic_uploads,
+                    frames=self.frames, capabilities=self.caps.copy(), resident_blocks=len(self.blocks))
+
+    def _point_pipeline(self, device, target, srb, quad, batch):
+        if quad not in self.pipelines:
+            if quad and not self.caps["Instancing"]:
+                raise RuntimeError("instancing")
+            streams = [Stream(28, Stream.Classification.PerInstance) if quad else Stream(28)]
+            attrs = [Attribute(0, 0, Attribute.Format.Float4, 0), Attribute(0, 1, Attribute.Format.Float3, 16)]
+            if quad:
+                streams.append(Stream(8))
+                attrs.append(Attribute(1, 2, Attribute.Format.Float2, 0))
+                self.quad = self.buffer(device, Usage.VertexBuffer, 32)
+                batch.uploadStaticBuffer(self.quad, 0, np.array([-1, -1, 1, -1, -1, 1, 1, 1], np.float32).tobytes())
+            self.pipelines[quad] = self.pipeline(
+                device, target, srb, ("quad.vert" if quad else "cloud.vert", "cloud.frag"),
+                streams, attrs, Pipeline.Topology.TriangleStrip if quad else Pipeline.Topology.Points)
+        return self.pipelines[quad]
+
+    def prepare(self, d, target, frame, batch):
+        key = d, target.sampleCount(), target.renderPassDescriptor()
+        if key != self.key:
+            self.release()
+            self.caps = features(d)
+            self.key = key
+        self.visible = []
+        for item in frame.clouds:
+            block = item.block
+            k = item.dynamic, block.layer, block.block_id
+            if k not in self.blocks:
+                self.blocks[k] = PointBuffer()
+            state = self.blocks[k]
+            n = state.prepare(d, batch, item, frame, target.pixelSize())
+            if item.dynamic:
+                self.dynamic_uploads += n
+            else:
+                self.uploads += n
+            self.visible.append(state)
+        for k in self.blocks.keys() - frame.retained:
+            self.blocks.pop(k).release()
+        if self.visible:
+            self.pipe = self._point_pipeline(d, target, self.visible[0].srb, frame.diameter > 1, batch)
+
+    def draw(self, cb, size, frame):
+        if self.visible:
+            cb.setGraphicsPipeline(self.pipe)
+            cb.setViewport(QRhiViewport(0, 0, *size.toTuple()))
+            for state in self.visible:
+                cb.setShaderResources(state.srb)
+                count = len(state.block.xyz)
+                if frame.diameter > 1:
+                    cb.setVertexInput(0, [(state.vertex, 0), (self.quad, 0)])
+                    cb.draw(4, count)
+                else:
+                    cb.setVertexInput(0, [(state.vertex, 0)])
+                    cb.draw(count)
+
+
+class SpatialSurface(QRhiWidget):
+    """渲染失败由父控件在下一轮事件中降级，不能在 render 内销毁自己。"""
+
+    failed = Signal(str)
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.state = DeviceState()
+        self.destroyed.connect(self.state.release)
+        self.renderFailed.connect(self._fail)
+        self.failure = ""
+        self.painted = None
+
+    def _fail(self, reason="device"):
+        if not self.failure:
+            self.failure = str(reason)
+            self.failed.emit(self.failure)
+
+    def releaseResources(self):
+        self.state.release()
+        self.painted = None
+        owner = self.parentWidget()
+        if owner is not None and getattr(owner, "_surface", None) is self:
+            owner._generation += 1
+
+    def _overlay(self, cb, target, frame):
+        from PySide6.QtCanvasPainter import QCanvasPainterFactory, QCanvasRhiPaintDriver
+        from .._instruments.panel_canvas import _DialPainter
+
+        factory = QCanvasPainterFactory.sharedInstance(self.rhi())
+        if factory is None or not factory.isValid():
+            raise RuntimeError("overlay")
+        driver = factory.paintDriver()
+        driver.resetForNewFrame()
+        driver.beginPaint(cb, target, ink("instrument.scope"), self.size(), self.devicePixelRatioF())
+        try:
+            p = _DialPainter(self, factory.painter())
+            self.parentWidget()._overlay(p, frame)
+            p.flush()
+        finally:
+            driver.endPaint(QCanvasRhiPaintDriver.EndPaintFlag.DoNotRecordRenderPass)
+        return driver
+
+    def render(self, cb):
+        if self.failure:
+            return
+        self.painted = None
+        try:
+            target = self.renderTarget()
+            size = target.pixelSize()
+            if size.isEmpty():
+                return
+            frame = snapshot(self.parentWidget())
+            driver = self._overlay(cb, target, frame)
+            device = self.rhi()
+            batch = device.nextResourceUpdateBatch()
+            try:
+                self.state.prepare(device, target, frame, batch)
+            except Exception:
+                batch.release()
+                raise
+            cb.beginPass(target, ink("instrument.scope"), QRhiDepthStencilClearValue(1., 0), batch)
+            try:
+                self.state.draw(cb, size, frame)
+                driver.renderPaint()
+            finally:
+                cb.endPass()
+            self.painted = frame.version
+            self.state.frames += 1
+        except Exception as exc:
+            self._fail(f"{type(exc).__name__}: {exc}")
