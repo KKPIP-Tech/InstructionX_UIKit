@@ -5,10 +5,12 @@ from .camera import Camera, upright
 from .model import CloudBlock, FrameMeta, SceneDelta, SpatialScene
 from .picking import Measurement, Selection
 from .transform import Pose, TransformSample, TransformTree
+from .stream import Route, RuntimePolicy, SourceState, SpatialEvent, SpatialFrame, SpatialInbox
 
 __all__ = [
     "Camera", "upright",
     "CloudBlock", "FrameMeta", "SceneDelta", "SpatialScene",
     "Measurement", "Selection",
     "Pose", "TransformSample", "TransformTree",
+    "Route", "RuntimePolicy", "SourceState", "SpatialEvent", "SpatialFrame", "SpatialInbox",
 ]
