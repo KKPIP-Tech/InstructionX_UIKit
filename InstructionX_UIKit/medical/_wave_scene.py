@@ -284,9 +284,13 @@ class WaveScene:
         self._event_marks(p)
         if self._cursor is not None and area.contains(self._cursor):
             x, y = self._cursor.x(), self._cursor.y()
+            triangle(p, x, area.y()-8, 5, BRIGHT)
+            if (lines := getattr(p, "wave_lines", None)) is not None:
+                lines.marker(x, area.y(), area.bottom(), BRIGHT, 1., dash=True, opacity=.82)
+                lines.marker(x, y, y, BRIGHT, 6.)
+                return
             p.setPen(pen(BRIGHT, 1., True, .82))
             line(p, x, area.y(), x, area.bottom())
-            triangle(p, x, area.y()-8, 5, BRIGHT)
             p.setPen(Qt.NoPen)
             p.setBrush(ink(BRIGHT))
             p.drawEllipse(QRectF(x-3, y-3, 6, 6))

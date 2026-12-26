@@ -10,6 +10,7 @@ from PySide6.QtGui import (
     QRhiVertexInputBinding, QRhiVertexInputLayout, QRhiViewport,
 )
 
+from .._signals import envelope
 from .device import DeviceSurface, shader
 from .view import ink
 
@@ -55,6 +56,7 @@ class _Lines:
         self.dpr = dpr
         self.lines = []
         self.bytes = 0
+        self._times = self._axis = self._xs = None
 
     def _append(self, clip, data, count, color, radius):
         # 四个端帽包围顶点和通道颜色在前，后面用两个错位绑定引用同一份点。
@@ -64,28 +66,54 @@ class _Lines:
         self.lines.append((clip, count, head + data))
         self.bytes += len(head) + len(data)
 
-    def trace(self, lane, data, width, stroke):
+    def marker(self, x, y, stop, role, width, *, dash=False, opacity=1., dot=None):
+        # 在曲线之后按原次序绘制竖线及圆点。圆点由带圆端帽的零长线形成。
+        d = self.dpr
+        points = pack("=4f", x*d, y*d, x*d, stop*d)
+        self._append(self.bounds, points, 2, ink(role, opacity).getRgbF(), width*d*(-.5 if dash else .5))
+        if dot is not None:
+            cy, radius, border = dot
+            point = pack("=4f", x*d, cy*d, x*d, cy*d)
+            self._append(self.bounds, point, 2, ink(border).getRgbF(), (radius+.5)*d)
+            self._append(self.bounds, point, 2, ink(role).getRgbF(), (radius-.5)*d)
+
+    def trace(self, lane, data, width, stroke=None):
         rect, dpr = lane.rect, self.dpr
         start, stop = lane.span
         a, b = data.range_indices(lane.span)
         count = b - a
-        if (count < 2 or not data.continuous(a, b-1) or len(self.lines) >= 256
-                or self.bytes + 240 + 8*count > 16 << 20):
+        if count < 2 or not data.continuous(a, b-1) or len(self.lines) > 252:
             return False
         # 仅有限的可见曲线使用实例化绘制，绝不在无界长度的信号上逐点直绘。
         x, y, right, bottom = (round(v*dpr) for v in (rect.x(), rect.y(), rect.right(), rect.bottom()))
         x, y = max(0, x), max(0, y)
         right, bottom = min(self.bounds[2], right), min(self.bounds[3], bottom)
-        if x >= right or y >= bottom or count > 16*(right-x):
+        if x >= right or y >= bottom:
             return False
+        ids = slice(a, b)
+        axis = (a, b, start, stop, rect.x(), rect.width())
+        if count > 16*(right-x):
+            if right-x < 64:
+                return False
+            # 窄导联按物理列取首末、峰和谷，时刻与顺序均来自原始索引。
+            ids = envelope(data.times[a:b], data.values[a:b], lane.span, right-x)+a
+            count = len(ids)
+            axis = None
+        if self.bytes + 240 + 8*count > (16 << 20) - 1024:
+            return False
+        if axis is None or axis != self._axis or self._times is not data.times:
+            self._times = data.times
+            self._xs = rect.x()*dpr+(data.times[ids]-start)*(rect.width()*dpr/(stop-start))
+            self._axis = axis
         points = np.empty((count, 2), dtype=np.float32)
-        points[:, 0] = rect.x()*dpr+(data.times[a:b]-start)*(rect.width()*dpr/(stop-start))
-        points[:, 1] = lane.zero*dpr-data.values[a:b]*(lane.scale*dpr)
+        points[:, 0] = self._xs
+        points[:, 1] = lane.zero*dpr-data.values[ids]*(lane.scale*dpr)
         if not np.isfinite(points).all() or np.max(np.abs(points[:, 1])) > 1.e7:
             return False
         # 同一行的虚线和曲线成对提交，回退时保留原始遮挡顺序。
-        base = pack("=4f", rect.left()*dpr, lane.zero*dpr, rect.right()*dpr, lane.zero*dpr)
-        self._append(self.bounds, base, 2, stroke.color().getRgbF(), -.5*stroke.widthF()*dpr)
+        if stroke is not None:
+            base = pack("=4f", rect.left()*dpr, lane.zero*dpr, rect.right()*dpr, lane.zero*dpr)
+            self._append(self.bounds, base, 2, stroke.color().getRgbF(), -.5*stroke.widthF()*dpr)
         self._append((x, y, right, bottom), points.tobytes(), count, ink(lane.role).getRgbF(), width*dpr*.5)
         return True
 
@@ -111,8 +139,7 @@ class WaveSurface(DeviceSurface):
 
             def draw(p):
                 if (owner._input.ring is not None and owner._style == "scroll"
-                        and not (owner._layer_tool and owner._layer_tool.visible)
-                        and owner._cursor is None and not owner._event_index
+                        and not owner._event_index
                         and getattr(owner, "_arrangement", "synchronous") == "synchronous"
                         and device.isFeatureSupported(QRhi.Feature.Instancing)):
                     p.wave_lines = lines

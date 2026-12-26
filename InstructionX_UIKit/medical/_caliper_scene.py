@@ -227,6 +227,7 @@ class CaliperScene:
             if hi-lo >= 74 and plot.left() <= lo and hi <= plot.right():
                 label(p, QRectF(lo+12, plot.y()-34, hi-lo-24, 28), _duration(result["delta_ns"]),
                       self._fg, "sm", weight="semibold")
+        lines = getattr(p, "wave_lines", None) if len(names) <= 32 else None
         for i, name in enumerate(names):
             y = plot.top()+i*row
             data = v._series[name]
@@ -242,18 +243,26 @@ class CaliperScene:
                 line(p, plot.left(), y+row, plot.right(), y+row)
             lane = Lane(name, rect_row, (a, b), y+.55*row, .43*row/data.scale, role)
             v._plots.append(lane)
-            draw_trace(p, lane, data, v.devicePixelRatioF(), width=1.6 if is_active else 1.25)
+            width = 1.6 if is_active else 1.25
+            direct = lines is not None and lines.trace(lane, data, width)
+            if not direct:
+                draw_trace(p, lane, data, v.devicePixelRatioF(), width=width)
             for gap in data.gaps((a, b)):
                 draw_gap(p, lane, gap, v._text("gap"), self._dark)
             for x, point, tone, key in marks:
                 if not self._aligned and point.channel.key != name or not plot.left() <= x <= plot.right():
                     continue
-                p.setPen(pen(tone, 1.3))
-                line(p, x, y, x, y+row)
                 sample = data.sample_at(point.time_ns)
+                dot = None
                 if sample is not None and not sample.quality:
-                    pos = lane.y(data.values[data.index_at(point.time_ns)])
-                    _dot(p, x, pos, self._bg, 4., tone)
+                    dot = (lane.y(data.values[data.index_at(point.time_ns)]), 4., self._bg)
+                if direct:
+                    lines.marker(x, y, y+row, tone, 1.3, dot=dot)
+                else:
+                    p.setPen(pen(tone, 1.3))
+                    line(p, x, y, x, y+row)
+                    if dot is not None:
+                        _dot(p, x, dot[0], self._bg, 4., tone)
         v._event_marks(p, dark=self._dark)
         for x, _, tone, key in marks:
             if plot.left() <= x <= plot.right():
