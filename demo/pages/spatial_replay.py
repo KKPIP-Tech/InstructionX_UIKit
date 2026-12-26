@@ -9,7 +9,7 @@ from time import monotonic
 import numpy as np
 from PySide6.QtCore import QObject, QTimer, Qt, Signal
 
-from InstructionX_UIKit.spatial import FrameMeta, Pose, Route, RuntimePolicy, SpatialFrame, SpatialScene
+from InstructionX_UIKit.spatial import FrameMeta, PagingPolicy, Pose, Route, RuntimePolicy, SpatialFrame, SpatialScene
 
 from . import spatial_data
 
@@ -71,6 +71,8 @@ class StationReplay(QObject):
         self.view.activate_session(self._meta.source, self._meta.session, epoch=self._epoch, clock_id="demo")
         self.view.set_scene(SpatialScene(self._meta, revision=1, clouds=self.sequence.clouds,
                                         clock_id="demo", epoch=self._epoch))
+        if hasattr(self.sequence, "index"):
+            self.view.set_scene_index(self.sequence.index, policy=PagingPolicy(near_distance=1.))
 
     def _sync(self):
         self._last = monotonic()
