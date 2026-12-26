@@ -20,15 +20,18 @@ def vertices(mesh):
     if mesh.normals is not None:
         result[:, 3:6] = mesh.normals
     elif mesh.faces is not None:
-        normals = np.zeros((len(result), 3))
+        # 每列单独连续累加。保持面、角点与批次顺序，重复顶点不会丢掉贡献。
+        normals = np.zeros((3, len(result)))
         for start in range(0, len(mesh.faces), 65536):
-            f = mesh.faces[start:start+65536]
-            a, b, c = np.moveaxis(mesh.vertices[f], 1, 0)
-            cross = np.cross(b-a, c-a)
-            for i in range(3):
-                np.add.at(normals, f[:, i], cross)
-        mag = np.linalg.norm(normals, axis=1, keepdims=True)
-        result[:, 3:6] = np.divide(normals, mag, out=normals, where=mag != 0)
+            indices = np.ascontiguousarray(mesh.faces[start:start+65536].T, dtype=np.intp)
+            # Mesh 已核对面索引，take 无需再为每批创建越界检查用的缓冲。
+            a, b, c = np.take(mesh.vertices, indices, axis=0, mode="clip")
+            cross = np.ascontiguousarray(np.cross(b-a, c-a).T)
+            for ids in indices:
+                for component, values in zip(normals, cross):
+                    np.add.at(component, ids, values)
+        mag = np.linalg.norm(normals, axis=0)
+        result[:, 3:6] = np.divide(normals, mag, out=normals, where=mag != 0).T
     result[:, 6:10] = 1.
     if mesh.colors is not None:
         result[:, 6:6+mesh.colors.shape[1]] = mesh.colors
