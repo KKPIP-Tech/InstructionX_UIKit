@@ -86,7 +86,8 @@ data[8, 7, 16] = -31000
 data[11, 6, 0] = -32768
 data[-1, -1, -1] = 32767
 assert blocks.build(data, stop) is None
-assert blocks.shape_for(data.astype(np.float32)) is None
+assert blocks.shape_for(data.astype(np.float64)) is None
+assert blocks.shape_for(data.astype(np.int32)) is None
 assert blocks.shape_for(np.broadcast_to(np.int16(0), (4096, 4096, 4096))) is None
 assert blocks.shape_for(data[:2]) is None
 signed = check_index(data)
