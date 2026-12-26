@@ -37,6 +37,10 @@ def compare(view):
     assert q.size() == r.size()
     stats = view.diagnostics()["gaussians"]
     assert stats["path"] == "compute" and not stats["overflow"], stats
+    tile_count = ((q.width()+15)//16)*((q.height()+15)//16)
+    assert sum(stats["tile_histogram"]) == tile_count == sum(info["tile_histogram"])
+    assert len(stats["tile_histogram"]) == 33
+    assert np.abs(np.subtract(stats["tile_histogram"], info["tile_histogram"])).sum() <= 4
     assert stats["V"] == info["V"] and abs(stats["K"]-info["K"]) <= 2
     err = np.abs(pixels(q)-pixels(r))
     assert err.mean() < .25 and np.mean(err > 2) < .0008, (err.mean(), err.max())
