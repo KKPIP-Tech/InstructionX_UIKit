@@ -832,3 +832,139 @@ def periodontal(scene):
 
 
 builders.update(D01=odontogram, D04=dental_grid, D05=periodontal)
+
+
+def caliper(scene):
+    from time import monotonic_ns
+    from InstructionX_UIKit.medical.ecg import LEADS
+
+    view = m.EcgView(scene.window)
+    view.setGeometry(scene.window.rect())
+    channels = tuple(m.Channel(name, "mV", .0005) for name in LEADS)
+    samples = np.arange(10000)[:, None]
+    raw = np.rint(1500*np.sin(.021*samples+np.arange(12))+300*np.cos(.2*samples)).astype(np.int16)
+    raw[::191, 1] = 18000
+    push = view.bind_source(TOKEN, capacity=1000, history_seconds=10.)
+    view.set_window(10.)
+    for j in range(1000):
+        assert push(m.SignalBlock(TOKEN, channels, raw[j*10:j*10+10], 1000, j*10, j*10000000))
+    view.freeze()
+    layer = m.SignalCaliperLayer(view, channel="II")
+    layer.set_cursor("A", "II", 191)
+    scene.description = "十二导联每秒一千样本，测量冻结窗上的原始尖峰，后台按十毫秒块继续接收"
+    scene.parameters = dict(leads=12, rate=1000, width=10, live=True, measure="frozen", channel="II")
+    epoch = None
+    sent = 1000
+    seq = 0
+
+    def move(i):
+        nonlocal epoch, sent, seq
+        now = monotonic_ns()
+        if epoch is None:
+            epoch = now
+        target = 1000+(now-epoch)//10000000
+        while sent < target:
+            offset = (sent % 1000)*10
+            assert push(m.SignalBlock(TOKEN, channels, raw[offset:offset+10], 1000, sent*10, sent*10000000))
+            sent += 1
+        seq = 257+i*11 % 9456
+        layer.set_cursor("B", "II", seq)
+
+    def read():
+        result = layer.interval()
+        assert view.viewing_mode == "frozen" and len(view.document.blocks) == 1000
+        assert result["a"].sequence == 191 and result["a"].raw == 18000
+        assert result["b"].sequence == seq and int(result["b"].raw) == int(raw[seq, 1])
+        assert result["delta_ns"] == (seq-191)*1000000
+        return dict(cursor=seq, value=result["b"].value, start=result["a"].sequence)
+
+    scene.move = move
+    scene.register(scene.target, view, read)
+
+
+def _electrodes():
+    from math import cos, pi
+
+    items = []
+    for count, radius in ((8, .16), (16, .32), (24, .48), (32, .65), (48, .84)):
+        for j in range(count):
+            angle = (j+.5)*2*pi/count
+            key = str(len(items))
+            items.append(m.Electrode(key, key, radius*cos(angle), radius*sin(angle)))
+    return tuple(items)
+
+
+def _display(key, revision, stamp, quality="valid", **fields):
+    return m.DisplayEvent(m.DocumentRef(TOKEN, key, revision), fields, stamp, stamp+10**10, quality)
+
+
+def electrode(scene):
+    from time import monotonic_ns
+
+    view = m.ElectrodeMap(scene.window)
+    view.setGeometry(scene.window.rect())
+    items = _electrodes()
+    view.set_document(TOKEN, items)
+    view.set_display("impedance")
+    scene.description = "一百二十八个有坐标的电极连续更新、缩放和轮换选择"
+    scene.parameters = dict(count=128, mode="impedance", contact=True)
+    zoom = 1.
+
+    def move(i):
+        nonlocal zoom
+        now = monotonic_ns()
+        zoom = 1.+.1*sin(.018*i)
+        updates = [_display(e.key, i, now, value=(i+j) % 100, unit="u",
+                            contact="good" if (i+j) % 5 else "poor") for j, e in enumerate(items)]
+        assert view.apply_events(updates) == 128
+        view.select_electrode(str(i % 128))
+        view.set_zoom(zoom)
+
+    def read():
+        i = scene.index
+        current = view.status()
+        assert current["ref"].revision == i and current["key"] == str(i % 128)
+        assert current["value"] == (i+i % 128) % 100 and current["contact"] in ("good", "poor")
+        assert all(ev.ref.revision == i for ev in view._readings.display.values())
+        return dict(key=current["key"], value=current["value"], zoom=view.zoom)
+
+    scene.move = move
+    scene.register(scene.target, view, read)
+
+
+def metrics_panel(scene):
+    from time import monotonic_ns
+
+    cards = []
+    w, h = scene.window.width()//8, scene.window.height()//8
+    now = monotonic_ns()
+    for j in range(64):
+        card = m.MetricTile(scene.window)
+        card.setGeometry(j % 8*w, j//8*h, w, h)
+        card.set_document(_display(str(j), 0, now, value=j, unit="u", label=str(j)))
+        cards.append(card)
+    cards[1].freeze()
+    scene.description = "六十四个数值单元同屏更新，保留零值、缺测、冻结和原始修订"
+    scene.parameters = dict(count=64, grid=[8, 8], frozen=1, missing=2)
+
+    def move(i):
+        now = monotonic_ns()
+        for j, card in enumerate(cards):
+            quality = "missing" if j == 2 else "valid"
+            assert card.apply_event(_display(str(j), i+1, now, quality, label=str(j), unit="u",
+                                            value=0 if j == 0 else (i+1+j) % 101))
+
+    def read():
+        states = [v.status() for v in cards]
+        i = scene.index
+        assert states[0]["value"] == 0 and states[2]["value"] is None and states[2]["unit"] == ""
+        assert states[1]["frozen"] and states[1]["value"] == 1
+        assert all(s["latest"].revision == i+1 for s in states)
+        assert all(s["value"] == (i+j+1) % 101 for j, s in enumerate(states) if j > 2)
+        return dict(values=[s["value"] for s in states])
+
+    scene.move = move
+    scene.register(scene.target, scene.window, read, cards)
+
+
+builders.update(W03=caliper, W04=electrode, W05=metrics_panel)
