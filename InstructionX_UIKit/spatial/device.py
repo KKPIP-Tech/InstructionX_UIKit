@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QRhiWidget
 from shiboken6 import isValid
 
 from .._instruments.drawing import ink
-from .render import camera_matrix, snapshot
+from .render import snapshot
 
 Usage = QRhiBuffer.UsageFlag
 
@@ -37,15 +37,6 @@ def features(device):
                 **{k: device.isFeatureSupported(getattr(QRhi.Feature, k))
                 for k in ("Instancing", "VertexShaderPointSize", "Compute", "ElementIndexUint",
                           "ReadBackNonUniformBuffer", "Timestamps")})
-
-
-def clip_matrix(device, matrix):
-    result = matrix.copy()
-    if not device.isYUpInNDC():
-        result[1] *= -1
-    if device.isClipDepthZeroToOne():
-        result[2] = .5*(result[2]+result[3])
-    return result
 
 
 class Resources:
@@ -110,6 +101,42 @@ def point_data(block, rows=slice(None)):
     return data
 
 
+def _point_params(frame, size, y_up, zero_to_one):
+    """把所有可见块的局部原点与旋转投影到同一相机。只在最终填充缓冲时转为单精度。"""
+    items = frame.clouds
+    camera = frame.camera
+    axes = np.asarray(camera.basis)
+    origins = np.asarray([item.origin for item in items])
+    rotations = np.asarray([item.rotation for item in items])
+    matrix = np.empty((len(items), 3, 4))
+    matrix[:, :, :3] = axes @ rotations
+    matrix[:, :, 3] = (origins-camera.center) @ axes.T
+    matrix[:, 2, 3] -= frame.middle
+    matrix *= np.array((2*camera.scale/camera.width, (2 if y_up else -2)*camera.scale/camera.height,
+                        -1/frame.far))[None, :, None]
+    if zero_to_one:
+        matrix[:, 2] *= .5
+        matrix[:, 2, 3] += .5
+    params = np.zeros((len(items), 11, 4), np.float32)
+    params[:, :4, :3] = matrix.transpose(0, 2, 1)
+    params[:, 3, 3] = 1.
+    params[:, 5, :2] = frame.diameter/size.width(), frame.diameter/size.height()
+    if frame.mode == "intensity":
+        lo, hi = frame.intensity_range
+        params[:, 4, :2] = 1./(hi-lo), -lo/(hi-lo)
+        params[:, 5, 2] = [1 if item.block.intensity is not None else 2 for item in items]
+    else:
+        lo, hi = frame.height_range
+        params[:, 4, :3] = rotations[:, 2]/(hi-lo)
+        params[:, 4, 3] = (origins[:, 2]-lo)/(hi-lo)
+        if frame.mode == "rgb":
+            params[:, 5, 2] = [3 if item.block.rgb is not None else 2 for item in items]
+        elif frame.mode == "mono":
+            params[:, 5, 2] = 2
+    params[:, 6:] = [color.getRgbF() for color in frame.colors]
+    return params
+
+
 class PointBuffer(Resources):
     def __init__(self):
         super().__init__()
@@ -138,25 +165,6 @@ class PointBuffer(Resources):
         if end == len(b.xyz):
             self.block, self.partial = b, None
         return data.nbytes
-
-    def prepare(self, d, batch, item, frame, size):
-        b = item.block
-        uploaded = self.upload(d, batch, b)
-        m = camera_matrix(frame.camera, item.rotation, item.origin, frame.far, frame.middle)
-        params = np.empty((11, 4), np.float32)
-        params[:4] = clip_matrix(d, m).T
-        lo, hi = frame.height_range
-        if frame.mode == "intensity":
-            lo, hi = frame.intensity_range
-            params[4] = 1./(hi-lo), -lo/(hi-lo), 0., 0.
-        else:
-            params[4] = np.array((*item.rotation[2], item.origin[2]-lo))/(hi-lo)
-        mode = {"height": 0, "intensity": 1 if b.intensity is not None else 2,
-                "mono": 2, "rgb": 3 if b.rgb is not None else 2}[frame.mode]
-        params[5] = frame.diameter/size.width(), frame.diameter/size.height(), mode, 0
-        params[6:] = [color.getRgbF() for color in frame.colors]
-        batch.updateDynamicBuffer(self.uniform, 0, params.tobytes())
-        return uploaded
 
 
 class DeviceState(Resources):
@@ -237,13 +245,16 @@ class DeviceState(Resources):
                 xy[..., 1] *= -1
             batch.updateDynamicBuffer(self.grid_vertex, 0, xy.astype(np.float32).tobytes())
         self.meshes.prepare(d, target, frame, batch, self.caps)
-        for item in frame.clouds:
+        params = (_point_params(frame, target.pixelSize(), d.isYUpInNDC(), d.isClipDepthZeroToOne())
+                  if frame.clouds else ())
+        for item, uniform in zip(frame.clouds, params):
             block = item.block
             k = item.dynamic, block.layer, block.block_id
             if k not in self.blocks:
                 self.blocks[k] = PointBuffer()
             state = self.blocks[k]
-            n = state.prepare(d, batch, item, frame, target.pixelSize())
+            n = state.upload(d, batch, block)
+            batch.updateDynamicBuffer(state.uniform, 0, uniform.tobytes())
             if item.dynamic:
                 self.dynamic_uploads += n
             else:

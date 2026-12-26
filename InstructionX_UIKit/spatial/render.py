@@ -54,6 +54,19 @@ def visible(camera, bounds, pad=0):
     return bool(np.all(offset*camera.scale <= np.array((camera.width, camera.height))*.5 + pad))
 
 
+def _visible_items(camera, items, pad):
+    """用同一正交基同时裁剪当前快照中的包围盒，保留原始顺序。"""
+    if len(items) < 4:
+        return tuple(item for item in items if visible(camera, item.bounds, pad))
+    a = np.asarray([item.bounds for item in items], dtype=np.float64)
+    axes = np.asarray(camera.basis[:2]).T
+    mid = (a[:, 0]+a[:, 1])*.5 - camera.center
+    half = (a[:, 1]-a[:, 0])*.5
+    dist = np.abs(mid @ axes) - half @ np.abs(axes)
+    limit = np.array((camera.width, camera.height))*.5 + pad
+    return tuple(items[i] for i in np.flatnonzero(np.all(dist*camera.scale <= limit, axis=1)))
+
+
 def camera_matrix(camera, rotation, origin, far, middle=0.):
     """输出右手、Y 向上、深度 [-1,1] 的裁剪变换。"""
     matrix = np.eye(4)
@@ -123,19 +136,19 @@ def snapshot(view):
     if view.depth_range is not None:
         lo, hi = view.depth_range
         depth, middle = (hi-lo)*.5, (hi+lo)*.5
-    clouds = tuple(c for c in items if visible(cam, c.bounds, view._diameter))
+    clouds = _visible_items(cam, items, view._diameter)
     scene = view.scene
     retained = frozenset((c.dynamic, c.block.layer, c.block.block_id) for c in items)
     if view.scene_index is not None:
         retained |= frozenset((False, p.payload.layer, key) for key, p in view._pages.items()
                               if isinstance(p.payload, CloudBlock))
-    parts = tuple(p for p in parts if visible(cam, p.bounds, 4))
+    parts = _visible_items(cam, parts, 4)
     return DrawFrame(cam, clouds, parts, frozenset(scene.meshes), retained, view._diameter, view._color_mode, palette(view._colors),
                      view._height_range or z, depth, view.frame.stamp_ns if view.frame else scene.stamp_ns, scene.revision,
                      view._camera_revision, view._version,
                      grid(cam, view._ground) if view.layer_visible("ground") else None,
                      view._page_uploads(), (view.paging_policy.upload_bytes, view.paging_policy.upload_ns),
-                     tuple(b for b in splats if visible(cam, b.bounds, 4)), view.gaussian_policy,
+                     _visible_items(cam, splats, 4), view.gaussian_policy,
                      frozenset(scene.gaussians).union(p.payload for p in view._pages.values()
                                                      if not isinstance(p.payload, CloudBlock)), middle,
                      view.selection.object_id if view.selection and view.selection.snap in ("triangle", "object") else None,
