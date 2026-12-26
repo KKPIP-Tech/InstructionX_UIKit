@@ -46,13 +46,20 @@ class Resources:
         self.group = None
         self.vertex = self.indices = self.texture = self.sampler = self.uniform = None
         self.bindings = self.pipeline = self.uploaded = self.key = None
+        self.block_data = self.block_bindings = self.block_texture = self.block_sampler = None
+        self.block_pipeline = None
+        self.blocks_active = self.blocks_unavailable = False
+        self.block_bytes = 0
         self.upload_count = self.upload_bytes = self.resident_bytes = 0
 
     def release(self):
         if self.group is not None:
             self.group.release()
             self.group = None
-        for name in ("pipeline", "bindings", "texture", "sampler", "vertex", "indices", "uniform"):
+        self.blocks_active = self.blocks_unavailable = False
+        self.block_data = None
+        for name in ("pipeline", "block_pipeline", "block_bindings", "block_texture", "block_sampler",
+                     "bindings", "texture", "sampler", "vertex", "indices", "uniform"):
             item = getattr(self, name)
             if item is not None and isValid(item):
                 item.deleteLater()
@@ -189,16 +196,99 @@ class Resources:
             return 4 if getattr(layer.source, "valid", None) is not None or not np.isfinite(a).all() else 3
         return int(getattr(layer.source, "valid", None) is not None)
 
+    def _block_bindings(self, d, values):
+        """按需建立带索引的着色管线，保留原始逐点管线和同一份源纹理。"""
+        if self.block_texture is not None:
+            return True
+        fmt = QRhiTexture.Format.RG16
+        if not d.isTextureFormatSupported(fmt):
+            return False
+        filt = QRhiSampler.Filter.Nearest
+        mode = QRhiSampler.AddressMode.ClampToEdge
+        shape = values.shape[:-1]
+        tex = d.newTexture(fmt, *shape[::-1], 1, QRhiTexture.Flag.ThreeDimensional)
+        sampler = d.newSampler(filt, filt, QRhiSampler.Filter.None_, mode, mode, mode)
+        srb = d.newShaderResourceBindings()
+        pipeline = d.newGraphicsPipeline()
+        try:
+            if not tex.create() or not sampler.create():
+                return False
+            b = QRhiShaderResourceBinding
+            frag = b.StageFlag.FragmentStage
+            srb.setBindings([b.uniformBuffer(0, b.StageFlag.VertexStage | frag, self.uniform),
+                             b.sampledTexture(1, frag, self.texture, self.sampler),
+                             b.sampledTexture(2, frag, tex, sampler)])
+            if not srb.create():
+                return False
+            pipeline.setShaderStages([
+                QRhiShaderStage(QRhiShaderStage.Type.Vertex, shader("sections.vert")),
+                QRhiShaderStage(QRhiShaderStage.Type.Fragment, shader("sections_blocks.frag")),
+            ])
+            pipeline.setVertexInputLayout(self.pipeline.vertexInputLayout())
+            pipeline.setTopology(self.pipeline.topology())
+            pipeline.setShaderResourceBindings(srb)
+            pipeline.setRenderPassDescriptor(self.pipeline.renderPassDescriptor())
+            pipeline.setSampleCount(self.pipeline.sampleCount())
+            pipeline.setFlags(self.pipeline.flags())
+            if not pipeline.create():
+                return False
+            self.block_pipeline = pipeline
+            self.block_bindings = srb
+            self.block_texture, self.block_sampler = tex, sampler
+            self.resident_bytes += values.size*2
+            return True
+        finally:
+            if self.block_texture is None:
+                pipeline.deleteLater()
+                srb.deleteLater()
+                tex.deleteLater()
+                sampler.deleteLater()
+
+    def _blocks(self, d, batch, values):
+        self.blocks_active = False
+        if values is None or self.blocks_unavailable:
+            return
+        try:
+            available = self._block_bindings(d, values)
+        except (OSError, ValueError, RuntimeError, MemoryError):
+            # 缺少可选的着色器包、设备不支持或分配失败时仍使用原始三维纹理。
+            available = False
+        if not available:
+            self.blocks_unavailable = True
+            return
+        if self.block_data is not values:
+            entries = []
+            for z, plane in enumerate(normalized16(values)):
+                part = QRhiTextureSubresourceUploadDescription(plane.tobytes())
+                part.setSourceSize(QSize(plane.shape[1], plane.shape[0]))
+                part.setDataStride(plane.strides[0])
+                entries.append(QRhiTextureUploadEntry(z, 0, part))
+            upload = QRhiTextureUploadDescription()
+            upload.setEntries(entries)
+            batch.uploadTexture(self.block_texture, upload)
+            self.block_bytes += values.size*2
+            self.upload_bytes += values.size*2
+            self.block_data = values
+        self.blocks_active = True
+
     def _plane(self, d, batch, layer, created):
         source = layer.source
         data = layer.samples
         if created:
             batch.uploadStaticBuffer(self.vertex, 0, pack("=6f", 0, 0, 2, 0, 0, 2))
         encoding = self.encoding = self.key[3]
-        params = layer.uniforms(d, encoding) if hasattr(layer, "uniforms") else pack("=24f", 1 if d.isYUpInNDC() else -1, 32768 if data.dtype.kind == 'i' else 0,
-                      source.slope, source.intercept, layer.center, layer.width, layer.invert, layer.linear,
-                      *layer.origin, encoding, *layer.dx, 0, *layer.dy, 0,
-                      *ink(layer.background).getRgbF())
+        if self.key[0] == "sections":
+            if self.uploaded is not source:
+                self.block_data = None
+            self._blocks(d, batch, layer.block_values())
+            params = layer.uniforms(d, encoding, blocks=self.blocks_active)
+        elif hasattr(layer, "uniforms"):
+            params = layer.uniforms(d, encoding)
+        else:
+            params = pack("=24f", 1 if d.isYUpInNDC() else -1, 32768 if data.dtype.kind == 'i' else 0,
+                          source.slope, source.intercept, layer.center, layer.width, layer.invert, layer.linear,
+                          *layer.origin, encoding, *layer.dx, 0, *layer.dy, 0,
+                          *ink(layer.background).getRgbF())
         batch.updateDynamicBuffer(self.uniform, 0, params)
         if getattr(layer, "discrete", False):
             revision = self.data_revision if self.uploaded is source else None
@@ -313,13 +403,13 @@ class Resources:
         if self.group is not None:
             self.group.draw(cb, size)
             return
-        cb.setGraphicsPipeline(self.pipeline)
+        cb.setGraphicsPipeline(self.block_pipeline if self.blocks_active else self.pipeline)
         if region is not None:
             cb.setViewport(QRhiViewport(*region))
             cb.setScissor(QRhiScissor(*region))
         else:
             cb.setViewport(QRhiViewport(0, 0, *size.toTuple()))
-        cb.setShaderResources(self.bindings)
+        cb.setShaderResources(self.block_bindings if self.blocks_active else self.bindings)
         if self.indices is None:
             cb.setVertexInput(0, [(self.vertex, 0)])
             cb.draw(3)

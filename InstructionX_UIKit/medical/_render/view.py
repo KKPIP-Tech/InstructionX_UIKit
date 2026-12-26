@@ -77,6 +77,8 @@ class View(QWidget):
                     generation=self._generation, failure=self._failure,
                     resident_bytes=getattr(state, "resident_bytes", 0)+extra,
                     uploaded_bytes=getattr(state, "upload_bytes", 0)+getattr(attachments, "upload_bytes", 0),
+                    block_upload_bytes=getattr(state, "block_bytes", 0),
+                    block_index=getattr(state, "blocks_active", False),
                     layer_uploads=getattr(attachments, "upload_count", 0),
                     layer_bytes=extra,
                     dpr=self.devicePixelRatioF(), version=self._version)

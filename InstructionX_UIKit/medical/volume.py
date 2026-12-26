@@ -6,6 +6,7 @@ from math import isfinite
 import numpy as np
 from PySide6.QtCore import QPointF, Qt, Signal
 
+from ._render.block_index import BlockIndex
 from ._render.controls import ActionView
 from ._render.orbit import CameraDrag, navigation_tool, orbit, pan_pair, wheel_zoom
 from ._render.rays import RayBox, curve_points, default_curve, validate_crop
@@ -33,6 +34,7 @@ class VolumeView(VolumeSceneUI, ActionView):
             raise ValueError("volume.budget")
         self._layers = []
         self._max_bytes = max_bytes
+        self._blocks = BlockIndex(self)
         self._controls = bool(controls)
         self._tracks = {}
         self._grid = self._scene = None
@@ -84,6 +86,7 @@ class VolumeView(VolumeSceneUI, ActionView):
 
     def set_document(self, volume, *, title="", step=None):
         """装入规则体并锁定物理采样步长。超出预算或可验证步数时报告受限。"""
+        self._blocks.request(None)
         self._grid = self._scene = None
         self._issue = self._title = ""
         self._initial = (0., 1.)
@@ -108,6 +111,7 @@ class VolumeView(VolumeSceneUI, ActionView):
                 self._refresh()
                 raise
             self._grid = grid
+            self._blocks.request(grid, self._max_bytes-data.size*max(data.itemsize, per_voxel)-4096)
             self._step = step
             self._center, self._width = self._initial
             self._title = str(title or volume.dimensions.get("modality", ""))
