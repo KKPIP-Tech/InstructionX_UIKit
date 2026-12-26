@@ -13,13 +13,13 @@ from ._mesh_feed import MeshFeed
 from ._mesh_scene import MeshSceneUI
 from ._render.controls import ActionView
 from ._render.mesh_geometry import DrawPart, FaceIndex, MeshScene, apply, corners, section_lines, validate_pose
-from ._render.orbit import CameraDrag, navigation_tool, orbit, wheel_zoom
+from ._render.orbit import CameraDrag, CameraInput, navigation_tool, orbit
 from ._render.sections import rotation
 from .documents import Mesh
 from .source import MedicalError
 
 
-class MeshView(MeshSceneUI, ActionView):
+class MeshView(MeshSceneUI, CameraInput, ActionView):
     """宿主提供网格、可选配准和贴图。默认不假定模型单位或跨层配准。"""
 
     _preferred = "rhi"
@@ -600,8 +600,8 @@ class MeshView(MeshSceneUI, ActionView):
             self._scroll = int(np.clip(self._scroll-round(step), 0, max(0, len(self._feed.parts)-1)))
             self._refresh()
         else:
-            return wheel_zoom(event, self.set_camera, self._region(), self._zoom, self._pan,
-                              minimum=.02, maximum=128.)
+            return self._wheel_camera(event, self.set_camera, self._region(), self._zoom, self._pan,
+                                      minimum=.02, maximum=128.)
         event.accept()
 
     def keyPressEvent(self, event):

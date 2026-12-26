@@ -9,14 +9,14 @@ from PySide6.QtCore import Qt, Signal
 from ._mpr_scene import MprScene
 from ._render.block_index import BlockIndex
 from ._render.controls import ActionView
-from ._render.orbit import CameraDrag, navigation_tool, pan_pair, wheel_zoom
+from ._render.orbit import CameraDrag, CameraInput, navigation_tool, pan_pair
 from ._render.rays import RayBox, validate_crop
 from ._render.sections import Grid, VolumeScene, _NAMES, rotation
 from ._render.sampling import scalar
 from .source import MedicalError
 
 
-class MprView(MprScene, ActionView):
+class MprView(MprScene, CameraInput, ActionView):
     """同一时间显示三个正交或任意倾斜切面，按体仿射联动。"""
 
     _preferred = "rhi"
@@ -446,7 +446,7 @@ class MprView(MprScene, ActionView):
     def wheelEvent(self, event):
         preview = self._part("spaceView")
         if preview and preview.rect.contains(event.position()):
-            wheel_zoom(event, self.set_preview, preview.rect, self._volume_zoom, self._volume_pan)
+            self._wheel_camera(event, self.set_preview, preview.rect, self._volume_zoom, self._volume_pan)
             return
         if self._layer_event("wheel", event):
             return

@@ -8,7 +8,7 @@ from PySide6.QtCore import QPointF, Qt, Signal
 
 from ._render.block_index import BlockIndex
 from ._render.controls import ActionView
-from ._render.orbit import CameraDrag, navigation_tool, orbit, pan_pair, wheel_zoom
+from ._render.orbit import CameraDrag, CameraInput, navigation_tool, orbit, pan_pair
 from ._render.rays import RayBox, curve_points, default_curve, validate_crop
 from ._render.sections import Grid, VolumeScene, _MAX_RAYS, rotation
 from ._volume_scene import VolumeSceneUI
@@ -16,7 +16,7 @@ from .source import MedicalError
 from .transfer import TransferCurve
 
 
-class VolumeView(VolumeSceneUI, ActionView):
+class VolumeView(VolumeSceneUI, CameraInput, ActionView):
     """体绘制、极大极小投影与归一化体素边界裁剪。"""
 
     _preferred = "rhi"
@@ -418,7 +418,7 @@ class VolumeView(VolumeSceneUI, ActionView):
 
     def wheelEvent(self, event):
         if self.volume and self._region().contains(event.position()):
-            wheel_zoom(event, self.set_camera, self._region(), self._zoom, self._pan)
+            self._wheel_camera(event, self.set_camera, self._region(), self._zoom, self._pan)
         else:
             event.ignore()
 
