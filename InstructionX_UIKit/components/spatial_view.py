@@ -308,7 +308,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         if scene.revision < self.scene.revision or scene.stamp_ns < self.scene.stamp_ns:
             raise ValueError("revision")
         draws, parts = self._prepare_scene(scene)
-        previous = self.scene
+        previous, previous_draws = self.scene, self._draws
         if self._index is not None and (scene.scope != previous.scope or
                 any(b.block_id in self._index.by_id for b in (*scene.clouds, *scene.gaussians))):
             raise ValueError("index")
@@ -340,13 +340,16 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
                 elif hit.dynamic:
                     same = hold
                 else:
-                    old = next((b for b in previous.clouds if b.block_id == hit.object_id), None)
-                    same = hit.object_id in self._pages or (old is not None and old in scene.clouds
-                            and previous.transforms == scene.transforms)
+                    old = next((c for c in previous_draws if c.block.block_id == hit.object_id), None)
+                    same = hit.object_id in self._pages or any(c.same_geometry(old) for c in draws)
                 if not same:
                     self.clear_selection()
-                elif hit.revision != scene.revision:
-                    self._selection = replace(hit, revision=scene.revision)
+                elif hit.snap in ("object", "triangle"):
+                    self._update_part_selection(self._parts)
+                    if self.selection is not None and self.selection != hit:
+                        self.selection_changed.emit(self.selection)
+                elif not hit.dynamic and (hit.revision != scene.revision or hit.stamp_ns != scene.stamp_ns):
+                    self._selection = replace(hit, revision=scene.revision, stamp_ns=scene.stamp_ns)
                     self.selection_changed.emit(self._selection)
         self._resync = False
         self._sync_reason = self._rejection_reason = ""
