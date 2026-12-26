@@ -6,6 +6,7 @@ from .model import CloudBlock, FrameMeta, SceneDelta, SpatialScene
 from .picking import Measurement, Selection
 from .transform import Pose, TransformSample, TransformTree
 from .stream import Route, RuntimePolicy, SourceState, SpatialEvent, SpatialFrame, SpatialInbox
+from .twin import Entity, Joint, MeshAsset, Sensor
 
 __all__ = [
     "Camera", "upright",
@@ -13,4 +14,5 @@ __all__ = [
     "Measurement", "Selection",
     "Pose", "TransformSample", "TransformTree",
     "Route", "RuntimePolicy", "SourceState", "SpatialEvent", "SpatialFrame", "SpatialInbox",
+    "Entity", "Joint", "MeshAsset", "Sensor",
 ]

@@ -10,6 +10,7 @@ import numpy as np
 from .._instruments.model import FrameMeta, freeze
 from .camera import Vec3, _vector
 from .transform import TransformSample, TransformTree
+from .twin import Entity, MeshAsset, ordered
 
 
 def _integer(value, key="revision"):
@@ -152,6 +153,8 @@ class SpatialScene:
     clock_id: str = "monotonic"
     epoch: int = 0
     transforms: tuple[TransformSample, ...] = ()
+    meshes: tuple[MeshAsset, ...] = ()
+    entities: tuple[Entity, ...] = ()
 
     def __post_init__(self):
         if not isinstance(self.meta, FrameMeta):
@@ -161,6 +164,8 @@ class SpatialScene:
         _key(self.fixed_frame)
         object.__setattr__(self, "transforms", tuple(self.transforms))
         TransformTree(self.transforms, root=self.fixed_frame)
+        object.__setattr__(self, "meshes", _unique(self.meshes, MeshAsset, "mesh_id"))
+        object.__setattr__(self, "entities", ordered(self.entities))
         _key(self.clock_id)
         object.__setattr__(self, "clouds", _unique(self.clouds, CloudBlock, "block_id"))
 
@@ -183,6 +188,8 @@ class SceneDelta:
     remove: tuple[str, ...] = ()
     loop_closure: bool = False
     transforms: tuple[TransformSample, ...] | None = None
+    entities: tuple[Entity, ...] | None = None
+    meshes: tuple[MeshAsset, ...] | None = None
 
     def __post_init__(self):
         if not isinstance(self.meta, FrameMeta):
@@ -191,6 +198,10 @@ class SceneDelta:
             _integer(v)
         _key(self.clock_id)
         object.__setattr__(self, "clouds", _unique(self.clouds, CloudBlock, "block_id"))
+        if self.entities is not None:
+            object.__setattr__(self, "entities", ordered(self.entities))
+        if self.meshes is not None:
+            object.__setattr__(self, "meshes", _unique(self.meshes, MeshAsset, "mesh_id"))
         if self.transforms is not None:
             object.__setattr__(self, "transforms", tuple(self.transforms))
         removed = tuple(_key(k) for k in self.remove)
@@ -217,4 +228,6 @@ class SceneDelta:
             blocks[block.block_id] = block
         return replace(scene, revision=self.revision, stamp_ns=self.stamp_ns, meta=self.meta,
                        transforms=scene.transforms if self.transforms is None else self.transforms,
+                       entities=scene.entities if self.entities is None else self.entities,
+                       meshes=scene.meshes if self.meshes is None else self.meshes,
                        clouds=tuple(blocks.values()))

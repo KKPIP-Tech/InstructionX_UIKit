@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 from threading import Lock
+from types import MappingProxyType
 from typing import Mapping
 
 import numpy as np
@@ -93,6 +94,8 @@ class SpatialFrame:
     routes: tuple[Route, ...] = ()
     scan_meta: FrameMeta | None = None
     track: bool = True
+    joint_values: Mapping[str, float] = field(default_factory=dict)
+    part_poses: Mapping[str, Pose] = field(default_factory=dict)
 
     def __post_init__(self):
         if not isinstance(self.meta, FrameMeta):
@@ -105,6 +108,13 @@ class SpatialFrame:
         if self.pose_frame is not None:
             _key(self.pose_frame)
         _key(self.clock_id)
+        poses = {_key(k): v for k, v in self.part_poses.items()}
+        joints = {_key(k): float(v) for k, v in self.joint_values.items()}
+        if (poses and joints or not all(isinstance(v, Pose) for v in poses.values())
+                or not all(np.isfinite(v) for v in joints.values())):
+            raise ValueError("part_pose")
+        object.__setattr__(self, "part_poses", MappingProxyType(poses))
+        object.__setattr__(self, "joint_values", MappingProxyType(joints))
         for x in (self.stamp_ns, self.revision, self.epoch):
             _integer(x)
         for stamp in (self.pose_stamp_ns, self.scan_stamp_ns):
