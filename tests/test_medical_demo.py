@@ -16,8 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import numpy as np
-from PySide6.QtCore import QEvent, Qt, QUrl
-from PySide6.QtGui import QDesktopServices, QFontMetrics
+from PySide6.QtCore import QEvent, QPoint, Qt, QUrl
+from PySide6.QtGui import QDesktopServices, QFontMetrics, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel
 from shiboken6 import delete, isValid
@@ -213,6 +213,42 @@ def check_local_record():
             check_leads(base, paths)
 
 
+def check_preview_zoom(panel):
+    """初次打开就滚轮缩小，四栏都应保留原始采样。"""
+    view = panel.chart
+    point = view._plots[1].rect.center()
+
+    def roll(delta, mods=Qt.NoModifier):
+        QApplication.sendEvent(view, QWheelEvent(point, view.mapToGlobal(point), QPoint(),
+                               QPoint(0, delta), Qt.NoButton, mods, Qt.NoScrollPhase, False))
+
+    for _ in range(7):
+        roll(-120)
+    settle()
+    assert view.visible_range == (0, 10**10) and panel.period.current() == 0
+    assert [x.span for x in view._plots[:4]] == [(i*2_500_000_000, (i+1)*2_500_000_000) for i in range(4)]
+    roll(120, Qt.ControlModifier)
+    span = view.visible_range
+    assert span[1]-span[0] == 8_000_000_000
+    assert panel.period.current_text() == "自定义"
+    panel.lead.setCurrentIndex(10)
+    assert view.visible_range == span and panel.lead.currentText() in view.accessibleName()
+    for choice, expected in ((2, (5*10**9, 10**10)), (3, span), (0, (0, 10**10))):
+        panel.period.set_current(choice, animate=False)
+        assert view.visible_range == expected
+    view.set_window(5)
+    assert panel.period.current() == 1
+    view.seek(5_000_000_000)
+    assert panel.period.current() == 2
+    view.seek(1_000_000_000)
+    assert panel.period.current() == 3 and panel.period.count() == 4
+    assert "1 至 6 秒" in view.accessibleName()
+    panel.refresh()
+    assert view.visible_range == (1_000_000_000, 6_000_000_000)
+    panel.period.set_current(0, animate=False)
+    print("[通过] 心电初始连续缩小、分栏、换导联、预设区间与重读保持手动窗口")
+
+
 def check_leads(root, paths):
     panel = medical_sources(root=root)
     try:
@@ -224,6 +260,7 @@ def check_leads(root, paths):
         rows = [line.split() for line in header[1:]]
         assert len(rows) == panel.lead.count() == 12
         assert panel.lead.currentText() == "导联 II"
+        check_preview_zoom(panel)
         # 独立使用 struct 解交错。再与头文件中的初值、增益及逐路校验和核对。
         raw = np.array(list(struct.iter_unpack("<12h", paths[1].read_bytes())))
         assert raw.shape == (5000, 12)
