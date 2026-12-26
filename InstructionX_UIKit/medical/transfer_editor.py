@@ -29,7 +29,7 @@ class _Preview(VolumeView):
 
     def reset_view(self):
         if self.volume is not None:
-            self.set_camera(angles=(-18., 24., -12.), zoom=1.45, perspective=False)
+            self.set_camera(angles=(-18., 24., -12.), zoom=1.45, perspective=False, pan=(0., 0.))
 
     def _overlay(self, p):
         super()._overlay(p)
@@ -186,7 +186,7 @@ class TransferFunctionEditor(Panel):
             self._preview.set_document(volume, title=title)
             self._preview.set_window(a+(b-a)*.5, b-a)
             self._preview.set_box_visible(False)
-            self._preview.set_camera(zoom=1.45, perspective=False)
+            self._preview.set_camera(zoom=1.45, perspective=False, pan=(0., 0.))
             self._preview.show()
         self._domain = (a, b)
         self._hist = hist/hist.max()

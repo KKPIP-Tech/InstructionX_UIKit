@@ -69,7 +69,7 @@ SOFTWARE.
 ### 3.1 折线、仪表和医疗视口的离线着色器工具
 
 折线、回波投影、医疗切面和网格着色器由本项目编写，现有资源最初使用 PySide6 6.11.1 附带的 `qsb` 离线生成
-可跨后端读取的包。[Qt Shader Tools 的许可说明](https://doc.qt.io/qt-6.11/qtshadertools-index.html)
+可跨后端读取的包。三维切面和分割投影的片段着色器已用锁定的 PySide6 6.12.0 工具重新生成。[Qt Shader Tools 的许可说明](https://doc.qt.io/qt-6.11/qtshadertools-index.html)
 列明命令行工具可使用 GPLv3。项目采用该开源版本，不分发工具本体。
 只有修改着色器源码时才需要运行 `python tools/build_line_shaders.py`（折线）、`python tools/build_line_shaders.py echo`（雷达及共用顶点着色器）、`python tools/build_line_shaders.py sonar`（声呐片段着色器）或 `python tools/build_line_shaders.py medical`（医疗视口）。
 运行时由 [Qt GUI](https://doc.qt.io/qt-6.11/qtgui-index.html) 的 QShader、

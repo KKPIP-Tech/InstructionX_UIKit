@@ -5112,7 +5112,7 @@ set_property(label, "role", "secondary")   # secondary / tertiary / hint
 
 #### 三维体绘制视口
 
-`VolumeView.set_document(volume, step=None)` 只接受已标定规则体，默认以最小空间尺度的 0.55 倍固定步长取样。超过 4,096 步或 `max_bytes` 纹理预算时拒绝并通知宿主。`set_camera` 控制角度、缩放、正交或透视及世界焦点。`set_crop` 的三对边界按 X、Y、Z 归一化到整个体素外盒。八个角点可拖拽，按住 Shift 沿纵深调整。方向键微调相机或焦点滑块。`set_controls(False)` 用全窗显示。
+`VolumeView.set_document(volume, step=None)` 只接受已标定规则体，默认以最小空间尺度的 0.55 倍固定步长取样。超过 4,096 步或 `max_bytes` 纹理预算时拒绝并通知宿主。`set_camera` 控制角度、缩放、正交或透视及世界焦点。`set_camera(focus=world, pan=(dx, dy))` 固定世界旋转中心并以逻辑像素平移显示，`camera()` 分别返回这两项。左键或中键绕当前屏幕方向旋转，Shift 或 Ctrl 加中键平移，滚轮围绕光标缩放，右键拖动调窗。三维传递函数预览沿用相同的旋转和平移手势。`set_crop` 的三对边界按 X、Y、Z 归一化到整个体素外盒。八个角点可拖拽，按住 Shift 沿纵深调整。方向键微调相机或焦点滑块。`set_controls(False)` 用全窗显示。
 
 `set_mode` 支持 composite、mip、minip。`set_transfer` 接受位置、颜色及不透明度组成的节点，按严格递增的 0 到 1 排列。透明度按物理步长修正，累计至少 99.5% 后可终止采样。合成模式的 `pick(point)` 返回累计不透明度首次达到 10% 的样本，极值投影采用沿射线首次命中的极值。纯透明合成无可信点时为 None，单击不会读回整张图像。投影位置与裁剪框共用相机模型。
 

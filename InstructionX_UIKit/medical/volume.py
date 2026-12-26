@@ -7,6 +7,7 @@ import numpy as np
 from PySide6.QtCore import QPointF, Qt, Signal
 
 from ._render.controls import ActionView
+from ._render.orbit import CameraDrag, navigation_tool, orbit, pan_pair, wheel_zoom
 from ._render.rays import RayBox, curve_points, default_curve, validate_crop
 from ._render.sections import Grid, VolumeScene, _MAX_RAYS, rotation
 from ._volume_scene import VolumeSceneUI
@@ -44,6 +45,7 @@ class VolumeView(VolumeSceneUI, ActionView):
     def _defaults(self):
         self._angles = (-18., 24., -12.)
         self._zoom = 1.1
+        self._pan = (0., 0.)
         self._opacity = .84
         self._fov = 35.
         self._perspective = True
@@ -127,12 +129,13 @@ class VolumeView(VolumeSceneUI, ActionView):
         self._buttons.clear()
         self._refresh()
 
-    def set_camera(self, *, angles=None, zoom=None, perspective=None, fov=None, focus=None):
-        """绕三轴旋转、缩放、切换投影和视角，focus 是目标世界点。"""
+    def set_camera(self, *, angles=None, zoom=None, perspective=None, fov=None, focus=None, pan=None):
+        """围绕世界点 focus 旋转和缩放，pan 是屏幕逻辑像素偏移，不改变世界点。"""
         angles = self._angles if angles is None else tuple(map(float, angles))
         rotation(angles)
         zoom = self._zoom if zoom is None else float(zoom)
         fov = self._fov if fov is None else float(fov)
+        pan = self._pan if pan is None else pan_pair(pan)
         if not .05 <= zoom <= 64 or not 5 <= fov <= 120:
             raise ValueError("volume.camera")
         if focus is not None:
@@ -141,7 +144,7 @@ class VolumeView(VolumeSceneUI, ActionView):
                     np.any(np.abs(self._grid.texture(focus)-.5) > .5)):
                 raise ValueError("volume.focus")
             self._target = tuple(map(float, focus))
-        self._angles, self._zoom, self._fov = angles, zoom, fov
+        self._angles, self._zoom, self._fov, self._pan = angles, zoom, fov, pan
         if perspective is not None:
             self._perspective = bool(perspective)
         self._changed()
@@ -149,7 +152,7 @@ class VolumeView(VolumeSceneUI, ActionView):
     def camera(self):
         """报告相机、投影、采样步长和版本。步长在交互期间不变。"""
         return dict(angles=self._angles, zoom=self._zoom, fov=self._fov, perspective=self._perspective,
-                    focus=self._target, mode=self._mode, opacity=self._opacity, step=self._step,
+                    focus=self._target, pan=self._pan, mode=self._mode, opacity=self._opacity, step=self._step,
                     linear=self._linear, shade=self._shading, version=self._version,
                     ref=self.volume.ref if self._grid else None)
 
@@ -238,7 +241,7 @@ class VolumeView(VolumeSceneUI, ActionView):
                           perspective=self._perspective, fov=self._fov, crop=self._crop,
                           opacity=self._opacity, mode=self._mode, step=self._step,
                           curve=self._curve, interpolation=self._curve_mode, shade=self._shading,
-                          focus=self._target)
+                          focus=self._target, pan=self._pan)
             invert = self._invert != (self.volume.dimensions.get("photometric") == "MONOCHROME1")
             self._scene = VolumeScene(self.volume, (part,), (self.width(), self.height()),
                                       self._center, self._width, self._linear, invert)
@@ -312,7 +315,14 @@ class VolumeView(VolumeSceneUI, ActionView):
         else:
             self._selection(int(key), t)
 
+    def on_ui_deactivated(self):
+        self._drag = self._corner = None
+        super().on_ui_deactivated()
+
     def mousePressEvent(self, event):
+        if self._drag:
+            event.accept()
+            return
         pt = event.position()
         self.setFocus(Qt.MouseFocusReason)
         if event.button() == Qt.LeftButton:
@@ -329,14 +339,18 @@ class VolumeView(VolumeSceneUI, ActionView):
                 return
         if not self.volume or self._hit(pt) or not self._region().contains(pt):
             return super().mousePressEvent(event)
-        index = self._handle(pt)
-        if index is not None and event.button() == Qt.LeftButton:
+        index = self._handle(pt) if event.button() == Qt.LeftButton else None
+        if index is not None:
             self._corner = index
             self._drag = ("handle", index, pt, self._crop, self._layer().parts[0])
         elif event.button() == Qt.RightButton:
             self._drag = ("window", pt, self._center, self._width)
-        elif event.button() == Qt.LeftButton:
-            self._drag = ("camera", pt, self._angles)
+        elif tool := navigation_tool(event):
+            self._focus = None
+            self._drag = CameraDrag(event, tool, self._region(), self._angles, self._pan, ray=True)
+        else:
+            return super().mousePressEvent(event)
+        event.accept()
 
     def _move(self, point, modifiers):
         action, *args = self._drag
@@ -369,14 +383,12 @@ class VolumeView(VolumeSceneUI, ActionView):
             pt, center, width = args
             d = point-pt
             self.set_window(center-width*d.y()/260, max(.00001, width*(1+d.x()/260)), invert=self._invert)
-        else:
-            pt, angles = args
-            delta = point-pt
-            if delta.manhattanLength() >= 3:
-                self.set_camera(angles=(angles[0]-delta.y()*.4, angles[1], angles[2]+delta.x()*.4))
 
     def mouseMoveEvent(self, event):
-        if self._drag:
+        if isinstance(self._drag, CameraDrag):
+            self._drag.update(event.position(), self.set_camera)
+            event.accept()
+        elif self._drag:
             self._move(event.position(), event.modifiers())
         else:
             super().mouseMoveEvent(event)
@@ -385,12 +397,16 @@ class VolumeView(VolumeSceneUI, ActionView):
                                else Qt.OpenHandCursor)
 
     def mouseReleaseEvent(self, event):
-        if self._drag:
-            if self._drag[0] == "camera" and (event.position()-self._drag[1]).manhattanLength() < 3:
-                self._pick = self.pick(event.position())
-                self.point_picked.emit(self._pick)
-            else:
-                self._move(event.position(), event.modifiers())
+        if isinstance(self._drag, CameraDrag):
+            if event.button() == self._drag.button:
+                drag, self._drag = self._drag, None
+                if drag.finish(event, self.set_camera):
+                    self._pick = self.pick(event.position())
+                    self.point_picked.emit(self._pick)
+                    self._refresh()
+            event.accept()
+        elif self._drag:
+            self._move(event.position(), event.modifiers())
             self._drag = self._corner = None
             self._refresh()
         else:
@@ -398,8 +414,7 @@ class VolumeView(VolumeSceneUI, ActionView):
 
     def wheelEvent(self, event):
         if self.volume and self._region().contains(event.position()):
-            delta = event.angleDelta().y() or event.pixelDelta().y()
-            self.set_camera(zoom=max(.05, min(64., self._zoom*2**max(-5., min(5., delta/600)))))
+            wheel_zoom(event, self.set_camera, self._region(), self._zoom, self._pan)
         else:
             event.ignore()
 
@@ -412,8 +427,8 @@ class VolumeView(VolumeSceneUI, ActionView):
             if self._focus and self._focus.startswith("track."):
                 self._nudge(self._focus[6:], step)
             else:
-                angles = list(self._angles)
-                angles[2 if key in (Qt.Key_Left, Qt.Key_Right) else 0] += step*5
-                self.set_camera(angles=angles)
+                horizontal = key in (Qt.Key_Left, Qt.Key_Right)
+                self.set_camera(angles=orbit(self._angles, step if horizontal else 0,
+                                             0 if horizontal else -step, np.deg2rad(5.), ray=True))
         else:
             super().keyPressEvent(event)

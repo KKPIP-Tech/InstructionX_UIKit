@@ -9,6 +9,7 @@ from PySide6.QtCore import QPointF
 from ..transfer import curve_points, interpolate, node_array
 
 from ..source import MedicalError
+from .orbit import RAY_AXES, pan_pair
 from .sampling import scalar
 from .sections import rotation, _MAX_RAYS
 from .view import ink
@@ -38,7 +39,7 @@ class RayBox:
 
     def __init__(self, grid, rect, *, angles=(-18., 24., -12.), zoom=1., perspective=False, fov=35.,
                  crop=((0., 1.),)*3, opacity=.84, mode="composite", step=None, curve=None,
-                 interpolation="linear", shade=True, focus=None):
+                 interpolation="linear", shade=True, focus=None, pan=(0., 0.)):
         self.grid, self.rect = grid, rect
         self.lo, self.hi = np.asarray(validate_crop(crop)).T
         self.opacity = float(opacity)
@@ -56,9 +57,10 @@ class RayBox:
         self.curve = curve_points(default_curve() if curve is None else curve)
         self.nodes = node_array(self.curve)
         self.center = grid.center if focus is None else np.asarray(focus, float)
-        self.right, self.down, self.aim = (grid.axes @ rotation(angles) @
-                                         np.array([[1., 0., 0.], [0., 0., 1.], [0., -1., 0.]])).T
+        self.right, self.down, self.aim = (grid.axes @ rotation(angles) @ RAY_AXES).T
+        self.pan = QPointF(*pan_pair(pan))
         w, h = max(1, rect.width()), max(1, rect.height())
+        self.offset = self.pan.x()/w, self.pan.y()/h
         self.width = grid.diameter*.92*max(w/h, 1.)/zoom
         self.height = grid.diameter*.92*max(h/w, 1.)/zoom
         self.focal = grid.diameter*1.5 if perspective else grid.diameter
@@ -78,7 +80,7 @@ class RayBox:
         vector = np.asarray(world)-self.center
         depth = self.focal+vector @ self.aim
         factor = self.focal/max(depth, 1.e-9) if self.perspective else 1.
-        return self.rect.center()+QPointF(float(vector @ self.right)*self.rect.width()*factor/self.width,
+        return self.rect.center()+self.pan+QPointF(float(vector @ self.right)*self.rect.width()*factor/self.width,
                                           float(vector @ self.down)*self.rect.height()*factor/self.height)
 
     def corners(self):
@@ -97,9 +99,10 @@ class RayBox:
         out[7] = self.opacity, self.interpolation, self.shade, self.grid.minimum
         out[8:11, :3] = self._axis
         out[11, 0] = len(self.nodes)
+        out[11, 1:3] = self.offset
 
     def _range(self, x, y):
-        off = (x[..., None]-.5)*self.u+(y[..., None]-.5)*self.v
+        off = (x[..., None]-.5-self.offset[0])*self.u+(y[..., None]-.5-self.offset[1])*self.v
         if self.perspective:
             origin = self.origin
             direction = self.direction+off/self.focal
