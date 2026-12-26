@@ -19,7 +19,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QApplication
 
 import InstructionX_UIKit as kit
-from InstructionX_UIKit import anim, blueprint, charts, code_editor, components, layouts
+from InstructionX_UIKit import anim, blueprint, charts, code_editor, components, layouts, spatial
 from demo.manual.catalog import topics
 from demo.manual.reference import import_line, reference, targets
 
@@ -84,7 +84,7 @@ def main():
                 ):
                     assert name in entries, (key, name)
     documented = {cls for key in topics() for cls in targets(key)}
-    for module in (kit, components, layouts, blueprint, charts, code_editor, anim):
+    for module in (kit, components, layouts, blueprint, charts, code_editor, anim, spatial):
         for name in getattr(module, "__all__", vars(module)):
             target = getattr(module, name)
             if not name.startswith("_") and (inspect.isclass(target) or inspect.isfunction(target)):
@@ -102,6 +102,9 @@ def main():
         "charts": {"set_stream_data", "set_option", "register_series", "ChartOptionModel", "paint"},
         "blueprint": {"selection_settled", "add_edge", "add_input", "ExecutionController", "NodeRegistry"},
         "trace_waterfall": {"append_spans", "reveal_span", "detail_closed"},
+        "spatial_view": {"set_camera", "source_state_changed", "activate_session", "submit_gaussian_blocks",
+                         "BlockRequest", "pose_requested", "scene_index", "SpatialFrame", "synchronized",
+                         "min_transmittance", "scan_stamp_ns", "source_id", "Sensor", "upright"},
         "task_panel": {"task_changed", "upsert_task"},
         "code_editor": {"set_text_async", "load_cancelled", "register_language_provider"},
     }.items():
