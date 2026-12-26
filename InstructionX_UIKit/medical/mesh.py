@@ -13,6 +13,7 @@ from ._mesh_feed import MeshFeed
 from ._mesh_scene import MeshSceneUI
 from ._render.controls import ActionView
 from ._render.mesh_geometry import DrawPart, FaceIndex, MeshScene, apply, corners, section_lines, validate_pose
+from ._render.mesh_preparation import PickPreparation
 from ._render.orbit import CameraDrag, CameraInput, navigation_tool, orbit
 from ._render.sections import rotation
 from .documents import Mesh
@@ -49,9 +50,11 @@ class MeshView(MeshSceneUI, CameraInput, ActionView):
         self._initial = (0., 0., 0.)
         self._style = "solid"
         self._tool = "rotate"
+        self._preparation = PickPreparation(self)
         self._initialize()
 
     def _initialize(self):
+        self._preparation.cancel()
         self._labels, self._alpha, self._visible, self._images = {}, {}, {}, {}
         self._indices, self._bounds, self._offsets = {}, {}, {}
         self._plain = set()
@@ -286,6 +289,7 @@ class MeshView(MeshSceneUI, CameraInput, ActionView):
         self._ticket += 1
         self._picked = None
         self._refresh()
+        self._preparation.request()
         self.layers_changed.emit(self.layer_state())
 
     def layer_state(self):
@@ -408,6 +412,7 @@ class MeshView(MeshSceneUI, CameraInput, ActionView):
         self._schedule()
         self._refresh()
         state = dict(partition=k, reason=reason, states=self.partition_states())
+        self._preparation.request()
         self.partition_changed.emit(state)
         if reason == "snapshot":
             self.snapshot_requested.emit(state)
@@ -630,6 +635,11 @@ class MeshView(MeshSceneUI, CameraInput, ActionView):
         else:
             super().keyPressEvent(event)
 
+    def on_ui_activated(self):
+        super().on_ui_activated()
+        self._preparation.request()
+
     def on_ui_deactivated(self):
+        self._preparation.cancel()
         self._drag = None
         super().on_ui_deactivated()
