@@ -297,6 +297,15 @@ class SpatialSurface(QRhiWidget):
         self.failure = ""
         self.painted = None
 
+    def check_gaussian_status(self):
+        gs = self.gaussians
+        if gs.readbacks:
+            gs._observe()
+        warn = bool(gs.status.get("overflow") or gs.status.get("invalid"))
+        if warn != getattr(self, "_warned", False):
+            self._warned = warn
+            self.update()
+
     def _fail(self, reason="device"):
         if not self.failure:
             self.failure = str(reason)

@@ -155,6 +155,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
         if self._surface is None or self.sender() is not self._surface or self._surface.painted is None:
             return
         self._last_submit_ns = monotonic_ns()
+        self._surface.check_gaussian_status()
         self.frame_submitted.emit((self._surface.painted, self._last_submit_ns))
 
     def diagnostics(self):
@@ -172,6 +173,8 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
                     inbox=self._inbox.status() if self._inbox is not None else None)
         if self._surface is not None:
             info.update(self._surface.state.info())
+            if self._surface.gaussians.readbacks:
+                self._surface.gaussians._observe()
         gs = dict(self._gaussian_stats)
         count = sum(len(b.centers) for b in self.scene.gaussians)
         gs.update(N=count + (sum(b.count for b in self._index.blocks if b.kind == "gaussian" and
@@ -516,7 +519,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, QWidget):
                 painter.fillRect(box, ink("bg.base", .92))
                 label(painter, box, self._text(status), "text.primary", "sm")
         if frame.gaussians:
-            status = ("gsOverflow" if self._gaussian_stats.get("overflow") else "gsUnavailable"
+            status = ("gsOverflow" if self._gaussian_stats.get("overflow") or self._gaussian_stats.get("invalid") else "gsUnavailable"
                       if self._gaussian_stats.get("failure") else "gsApproximate" if not frame.clouds
                       and not any(p.mesh is not None for p in frame.parts) else "")
             if status:

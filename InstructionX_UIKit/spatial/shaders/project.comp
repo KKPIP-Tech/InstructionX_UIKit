@@ -1,0 +1,67 @@
+#version 450
+// 局部坐标以相机为原点投影。先旋转两条屏幕方向，再按主轴尺度构造协方差。
+layout(local_size_x=256) in;
+layout(std140, binding=0) uniform Projection {
+    vec4 rowX;
+    vec4 rowY;
+    vec4 rowZ;
+    vec4 basis[4];
+    vec4 limits; // 支撑、最小方差、最小透明度、全局透明度
+    uvec4 chunk; // 输出偏移、块长度、球谐项数、每行浮点数
+    uvec4 size; // 输出宽高、列块数、行块数
+} scene;
+layout(std430, binding=1) readonly buffer InputData { float raw[]; };
+layout(std430, binding=2) writeonly buffer Ellipses { vec4 e[]; };
+layout(std430, binding=3) writeonly buffer Bounds { uvec4 bounds[]; };
+layout(std430, binding=4) buffer Counts { uint counts[]; };
+layout(std430, binding=5) buffer Stats { uint stats[]; };
+
+vec3 localAxis(vec4 q, vec3 v) {
+    return v + 2.0 * cross(q.xyz, cross(q.xyz, v)-q.w*v);
+}
+void main() {
+    uint id = gl_GlobalInvocationID.x;
+    if (id >= scene.chunk.y) return;
+    uint row = scene.chunk.x+id;
+    uint base = id*scene.chunk.w;
+    bounds[row] = uvec4(0u);
+    float alpha = raw[base+3u]*scene.limits.w;
+    if (alpha < scene.limits.z) return;
+    vec4 pt = vec4(raw[base], raw[base+1u], raw[base+2u], 1.0);
+    vec3 pos = vec3(dot(pt, scene.rowX), dot(pt, scene.rowY), dot(pt, scene.rowZ));
+    if (abs(pos.z) > 1.0) return;
+    vec4 q = vec4(raw[base+4u], raw[base+5u], raw[base+6u], raw[base+7u]);
+    vec3 scale = vec3(raw[base+8u], raw[base+9u], raw[base+10u]);
+    vec3 dx = localAxis(q, scene.rowX.xyz)*scale;
+    vec3 dy = localAxis(q, scene.rowY.xyz)*scale;
+    float a = dot(dx, dx)+scene.limits.y;
+    float b = dot(dx, dy);
+    float c = dot(dy, dy)+scene.limits.y;
+    // 用叉积避免细长椭圆的 a*c-b*b 发生灾难性抵消。
+    vec3 normal = cross(dx, dy);
+    float det = dot(normal, normal) + scene.limits.y*(a+c-scene.limits.y);
+    if (det <= 0.0 || isinf(det) || isnan(det)) {
+        atomicOr(stats[3], 2u);
+        return;
+    }
+    vec2 radius = scene.limits.x*sqrt(vec2(a, c));
+    vec2 lo = pos.xy-radius;
+    vec2 hi = pos.xy+radius;
+    if (any(greaterThanEqual(lo, vec2(scene.size.xy))) || any(lessThan(hi, vec2(0.0)))) return;
+    uvec2 first = uvec2(max(lo, vec2(0.0)))/16u;
+    uvec2 end = uvec2(min(hi, vec2(scene.size.xy)-1.0))/16u+uvec2(1u);
+    bounds[row] = uvec4(first, end);
+    vec3 rgb = vec3(0.5);
+    for (uint k=0u; k<scene.chunk.z; ++k) {
+        uint address = base+11u+3u*k;
+        rgb += vec3(raw[address], raw[address+1u], raw[address+2u])*scene.basis[k/4u][k%4u];
+    }
+    e[3u*row] = vec4(pos, alpha);
+    e[3u*row+1u] = vec4(vec3(c, -b, a)/det, 0.0);
+    e[3u*row+2u] = vec4(clamp(rgb, vec3(0.0), vec3(1.0)), 0.0);
+    atomicAdd(stats[0], 1u);
+    for (uint y = first.y; y<end.y; ++y) {
+        for (uint x = first.x; x<end.x; ++x)
+            atomicAdd(counts[y*scene.size.z+x], 1u);
+    }
+}

@@ -1,0 +1,44 @@
+#version 450
+// 每条线程先对连续区间求和，组内扫描后写出全局起始偏移并清空散列游标。
+layout(local_size_x=256) in;
+layout(std140, binding=0) uniform Limits { uvec4 caps; } scene;
+layout(std430, binding=1) buffer Counts { uint counts[]; };
+layout(std430, binding=2) writeonly buffer Offsets { uint offsets[]; };
+layout(std430, binding=3) buffer Stats { uint stats[]; };
+shared uint scan[256];
+void main() {
+    uint id = gl_LocalInvocationID.x;
+    uint span = (scene.caps.x+255u)/256u;
+    uint first = id*span;
+    uint end = min(scene.caps.x, first+span);
+    uint total = 0u;
+    uint longest = 0u;
+    for (uint i=first; i<end; ++i) {
+        uint size = counts[i];
+        if (size > 0xffffffffu-total) atomicOr(stats[3], 1u);
+        total += size;
+        longest = max(longest, size);
+    }
+    atomicMax(stats[2], longest);
+    scan[id] = total;
+    barrier();
+    for (uint shift=1u; shift<256u; shift*=2u) {
+        uint add = id >= shift ? scan[id-shift] : 0u;
+        barrier();
+        if (add > 0xffffffffu-scan[id]) atomicOr(stats[3], 1u);
+        scan[id] += add;
+        barrier();
+    }
+    uint prefix = scan[id]-total;
+    for (uint i=first; i<end; ++i) {
+        uint n = counts[i];
+        counts[i] = 0u;
+        offsets[i] = prefix;
+        prefix += n;
+    }
+    if (id == 255u) {
+        offsets[scene.caps.x] = scan[255];
+        stats[1] = scan[255];
+        if (scan[255] > scene.caps.y) atomicOr(stats[3], 1u);
+    }
+}

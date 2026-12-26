@@ -10,7 +10,6 @@ from PySide6.QtGui import (
 )
 
 from .device import Attribute, Binding, Pipeline, Resources, Stage, Stream, Usage, shader
-from .splat import build_tiles
 
 _Format = QRhiTexture.Format
 _Flag = QRhiTexture.Flag
@@ -37,24 +36,32 @@ def compute_pipeline(owner, device, name, bindings):
     pipe = device.newComputePipeline()
     pipe.setShaderStage(Stage(Stage.Type.Compute, shader(name)))
     pipe.setShaderResourceBindings(bindings)
-    return owner.create(pipe)
+    try:
+        return owner.create(pipe)
+    except RuntimeError as exc:
+        raise RuntimeError(name) from exc
 
 
 class GaussianPass(Resources):
     def __init__(self):
         super().__init__()
+        from .bins_gpu import Bins
+        self.bins = Bins()
         self.compute = Resources()
-        self.key = self.last = self.signature = None
+        self.key = self.signature = None
         self.readbacks = []
         self.status = {}
-        self.uploads = 0
+        self.caps = {}
+        self._serial = 0
         self.observation = None
         self.failed = None
 
     def release(self):
+        self._serial += 1
         self.compute.release()
+        self.bins.release()
         super().release()
-        self.key = self.last = self.signature = None
+        self.key = self.signature = None
         self.failed = self.observation = None
         self.status = {}
 
@@ -62,8 +69,8 @@ class GaussianPass(Resources):
         size = target.pixelSize()
         w, h = size.toTuple()
         self.caps = capabilities(d)
-        missing = [k for k in ("compute", "storage", "texel", "rgba32f", "depth32f") if not self.caps[k]]
-        if (self.caps["threads"] < 256 or min(self.caps["group_x"], self.caps["group_y"]) < 16
+        missing = [k for k in ("compute", "storage", "readback", "texel", "rgba32f", "depth32f") if not self.caps[k]]
+        if (self.caps["threads"] < 256 or self.caps["group_x"] < 256 or self.caps["group_y"] < 16
                 or self.caps["groups"]*16 < max(w, h)):
             missing.append("workgroup")
         if missing:
@@ -88,17 +95,16 @@ class GaussianPass(Resources):
         batch.uploadStaticBuffer(self.vertices, 0, np.array([0., 0., y, 2., 0., y, 0., 2., y], np.float32).tobytes())
         self.params = self.buffer(d, Usage.UniformBuffer, 32, dynamic=True)
         self.tiles = ((w+15)//16, (h+15)//16)
-        self.count_bytes = 4*self.tiles[0]*self.tiles[1]
+        self.count_bytes = 16+4*self.tiles[0]*self.tiles[1]
         self.counters = self.buffer(d, Usage.StorageBuffer, self.count_bytes)
         self.zeros = bytes(self.count_bytes)
 
-    def _bind(self, d, rows, offsets, order):
-        sizes = tuple(max(16, 1 << (int(a.nbytes)-1).bit_length()) for a in (rows, offsets, order))
-        if self.signature is not None and all(x <= y for x, y in zip(sizes, self.signature)):
+    def _bind(self, d):
+        if self.signature == self.bins.bindings_generation:
             return
         self.compute.release()
-        self.signature = sizes
-        self.buffers = [self.compute.buffer(d, Usage.StorageBuffer, n) for n in sizes]
+        self.signature = self.bins.bindings_generation
+        self.buffers = (self.bins.ellipses, self.bins.offsets, self.bins.scratch)
         self.srb = self.compute.bindings(d, [
             Binding.uniformBuffer(0, _Compute, self.params),
             *(Binding.bufferLoad(i+1, _Compute, b) for i, b in enumerate(self.buffers)),
@@ -111,18 +117,21 @@ class GaussianPass(Resources):
 
     def _observe(self):
         waiting = []
-        for version, result, size in self.readbacks:
+        for generation, version, result, size in self.readbacks:
             if result.data.size() != size:
-                waiting.append((version, result, size))
-            else:
-                value = int(np.frombuffer(result.data, np.uint32).sum(dtype=np.uint64))
-                self.observation = (version, value)
+                waiting.append((generation, version, result, size))
+            elif generation == self._serial:
+                data = np.frombuffer(result.data, np.uint32)
+                self.observation = dict(contribution_version=version,
+                                        contributions=int(data[4:].sum(dtype=np.uint64)),
+                                        V=int(data[0]), K=int(data[1]), longest=int(data[2]),
+                                        overflow=bool(data[3] & 1), invalid=bool(data[3] & 2))
         self.readbacks = waiting
         if self.observation:
-            self.status["contribution_version"], self.status["contributions"] = self.observation
+            self.status.update(self.observation)
 
     def prepare(self, device, target, frame, batch):
-        """预投影与分桶使用同一套参考数学，QRhi 接管每像素累加。"""
+        """原始块只上传一次，按相机快照更新投影、列表及合成参数。"""
         size = target.pixelSize()
         key = device, size.toTuple(), target.renderPassDescriptor()
         if key != self.key:
@@ -137,29 +146,24 @@ class GaussianPass(Resources):
             return False
         self._observe()
         policy = frame.gaussian_policy
-        version = frame.camera, frame.gaussians, policy, frame.far
-        if self.last != version:
-            lists = build_tiles(frame.camera, frame.gaussians, size.toTuple(), frame.far, policy)
-            self.status = lists.stats()
-            self.status.update(path="compute", capabilities=self.caps)
-            if lists.overflow:
-                self.last = None
-                return False
-            arrays = lists.ellipses, lists.offsets, lists.indices
-            self._bind(device, *arrays)
-            for buf, data in zip(self.buffers, arrays):
-                if data.nbytes:
-                    batch.uploadStaticBuffer(buf, 0, data.tobytes())
-                    self.uploads += data.nbytes
-            self.last = version
+        try:
+            self.bins.prepare(device, batch, frame, size.toTuple(), self.counters)
+            self._bind(device)
+        except (ValueError, RuntimeError, TypeError, AttributeError) as exc:
+            self.failed = str(exc)
+            self.status = dict(path="unsupported", failure=self.failed, capabilities=self.caps)
+            return False
+        self.status.update(path="compute", capabilities=self.caps, temporary_bytes=self.bins.stages.nbytes)
         first = np.array((*size.toTuple(), self.tiles[0], int(device.isYUpInFramebuffer())), np.int32)
         second = np.array((policy.support**2, policy.min_alpha, policy.min_transmittance, 0), np.float32)
         batch.updateDynamicBuffer(self.params, 0, first.tobytes()+second.tobytes())
         batch.uploadStaticBuffer(self.counters, 0, self.zeros)
-        self.status.update(uploaded_bytes=self.uploads, device_bytes=self.nbytes+self.compute.nbytes)
+        self.status.update(uploaded_bytes=self.bins.uploads, device_bytes=self.nbytes+self.compute.nbytes
+                           +self.bins.stages.nbytes+self.bins.resident_bytes)
         return True
 
     def dispatch(self, device, cb, version):
+        self.bins.dispatch(cb)
         cb.beginComputePass()
         batch = None
         try:
@@ -169,7 +173,7 @@ class GaussianPass(Resources):
             if self.caps["readback"] and len(self.readbacks) < 3:
                 result = QRhiReadbackResult()
                 batch = device.nextResourceUpdateBatch()
-                self.readbacks.append((version, result, self.count_bytes))
+                self.readbacks.append((self._serial, version, result, self.count_bytes))
                 batch.readBackBuffer(self.counters, 0, self.count_bytes, result)
         finally:
             cb.endComputePass(batch)

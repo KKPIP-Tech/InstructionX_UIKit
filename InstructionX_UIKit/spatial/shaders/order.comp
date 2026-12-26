@@ -1,0 +1,73 @@
+#version 450
+// 每组负责一块。短列表并行计算稳定排位，长列表分段排序后归并到独立输出区。
+layout(local_size_x=128) in;
+layout(std140, binding=0) uniform Limits { uvec4 caps; } scene;
+layout(std430, binding=1) readonly buffer Ellipses { vec4 e[]; };
+layout(std430, binding=2) readonly buffer Offsets { uint offsets[]; };
+layout(std430, binding=3) coherent buffer Order { uint indices[]; };
+layout(std430, binding=4) coherent buffer Scratch { uint temp[]; };
+layout(std430, binding=5) readonly buffer Stats { uint stats[]; };
+shared float depths[128];
+shared uint ids[128];
+
+bool beforeKey(uint a, uint b) {
+    float x = e[3u*a].z, y = e[3u*b].z;
+    return x < y || (x == y && a < b);
+}
+uint sourceAt(bool src, uint i) {
+    return src ? temp[i] : indices[i];
+}
+void main() {
+    uint tile = gl_WorkGroupID.y*scene.caps.w+gl_WorkGroupID.x;
+    uint base = offsets[tile];
+    uint count = offsets[tile+1u]-base;
+    uint id = gl_LocalInvocationID.x;
+    bool valid = stats[3] == 0u;
+    if (valid && id<count) {
+        uint row = indices[base+id];
+        ids[id] = row;
+        depths[id] = e[3u*row].z;
+    }
+    barrier();
+    if (!valid || count == 0u) return;
+    if (count<=128u) {
+        if (id>=count) return;
+        uint row = ids[id];
+        float z = depths[id];
+        uint rank = 0u;
+        for (uint j = 0u; j<count; ++j) {
+            if (depths[j]<z || (depths[j]==z && ids[j]<row)) ++rank;
+        }
+        temp[base+rank] = row;
+        return;
+    }
+    // 超长列表不得截断。每段合并只访问本区块，不需要跨组的同步假设。
+    if (id!=0u) return;
+    bool src = false;
+    for (uint stride=1u; stride<count; stride*=2u) {
+        for (uint beg=0u; beg<count; beg+=2u*stride) {
+            uint left = beg;
+            uint middle = min(count, beg+stride);
+            uint right = middle;
+            uint end = min(count, beg+2u*stride);
+            for (uint k=beg; k<end; ++k) {
+                uint row;
+                if (right>=end) row = sourceAt(src, base+left++);
+                else if (left>=middle) row = sourceAt(src, base+right++);
+                else {
+                    uint a = sourceAt(src, base+left);
+                    uint b = sourceAt(src, base+right);
+                    if (beforeKey(a,b)) { row = a; ++left; }
+                    else { row = b; ++right; }
+                }
+                if (src) indices[base+k] = row;
+                else temp[base+k] = row;
+            }
+        }
+        memoryBarrierBuffer();
+        src = !src;
+    }
+    if (!src) {
+        for (uint i=0u; i<count; ++i) temp[base+i] = indices[base+i];
+    }
+}

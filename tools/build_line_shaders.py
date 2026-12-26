@@ -94,6 +94,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(dir=directory) as temp:
         # 声呐和雷达共用 echo.vert，声呐只替换片段着色器。
         groups = {"spatial": ("cloud.vert", "cloud.frag", "grid.vert", "grid.frag", "entity.vert",
+                              "project.comp", "prefix.comp", "scatter.comp", "order.comp",
                               "splat.comp", "resolve.vert", "resolve.frag"),
                   "sonar": ("sonar.frag",),
                   "medical": ("wave.vert", "wave.frag", "surface.vert", "surface.frag",
