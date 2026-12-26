@@ -98,7 +98,7 @@ class Reader:
         self.view = view
         self.files = FilePages(source)
         self.policy = PagingPolicy(resident_bytes=512 << 20, upload_bytes=12 << 20, upload_ns=4*MS,
-                                   max_pending=12, near_distance=2.)
+                                   max_pending=12, near_distance=2., prefetch_bytes=48 << 20)
         self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="spatial-reader")
         self.reader = PageReader(view, self.pool)
         self.preflight = []
@@ -114,9 +114,10 @@ class Reader:
             p = view.diagnostics()["pages"]
             if p["exhausted"] or p["failures"]:
                 raise RuntimeError(f"预热容量或读取失败 {p['failures']}")
-            if p["visible"] == p["target"] and not p["pending"] and not p["holes"]:
+            if (p["visible"] == p["target"] and not p["pending"] and not p["holes"]
+                    and p["prefetch_ready"] == p["prefetch"]):
                 self.preflight.append(dict(elapsed_ms=(now()-start)/MS, resident_bytes=p["resident_bytes"],
-                                           target=p["target"], visible=p["visible"]))
+                                           target=p["target"], visible=p["visible"], prefetch=p["prefetch"]))
                 return
             sleep(.002)
         raise RuntimeError("未在预热时限内完成初始页")
@@ -153,6 +154,8 @@ class Reader:
         errors = []
         if any(r["failures"] or r["exhausted"] for r in shown) or page["failures"]:
             errors.append("分页读取失败或驻留预算耗尽")
+        if not self.files.source.gs and (gaps or current):
+            errors.append("完整粗层预热后可见区域仍有空洞")
         if page["peak_bytes"] > self.policy.available:
             errors.append("分页驻留超出预算")
         if any(r["page_bytes"] > self.policy.upload_bytes for r in shown):

@@ -21,7 +21,42 @@ def example():
                        BlockInfo("b", ((0, -2, 0), (2, 2, 1)), 4, parent="root")))
 
 
+
+def prefetch():
+    camera = Camera(2560, 1440).view(1)
+    index = SceneIndex(tuple(b for i in range(3) for b in (
+        BlockInfo(f"r{i}", ((i*100, 0, 0), (i*100+2, 2, 1)), 2, error=1),
+        BlockInfo(f"c{i}", ((i*100, 0, 0), (i*100+2, 2, 1)), 4, parent=f"r{i}"))))
+    p = PagingPolicy(prefetch_bytes=112)
+    plan = index.plan(camera, policy=p)
+    assert plan.wanted == ("r0", "c0", "r1", "r2")
+    assert plan.holes == ("c0",) and plan.prefetch == ("r1", "r2")
+    remote = replace(camera, target=(201., 0., 0.))
+    next_plan = index.plan(remote, plan.wanted, policy=p)
+    assert next_plan.display == next_plan.coarse == ("r2",) and not next_plan.holes
+    assert next_plan.wanted == ("c2",)
+    assert index.plan(camera, policy=p, hidden=("cloud",)).wanted == ()
+    assert not index.plan(camera, policy=p, realtime=True, pressure=1).prefetch
+    assert index.plan(camera, policy=p, pressure=1).prefetch == plan.prefetch
+    # 预算仅够当前可见精度和一个父块。没有父级的平面索引不可自动加载所有叶块。
+    tight = replace(p, resident_bytes=224, dynamic_reserve=0)
+    assert index.plan(camera, policy=tight).wanted == ("r0", "c0", "r1")
+    dep = BlockInfo("table", ((300, 0, 0), (301, 1, 1)), 2)
+    a, b, c, d = index.blocks[:4]
+    linked = SceneIndex((a, b, replace(c, dependencies=("table",)), d, dep))
+    assert linked.plan(camera, policy=tight).wanted == ("r0", "c0")
+    assert linked.plan(camera, policy=p).wanted == ("r0", "c0", "table", "r1")
+    for n in (-1, 1., True, p.available+1):
+        try:
+            replace(p, prefetch_bytes=n)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(n)
+
+
 def main():
+    prefetch()
     index = example()
     assert index.count == 8 and index.bounds() == ((-2, -2, 0), (2, 2, 1))
     c = Camera(200, 200).view(1)
