@@ -237,3 +237,91 @@ def dimension(scene):
 
 
 builders.update(I02=series, I04=frame_track, I05=dimension)
+
+
+def window_level(scene):
+    view = m.ImageViewport(scene.window, controls=False)
+    view.setGeometry(scene.window.rect())
+    frame = next(frames())
+    view.set_document(frame)
+    editor = m.WindowLevelEditor(scene.window)
+    editor.setGeometry(18, 18, 474, 466)
+    editor.set_document(frame, bins=4096)
+    editor.window_changed.connect(lambda state: view.set_window(state["center"], state["width"]))
+    stats = editor._counts
+    source = frame.pixels
+    scene.description = "双手柄调窗同步至物理四千像素视口并核对源数据"
+    scene.parameters = dict(viewport=[3840, 2160], bins=4096, handles=2, bits=12)
+
+    def move(i):
+        a = -1450.+410.*sin(i*.025)
+        b = 1350.+540.*sin(i*.017)
+        editor.set_window((a+b)*.5, b-a)
+
+    def read():
+        state = editor.state()
+        assert stats is editor._counts and source is view.frame.pixels
+        if scene.window.isVisible():
+            assert view._surface.painted == view.render_info()["version"]
+        assert all(state[k] == x for k, x in view.window_level().items())
+        return dict(center=state["center"], width=state["width"])
+
+    scene.move = move
+    scene.register(scene.target, editor, read, (editor._hist,))
+
+
+def transfer(scene):
+    from PySide6.QtGui import QColor
+
+    editor = _place(scene, m.TransferFunctionEditor(scene.window), 1220, 584)
+    hist = 1+np.sin(np.arange(4096)*.004)**2
+    nodes = tuple((i/63, QColor(i*4, 255-i*4, i*2), i/63) for i in range(64))
+    curve = m.TransferCurve(nodes)
+    editor.set_histogram(hist, (-2048., 2047.), curve=curve, selected=31)
+    stats = editor._hist
+    scene.description = "四千零九十六桶分布与六十四个传递节点连续拖动"
+    scene.parameters = dict(bins=4096, nodes=64, mode=curve.interpolation)
+
+    def move(i):
+        editor._drag_node(31, (31.+.63*sin(.014*i))/63, .5+.4*sin(i*.03), curve)
+
+    def read():
+        c = editor.curve()
+        assert stats is editor._hist and len(c.points) == 64
+        assert c.points[0] == curve.points[0] and c.points[-1] == curve.points[-1]
+        x, _, alpha = c.points[31]
+        return dict(x=x, alpha=alpha)
+
+    scene.move = move
+    scene.register(scene.target, editor._plot, read)
+
+
+def fusion(scene):
+    view = m.MprView(scene.window, layout="axial")
+    view.setGeometry(scene.window.rect())
+    first, second = volume512(), volume512(offset=51)
+    view.set_document(first)
+    view.set_window(0., 4096.)
+    layer = m.FusionLayer(view)
+    layer.set_document(second, window=(80., 4096.))
+    assert not layer.available
+    layer.set_mapping(m.SpatialMapping(first.ref, second.ref, np.eye(4), 1, True))
+    layer.set_blend("lens", linear=True, opacity=.9)
+    scene.description = "两套完整体数据同切面联动平移并拖动透镜"
+    scene.parameters = dict(dimensions=[512]*3, volumes=2, bits=16, projection="axial", mode="lens", radius=168.)
+
+    def move(i):
+        view.set_pan("axial", 80*sin(i*.007), 120*sin(i*.009))
+        layer.set_lens((.5+.11*sin(i*.013), .5+.2*sin(i*.021)), radius=168.)
+
+    def read():
+        s = layer.state()
+        assert s["available"] and s["source"] == first.ref and s["target"] == second.ref
+        assert s["mapping_revision"] == 1
+        return dict(lens=s["lens"], radius=s["radius"], mapping=s["mapping_revision"])
+
+    scene.move = move
+    scene.register(scene.target, view, read)
+
+
+builders.update(I03=window_level, V03=transfer, V04=fusion)
