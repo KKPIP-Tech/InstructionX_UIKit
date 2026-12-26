@@ -54,12 +54,12 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             xvfb xauth fontconfig fonts-dejavu-core fonts-noto-cjk \
             libegl1 libegl-mesa0 libgl1-mesa-dri libgbm1 libglib2.0-0t64 \
-            libdbus-1-3 libgssapi-krb5-2 libnss3 libasound2t64 libx11-xcb1 \
+            libdbus-1-3 libgssapi-krb5-2 libnss3 libasound2t64 libpulse0 libx11-xcb1 \
             libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libxtst6 \
             libxkbcommon-x11-0 libxkbfile1 libxcb-cursor0 libxcb-icccm4 \
             libxcb-keysyms1 libxcb-shape0
-      - name: 验证 Qt 与绘制模块导入
-        run: uv run --no-sync python -c "from PySide6 import QtCore, QtGui, QtWidgets, QtQuick, QtCanvasPainter, QtWebEngineWidgets; print('Qt', QtCore.qVersion())"
+      - name: 验证 Qt、绘制和多媒体模块导入
+        run: uv run --no-sync python -c "from PySide6 import QtCore, QtGui, QtWidgets, QtQuick, QtCanvasPainter, QtWebEngineWidgets, QtMultimedia, QtPdf; print('Qt', QtCore.qVersion())"
       - name: 运行独立测试脚本
         shell: bash
         env:
