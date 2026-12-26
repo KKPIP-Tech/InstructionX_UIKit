@@ -99,7 +99,8 @@ def check_links(window, opened, clipboard):
             assert not page.horizontalScrollBar().maximum()
             labels = [w.text() for w in page.findChildren(QLabel)]
             assert any("00001_hr.hea" in line for line in labels)
-            assert not any("CC BY" in line or "Wagner" in line for line in labels)
+            for name in ("CC BY", "Wagner", "PhysioNet", "PTB-XL", "论文"):
+                assert not any(name in line for line in labels), (route, name)
     opened.assert_not_called()
     clipboard.assert_not_called()
     for route in ("group/medical", "medical_sources"):
@@ -107,7 +108,7 @@ def check_links(window, opened, clipboard):
         settle()
         page = window._stack._current
         buttons = {b.text(): b for b in page.findChildren(Button)}
-        link = buttons["打开 PhysioNet 下载目录"]
+        link = buttons["打开下载目录"]
         opened.return_value = False
         link.click()
         opened.assert_called_once_with(QUrl(URL))
@@ -130,12 +131,14 @@ def check_links(window, opened, clipboard):
         assert text in notices
     assert URL in (ROOT / "docs/USAGE.md").read_text(encoding="utf-8")
     for term in ("Schalk", "Wagner", "IEEE Transactions on Biomedical Engineering", "Scientific Data",
-                 "Open Data Commons Attribution License", "CC BY 4.0", "CC0", "ODbL"):
+                 "Open Data Commons Attribution License", "CC BY 4.0", "CC0", "ODbL", "PTB-XL",
+                 "EEGMMIDB", "PhysioNet", "BIDMC", "MIMIC-IV", "NHANES", "DenPAR", "ImSURE"):
         assert term in notices, term
     for key, lesson in lessons().items():
         if key.startswith("medical_"):
             code = lesson.source(runnable=True)
-            for term in ("Schalk", "Wagner", "IEEE TBME", "Scientific Data", "ODC-By", "CC BY", "CC0", "ODbL", "等，"):
+            for term in ("Schalk", "Wagner", "IEEE TBME", "Scientific Data", "ODC-By", "CC BY", "CC0", "ODbL", "等，",
+                         "PTB-XL", "EEGMMIDB", "PhysioNet", "BIDMC", "MIMIC-IV", "论文", "第三方说明"):
                 assert term not in code, (key, term)
     print("[通过] 无自动打开、单一外链、失败提示、复制及第三方文件集中署名")
 
