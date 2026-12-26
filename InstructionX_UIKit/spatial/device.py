@@ -123,7 +123,7 @@ class PointBuffer(Resources):
         if self.capacity < len(b.xyz):
             self.release()
             self.capacity = len(b.xyz)
-            self.uniform = self.buffer(d, Usage.UniformBuffer, 144, dynamic=True)
+            self.uniform = self.buffer(d, Usage.UniformBuffer, 176, dynamic=True)
             self.vertex = self.buffer(d, Usage.VertexBuffer, 28*self.capacity)
             self.srb = self.bindings(d, [Binding.uniformBuffer(0, Binding.StageFlag.VertexStage, self.uniform)])
             self.block = None
@@ -143,10 +143,14 @@ class PointBuffer(Resources):
         b = item.block
         uploaded = self.upload(d, batch, b)
         m = camera_matrix(frame.camera, item.rotation, item.origin, frame.far, frame.middle)
-        params = np.empty((9, 4), np.float32)
+        params = np.empty((11, 4), np.float32)
         params[:4] = clip_matrix(d, m).T
         lo, hi = frame.height_range
-        params[4] = np.array((*item.rotation[2], item.origin[2]-lo))/(hi-lo)
+        if frame.mode == "intensity":
+            lo, hi = frame.intensity_range
+            params[4] = 1./(hi-lo), -lo/(hi-lo), 0., 0.
+        else:
+            params[4] = np.array((*item.rotation[2], item.origin[2]-lo))/(hi-lo)
         mode = {"height": 0, "intensity": 1 if b.intensity is not None else 2,
                 "mono": 2, "rgb": 3 if b.rgb is not None else 2}[frame.mode]
         params[5] = frame.diameter/size.width(), frame.diameter/size.height(), mode, 0

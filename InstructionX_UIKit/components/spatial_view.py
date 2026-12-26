@@ -72,6 +72,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         self._depth_range = None
         self._diameter = 2.
         self._colors = self._height_range = None
+        self._intensity_range = (0., 1.)
         self._color_mode = "height"
         self._hidden = {"ground", "axes", "scale", "legend"}
         self._ground = 0.
@@ -199,8 +200,8 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         return tr(self, "spatial."+key, **values)
 
     def set_config(self, *, fixed_frame=None, camera=None, read_only=None, point_size=None,
-                   color_mode=None, colors=None, height_range=None, ground_z=None):
-        """点径以物理像素为单位。传空颜色序列或空高度区间恢复主题和自动范围。"""
+                   color_mode=None, colors=None, height_range=None, ground_z=None, intensity_range=None):
+        """物理像素点径、三或五段色标。空序列恢复主题色、自动高度或归一化强度。"""
         fixed = self._fixed if fixed_frame is None else _key(fixed_frame)
         if fixed != self._fixed and self._session is not None:
             raise ValueError("fixed_frame")
@@ -209,11 +210,14 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
         if not 1 <= size <= 32 or mode not in ("height", "mono", "intensity", "rgb"):
             raise ValueError("points")
         gradient = self._colors if colors is None else tuple(QColor(c) for c in colors)
-        if gradient and (len(gradient) != 3 or not all(c.isValid() for c in gradient)):
+        if gradient and (len(gradient) not in (3, 5) or not all(c.isValid() for c in gradient)):
             raise ValueError("colors")
         z = self._height_range if height_range is None else tuple(map(float, height_range))
         if z and (len(z) != 2 or not all(map(isfinite, z)) or z[0] >= z[1]):
             raise ValueError("height_range")
+        intensity = self._intensity_range if intensity_range is None else tuple(map(float, intensity_range))
+        if intensity and (len(intensity) != 2 or not all(map(isfinite, intensity)) or intensity[0] >= intensity[1]):
+            raise ValueError("intensity_range")
         if camera is not None and camera not in ("orbit", "top", "follow"):
             raise ValueError("camera")
         if ground_z is not None:
@@ -222,6 +226,7 @@ class SpatialView(Navigation, Realtime, Intents, Paging, Feedback, QWidget):
             self._ground = float(ground_z)
         self._diameter, self._color_mode = size, mode
         self._colors, self._height_range, self._fixed = gradient, z, fixed
+        self._intensity_range = intensity or (0., 1.)
         if read_only is not None:
             self._read_only = bool(read_only)
             if self._read_only:

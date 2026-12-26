@@ -2,6 +2,8 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "spatial.floor": ("≤{value}", "≤{value}"),
+    "spatial.ceiling": ("≥{value}", "≥{value}"),
     "spatial.rejection": ("已拒绝该帧 · {reason}", "Frame rejected · {reason}"),
     "spatial.summary": ("{points} 个点，{objects} 个对象，{gaussians} 个高斯，索引含 {indexed} 个元素", "{points} points, {objects} objects, {gaussians} Gaussians, {indexed} indexed elements"),
     "spatial.selected": ("选中 {object}，图层 {layer}，坐标系 {frame}，原始索引 {index}", "Selected {object}, layer {layer}, frame {frame}, source index {index}"),
