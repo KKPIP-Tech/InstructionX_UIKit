@@ -32,6 +32,7 @@ from demo.manual.examples.medical import medical_sources
 from demo.manual.overview import _TopicRow
 from demo.pages import NEW_COMPONENTS
 from tests.perf.qt_window_check import checked_callbacks
+from tests.medical_inputs import complete, ecg_files, make_ecg, sample_root
 
 
 TITLES = {
@@ -190,13 +191,30 @@ def check_no_record():
 
 
 def check_local_record():
-    """仅在开发者主动提供公开原件时对照每个样本。持续集成不下载文件。"""
-    folder = ROOT / DIRECTORY
-    paths = [folder / ("00001_hr." + suffix) for suffix in ("hea", "dat")]
-    if not all(path.is_file() for path in paths):
-        print("[跳过] 未提供本地 PTB-XL 文件对，未执行真实记录对照")
+    """本机有完整原件时校验真实记录。缺件时在临时目录构造等长的标准输入。"""
+    root = sample_root()
+    paths = ecg_files(root)
+    if complete(*paths):
+        print("本机原件 双文件心电记录")
+        check_leads(root, paths)
         return
-    panel = medical_sources(root=ROOT)
+    from InstructionX_UIKit.medical import SourceSet, SourceToken, read_wfdb
+    with TemporaryDirectory() as directory:
+        base = Path(directory).resolve()
+        paths = make_ecg(base)
+
+        def generated(folder):
+            if not complete(*paths):
+                raise FileNotFoundError
+            return read_wfdb(SourceSet.local(paths[0]), SourceToken("generated", 1)).blocks[0]
+
+        print("测试生成 双文件心电记录")
+        with patch("demo.manual.examples.medical._local_record", generated):
+            check_leads(base, paths)
+
+
+def check_leads(root, paths):
+    panel = medical_sources(root=root)
     try:
         panel.show()
         settle()

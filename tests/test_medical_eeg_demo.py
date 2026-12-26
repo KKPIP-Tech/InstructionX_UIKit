@@ -44,6 +44,7 @@ def dispose(w):
 
 
 from demo.manual.examples import lessons
+from tests.medical_inputs import complete, ecg_files, make_ecg, make_edf, sample_root
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 from InstructionX_UIKit.medical import WaveformView, SignalCaliperLayer
@@ -68,33 +69,51 @@ for key in ("medical_waveform","medical_caliper"):
         assert w.events.isHidden() and w.samples[0]["url"].startswith("https://physionet.org/")
         assert not w.view.render_info()["failure"]
         dispose(w)
-    w=cfg.build()
-    if not w.samples[0]["path"].is_file():
-        dispose(w)
-        print("无本地论文数据，已核对空目录和独立脚本")
-        continue
-    expose(w,912,558)
-    ready(w)
-    doc=w.view.document
-    assert doc and len(doc.blocks[0].channels)==64 and len(doc.events)==30
-    assert doc.blocks[0].raw.shape==(20000,64) and doc.blocks[0].rate==160
-    assert doc.events[2]==(8300000000,"T0")
-    if key=="medical_waveform":
-        before=w.view.visible_range
-        settle(85)
-        assert w.view.visible_range>before
-    w.events.setCurrentIndex(10)
-    w.channels.setCurrentIndex(w.channels.count()-1)
-    settle()
-    assert w.view.visible_range[0] <= doc.events[10][0] < w.view.visible_range[1]
-    assert w.view._plots[-1].name==doc.blocks[0].channels[-1].key
-    if key=="medical_caliper":
-        assert w.findChild(SignalCaliperLayer).interval()["unit"]=="uV"
-    assert not w.view.render_info()["failure"]
-    if w.samples[1]["path"].is_file():
-        w.picker.setCurrentIndex(1)
+    with TemporaryDirectory() as directory:
+        folder = Path(directory).resolve()
+        root = sample_root()
+        w = cfg.build(root=root)
+        eeg, heart = w.samples
+        original = complete(eeg["path"])
+        paired = complete(*ecg_files(root))
+        if original:
+            expose(w, 912, 558)
+            ready(w)
+        else:
+            # 自选文件与示例共用读者和视图，走真实 EDF+ 入口，不改动原件的摘要校验。
+            w.pending_example = False
+            expose(w, 912, 558)
+            w.read(str(make_edf(folder)))
+            ready(w)
+            if key == "medical_waveform":
+                w.view.play()
+        doc = w.view.document
+        assert doc and len(doc.blocks[0].channels) == 64 and len(doc.events) == 30, w.status.text()
+        assert doc.blocks[0].raw.shape == ((20000 if original else 4800), 64)
+        assert doc.blocks[0].rate == 160
+        assert doc.events[2] == ((8300000000, "T0") if original else (2300000000, "M2"))
+        if key == "medical_waveform":
+            before = w.view.visible_range
+            settle(85)
+            assert w.view.visible_range > before
+        w.events.setCurrentIndex(10)
+        w.channels.setCurrentIndex(w.channels.count()-1)
+        settle()
+        assert w.view.visible_range[0] <= doc.events[10][0] < w.view.visible_range[1]
+        assert w.view._plots[-1].name == doc.blocks[0].channels[-1].key
+        if key == "medical_caliper":
+            assert w.findChild(SignalCaliperLayer).interval()["unit"] == "uV"
+        assert not w.view.render_info()["failure"]
+        if paired:
+            if w.picker.currentIndex() == 1:
+                w.example()
+            else:
+                w.picker.setCurrentIndex(1)
+        else:
+            w.read(str(make_ecg(folder)[0]))
         ready(w)
         assert w.events.isHidden() and not w.events.count()
-        assert len(w.view.document.blocks[0].channels)==12
-    dispose(w)
-    print("通过",key,"原速回放或卡尺、64 路、30 个事件、换源与独立脚本",app.platformName())
+        assert len(w.view.document.blocks[0].channels) == 12
+        dispose(w)
+        print("通过", key, "64 路脑电、30 个事件、十二导联换源",
+              "脑电原件" if original else "生成脑电", "心电原件" if paired else "生成心电")
