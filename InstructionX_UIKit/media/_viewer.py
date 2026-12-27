@@ -1,0 +1,278 @@
+# -*- coding: utf-8 -*-
+"""画面、透明交互层与取样栏。绘制成功后才替换可取样的映射。"""
+
+from dataclasses import replace
+
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtWidgets import QApplication, QGridLayout, QLabel, QWidget
+
+from .._viewport_activity import ViewportActivity
+from ..components.button import Button
+from ..i18n import bind_text, tr
+from ..theme import T, set_font, set_property
+
+
+class Probe(QWidget):
+    """取样值可聚焦、可复制。窄栏时保留紧凑的坐标显示。"""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        grid = QGridLayout(self)
+        margin = T("layout.gutter")
+        grid.setContentsMargins(margin, margin, margin, margin)
+        grid.setSpacing(T("layout.inline.gap"))
+        title = QLabel(self)
+        bind_text(title, "media.pick")
+        set_font(title, "md", "semibold")
+        grid.addWidget(title, 0, 0, 1, 2)
+        self.values = []
+        for i, key in enumerate(("x", "y", "u", "v", "frame", "pts", "revision"), 1):
+            name = QLabel(self)
+            bind_text(name, "media."+key)
+            set_property(name, "role", "secondary")
+            set_font(name, "sm")
+            grid.addWidget(name, i, 0)
+            value = QLabel(self)
+            value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            value.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
+            name.setBuddy(value)
+            set_font(value, "sm")
+            grid.addWidget(value, i, 1)
+            self.values.append(value)
+        grid.setRowStretch(8, 1)
+        self.copy = Button(parent=self)
+        bind_text(self.copy, "media.copy")
+        grid.addWidget(self.copy, 9, 0, 1, 2)
+        self.setMinimumWidth(T("layout.control.h.lg") * 5)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(T("color.bg.subtle")))
+        r = T("radius.md")
+        p.drawRoundedRect(self.rect(), r, r)
+        p.end()
+
+    def present(self, hit, mapping):
+        f = mapping.frame if mapping else None
+        values = [*hit.pixel, *(f"{v:.4f}" for v in hit.uv)] if hit else ["—"]*4
+        values.extend((f.frame_id, tr(self, "media.valueSeconds", value=f"{float(f.pts):.3f}"),
+                       mapping.revision) if f else ("—", "—", "—"))
+        for key, value in zip(self.values, values):
+            if key.text() != str(value):
+                key.setText(str(value))
+        self.copy.setEnabled(hit is not None)
+
+
+class RasterFrame(QWidget):
+    """离屏及回退路径，原图和几何共享一次正变换。"""
+
+    def paintEvent(self, event):
+        owner = self.parentWidget().owner
+        mapping = owner._mapping()
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor(T("color.bg.muted")))
+        if mapping and mapping.valid:
+            f = mapping.frame
+            w, h = f.source_size
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            p.setTransform(mapping.forward)
+            p.setClipRect(mapping.source_rect)
+            p.drawImage(QRectF(0, 0, w, h), f.image)
+        p.end()
+        owner._painted(mapping)
+
+
+class Picture(QWidget):
+    """固定的逻辑视口。画面后端重建不改变外部坐标系。"""
+
+    def __init__(self, owner):
+        super().__init__(owner)
+        self.owner = owner
+        self.surface = RasterFrame(self)
+        self.overlay = Interaction(self)
+        self.activity = ViewportActivity(self)
+        self.setMinimumSize(T("layout.control.h.md")*3, T("layout.control.h.md")*3)
+
+    def _restore(self):
+        self.owner.on_ui_activated()
+
+    def _suspend(self):
+        self.owner.on_ui_deactivated()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self.activity.attach():
+            self._restore()
+
+    def hideEvent(self, event):
+        activity = getattr(self, "activity", None)
+        if activity is not None:
+            activity.detach()
+            self._suspend()
+        super().hideEvent(event)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.surface.setGeometry(self.rect())
+        self.overlay.setGeometry(self.rect())
+        self.owner._resize_view()
+
+    def event(self, event):
+        if event.type() == QEvent.DevicePixelRatioChange and hasattr(self, "overlay"):
+            self.owner._resize_view()
+        return super().event(event)
+
+
+class Interaction(QWidget):
+    """仅在有效帧和视图版本内派发鼠标动作。"""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.owner = parent.owner
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setAttribute(Qt.WA_NoSystemBackground)
+        bind_text(self, "media.videoArea", "accessibleName")
+        self.press = None
+        self.point = None
+        self._move = QTimer(self)
+        self._move.setSingleShot(True)
+        self._move.timeout.connect(self._publish)
+
+    def cancel(self):
+        self.press = None
+        self._move.stop()
+        self.point = None
+        self.unsetCursor()
+        self.update()
+
+    def event(self, event):
+        if event.type() in (QEvent.UngrabMouse, QEvent.WindowDeactivate, QEvent.Hide, QEvent.FocusOut):
+            if hasattr(self, "_move"):
+                self.cancel()
+        return super().event(event)
+
+    def mousePressEvent(self, event):
+        o = self.owner
+        self.press = None
+        if event.button() not in (Qt.LeftButton, Qt.MiddleButton) or not o._ready():
+            event.ignore()
+            return
+        point = event.position()
+        pan = event.button() == Qt.MiddleButton or o.tool == "pan"
+        if not pan and o.map_to_source(point) is None:
+            event.ignore()
+            return
+        self.press = (point, o.view, o._shown, pan, event.button())
+        if pan:
+            self.setCursor(Qt.ClosedHandCursor)
+        event.accept()
+
+    def _drag(self, point):
+        if not self.press:
+            return False
+        start, view, mapping, pan, _ = self.press
+        delta = point-start
+        if pan:
+            offset = view.pan[0]+delta.x(), view.pan[1]+delta.y()
+            self.owner._apply_view(replace(view, pan=offset), user=True, panning=True)
+            return True
+        if delta.manhattanLength() >= QApplication.startDragDistance():
+            self.press = None
+        return False
+
+    def mouseMoveEvent(self, event):
+        if not self._drag(event.position()):
+            self.point = event.position()
+            if not self._move.isActive():
+                self._move.start(16)
+
+    def mouseReleaseEvent(self, event):
+        o = self.owner
+        point = event.position()
+        if not self.press or event.button() != self.press[-1]:
+            return
+        panned = self._drag(point)
+        record = self.press
+        self.press = None
+        self.unsetCursor()
+        self._move.stop()
+        if panned or not record or not o._ready() or record[2] is not o._shown:
+            return
+        hit = o.map_to_source(point)
+        if hit:
+            o._confirmed = hit
+            o._show_probe(hit)
+            self.setAccessibleDescription(tr(self, "media.probeDetail", frame=hit.frame_id,
+                                             x=hit.pixel[0], y=hit.pixel[1]))
+            o.pointer_clicked.emit(hit)
+
+    def _publish(self):
+        if self.point is None:
+            return
+        hit = self.owner.map_to_source(self.point)
+        if hit or self.owner._hit:
+            self.owner._show_probe(hit)
+            self.owner.pointer_moved.emit(hit)
+
+    def leaveEvent(self, event):
+        self._move.stop()
+        if self.owner._hit is not None:
+            self.owner._show_probe(None)
+            self.owner.pointer_moved.emit(None)
+        super().leaveEvent(event)
+
+    def wheelEvent(self, event):
+        delta = event.angleDelta().y() or event.pixelDelta().y()
+        if not delta or not self.owner.zoom_at(event.position(), 1.2**max(-6, min(6, delta/120))):
+            event.ignore()
+            return
+        event.accept()
+
+    def paintEvent(self, event):
+        o = self.owner
+        p = QPainter(self)
+        try:
+            if message := o._message():
+                p.setPen(QColor(T("color.text.primary")))
+                p.drawText(self.rect(), Qt.AlignCenter | Qt.TextWordWrap, message)
+                return
+            if o._shown:
+                for layer in tuple(o._layers):
+                    p.save()
+                    try:
+                        layer(p, o._shown)
+                    finally:
+                        p.restore()
+            if o._hit is not None:
+                self._crosshair(p, o._hit)
+        finally:
+            p.end()
+
+    def _crosshair(self, p, hit):
+        x, y = hit.logical
+        pos = QPointF(x, y)
+        p.setRenderHint(QPainter.Antialiasing)
+        ink = QColor(T("color.text.primary"))
+        plate = QColor(T("color.bg.elevated"))
+        for color, stroke in ((plate, 2), (ink, 1)):
+            p.setPen(QPen(color, stroke, Qt.DashLine))
+            p.drawLine(QPointF(0, y), QPointF(self.width(), y))
+            p.drawLine(QPointF(x, 0), QPointF(x, self.height()))
+            p.setPen(QPen(color, stroke))
+            p.drawEllipse(pos, 9, 9)
+        text = f"{hit.pixel[0]}  ·  {hit.pixel[1]}"
+        gap = T("layout.inline.gap")
+        width = p.fontMetrics().horizontalAdvance(text)+2*gap
+        height = T("layout.control.h.md")
+        rect = QRectF(max(0, min(x+gap*2, self.width()-width)),
+                      max(0, min(y-height-gap, self.height()-height)), width, height)
+        plate.setAlphaF(0.9)
+        p.setPen(Qt.NoPen)
+        p.setBrush(plate)
+        p.drawRoundedRect(rect, T("radius.sm"), T("radius.sm"))
+        p.setPen(ink)
+        p.drawText(rect, Qt.AlignCenter, text)

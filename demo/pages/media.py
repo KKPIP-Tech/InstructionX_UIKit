@@ -1,0 +1,29 @@
+# -*- coding: utf-8 -*-
+"""媒体组件手册与独立运行窗口使用同一个示例工厂。"""
+
+from functools import partial
+
+from ..manual.examples import lessons
+from .common import Card, make_page
+
+
+def _example(key, title):
+    lesson = lessons()[key]
+    example = lesson.window()
+    card = Card()
+    card.layout().addWidget(example)
+    return make_page(title, lesson.action, [card])
+
+
+def pages(items):
+    """条目名、类名和页面构造共用同一份清单。"""
+    return [(key, title, partial(_example, key, title)) for key, title in items]
+
+
+SECTIONS = (
+    ("media_picture", "画面与播放", pages([
+        ("video_viewer", "VideoViewer 视频检视器"),
+    ])),
+)
+
+CLASSES = {key: label.split()[0] for _, _, entries in SECTIONS for key, label, _ in entries}

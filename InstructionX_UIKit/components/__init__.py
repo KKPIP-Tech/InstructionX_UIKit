@@ -185,6 +185,7 @@ from .line_edit import LineEdit
 from .list_view import ListItemDelegate, ListWidget
 from .log_viewer import LogViewer
 from .markdown_view import MarkdownView
+from .media_video import VideoViewer
 from .message import Message
 from .nav_menu import NavMenu
 from .notification import Notification

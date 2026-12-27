@@ -9,7 +9,7 @@ import re
 from PySide6.QtCore import Signal
 
 import InstructionX_UIKit as kit
-from InstructionX_UIKit import components, layouts, spatial
+from InstructionX_UIKit import components, layouts, media, spatial
 from InstructionX_UIKit import anim, blueprint, charts, code_editor
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.charts.line_primitive import LinePrimitiveView
@@ -20,6 +20,8 @@ from .catalog import topics
 
 
 _SUPPORT = {
+    "video_viewer": (components.VideoViewer, media.MediaFrame, media.MediaView, media.MediaHit,
+                     media.MediaMapping, media.MediaTime, media.MediaSpan),
     "tokens": (ThemeManager, T, TokenState, set_font, set_property, kit.Breakpoint,
                kit.DensityManager, kit.DensitySpec, kit.apply_shadow, kit.build_qss,
                kit.set_accessible, kit.accessibility_state),

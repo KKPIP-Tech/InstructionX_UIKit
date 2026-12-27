@@ -20,6 +20,7 @@ from .primitives import Link, Rule, column, icon, ink, label
 
 _NEW = ("新增", "本轮新增", "新增组件")
 _ALIASES = {
+    "video_viewer": ("M01", "实时视频预览", "VideoPreview", "取点", "像素", "媒体组件"),
     **INSTRUMENT_ALIASES,
     "showcase_workbench": ("宣传片", "00:33", "组件预览", "Workspace", "ComponentWorkbench"),
     "medical_waveform": ("W01", "多通道", "生理波形", "滚动", "扫线"),
@@ -280,7 +281,7 @@ class Sidebar(QFrame):
                 terms.append("Advanced Components")
             if group.key == "medical":
                 terms.extend(("医疗", "HIS", "HIS系统", "医疗数据"))
-            if group.key in {"advanced", "flight_instruments"}:
+            if group.key in {"advanced", "advanced_media", "flight_instruments"}:
                 for key, title, items in sections(group):
                     match = (f"{group.route}#{key}", frozenset(item.key for item in items))
                     for term in (key, title):

@@ -1,0 +1,342 @@
+# -*- coding: utf-8 -*-
+"""独立视频检视器。界面展示由应用提供的帧，不拥有解码器或播放时钟。"""
+
+from dataclasses import replace
+from math import isfinite
+
+from PySide6.QtCore import QPoint, QPointF, QSize, Qt, Signal
+from PySide6.QtGui import QImage
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+
+from ..i18n import bind_text, tr, watch
+from ..media import MediaFrame, MediaMapping, MediaView
+from ..media._viewer import Picture, Probe
+from ..theme import T, ThemeManager, set_font, set_property
+from .segmented import SegmentedControl
+
+
+class VideoViewer(QWidget):
+    """可独立或嵌入使用的媒体画面。所有方法均在 GUI 线程调用。"""
+
+    pointer_clicked = Signal(object)
+    pointer_moved = Signal(object)
+    view_changed = Signal(object)
+    tool_changed = Signal(str)
+    frame_drawn = Signal(object)
+    activity_changed = Signal(bool)
+    backend_changed = Signal(str)
+
+    _fits = ("contain", "cover", "native")
+
+    def __init__(self, parent=None, *, controls=True, inspector=True, backend="auto"):
+        super().__init__(parent)
+        if backend not in ("auto", "raster"):
+            raise ValueError("backend 须为 auto 或 raster")
+        self._frame = self._shown = self._hit = None
+        self._revision = 0
+        self._state = "loading"
+        self._label = ""
+        self._confirmed = None
+        self._active = False
+        self._layers = []
+        self._tool = "pick"
+        self._view = MediaView()
+        self._backend = "raster"
+        self._draws = self._discarded = 0
+        self._source = None
+        self._controls, self._inspector = bool(controls), bool(inspector)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(T("layout.inline.gap"))
+        self._bar = QWidget(self)
+        row = QHBoxLayout(self._bar)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(T("layout.inline.gap"))
+        self._title = QLabel(self._bar)
+        self._title.setTextFormat(Qt.PlainText)
+        bind_text(self._title, "media.viewer")
+        set_font(self._title, "title.sm", "semibold")
+        self._info = QLabel(self._bar)
+        self._info.setTextFormat(Qt.PlainText)
+        set_font(self._info, "sm")
+        set_property(self._info, "role", "secondary")
+        self._info.setMinimumWidth(0)
+        self._mode = SegmentedControl(parent=self._bar)
+        bind_text(self._mode, "media.viewMode", "accessibleName")
+        self._mode.currentChanged.connect(self._select_fit)
+        row.addWidget(self._title)
+        row.addWidget(self._info, 1)
+        row.addWidget(self._mode)
+        layout.addWidget(self._bar)
+        body = QHBoxLayout()
+        body.setSpacing(T("layout.gutter"))
+        self._picture = Picture(self)
+        self._probe = Probe(self)
+        self._probe.copy.clicked.connect(self.copy_coordinates)
+        body.addWidget(self._picture, 1)
+        body.addWidget(self._probe)
+        layout.addLayout(body, 1)
+        self._foot = QLabel(self)
+        self._foot.setTextFormat(Qt.PlainText)
+        self._foot.setWordWrap(True)
+        self._foot.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
+        set_property(self._foot, "role", "secondary")
+        set_font(self._foot, "sm")
+        layout.addWidget(self._foot)
+        self.set_controls(controls, inspector=inspector)
+        watch(self)
+        self._retranslate()
+        ThemeManager.instance().theme_changed.connect(self._refresh)
+
+    def sizeHint(self):
+        return QSize(960, 510)
+
+    def viewport(self):
+        """取得画面交互子控件。map_to_source 使用该子控件的局部逻辑坐标。"""
+        return self._picture.overlay
+
+    @property
+    def view(self):
+        return self._view
+
+    @property
+    def tool(self):
+        return self._tool
+
+    @property
+    def displayed_frame(self):
+        """最后完成画面绘制的帧。此标识不代表操作系统的实显采样。"""
+        return self._shown.frame if self._shown else None
+
+    def set_controls(self, visible=True, *, inspector=True):
+        """按需隐藏界面装饰。关闭全部控件时整个矩形都属于视频视口。"""
+        self._controls, self._inspector = bool(visible), bool(inspector)
+        self._bar.setVisible(self._controls)
+        self._foot.setVisible(self._controls)
+        self._responsive()
+
+    def _responsive(self):
+        self._probe.setVisible(self._controls and self._inspector and self.width() >= 640
+                               and self.height() >= T("layout.control.h.md")*12)
+        self._title.setVisible(self.width() >= 400)
+        self._info.setVisible(self.width() >= 520)
+
+    def resizeEvent(self, event):
+        self._responsive()
+        super().resizeEvent(event)
+
+    def _resize_view(self):
+        self._revision += 1
+        self.viewport().cancel()
+        self._show_probe(None)
+        self._refresh()
+
+    def _refresh(self, *_):
+        self._picture.surface.update()
+        self.viewport().update()
+        self._probe.update()
+
+    def _retranslate(self):
+        self._mode.set_items([tr(self, "media."+key) for key in self._fits], emit=False)
+        self._mode.set_current(self._fits.index(self.view.fit), animate=False, emit=False)
+        self._show_probe(self._hit)
+
+    def set_title(self, title):
+        """可改写工具栏标题，传空字符串可隐藏标题文本。"""
+        self._title.setTextFormat(Qt.PlainText)
+        self._title.setText(str(title))
+
+    def set_source_label(self, label):
+        self._label = str(label)
+        self._show_probe(self._hit)
+
+    def set_source(self, source_id, epoch=0):
+        """选定接收的来源与世代，定位或重连后拒绝旧回调。"""
+        if type(epoch) is not int or epoch < 0:
+            raise ValueError("世代无效")
+        self._source = (source_id, epoch)
+        self.clear()
+
+    def clear(self):
+        """清除画面与手势，保留显式的来源约束。"""
+        self._frame = self._shown = self._confirmed = None
+        self._state = "loading"
+        self._resize_view()
+
+    def set_state(self, state):
+        """loading、seeking、offline 暂停精确拾取，ready 恢复。"""
+        if state not in ("loading", "seeking", "offline", "ready"):
+            raise ValueError("未知状态")
+        self._state = state
+        self._confirmed = None
+        self.viewport().cancel()
+        self._show_probe(None)
+
+    def set_frame(self, frame, **metadata):
+        """替换待绘制帧，接受 MediaFrame 或 QImage 与元数据。无播放副作用。"""
+        if frame is None:
+            self.clear()
+            return True
+        if isinstance(frame, QImage):
+            frame = MediaFrame(frame, **metadata)
+        elif not isinstance(frame, MediaFrame) or metadata:
+            raise TypeError("请传入 MediaFrame 或 QImage")
+        prev = self._frame
+        if ((self._source is not None and self._source != (frame.source_id, frame.epoch))
+                or (prev and prev.source_id == frame.source_id and frame.epoch < prev.epoch)):
+            self._discarded += 1
+            return False
+        if prev and (prev.source_id, prev.epoch, prev.clip_id) != (
+                frame.source_id, frame.epoch, frame.clip_id):
+            self.viewport().cancel()
+            self._shown = self._confirmed = None
+            self._revision += 1
+        if prev is not None and (self._shown is None or prev is not self._shown.frame):
+            self._discarded += 1
+        self._frame = frame
+        self._state = "ready"
+        if self._active:
+            self._picture.surface.update()
+            self.viewport().update()
+        return True
+
+    def set_view(self, view=None, **changes):
+        """静默设置视图状态，或传 fit、zoom、pan、transform 的部分更新。"""
+        self._apply_view(replace(self._view if view is None else view, **changes))
+
+    def _apply_view(self, view, *, user=False, panning=False):
+        if not isinstance(view, MediaView):
+            raise TypeError("需要 MediaView")
+        if self.view == view:
+            return
+        self._view = view
+        self._revision += 1
+        if not panning:
+            self.viewport().cancel()
+        self._mode.set_current(self._fits.index(view.fit), animate=user, emit=False)
+        self._show_probe(None)
+        self._refresh()
+        if user:
+            self.view_changed.emit(view)
+
+    def _select_fit(self, index):
+        self._apply_view(replace(self.view, fit=self._fits[index], pan=(0, 0), zoom=1), user=True)
+
+    def set_tool(self, tool):
+        """选用 pick 或 pan，无内置快捷键。鼠标中键始终可平移。"""
+        if tool not in ("pick", "pan"):
+            raise ValueError("未知工具")
+        self.viewport().cancel()
+        self._tool = tool
+        self._show_probe(None)
+
+    def add_layer(self, paint):
+        """注册只读叠层回调 paint(painter, mapping)，绘制坐标为逻辑像素。"""
+        if not callable(paint):
+            raise TypeError("叠层须为可调用对象")
+        if paint not in self._layers:
+            self._layers.append(paint)
+            self.viewport().update()
+
+    def remove_layer(self, paint):
+        if paint in self._layers:
+            self._layers.remove(paint)
+            self.viewport().update()
+
+    def _mapping(self):
+        viewport = self.viewport()
+        if self._frame and viewport.width() and viewport.height():
+            return MediaMapping(self._frame, (viewport.width(), viewport.height()), self.view,
+                                dpr=viewport.devicePixelRatioF(), revision=self._revision)
+        return None
+
+    def _painted(self, mapping):
+        self._draws += 1
+        if mapping is None or self._frame is not mapping.frame or mapping.revision != self._revision:
+            return
+        if self._shown and self._shown.frame is mapping.frame and self._shown.revision == self._revision:
+            return
+        self._confirmed = None
+        self._shown = mapping
+        self._show_probe(None)
+        self.frame_drawn.emit(mapping.frame)
+
+    def _ready(self):
+        return (self._active and self._state == "ready" and self._shown is not None
+                and self._shown.revision == self._revision and self._shown.valid)
+
+    def map_to_source(self, position):
+        """返回 MediaHit 或 None。外部回填不会触发点击信号。"""
+        if self._ready():
+            xy = position.toTuple() if isinstance(position, (QPoint, QPointF)) else position
+            return self._shown.hit(*xy)
+        return None
+
+    def map_from_source(self, position):
+        if self._ready():
+            return self._shown.project(*position)
+        return None
+
+    def zoom_at(self, position, factor):
+        """以指针源点为锚缩放，返回是否消费该次操作。"""
+        if not self._shown or not self._shown.valid or not isfinite(factor) or factor <= 0:
+            return False
+        x, y = position.toTuple() if isinstance(position, (QPoint, QPointF)) else position
+        anchor = self._shown.source_at(x, y)
+        if anchor is None:
+            return False
+        old = self._shown.view
+        zoom = min(64, max(1/32, self.view.zoom*factor))
+        scale = zoom/old.zoom
+        w, h = self._shown.viewport
+        pan = (x-w/2-(x-w/2-old.pan[0])*scale, y-h/2-(y-h/2-old.pan[1])*scale)
+        self._apply_view(replace(self.view, zoom=zoom, pan=pan), user=True)
+        return True
+
+    def _message(self):
+        if self._state != "ready":
+            return tr(self, "media."+self._state)
+        if self._shown and not self._shown.valid:
+            return tr(self, "media.unmapped")
+        return ""
+
+    def _show_probe(self, hit):
+        self._hit = hit
+        shown = self._shown
+        if self._controls:
+            self._probe.present(hit or self._confirmed, shown)
+            info = ""
+            if shown:
+                w, h = shown.frame.source_size
+                info = tr(self, "media.source", width=w, height=h)
+            label = "   ".join(filter(None, (self._label, info)))
+            self._info.setToolTip(label)
+            self._info.setText(self._info.fontMetrics().elidedText(label, Qt.ElideMiddle, self._info.width()))
+            text = self._message() or tr(self, "media.live" if hit else "media.outside")
+            if hit:
+                text += f"   {hit.pixel[0]} × {hit.pixel[1]}    UV {hit.uv[0]:.4f}, {hit.uv[1]:.4f}"
+            if shown:
+                text += f"    {float(shown.frame.pts):.3f} s"
+            self._foot.setText(text)
+        self.viewport().update()
+
+    def copy_coordinates(self):
+        """将最近一次有效源坐标写入剪贴板。"""
+        if hit := self._hit or self._confirmed:
+            QApplication.clipboard().setText(", ".join(map(str, hit.pixel)))
+
+    def on_ui_activated(self):
+        if not self._active:
+            self._active = True
+            self._refresh()
+            self.activity_changed.emit(True)
+
+    def on_ui_deactivated(self):
+        if self._active:
+            self._active = False
+            self.viewport().cancel()
+            self.activity_changed.emit(False)
+
+    def render_stats(self):
+        return dict(backend=self._backend, draws=self._draws, discarded=self._discarded,
+                    active=self._active, pending=int(self._frame is not self.displayed_frame))
