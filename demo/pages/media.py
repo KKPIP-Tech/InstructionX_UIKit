@@ -22,6 +22,7 @@ def pages(items):
 
 SECTIONS = (
     ("media_picture", "画面与播放", pages([
+        ("media_transport", "MediaTransport 播放控制条"),
         ("video_viewer", "VideoViewer 视频检视器"),
     ])),
     ("media_assets", "素材与检查器", pages([

@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、199 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、200 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -75,7 +75,7 @@ numpy>=2.0
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 | 体验宣传片中的工作区 | 搜索 `00:33`，或进入「扩展与集成 → 组合工作台」，选择语言后点击「打开组合工作台」。[操作与快捷键](#component-workbench) |
 
-目录有 18 类、277 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 18 类、278 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5847,3 +5847,27 @@ app.exec()
 ### ClipInspector 片段属性检查器
 
 `ClipInspector.set_schema([ClipParameter("gain", "增益", -60, 12, 0.5, " dB", 0, True)])` 定义字段。使用 `set_selection(["a","b"])` 及 `set_values({"a":{"gain":2},"b":{"gain":3}}, revision=4)` 选中两个实例。可传 locked 和 limits 指定逐对象锁与范围。拖动标签或 `request_parameter("gain", 1, mode="delta")` 保留原始差异，absolute 统一赋值。parameter_requested 的 before、after 与 targets 一一对应。宿主可回填新版本或 reject_edit。set_key_context 传入已映射的参数时刻和分段 ID，key_requested 只请求变更，由宿主管理动画数据。
+
+### MediaTransport 播放控制条
+
+`set_state(length=1920, frame_rate=60, position=756, loop_span=(720, 1200))` 装载宿主的时间快照。
+帧号从 0 开始，长度不是可定位的最后一帧。`FrameClock` 支持分数帧率及由调用方给出的变帧率 PTS 表。
+控件不接管播放线程、音频设备或全局按键。`set_capabilities` 可分别允许
+`play / pause / stop / step / seek / volume / speed / mode / fullscreen`。未知长度可传 `length=None`。
+拖动时的 `scrubbed` 是预览帧号，松手才发送定位命令。
+
+```python
+from InstructionX_UIKit.components import MediaTransport
+
+transport = MediaTransport()
+transport.set_state(length=1920, frame_rate=60, position=756)
+transport.set_capabilities({"step", "seek"})
+def handle(cmd):
+    target = cmd.value if cmd.kind == "seek" else transport.position() + cmd.value
+    transport.acknowledge(cmd, frame=target, playing=False)
+transport.command_requested.connect(handle)
+```
+
+使用通用信号或对应的单项信号订阅一次。保存收到的 `MediaCommand`，异步完成后在 GUI 线程原样交给
+`acknowledge`，失败时传 `error`。播放回报用 `set_position(frame, pts=..., epoch=...)`。
+`activity_changed` 供宿主暂停隐藏页面的画面订阅，播放本身由宿主决定。

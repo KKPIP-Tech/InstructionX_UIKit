@@ -66,3 +66,150 @@ class MediaSpan:
     @property
     def duration(self):
         return self.end.seconds - self.start.seconds
+
+@dataclass(frozen=True, slots=True)
+class MediaWindow:
+    """可见时间窗，单位为秒。所有缩放和平移保留精确分数。"""
+
+    start: Fraction
+    end: Fraction
+
+    def __post_init__(self):
+        object.__setattr__(self, "start", rational(self.start))
+        object.__setattr__(self, "end", rational(self.end))
+        if self.end <= self.start:
+            raise ValueError("时间窗必须有正跨度")
+
+    @property
+    def duration(self):
+        return self.end - self.start
+
+    def at(self, offset, width):
+        """从逻辑像素反算时间。窗口之外的拖动可外推。"""
+        if width <= 0:
+            raise ValueError("视图宽度无效")
+        return self.start + rational(offset) * self.duration / rational(width)
+
+    def x(self, seconds, width):
+        return (rational(seconds) - self.start) * rational(width) / self.duration
+
+    def zoom(self, factor, offset, width):
+        factor = rational(factor)
+        if factor <= 0:
+            raise ValueError("缩放倍率无效")
+        t = self.at(offset, width)
+        return MediaWindow(t + (self.start - t) / factor, t + (self.end - t) / factor)
+
+    def moved(self, delta):
+        return MediaWindow(self.start + rational(delta), self.end + rational(delta))
+
+    def bounded(self, bounds):
+        if not bounds:
+            return self
+        if self.duration >= bounds.duration:
+            return bounds
+        return self.moved(max(bounds.start - self.start, min(0, bounds.end - self.end)))
+
+
+@dataclass(frozen=True, slots=True)
+class TimeSegment:
+    """一段项目时间到源秒数的线性映射。负速对应倒播，零速保持首个源时刻。"""
+
+    window: MediaWindow
+    source_start: Fraction
+    speed: Fraction = Fraction(1)
+
+    def __post_init__(self):
+        object.__setattr__(self, "source_start", rational(self.source_start))
+        object.__setattr__(self, "speed", rational(self.speed))
+
+    def source_at(self, time):
+        time = rational(time)
+        if self.window.start <= time < self.window.end:
+            return self.source_start + (time - self.window.start) * self.speed
+        return None
+
+    def project_at(self, source):
+        source = rational(source)
+        if self.speed == 0:
+            return self.window if source == self.source_start else None
+        time = self.window.start + (source - self.source_start) / self.speed
+        return time if self.window.start <= time < self.window.end else None
+
+
+@dataclass(frozen=True, slots=True)
+class FrameClock:
+    """项目非丢帧时码和可选的变帧率 PTS 索引。索引按呈现顺序传入。"""
+
+    rate: Fraction
+    pts: tuple = ()
+
+    def __post_init__(self):
+        rate = rational(self.rate)
+        if rate <= 0:
+            raise ValueError("帧率须为正数")
+        object.__setattr__(self, "rate", rate)
+        pts = tuple(map(rational, self.pts))
+        if any(a >= b for a, b in zip(pts, pts[1:])):
+            raise ValueError("呈现时间戳必须严格递增")
+        object.__setattr__(self, "pts", pts)
+
+    def at(self, frame):
+        if self.pts:
+            if not (0 <= frame < len(self.pts)):
+                raise IndexError("帧号超出时间戳表范围")
+            return self.pts[frame]
+        return rational(frame) / self.rate
+
+    def frame_at(self, seconds):
+        from bisect import bisect_right
+
+        seconds = rational(seconds)
+        if self.pts:
+            return bisect_right(self.pts, seconds) - 1
+        return floor(seconds * self.rate)
+
+    def timecode(self, frame):
+        """负帧、长于一天的项目和三位帧编号均保留，不对 24 小时取模。"""
+        nominal = max(1, round(self.rate))
+        seconds, index = divmod(abs(frame), nominal)
+        minutes, seconds = divmod(seconds, 60)
+        hours, minutes = divmod(minutes, 60)
+        digits = max(2, len(str(nominal - 1)))
+        sign = "-" if frame < 0 else ""
+        return f"{sign}{hours:02d}:{minutes:02d}:{seconds:02d}:{index:0{digits}d}"
+
+
+@dataclass(frozen=True, slots=True)
+class MediaCommand:
+    """宿主请求。请求号在同一发送者中单调增加，按时钟代次和控制域确认。"""
+
+    kind: str
+    value: object
+    request_id: int
+    epoch: int
+    domain: str
+
+
+class CommandQueue:
+    """各控制域只保留一条末次意图，避免陈旧到达的操作改变界面。"""
+
+    def __init__(self):
+        self.epoch = self.serial = 0
+        self.pending = {}
+
+    def reset(self, epoch):
+        self.epoch = epoch
+        self.pending.clear()
+
+    def request(self, kind, value=None, *, domain=None):
+        self.serial += 1
+        cmd = MediaCommand(kind, value, self.serial, self.epoch, domain or kind)
+        self.pending[cmd.domain] = cmd
+        return cmd
+
+    def accept(self, cmd):
+        if self.pending.get(cmd.domain) != cmd:
+            return False
+        del self.pending[cmd.domain]
+        return True
