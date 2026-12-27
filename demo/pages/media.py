@@ -46,6 +46,9 @@ SECTIONS = (
         ("audio_level_meter", "AudioLevelMeter 多声道电平表"),
         ("audio_waveform", "AudioWaveform 音频波形"),
     ])),
+    ("media_output", "输出与交付", pages([
+        ("export_panel", "ExportPanel 导出设置与任务"),
+    ])),
 )
 
 CLASSES = {key: label.split()[0] for _, _, entries in SECTIONS for key, label, _ in entries}

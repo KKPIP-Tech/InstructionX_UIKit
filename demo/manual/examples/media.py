@@ -1543,3 +1543,122 @@ def channel_matrix():
             self.set_routes(routes, event.base_revision+1, operation_id=event.operation_id)
 
     return Example()
+
+
+def export_panel():
+    """模拟导出队列，预览首尾帧。此示例不编码、不写文件。
+
+    切换整段与入出点，检查帧数和预估大小。切换封装查看兼容提示。加入队列后仍可修改草稿，点击取消、重试或查看任务详情。
+
+    示例宿主仅演示任务协议。首次新任务模拟编码服务中断，重试时重新预检。真实项目需要自行接入目录核验、原片重连、编码和任务存储。
+    """
+    from dataclasses import replace
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QWidget, QVBoxLayout, QLabel
+    from InstructionX_UIKit.components import ExportPanel, Button
+    from InstructionX_UIKit.media import (ExportProject, ExportPreset, ExportSource, ExportCapability,
+                                          ExportVideo, ExportAudio, ExportJob)
+
+    class Example(QWidget):
+        def __init__(self):
+            super().__init__()
+            root = QVBoxLayout(self)
+            root.setContentsMargins(0, 0, 0, 0)
+            self.info = QLabel("模拟任务队列  ·  不生成文件", self)
+            root.addWidget(self.info)
+            v = self.panel = ExportPanel(self)
+            root.addWidget(v, 1)
+            self.setMinimumHeight(564)
+            self.project = ExportProject("海岸", 12, 60, (0, 960), (ExportSource("云层", 1, (0, 960)),),
+                                         marked=(120, 480), selection=(120, 300), languages=("中文", "English"))
+            self.counter = 8
+            video = ExportVideo("H.264", (3840, 2160), 60, "Rec.709", 60_000_000)
+            audio = ExportAudio("AAC", 48000, 320_000, "主输出", "混合", (1, 2), "双声道")
+            hd = replace(video, size=(1920, 1080), bitrate=12_000_000)
+            alt = replace(video, codec="VP9", bitrate=35_000_000)
+            opus = replace(audio, codec="Opus")
+            v.set_project(self.project)
+            v.set_capabilities((ExportCapability("MP4", (video, hd), (audio,), ("burn", "embed", "sidecar"), "模拟"),
+                                ExportCapability("WebM", (alt,), (opus,), ("burn", "sidecar"), "模拟")),
+                               allow_overwrite=True)
+            preset = ExportPreset("4k", "海岸 4K", 1, "MP4", video, audio)
+            v.set_presets((preset, replace(preset, id="hd", title="海岸 HD", video=hd),
+                           replace(preset, id="web", title="海岸 WebM", video=alt, audio=opus, container="WebM")))
+            v.set_destination("影片 / 交付", "海岸短片_4K.mp4")
+            v.browse_requested.connect(self.browse)
+            v.preview_requested.connect(self.preview)
+            v.preflight_requested.connect(self.preflight)
+            v.export_requested.connect(self.start)
+            v.retry_requested.connect(self.retry)
+            v.cancel_requested.connect(self.cancel)
+            v.log_requested.connect(self.log)
+            v.set_jobs((ExportJob(8, 3, v.export_spec(), "running", "模拟编码", .64, 18),))
+            self.timer = QTimer(self, interval=500)
+            self.timer.timeout.connect(self.tick)
+            self.advance = Button("模拟修改项目", parent=self)
+            self.advance.clicked.connect(self.edit)
+            root.addWidget(self.advance)
+
+        def edit(self):
+            self.project = replace(self.project, revision=self.project.revision+1)
+            self.panel.set_project(self.project)
+
+        def browse(self, folder):
+            self.panel.set_destination("影片 / 备选", self.panel.export_spec().filename)
+
+        def preview(self, req):
+            w = max(16, min(req.size[0], int(req.size[1]*16/9)))
+            self.panel.set_preview(req, _media_still((w, max(9, int(w*9/16))), req.frame))
+
+        def preflight(self, req):
+            self.panel.set_preflight(req, writable=True, available=True, services=True,
+                                     exists=req.spec.filename == "冲突.mp4")
+
+        def start(self, req):
+            self.counter += 1
+            stage = "queued" if req.spec.policy == "queue" else "running"
+            self.panel.set_jobs((ExportJob(self.counter, 1, req.spec, stage, "模拟队列", 0.,
+                                           operation_id=req.operation_id),))
+
+        def retry(self, job_id, req):
+            self.start(req)
+
+        def cancel(self, key, version):
+            job = self.panel.jobs()[key]
+            self.panel.set_jobs((replace(job, version=version+1, state="cancelled", phase="模拟取消"),))
+
+        def log(self, job):
+            self.info.setText(job.log)
+
+        def tick(self):
+            for job in self.panel.jobs().values():
+                if job.terminal:
+                    continue
+                if job.state == "queued" and any(j.state == "running" for j in self.panel.jobs().values()):
+                    continue
+                p = min(1., job.progress+.01)
+                j = replace(job, version=job.version+1, progress=p, state="running", phase="模拟编码",
+                            remaining=(1-p)*50)
+                if j.id == 9 and p >= .08:
+                    j = replace(j, state="failed", reason="模拟服务中断", log="模拟任务 09  ·  服务已恢复，可重试")
+                elif p == 1:
+                    j = replace(j, state="completed", phase="模拟完成，未写入文件")
+                self.panel.set_jobs((j,))
+
+        def on_ui_activated(self):
+            self.timer.start()
+            self.panel.on_ui_activated()
+
+        def on_ui_deactivated(self):
+            self.timer.stop()
+            self.panel.on_ui_deactivated()
+
+        def showEvent(self, event):
+            super().showEvent(event)
+            self.on_ui_activated()
+
+        def hideEvent(self, event):
+            self.on_ui_deactivated()
+            super().hideEvent(event)
+
+    return Example()

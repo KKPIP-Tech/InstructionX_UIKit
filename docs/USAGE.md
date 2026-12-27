@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、214 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、215 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -75,7 +75,7 @@ numpy>=2.0
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 | 体验宣传片中的工作区 | 搜索 `00:33`，或进入「扩展与集成 → 组合工作台」，选择语言后点击「打开组合工作台」。[操作与快捷键](#component-workbench) |
 
-目录有 18 类、292 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 18 类、293 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -6218,3 +6218,28 @@ spectrum.push_bins(bins, version=1, serial=0, sample=0)
 `ExportSpec` 是一份不可变导出快照。调用 `problems` 核对能力与原片状态。输出帧数取区间时长乘以目标帧率向上取整，`estimate_mb` 使用十进制 MB、忽略封装开销，缺少码率时返回空值。宿主仍需核对目录写权限、重名、原版本是否可取和服务状态。原片离线或只提供代理时不得静默替换。
 
 `ExportQueue` 区分预检、等待回执和已分配任务。通过 `ExportJob` 回填真实阶段、进度和结果。仅以宿主终态为准，已完成任务不会被迟到的进度覆盖。失败后的重试沿用旧快照、重新预检并分配新 ID。队列默认最多显示 512 项，宿主完成归档后可 `forget` 已终结任务。
+
+### ExportPanel 导出设置与任务
+
+面板只展示设备能力、预览、配置和任务。宿主负责原片、媒体服务和文件操作。
+
+```python
+from InstructionX_UIKit.components import ExportPanel
+
+panel = ExportPanel()
+panel.set_project(project)
+panel.set_capabilities(capabilities, device=device_id, allow_overwrite=False)
+panel.set_presets(presets)
+panel.set_destination(directory, filename)
+panel.preflight_requested.connect(check_snapshot)
+panel.export_requested.connect(start_export)
+panel.cancel_requested.connect(cancel_export)
+panel.retry_requested.connect(retry_export)
+panel.query_requested.connect(lookup_by_operation_id)
+```
+
+`set_range("sequence" | "marked" | "selection")` 选择项目范围。变更预设保留目标路径。预览请求仅覆盖可见画幅，按 `request.frame` 提供首帧或末帧，使用 `set_preview(request, image)` 回填。字幕策略为 `burn`、`embed`、`sidecar`、`off`。不同语言各自确认。
+
+`submit("now" | "queue")` 先请求预检。收到宿主结论后调用 `set_preflight(request, writable=..., exists=..., available=..., services=...)`。面板只在校验通过后发出真正的请求。由宿主在任务中回填同一个 `operation_id`，通过 `set_jobs` 递增状态版本。超时只查询原请求。若服务拒绝，请调用 `reject_export` 或 `reject_cancel`。重试使用旧任务的原始快照，原项目不可用时应重新创建任务。
+
+`browse_requested`、`relink_requested`、`timeline_requested`、`log_requested` 和 `locate_requested` 是供宿主连接的入口。缺少编码能力或原片时不能生成任务。完成态、路径、重试和取消均由宿主报告。Demo 使用标明模拟状态的队列，不生成媒体文件。
