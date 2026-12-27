@@ -24,6 +24,9 @@ from tests.perf.spatial_capture import hardware
 
 
 def make(app, args):
+    if args.scene in ("D1", "D2"):
+        from tests.perf.media_timeline import Timeline
+        return Timeline(app, args.scene == "D1")
     if args.scene == "C":
         from tests.perf.media_audio import Audio
         return Audio(app)
@@ -35,7 +38,7 @@ def make(app, args):
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("scene", choices=("A1", "A2", "B", "C"))
+    cli.add_argument("scene", choices=("A1", "A2", "B", "C", "D1", "D2"))
     cli.add_argument("--rate", type=int, choices=(24, 30, 60), default=60)
     cli.add_argument("--theme", choices=("light", "dark"), default="light")
     cli.add_argument("--rounds", type=int, default=5)
