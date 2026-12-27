@@ -30,6 +30,27 @@ class MaskTool(QObject):
         self.read_only = False
         self.visible = True
 
+    def refresh(self):
+        if self.viewer._backend == "rhi":
+            self.viewer._picture.surface.update()
+        self.viewer.viewport().update()
+
+    def gpu(self, mapping):
+        if self.viewer._backend != "rhi" or not self.visible or hasattr(mapping, "pair"):
+            return False
+        # 超大代理画布仍按屏幕分辨率走软件叠层，避免按宿主声明的虚拟分辨率分配纹理。
+        w, h = mapping.frame.source_size
+        return w*h <= 8192*4320 and max(w, h) <= 8192
+
+    def current(self):
+        if not self.visible:
+            return ()
+        if not self.draft:
+            return self.paths
+        if any(m.id == self.draft.id for m in self.paths):
+            return tuple(self.draft if m.id == self.draft.id else m for m in self.paths)
+        return self.paths+(self.draft,)
+
     def sync(self, paths, revision, operation_id, reset):
         paths = tuple(paths)
         if not all(isinstance(s, MediaMask) for s in paths) or len({s.id for s in paths}) != len(paths):
@@ -43,7 +64,7 @@ class MaskTool(QObject):
             self.node = None
         if self.selected and self.node not in {n.id for n in self.selected.nodes}:
             self.node = None
-        self.viewer.viewport().update()
+        self.refresh()
         return True
 
     @property
@@ -54,7 +75,7 @@ class MaskTool(QObject):
         staged = self.draft
         self.draft = self.gesture = self.hover = None
         if staged is not None:
-            self.viewer.viewport().update()
+            self.refresh()
         self.session.cancel()
 
     def edit(self, path, *, preview=False):
@@ -69,12 +90,12 @@ class MaskTool(QObject):
                          self.session.draft.operation_id if self.session.draft else identity(), context)
         if preview:
             self.draft = path
-            self.viewer.viewport().update()
+            self.refresh()
             return self.session.preview(edit)
         if not path.closed:
             return False
         self.draft = self.gesture = self.hover = None
-        self.viewer.viewport().update()
+        self.refresh()
         return self.session.submit(edit)
 
     def _local(self, point):
@@ -137,14 +158,14 @@ class MaskTool(QObject):
 
     def select(self, mask_id, node_id):
         self.active, self.node = mask_id, node_id
-        self.viewer.viewport().update()
+        self.refresh()
         self.viewer.mask_selection_changed.emit(mask_id, node_id)
 
     def move(self, point):
         if not self.gesture:
             if self.draft and not self.draft.closed:
                 self.hover = point
-                self.viewer.viewport().update()
+                self.refresh()
             return
         origin, path, index, handle, mapping = self.gesture
         if mapping is not self.viewer._shown:
@@ -157,6 +178,7 @@ class MaskTool(QObject):
                 self.edit(mask, preview=True)
             else:
                 self.draft = None
+                self.refresh()
             return
         dx, dy = x-origin[0], y-origin[1]
         node = path.nodes[index]
@@ -216,11 +238,7 @@ class MaskTool(QObject):
     def paint(self, p, mapping):
         if not self.visible or not mapping.valid:
             return
-        paths = list(self.paths)
-        if self.draft:
-            paths = [s for s in paths if s.id != self.draft.id]
-            index = next((i for i, s in enumerate(self.paths) if s.id == self.draft.id), len(paths))
-            paths.insert(index, self.draft)
+        paths = self.current()
         if not paths:
             return
         p.save()
@@ -230,7 +248,7 @@ class MaskTool(QObject):
         p.setClipPath(mapping.forward.map(source_clip))
         ink = QColor(T("color.primary"))
         light = QColor(T("color.bg.base"))
-        if any(s.closed for s in paths):
+        if not self.gpu(mapping) and any(s.closed for s in paths):
             w, h = mapping.viewport
             dpr = self.viewer.viewport().devicePixelRatioF()
             key = tuple(paths), mapping.revision, mapping.crop, mapping.frame.source_size, dpr

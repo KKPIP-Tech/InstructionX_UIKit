@@ -202,6 +202,8 @@ class VideoViewer(QWidget):
         if state not in ("loading", "seeking", "offline", "ready"):
             raise ValueError("未知状态")
         self._state = state
+        if self._masks.current():
+            self._masks.refresh()
         self._confirmed = None
         self.viewport().cancel()
         self._show_probe(None)
@@ -286,6 +288,8 @@ class VideoViewer(QWidget):
             self._responsive()
             self._revision += 1
             self._refresh()
+        if old != tool and self._masks.current():
+            self._masks.refresh()
         self._show_probe(None)
 
     def _pair_panel(self):
@@ -419,7 +423,7 @@ class VideoViewer(QWidget):
     def set_mask_options(self, *, visible=True, read_only=False):
         self._masks.cancel()
         self._masks.visible, self._masks.read_only = bool(visible), bool(read_only)
-        self.viewport().update()
+        self._masks.refresh()
 
     def select_node(self, mask_id, node_id):
         """允许宿主列表选择重叠节点。"""

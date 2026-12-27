@@ -15,7 +15,9 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QRhiWidget
 from shiboken6 import isValid
 
+from ..components.dialog import overlay_color
 from ..theme import T
+from ._mask_pixels import Coverage
 from .planes import NV12
 from ._grade_rhi import GradeAtlas, PARAM_BYTES
 
@@ -41,6 +43,7 @@ class _TextureSet:
     def __init__(self):
         self.device = self.key = self.uploaded = None
         self.objects = {}
+        self.coverage = Coverage()
         self.atlas_key = None
         self.uploaded_b = None
 
@@ -49,6 +52,7 @@ class _TextureSet:
             if isValid(item):
                 item.deleteLater()
         self.objects.clear()
+        self.coverage = Coverage()
         self.atlas_key = None
         self.uploaded_b = None
         self.device = self.key = self.uploaded = None
@@ -57,14 +61,14 @@ class _TextureSet:
         self.objects[name] = obj
         return obj
 
-    def prepare(self, device, target, image, second, atlas):
+    def prepare(self, device, target, image, second, atlas, mask_size):
         def descriptor(src):
             if isinstance(src, NV12):
                 return src.width, src.height, True
             return (*src.size().toTuple(), False)
 
         key = (descriptor(image), descriptor(second) if second is not None else None, target.sampleCount(),
-               atlas.width, atlas.height)
+               atlas.width, atlas.height, mask_size)
         if self.device is device and self.key == key:
             return False
         self.clear()
@@ -87,12 +91,15 @@ class _TextureSet:
         if atlas.width:
             table = _created(self.add("atlas", device.newTexture(QRhiTexture.Format.RGBA16F,
                                                                    QSize(atlas.width, atlas.height))))
+        mask = picture
+        if mask_size:
+            mask = _created(self.add("mask", device.newTexture(QRhiTexture.Format.R8, QSize(*mask_size))))
         linear = QRhiSampler.Filter.Linear
         mode = QRhiSampler.AddressMode.ClampToEdge
         sampler = _created(self.add("sampler", device.newSampler(
             linear, linear, QRhiSampler.Filter.None_, mode, mode, mode)))
         uniform = _created(self.add("uniform", device.newBuffer(
-            QRhiBuffer.Type.Dynamic, QRhiBuffer.UsageFlag.UniformBuffer, 192+PARAM_BYTES)))
+            QRhiBuffer.Type.Dynamic, QRhiBuffer.UsageFlag.UniformBuffer, 208+PARAM_BYTES)))
         _created(self.add("vertex", device.newBuffer(
             QRhiBuffer.Type.Immutable, QRhiBuffer.UsageFlag.VertexBuffer, 24)))
         bindings = self.add("bindings", device.newShaderResourceBindings())
@@ -103,7 +110,8 @@ class _TextureSet:
                               b.sampledTexture(2, frag, chroma, sampler),
                               b.sampledTexture(3, frag, other, sampler),
                               b.sampledTexture(4, frag, other_uv, sampler),
-                              b.sampledTexture(5, frag, table, sampler)])
+                              b.sampledTexture(5, frag, table, sampler),
+                              b.sampledTexture(6, frag, mask, sampler)])
         _created(bindings)
         p = self.add("pipeline", device.newGraphicsPipeline())
         stage = QRhiShaderStage
@@ -121,6 +129,18 @@ class _TextureSet:
         _created(p)
         self.key = key
         return True
+
+    def upload_mask(self, batch, paths, size):
+        patch = self.coverage.update(paths, size)
+        if patch is None:
+            return 0
+        part = QRhiTextureSubresourceUploadDescription(patch.pixels)
+        part.setSourceSize(patch.area.size())
+        part.setDataStride(patch.area.width())
+        part.setDestinationTopLeft(patch.area.topLeft())
+        batch.uploadTexture(self.objects["mask"],
+                            QRhiTextureUploadDescription(QRhiTextureUploadEntry(0, 0, part)))
+        return len(patch.pixels)
 
     def upload(self, batch, image, suffix=""):
         prev = self.uploaded_b if suffix else self.uploaded
@@ -214,7 +234,8 @@ class VideoSurface(QRhiWidget):
 
     def _draw(self, cb):
         target, device = self.renderTarget(), self.rhi()
-        mapping = self.parentWidget().owner._mapping()
+        owner = self.parentWidget().owner
+        mapping = owner._mapping()
         bg = QColor(T("color.bg.muted"))
         self.stats["api"] = device.backend().name
         state = self.resources
@@ -224,7 +245,9 @@ class VideoSurface(QRhiWidget):
             maps = getattr(mapping, "maps", ())
             second = maps[1].frame.image if maps and all(maps) else None
             atlas = GradeAtlas(getattr(mapping, "grade", None))
-            created = state.prepare(device, target, image, second, atlas)
+            paths = (owner._masks.current() if owner._masks.gpu(mapping) and owner._state == "ready" else ())
+            mask_size = mapping.frame.source_size if any(m.closed for m in paths) else None
+            created = state.prepare(device, target, image, second, atlas, mask_size)
             self.stats["resources"] = len(state.objects)
             self.stats["format"] = "NV12" if isinstance(image, NV12) else "RGBA8"
         elif mapping is None:
@@ -239,7 +262,10 @@ class VideoSurface(QRhiWidget):
                 size = state.upload(batch, image)
                 other_size = state.upload(batch, second, "B") if second is not None else 0
                 table_bytes = atlas.upload(state, batch)
-                batch.updateDynamicBuffer(resources["uniform"], 0, _constants(mapping, device, bg)+atlas.constants)
+                mask_bytes = state.upload_mask(batch, paths, mask_size) if mask_size else 0
+                tone = overlay_color().getRgbF() if mask_size else (0, 0, 0, 0)
+                constants = _constants(mapping, device, bg)+atlas.constants+pack("=4f", *tone)
+                batch.updateDynamicBuffer(resources["uniform"], 0, constants)
         except Exception:
             batch.release()
             raise
@@ -252,7 +278,8 @@ class VideoSurface(QRhiWidget):
                 cb.setShaderResources(resources["bindings"])
                 cb.setVertexInput(0, [(resources["vertex"], 0)])
                 cb.draw(3)
-                self.stats["upload_bytes"] += size+other_size+table_bytes
+                self.stats["upload_bytes"] += size+other_size+table_bytes+mask_bytes
+                self.stats["mask_bytes"] = self.stats.get("mask_bytes", 0)+mask_bytes
                 self.stats["atlas_uploads"] = self.stats.get("atlas_uploads", 0)+int(table_bytes > 0)
                 self.stats["uploads"] += int(size > 0)+int(other_size > 0)
                 state.uploaded, state.uploaded_b = image, second
