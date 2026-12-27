@@ -59,6 +59,10 @@ class TrackTools(QWidget):
         bind_text(self._mark, "media.addMark")
         self._mark.clicked.connect(self._add_marker)
         row.addWidget(self._mark)
+        self._review = Button(parent=self)
+        bind_text(self._review, "media.review")
+        self._review.clicked.connect(self._show_review)
+        row.addWidget(self._review)
         row = self._row()
         self._action = ComboBox(parent=self)
         self._value = LineEdit("1", parent=self)
@@ -205,6 +209,9 @@ class TrackTools(QWidget):
         if edit and self.session.submit(edit):
             return edit
         return None
+
+    def _show_review(self):
+        self.owner.set_review_visible(not self.owner.review_visible())
 
     def _add_marker(self):
         self.owner.add_marker()
