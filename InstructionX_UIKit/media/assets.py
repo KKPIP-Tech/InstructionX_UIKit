@@ -68,6 +68,14 @@ class MediaAsset:
             return self.end_pts if frame == self.end else self.pts[frame-self.start]
         return self.clock.at(frame)
 
+    def frame_at(self, seconds):
+        """按呈现时刻返回正在显示的源帧，包含非零起点。末端及之后返回排除端。"""
+        seconds = rational(seconds)
+        if seconds >= self.at(self.end):
+            return self.end
+        index = self.clock.frame_at(seconds)
+        return max(self.start, index+self.start if self.pts else index)
+
     def source_range(self, start=None, end=None):
         a = self.start if start is None else start
         b = self.end if end is None else end
