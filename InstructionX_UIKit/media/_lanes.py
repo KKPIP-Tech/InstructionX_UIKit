@@ -3,6 +3,7 @@
 
 from math import ceil, floor
 
+from PySide6.QtCanvasPainter import QCanvasPath
 from PySide6.QtCore import QRectF, Qt, QTimer
 
 from ..i18n import tr
@@ -59,15 +60,18 @@ class Lanes:
         seq = self.tools.sequence
         if seq is None:
             return
-        a, b = self.window()
+        window = self.owner.time_window()
+        start = window.start*seq.frame_rate
+        a, b = floor(start), ceil(window.end*seq.frame_rate)
         left, width = v.left(), v.span()
+        origin, scale = float(start), width/float(window.duration*seq.frame_rate)
         idx = self.tools.index
         if self.review:
             top = self.review.draw(p, self, a, b, top)
         else:
             for mark in idx.markers(a, b):
                 t, _ = seq.marker_at(mark)
-                px = self.x(t)
+                px = left+(t-origin)*scale
                 fg = "success" if mark.done else "primary"
                 p.polygon(((px-6, top+4), (px+6, top+4), (px, top+14)), fg)
                 self.marks.append((QRectF(px-10, top, 20, 20), mark.id))
@@ -130,12 +134,22 @@ class Lanes:
                 if track.id in self.tools.collapsed:
                     continue
                 with p.clip(QRectF(left, y-h, width, h)):
-                    for c in sorted(idx.visible(lane, a, b), key=lambda c: c.z_order):
-                        r = QRectF(self.x(c.start), y-h+2, max(1, self.x(c.end)-self.x(c.start)), h-4)
-                        self._clip(p, c, r, track)
-                        self.hits.append((r, c))
+                    items = idx.visible(lane, a, b)
+                    if track.overlap:
+                        items = sorted(items, key=lambda c: c.z_order)
+                    entries = []
+                    for c in items:
+                        x = left+(c.start-origin)*scale
+                        r = QRectF(x, y-h+2, max(1, c.duration*scale), h-4)
+                        entries.append((r, c))
                         if c.owner:
                             conns.append((c, r))
+                    self.hits.extend(entries)
+                    if p.gpu and not track.overlap and len(entries) > 1 and all(r.width() >= 6 for r, _ in entries):
+                        self._batch(p, entries, track, left, width)
+                    else:
+                        for r, c in entries:
+                            self._clip(p, c, r, track, left, width)
             with p.clip(QRectF(left, top, width, max(0, height-top))):
                 if self.tools.links:
                     for c, rect in conns:
@@ -143,7 +157,7 @@ class Lanes:
                         if dest is None:
                             continue
                         src = rect.bottom() if dest > rect.center().y() else rect.top()
-                        x = self.x(c.pin)
+                        x = left+(c.pin-origin)*scale
                         if left <= x <= left+width:
                             col = "primary" if c.id == self.tools.selected else ink("primary", .55)
                             p.line(x, src, x, dest, col)
@@ -165,14 +179,42 @@ class Lanes:
             knob = max(16, h*h/(h+self.maximum))
             p.box(QRectF(v.width()-6, top+(h-knob)*self.offset/self.maximum, 4, knob), "border.strong", 2)
 
-    def _clip(self, p, c, r, track):
+    def _batch(self, p, entries, track, left, width):
+        """固定轨互不重叠，按样式合并圆角和色条。小于色条的片段仍按原有层序绘制。"""
+        groups, accent = {}, {}
+        radius = T("radius.sm")
+        for r, c in entries:
+            fg = self._color(c, track)
+            key = fg, c.id == self.tools.selected
+            if key not in groups:
+                groups[key] = QCanvasPath(4*len(entries))
+            groups[key].roundRect(r, min(radius, r.width()*.5, r.height()*.5))
+            if fg not in accent:
+                accent[fg] = QCanvasPath(4*len(entries))
+            accent[fg].roundRect(QRectF(r.left(), r.top()+2, 3, max(1, r.height()-4)), 1)
+        for (fg, selected), path in groups.items():
+            p.path(path, fg+".subtle", border=fg if selected else "border", width=2 if selected else 1)
+        for fg, path in accent.items():
+            p.path(path, fg)
+        for r, c in entries:
+            self._label(p, c, r, track, left, width)
+
+    @staticmethod
+    def _color(c, track):
+        return ("danger" if not c.online else "warning" if track.kind == "title" else
+                "success" if track.kind == "audio" else "primary")
+
+    def _clip(self, p, c, r, track, left, width):
         selection = c.id == self.tools.selected
-        fg = ("danger" if not c.online else "warning" if track.kind == "title" else
-              "success" if track.kind == "audio" else "primary")
+        fg = self._color(c, track)
         p.box(r, fg+".subtle", T("radius.sm"), border=fg if selection else "border",
               width=2 if selection else 1)
         p.box(QRectF(r.left(), r.top()+2, 3, max(1, r.height()-4)), fg, 1)
-        clipped = r.intersected(QRectF(self.view.left(), r.y(), self.view.span(), r.height()))
+        self._label(p, c, r, track, left, width)
+
+    def _label(self, p, c, r, track, left, width):
+        selection = c.id == self.tools.selected
+        clipped = r.intersected(QRectF(left, r.y(), width, r.height()))
         if clipped.width() < 14:
             return
         name = c.title or c.id
