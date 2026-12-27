@@ -544,17 +544,61 @@ def media_transport():
     return ClockDemo()
 
 
+def _coastal_project():
+    """按需在示例宿主生成独立的海岸短片和立体声峰值。"""
+    import numpy as np
+    from InstructionX_UIKit.media import MediaTrack, MediaClip, MediaMarker, MediaSequence, MediaAsset, SourceAudio, PeakBlock
+
+    tracks = tuple(MediaTrack(k, name, dynamic=k != "v", story=k == "v", kind=kind)
+                   for k, name, kind in (("cc", "字幕", "caption"), ("title", "标题", "title"),
+                      ("b", "补充镜头", "video"), ("v", "主故事线", "video"),
+                      ("voice", "对白", "audio"), ("fx", "音效", "audio"),
+                      ("amb", "环境声", "audio"), ("mix", "固定配乐", "audio"),
+                      ("sync", "分离原声", "audio")))
+    clips = [MediaClip(key, "v", a, n, name, key, src, length,
+                       audio=(SourceAudio("S"+key, "main", ("L", "R"), 48000, 0, n,
+                                          source_sample=src*800, sample_count=length*800),))
+             for key, a, n, name, src, length in (
+                 ("C1", 0, 240, "01  远景", 72, 480), ("C2", 240, 360, "02  近岸", 120, 660),
+                 ("C3", 600, 180, "03  逆光", 90, 450), ("C4", 780, 180, "04  灯塔", 90, 420))]
+    parts = (
+        ("cc", 45, 154, "天还没亮。", 1), ("cc", 300, 242, "风从海面吹来。", 2),
+        ("cc", 616, 128, "沿着崖边走。", 3), ("cc", 804, 126, "灯塔亮了。", 4),
+        ("title", 12, 160, "向海而行", 1), ("title", 264, 210, "海岸线", 2),
+        ("title", 796, 144, "尾声", 4), ("b", 45, 149, "礁石", 1),
+        ("b", 338, 158, "远处的灯塔", 2), ("b", 421, 141, "肩后特写", 2),
+        ("b", 844, 105, "天际线", 4), ("voice", 30, 151, "旁白", 1),
+        ("voice", 274, 246, "对白", 2), ("voice", 620, 134, "旁白", 3),
+        ("fx", 377, 119, "脚步", 2), ("fx", 639, 105, "衣料", 3),
+        ("fx", 828, 111, "钟声", 4), ("amb", 2, 215, "远浪", 1),
+        ("amb", 242, 335, "崖顶海风", 2), ("amb", 610, 145, "风声", 3),
+        ("amb", 788, 155, "海鸟", 4))
+    for i, (role, start, n, title, parent) in enumerate(parts):
+        source = "C"+str(parent) if role == "b" else "sound"
+        clips.append(MediaClip(str(i), role, start, n, title, source_id=source, owner="C"+str(parent), pin=start+10))
+    clips.append(MediaClip("music", "mix", 0, 960, "固定配乐", source_id="sound"))
+    marks = (MediaMarker("begin", 120, "开场"), MediaMarker("wind", 300, "海风进入", "C2"),
+             MediaMarker("review", 735, "审片"))
+    assets = [MediaAsset(c.id, c.title, int(c.source_length), 60, groups=("L", "R")) for c in clips[:4]]
+    x = np.arange(540000)
+    signal = np.sin(x*.117)*(.25+.36*np.sin(x/1807)**2+.28*np.cos(x/5108)**2)
+    left, right = PeakBlock(0, signal), PeakBlock(0, signal[::-1])
+    waves = {"sound": PeakBlock(0, signal[::20])}
+    for c in clips[:4]:
+        waves[c.id, "main", "L"] = left
+        waves[c.id, "main", "R"] = right
+    return MediaSequence(60, tracks, clips, marks), assets, waves
+
+
 def media_timeline():
     """用可交互的多轨序列演示独立的磁性主线、连接跟随和边缘吸附。
 
     默认选择逆光镜头前的主片段。先在第 420 帧切分，再向后移动所选右段，观察字幕、标记和补充镜头的归属。拖动片段、边缘或连接点也可编辑。撤销和重做由示例窗口处理。
 
     轨道和时钟由示例宿主提供。上方三个策略开关相互独立，连接线只影响显示。点击轨头左边缘可折叠该轨，滚动轨道可浏览下方内容。"""
-    import numpy as np
     from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout
     from InstructionX_UIKit import T
     from InstructionX_UIKit.components import MediaTimeline, Button
-    from InstructionX_UIKit.media import MediaTrack, MediaClip, MediaMarker, MediaSequence, MediaAsset, SourceAudio, PeakBlock
 
     class Editor(QWidget):
         def __init__(self):
@@ -592,46 +636,9 @@ def media_timeline():
         def reset(self):
             self.past.clear()
             self.future.clear()
-            tracks = tuple(MediaTrack(k, name, dynamic=k != "v", story=k == "v", kind=kind)
-                           for k, name, kind in (("cc", "字幕", "caption"), ("title", "标题", "title"),
-                              ("b", "补充镜头", "video"), ("v", "主故事线", "video"),
-                              ("voice", "对白", "audio"), ("fx", "音效", "audio"),
-                              ("amb", "环境声", "audio"), ("mix", "固定配乐", "audio"),
-                              ("sync", "分离原声", "audio")))
-            clips = [MediaClip(key, "v", a, n, name, key, src, length,
-                               audio=(SourceAudio("S"+key, "main", ("L", "R"), 48000, 0, n,
-                                                  source_sample=src*800, sample_count=length*800),))
-                     for key, a, n, name, src, length in (
-                         ("C1", 0, 240, "01  远景", 72, 480), ("C2", 240, 360, "02  近岸", 120, 660),
-                         ("C3", 600, 180, "03  逆光", 90, 450), ("C4", 780, 180, "04  灯塔", 90, 420))]
-            parts = (
-                ("cc", 45, 154, "天还没亮。", 1), ("cc", 300, 242, "风从海面吹来。", 2),
-                ("cc", 616, 128, "沿着崖边走。", 3), ("cc", 804, 126, "灯塔亮了。", 4),
-                ("title", 12, 160, "向海而行", 1), ("title", 264, 210, "海岸线", 2),
-                ("title", 796, 144, "尾声", 4), ("b", 45, 149, "礁石", 1),
-                ("b", 338, 158, "远处的灯塔", 2), ("b", 421, 141, "肩后特写", 2),
-                ("b", 844, 105, "天际线", 4), ("voice", 30, 151, "旁白", 1),
-                ("voice", 274, 246, "对白", 2), ("voice", 620, 134, "旁白", 3),
-                ("fx", 377, 119, "脚步", 2), ("fx", 639, 105, "衣料", 3),
-                ("fx", 828, 111, "钟声", 4), ("amb", 2, 215, "远浪", 1),
-                ("amb", 242, 335, "崖顶海风", 2), ("amb", 610, 145, "风声", 3),
-                ("amb", 788, 155, "海鸟", 4))
-            for i, (role, start, n, title, parent) in enumerate(parts):
-                source = "C"+str(parent) if role == "b" else "sound"
-                clips.append(MediaClip(str(i), role, start, n, title, source_id=source, owner="C"+str(parent), pin=start+10))
-            clips.append(MediaClip("music", "mix", 0, 960, "固定配乐", source_id="sound"))
-            marks = (MediaMarker("begin", 120, "开场"), MediaMarker("wind", 300, "海风进入", "C2"),
-                     MediaMarker("review", 735, "审片"))
-            assets = [MediaAsset(c.id, c.title, int(c.source_length), 60, groups=("L", "R")) for c in clips[:4]]
-            x = np.arange(540000)
-            signal = np.sin(x*.117)*(.25+.36*np.sin(x/1807)**2+.28*np.cos(x/5108)**2)
-            left, right = PeakBlock(0, signal), PeakBlock(0, signal[::-1])
-            waves = {"sound": PeakBlock(0, signal[::20])}
-            for c in clips[:4]:
-                waves[c.id, "main", "L"] = left
-                waves[c.id, "main", "R"] = right
+            sequence, assets, waves = _coastal_project()
             self.timeline.set_sources(assets, waves=waves)
-            self.timeline.set_sequence(MediaSequence(60, tracks, clips, marks), reset=True)
+            self.timeline.set_sequence(sequence, reset=True)
             self.timeline.set_position(420)
             self.timeline.select_clip("C2")
 
