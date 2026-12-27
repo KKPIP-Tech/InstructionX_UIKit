@@ -6053,3 +6053,14 @@ meter.push_levels(MeterBlock(1, 0, 2, (1.0, .5), (1., .25), (True, False)))
 `set_domain(low, high)` 仅改变纵轴显示。选中、插入和删除键使用
 `select_keys`、`insert_key` 与界面按钮。拖动过程走 `keys_previewed`，提交走
 `keys_requested`，宿主应用后回填同一 operation_id 和新版本。时间戳重复、控制柄时序反转和越界值都会被拒绝。
+
+#### CaptionCue 与 CaptionTrack 字幕数据
+
+`CaptionTrack(cues, frame_rate, revision=0, policy=CaptionPolicy(...))` 使用项目帧，
+按语言和轨道检查区间，以稳定 ID 定位。可通过 `active(frame)` 和 `visible(start, end)`
+查询播放句与可见句，`issues` 按 ID 提供问题，`problems` 每对重叠只记录一次。
+`trim`、`split`、`merge`、`align_next` 和 `substitute` 生成完整的 `MediaEdit`。
+预览可传 `preview=True` 查看候选和问题。正式请求必须重新校验，宿主验收版本后写回。
+`grapheme_boundaries(text)` 返回 Python 字符串中的字素边界。字幕通过 `pair` 关联不同语言，
+通过 `owner` 和 `pin` 关联父镜头。镜头换序后由宿主调用 `cue.follow(before, after)`，
+在同一次项目变更中回填，缺少父镜头时可选拒绝、固定到项目或就近重连。
