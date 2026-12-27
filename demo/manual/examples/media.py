@@ -883,3 +883,87 @@ def media_bin():
             self.info.setText(f"宿主收到源范围 [{span.start}, {span.end})，共 {span.end-span.start} 帧。")
 
     return Library()
+
+
+def audio_level_meter():
+    """用模拟的 7.1.4 总线查看多声道峰值和均方根。
+
+    点击通道名选择一路，点击峰帽只复位该路。切换均方根模式检查峰帽是否保留。暂停和模拟断流会展示不同状态。
+
+    示例在 GUI 线程产生汇总读数，不连接系统音频。实际应用应由宿主工作线程提交音频摘要。"""
+    from math import sin
+    from PySide6.QtCore import QTimer, Qt
+    from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget, QLabel
+    from InstructionX_UIKit import T
+    from InstructionX_UIKit.components import AudioLevelMeter, Button
+    from InstructionX_UIKit.media import Channel, ChannelLayout, MeterBlock
+
+    class Monitor(QWidget):
+        def __init__(self):
+            super().__init__()
+            self.resize(850, 434)
+            self.index = 0
+            self.stopped = self.gap = False
+            self.meter = AudioLevelMeter(self)
+            self.meter.peak_reset_requested.connect(self.reset)
+            names = ("L", "R", "C", "LFE", "Ls", "Rs", "Lrs", "Rrs", "Ltf", "Rtf", "Ltr", "Rtr")
+            self.meter.set_channels(ChannelLayout(1, tuple(Channel(i, n) for i, n in enumerate(names)),
+                                                  "7.1.4 模拟总线", 48000))
+            col = QVBoxLayout(self)
+            col.setContentsMargins(0, 0, 0, 0)
+            col.setSpacing(T("layout.inline.gap"))
+            col.addWidget(self.meter, 1)
+            row = QHBoxLayout()
+            row.setSpacing(T("layout.inline.gap"))
+            self.pause, self.drop = Button("暂停", parent=self), Button("模拟断流", parent=self)
+            self.pause.clicked.connect(self.freeze)
+            self.drop.clicked.connect(self.interrupt)
+            self.note = QLabel(self)
+            self.meter.channel_clicked.connect(self.choose)
+            row.addWidget(self.pause)
+            row.addWidget(self.drop)
+            row.addWidget(self.note, 1)
+            col.addLayout(row)
+            self.timer = QTimer(self)
+            self.timer.setTimerType(Qt.PreciseTimer)
+            self.timer.setInterval(20)
+            self.timer.timeout.connect(self.tick)
+            self.tick()
+
+        def tick(self):
+            if self.stopped or self.gap:
+                return
+            n = self.index
+            self.index += 1
+            levels = [-10+6*sin(.07*n), -12+7*sin(.1*n), -8+6*sin(.04*n), -30+10*sin(.03*n)]
+            levels.extend(-20+9*sin(.07*n+i*.7)+4*sin(i*.25*n) for i in range(8))
+            if n % 420 == 0:
+                levels[2] = 0
+            peaks = tuple(10**(x/20) for x in levels)
+            self.meter.push_levels(MeterBlock(1, n*960, 960, peaks,
+                                   tuple(x*x*168 for x in peaks), tuple(x >= 1 for x in peaks)))
+
+        def freeze(self):
+            self.stopped = not self.stopped
+            self.meter.set_paused(self.stopped)
+            self.pause.setText("继续" if self.stopped else "暂停")
+
+        def interrupt(self):
+            self.gap = not self.gap
+            self.drop.setText("恢复输入" if self.gap else "模拟断流")
+
+        def reset(self, cmd):
+            self.meter.reset_through(cmd)
+
+        def choose(self, key, revision):
+            self.note.setText(self.meter.details(key))
+
+        def showEvent(self, event):
+            super().showEvent(event)
+            self.timer.start()
+
+        def hideEvent(self, event):
+            self.timer.stop()
+            super().hideEvent(event)
+
+    return Monitor()

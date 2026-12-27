@@ -20,6 +20,7 @@ from .catalog import topics
 
 
 _SUPPORT = {
+    "audio_level_meter": (components.AudioLevelMeter, media.Channel, media.ChannelLayout, media.MeterBlock, media.LevelInbox, media.LevelReading, media.PeakReset,),
     "media_bin": (components.MediaBin, media.MediaAsset, media.MediaImport, media.MediaDrop,),
     "filmstrip": (components.Filmstrip, media.ThumbnailRequest, media.MediaAsset, media.SourceRange,),
     "audio_waveform": (components.AudioWaveform, media.PeakRequest, media.PeakBlock, media.SourceRange,),

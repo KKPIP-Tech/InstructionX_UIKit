@@ -3,6 +3,7 @@
 
 from .assets import MediaAsset, MediaDrop, MediaImport, ThumbnailRequest
 from .edits import MediaEdit
+from .levels import Channel, ChannelLayout, LevelInbox, LevelReading, MeterBlock, PeakReset
 from .masks import MaskNode, MediaMask, mask_combine, mask_coverage
 from .frames import MediaFrame, MediaHit, MediaMapping, MediaView
 from .parameters import ClipParameter
@@ -14,6 +15,7 @@ from .source_audio import AudioChange, SourceAudio
 from .timing import FrameClock, MediaCommand, MediaSpan, MediaTime, MediaWindow, TimeSegment
 
 __all__ = [
+    "Channel", "ChannelLayout", "LevelInbox", "LevelReading", "MeterBlock", "PeakReset",
     "MediaAsset", "MediaDrop", "MediaImport", "ThumbnailRequest",
     "PeakBlock", "PeakRequest", "SourceRange",
     "AudioChange", "SourceAudio",

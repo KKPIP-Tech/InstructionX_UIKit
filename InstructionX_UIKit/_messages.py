@@ -2,6 +2,21 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "media.meter": ("多声道电平", "Multichannel levels"),
+    "media.peak": ("峰值", "Peak"),
+    "media.rms": ("均方根", "RMS"),
+    "media.resetPeaks": ("清除峰值", "Clear peaks"),
+    "media.clipping": ("削波", "Clip"),
+    "media.waiting": ("等待输入", "Waiting for input"),
+    "media.receiving": ("接收中", "Receiving"),
+    "media.stalled": ("断流", "Signal lost"),
+    "media.monitor": ("监看模式", "Meter mode"),
+    "media.held": ("峰值保持 {seconds} 秒", "Peak hold {seconds} s"),
+    "media.meterSummary": ("{name}  ·  {count} 声道  ·  {state}", "{name}  ·  {count} ch  ·  {state}"),
+    "media.lastInput": ("最后输入 {time} 秒", "Last input {time} s"),
+    "media.overChannels": ("削波声道 {channels}", "Clipped channels {channels}"),
+    "media.peakInfo": ("{name}  ·  ID {id}  ·  峰值 {peak} dBFS  ·  均方根 {rms} dBFS", "{name}  ·  ID {id}  ·  Peak {peak} dBFS  ·  RMS {rms} dBFS"),
+    "media.clearAll": ("清除 {bus} 的 {count} 路峰值", "Reset {count} channels on {bus}"),
     "media.expandAudio": ("展开或收起声道", "Expand or fold audio"),
     "media.audioIn": ("调整原声入点", "Adjust audio in"),
     "media.audioOut": ("调整原声出点", "Adjust audio out"),
