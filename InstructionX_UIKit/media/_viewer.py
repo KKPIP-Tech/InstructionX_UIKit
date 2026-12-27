@@ -222,6 +222,8 @@ class Interaction(QWidget):
 
     def cancel(self):
         self.press = None
+        if self.owner._crop and self.owner._crop.drag:
+            self.owner._crop.cancel_drag()
         if self.owner._masks.gesture is not None:
             self.owner._masks.cancel()
         self._move.stop()
