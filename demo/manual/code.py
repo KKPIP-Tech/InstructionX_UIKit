@@ -248,6 +248,9 @@ class ExampleRunner(QObject):
         preview.setWindowIcon(window_icon())
         if not preview.property("reusePreview"):
             preview.setWindowTitle(f"{name} · 运行示例")
+        place = getattr(preview, "place_on_screen", None)
+        if callable(place):
+            place(QApplication.screenAt(self.parent().frameGeometry().center()))
         preview.setAttribute(Qt.WA_DeleteOnClose)
         set_screen_adaptation(preview)
         preview.show()
