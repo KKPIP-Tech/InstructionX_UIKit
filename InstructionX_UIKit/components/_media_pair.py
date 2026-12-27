@@ -301,7 +301,12 @@ class PairPanel(QWidget):
             if not sample:
                 left, right = (m.cut, w) if i else (0, m.cut)
                 p.setPen(ink("text.secondary"))
-                p.drawText(QRectF(left, 0, right-left, h), Qt.AlignCenter, tr(self, "media.pairWait"))
+                status = tr(self, "media.textureMissing" if getattr(m, "unavailable", ()) else "media.pairWait")
+                if waiting := self.pair[i] or self.pair[1-i]:
+                    status += "\n"+tr(self, "media.valueSeconds", value=f"{float(waiting.project_time):.4f}")
+                if right > left:
+                    p.drawText(QRectF(left, 0, right-left, h),
+                               Qt.AlignCenter | Qt.TextWordWrap, status)
                 continue
             text = p.fontMetrics().elidedText("AB"[i]+"  "+sample.name, Qt.ElideRight, max(0, w//2-56))
             width = p.fontMetrics().horizontalAdvance(text)+22

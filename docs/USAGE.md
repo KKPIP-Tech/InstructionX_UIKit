@@ -6217,6 +6217,9 @@ meter.push_levels(MeterBlock(1, 0, 2, (1.0, .5), (1., .25), (True, False)))
 
 将 `ComparisonFrame(frame, name, transfer, space, version, transform, project_time)`
 传给 `set_pair(a,b)`。两侧分别携带帧、源到项目映射、处理版本与实际项目时刻。允许单侧缺失。
+某侧纹理暂不可用时，划像与并排仍显示另一侧并接受其取点。缺失侧显示等待状态，差值暂停。
+`texture_requested(side, frame, reason)` 每侧分别请求，可以在回调中通过 `supply_texture` 同步补图。
+如果两侧传入 None（先解除 A 的固定），检视器清除旧取点，后续补图必须仍匹配当前帧。
 `set_mode("wipe")` 使用划像，`set_split(.44)` 控制左侧比例。另有 `side_by_side` 和
 `difference`。差值仅对同一时刻、共同原色空间、受支持传递函数且具有有效交集的区域生效。
 可选 linear、srgb、bt709，其他域请宿主先转换。使用 `linear_difference` 可在显示量化前核对浮点差值。
