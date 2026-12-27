@@ -2,6 +2,18 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "media.curve": ("关键帧曲线", "Keyframe curve"),
+    "media.hold": ("阶梯", "Hold"),
+    "media.linear": ("线性", "Linear"),
+    "media.bezier": ("贝塞尔", "Bézier"),
+    "media.linkTangents": ("联动切线", "Link tangents"),
+    "media.addHead": ("在播放头添加", "Add at playhead"),
+    "media.interpolation": ("插值", "Interpolation"),
+    "media.fitValues": ("适应数值", "Fit values"),
+    "media.curveKey": ("选择关键点", "Select keyframe"),
+    "media.keyInfo": ("第 {frame} 帧  ·  {value}{unit}", "Frame {frame}  ·  {value}{unit}"),
+    "media.keyCollision": ("关键帧不能重合或越过相邻点", "Keyframes cannot overlap or cross"),
+    "media.handle": ("控制柄时间不可交叉", "Handle times may not cross"),
     "media.meter": ("多声道电平", "Multichannel levels"),
     "media.peak": ("峰值", "Peak"),
     "media.rms": ("均方根", "RMS"),

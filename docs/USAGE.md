@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、205 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、206 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -75,7 +75,7 @@ numpy>=2.0
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 | 体验宣传片中的工作区 | 搜索 `00:33`，或进入「扩展与集成 → 组合工作台」，选择语言后点击「打开组合工作台」。[操作与快捷键](#component-workbench) |
 
-目录有 18 类、283 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 18 类、284 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -6041,3 +6041,15 @@ meter.push_levels(MeterBlock(1, 0, 2, (1.0, .5), (1., .25), (True, False)))
 `reading(channel_id)` 包含峰值、均方根、峰帽与过载位置。`peak_reset_requested` 发出
 `PeakReset` 后，宿主调用 `reset_through(request, accepted=True)`，只清除截止样本以内的记录。
 `set_paused` 冻结保持时间，`stream_state_changed` 可区分等待、接收、暂停与断流。
+
+### KeyframeEditor 关键帧曲线
+
+用 `KeyCurve(object_id, parameter, keys, time_domain="clip", origin=...)` 将关键点绑定到
+`ClipParameter` 和对象 ID。project、clip 和 source 三种域分别对应项目帧、片段局部帧和源帧。
+源域按 `source_in`、`speed` 和指定分段定位。`project_at` 与 `local_at` 支持双向换算。
+`Keyframe` 的出侧插值可用 hold、linear 或 bezier，两个柄使用相对帧差和值差。
+
+`set_curves(curves, revision=...)` 确认参数，`set_window(start, end)` 使用项目帧范围。
+`set_domain(low, high)` 仅改变纵轴显示。选中、插入和删除键使用
+`select_keys`、`insert_key` 与界面按钮。拖动过程走 `keys_previewed`，提交走
+`keys_requested`，宿主应用后回填同一 operation_id 和新版本。时间戳重复、控制柄时序反转和越界值都会被拒绝。
