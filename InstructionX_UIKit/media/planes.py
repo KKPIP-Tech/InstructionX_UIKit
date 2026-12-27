@@ -12,8 +12,8 @@ class NV12:
 
     width: int
     height: int
-    y: bytes = field(repr=False)
-    uv: bytes = field(repr=False)
+    y: bytes | QImage = field(repr=False)
+    uv: bytes | QImage = field(repr=False)
     y_stride: int | None = None
     uv_stride: int | None = None
     limited: bool = True
@@ -26,15 +26,44 @@ class NV12:
             raise ValueError("未知 YUV 矩阵")
         for name, rows in (("y", self.height), ("uv", self.height//2)):
             stride = getattr(self, name+"_stride")
+            data = getattr(self, name)
+            if isinstance(data, QImage):
+                fmt = QImage.Format_Grayscale8 if name == "y" else QImage.Format_Grayscale16
+                width = self.width if name == "y" else self.width//2
+                if (data.format() != fmt or data.size().toTuple() != (width, rows)
+                        or data.bytesPerLine() % 4 or stride is not None
+                        and (type(stride) is not int or stride != data.bytesPerLine())):
+                    raise ValueError("NV12 图像平面的格式、尺寸或字节跨度不匹配")
+                # 复制图像引用。保留原始行跨度，不能调用 convertedTo() 转换 UV 值。
+                plane = QImage(data)
+                plane.setDevicePixelRatio(1.)
+                object.__setattr__(self, name+"_stride", plane.bytesPerLine())
+                object.__setattr__(self, name, plane)
+                continue
             stride = self.width if stride is None else stride
-            src = memoryview(getattr(self, name))
+            src = memoryview(data)
             if type(stride) is not int or stride < self.width or src.nbytes < stride*rows:
                 raise ValueError("平面跨度或字节数不足")
-            data = getattr(self, name)
             if type(data) is not bytes or len(data) != stride*rows:
                 data = src.tobytes()[:stride*rows]
             object.__setattr__(self, name+"_stride", stride)
             object.__setattr__(self, name, data)
+
+    @classmethod
+    def from_images(cls, y, uv, *, limited=True, matrix="bt709"):
+        """复用 Qt 管理的两张图。Y 为 Grayscale8，UV 用半宽半高 Grayscale16 原样存储字节对。
+
+        通过 bits() 写下一帧前必须重新获取可写缓冲，确保 Qt 在必要时分离。
+        外部内存包装的图像在提交前应先 copy()。
+        """
+        if not isinstance(y, QImage) or not isinstance(uv, QImage):
+            raise TypeError("需要两个 QImage 平面")
+        return cls(y.width(), y.height(), y, uv, limited=limited, matrix=matrix)
+
+    def _buffers(self):
+        """读取当前帧的平面，调用者须持有本帧直到读取结束。"""
+        return (self.y.constBits() if isinstance(self.y, QImage) else self.y,
+                self.uv.constBits() if isinstance(self.uv, QImage) else self.uv)
 
     def coefficients(self):
         kr, kb = {"bt601": (0.299, 0.114), "bt709": (0.2126, 0.0722),
@@ -49,8 +78,9 @@ class NV12:
         w, h = self.width, self.height
         out = QImage(w, h, QImage.Format_RGBA8888)
         pixels = np.frombuffer(out.bits(), np.uint8).reshape(h, w, 4)
-        y = np.frombuffer(self.y, np.uint8).reshape(h, self.y_stride)
-        uv = np.frombuffer(self.uv, np.uint8).reshape(h//2, self.uv_stride)
+        y, uv = self._buffers()
+        y = np.frombuffer(y, np.uint8).reshape(h, self.y_stride)
+        uv = np.frombuffer(uv, np.uint8).reshape(h//2, self.uv_stride)
         r, gu, gv, b = self.coefficients()
         for i in range(0, h, 64):
             end = min(h, i+64)

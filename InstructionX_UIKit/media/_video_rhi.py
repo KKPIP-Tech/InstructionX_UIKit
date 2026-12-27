@@ -162,6 +162,9 @@ class _TextureSet:
                     ("uv", image.uv, image.uv_stride, QImage.Format_Grayscale16)):
                 texture = self.objects[name+suffix]
                 size = texture.pixelSize()
+                if isinstance(data, QImage):
+                    batch.uploadTexture(texture, data)
+                    continue
                 if stride % 4 == 0:
                     plane = QImage(data, size.width(), size.height(), stride, fmt)
                     if not plane.isNull():
@@ -171,7 +174,7 @@ class _TextureSet:
                 part.setSourceSize(size)
                 part.setDataStride(stride)
                 batch.uploadTexture(texture, QRhiTextureUploadDescription(QRhiTextureUploadEntry(0, 0, part)))
-            return len(image.y)+len(image.uv)
+            return image.y_stride*image.height+image.uv_stride*(image.height//2)
         rgba = image if image.format() == QImage.Format_RGBA8888 else image.convertToFormat(QImage.Format_RGBA8888)
         batch.uploadTexture(self.objects["image"+suffix], rgba)
         return rgba.sizeInBytes()
