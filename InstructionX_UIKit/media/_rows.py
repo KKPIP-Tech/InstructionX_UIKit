@@ -21,13 +21,13 @@ class _ColumnHost(QWidget):
         return hint
 
 
-def responsive_body(column):
+def responsive_body(column, stretch=1):
     """让单栏布局先获得新宽度，避免上一帧的多栏最小宽度拦截缩窗。"""
     body = _ColumnHost(column.parentWidget())
     row = QHBoxLayout(body)
     row.setContentsMargins(0, 0, 0, 0)
     row.setSpacing(T("layout.gutter"))
-    column.addWidget(body, 1)
+    column.addWidget(body, stretch)
     return row
 
 

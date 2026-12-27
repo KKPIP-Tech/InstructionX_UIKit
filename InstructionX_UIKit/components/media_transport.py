@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
 """受宿主时钟驱动的播放控制条。拖动只扫读，松手才请求定位。"""
 
-from PySide6.QtCore import Qt, QSignalBlocker, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtCore import QEvent, Qt, QSignalBlocker, Signal
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
 from ..icons import get_icon
+from ..media._rows import responsive_body
 from ..media.timing import CommandQueue, FrameClock, rational
 from ..theme import T, ThemeManager, set_font, set_property
 from .combo_box import ComboBox
@@ -76,14 +77,17 @@ class MediaTransport(QWidget):
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(T("layout.inline.gap"))
         self._title = self._label("title.sm")
+        self._source_name = ""
         self._name = self._label()
+        self._name.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self._name.installEventFilter(self)
         set_property(self._name, "role", "secondary")
         bind_text(self._title, "media.transport")
         self._modes_view = SegmentedControl(parent=self)
         bind_text(self._modes_view, "media.playMode", "accessibleName")
         self._modes_view.currentChanged.connect(self._mode_requested)
         if not self._inline:
-            self._row(self._title, self._name, None, self._modes_view)
+            self._row(self._title, self._name, self._modes_view, adaptive=True)
         self._time = self._label("md" if self._inline else "display", True)
         self._count = self._label("sm", not self._inline)
         self._seek = _SeekSlider(parent=self)
@@ -123,7 +127,7 @@ class MediaTransport(QWidget):
                 w.hide()
         else:
             self._row(b["mute"], self._volume_view, None, b["previous"], b["stop"], b["play"],
-                      b["next"], b["repeat"], None, self._speed_view, b["fullscreen"])
+                      b["next"], b["repeat"], None, self._speed_view, b["fullscreen"], adaptive=True)
             self._row(self._note, None, self._fps)
             self._layout.insertStretch(1, 1)
             self._layout.insertStretch(self._layout.count()-1, 1)
@@ -140,15 +144,25 @@ class MediaTransport(QWidget):
             self._layout.addWidget(out)
         return out
 
-    def _row(self, *children):
-        row = QHBoxLayout()
+    def _row(self, *children, adaptive=False):
+        row = responsive_body(self._layout, stretch=0) if adaptive else QHBoxLayout()
         row.setSpacing(T("layout.inline.gap"))
         for child in children:
             if child is None:
                 row.addStretch(1)
             else:
-                row.addWidget(child)
-        self._layout.addLayout(row)
+                row.addWidget(child, int(child is self._name))
+        if not adaptive:
+            self._layout.addLayout(row)
+
+    def eventFilter(self, watched, event):
+        if watched is self._name and event.type() in (QEvent.Resize, QEvent.FontChange):
+            self._show_name()
+        return super().eventFilter(watched, event)
+
+    def _show_name(self):
+        label = self._name
+        label.setText(label.fontMetrics().elidedText(self._source_name, Qt.ElideMiddle, label.width()))
 
     def _retranslate(self):
         self._modes_view.set_items([tr(self, "media."+k) for k in self._modes], emit=False)
@@ -213,7 +227,10 @@ class MediaTransport(QWidget):
         self._pts = clock.at(position) if length != 0 else None
         self._playing, self._live, self._status = playing, live, status
         self._mode, self._loop = mode, tuple(loop_span) if loop_span else None
-        self._name.setText(str(name))
+        self._source_name = str(name)
+        self._name.setAccessibleName(self._source_name)
+        self._name.setToolTip(self._source_name)
+        self._show_name()
         self._reload_icons()
         self._refresh()
         return True
