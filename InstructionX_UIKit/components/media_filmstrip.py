@@ -10,11 +10,13 @@ from PySide6.QtGui import QDrag
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
-from ..media._surface import Surface, ink
+from ..media._surface import Surface
 from ..media.assets import MediaAsset, ThumbnailRequest, Thumbnails, range_mime
 from ..media.timing import MediaWindow
 from ..theme import T, set_font
 from .button import Button
+from .checkbox import CheckBox
+from .dialog import overlay_color
 from .line_edit import LineEdit
 from .media_waveform import _envelope
 from .segmented import SegmentedControl
@@ -25,6 +27,8 @@ class _Film(Surface):
         super().__init__(owner, backend=backend)
         self.owner = owner
         self.gesture = self.preview = self.hover = self.cursor_pos = None
+        self._failed = []
+        self._skimming = False
         self.scroll = QTimer(self)
         self.scroll.setInterval(40)
         self.scroll.timeout.connect(self._pan)
@@ -75,6 +79,7 @@ class _Film(Surface):
     def _draw(self, p):
         v, r = self.owner, self.film()
         asset = v._source
+        self._failed = []
         if not asset:
             p.box(r, "bg.subtle", T("radius.sm"))
             p.text(r, tr(v, "media.noSource"), "text.secondary", "center")
@@ -105,8 +110,11 @@ class _Film(Surface):
                     p.image(rect, image)
                 else:
                     p.box(rect, "bg.muted")
-                    label = (tr(v, "media.decodeError") if req.key in v._images.failed
-                             else asset.clock.timecode(frame))
+                    if req.key in v._images.failed:
+                        self._failed.append((rect, req))
+                        label = tr(v, "media.decodeError")
+                    else:
+                        label = asset.clock.timecode(frame)
                     p.text(rect.adjusted(4, 0, -4, 0), label, "text.secondary", "center")
                 p.line(x, r.top(), x, r.bottom(), "border")
             span = self.preview or v._selection
@@ -114,14 +122,14 @@ class _Film(Surface):
                 a, b = map(self.x, span)
                 for left, right in ((r.left(), min(r.right(), a)), (max(b, r.left()), r.right())):
                     if right > left:
-                        p.box(QRectF(left, r.top(), right-left, r.height()), ink("bg.canvas", .58))
+                        p.box(QRectF(left, r.top(), right-left, r.height()), overlay_color())
                 p.box(QRectF(a, r.top()+1, b-a, r.height()-2), None, 3, border="primary", width=2)
                 for edge, dx in ((a, 0), (b, -12)):
                     px = edge+(dx if b-a >= 24 else -12-dx)
                     p.box(QRectF(px, r.top(), 12, r.height()), "primary", 3)
                     p.line(px+6, r.center().y()-10, px+6, r.center().y()+10, "on.primary", 2)
         v._images.update(requested)
-        if asset.groups:
+        if asset.groups and v.waveform_visible():
             wave = QRectF(r.left(), r.bottom()+8, r.width(), 48)
             p.box(wave, "bg.subtle", T("radius.sm"))
             if v._wave:
@@ -144,7 +152,15 @@ class _Film(Surface):
 
     def mousePressEvent(self, event):
         v = self.owner
-        if not v._source or not v._source.editable or event.button() != Qt.LeftButton:
+        if not v._source:
+            return
+        if event.button() == Qt.RightButton:
+            for rect, req in self._failed:
+                if rect.contains(event.position()):
+                    v.retry_thumbnail(req)
+                    return
+            return
+        if not v._source.editable or event.button() != Qt.LeftButton:
             return
         self.setFocus(Qt.MouseFocusReason)
         x = event.position().x()
@@ -166,9 +182,10 @@ class _Film(Surface):
         if self.gesture:
             kind, _, start, span = self.gesture
             if kind == "insert" and (self.cursor_pos-start).manhattanLength() >= 8:
-                self.gesture = None
+                source_range = self.owner._source.source_range(*span)
+                self.cancel()
                 drag = QDrag(self)
-                drag.setMimeData(range_mime(self.owner._source.source_range(*span)))
+                drag.setMimeData(range_mime(source_range))
                 drag.exec(Qt.CopyAction)
                 drag.deleteLater()
                 return
@@ -187,9 +204,11 @@ class _Film(Surface):
         kind, anchor, start, span = self.gesture
         t = self.at(self.cursor_pos.x())
         if kind == "left":
-            self.preview = min(t, span[1]-1), span[1]
+            self.hover = min(t, span[1]-1)
+            self.preview = self.hover, span[1]
         elif kind == "right":
-            self.preview = span[0], max(span[0]+1, t+1)
+            self.hover = max(span[0], t)
+            self.preview = span[0], self.hover+1
         elif kind == "new" and (start-self.cursor_pos).manhattanLength() > 2:
             self.preview = min(anchor, t), max(anchor, t)+1
         self.owner._refresh()
@@ -216,18 +235,20 @@ class _Film(Surface):
             self.redraw()
 
     def _skim(self):
+        self._skimming = self.hover is not None
         self.owner.scrubbed.emit(self.hover)
 
     def cancel(self):
         self.gesture = self.preview = self.hover = None
         self.scroll.stop()
         self.probe.stop()
+        if self._skimming:
+            self._skim()
         self.redraw()
 
     def leaveEvent(self, event):
         if not self.gesture:
             self.cancel()
-            self._skim()
         super().leaveEvent(event)
 
     def wheelEvent(self, event):
@@ -241,7 +262,8 @@ class _Film(Surface):
         event.accept()
 
     def event(self, event):
-        if event.type() in (QEvent.FocusOut, QEvent.Hide) and getattr(self, "gesture", None):
+        if (event.type() in (QEvent.FocusOut, QEvent.Hide, QEvent.WindowDeactivate, QEvent.UngrabMouse)
+                and (getattr(self, "gesture", None) or getattr(self, "hover", None) is not None)):
             self.cancel()
             self.owner._refresh()
         return super().event(event)
@@ -280,11 +302,15 @@ class Filmstrip(QWidget):
         top.addWidget(title)
         top.addWidget(self._name)
         top.addStretch(1)
+        self._show_wave = CheckBox(parent=self, checked=True)
+        bind_text(self._show_wave, "media.waveform")
+        top.addWidget(self._show_wave)
         top.addWidget(self._density)
         col.addLayout(top)
         self._view = _Film(self, backend)
         self._images.ready.connect(self._view.redraw)
         self._density.currentChanged.connect(self._refresh)
+        self._show_wave.toggled.connect(self._refresh)
         bind_text(self._view, "media.filmstrip", "accessibleName")
         col.addWidget(self._view)
         row = QHBoxLayout()
@@ -296,10 +322,12 @@ class Filmstrip(QWidget):
             bind_text(field, "media."+key, "placeholderText")
             row.addWidget(field, 1)
             self._fields.append(field)
-        for key, callback in (("apply", self._apply), ("retry", self._images.retry)):
+        for key, callback in (("apply", self._apply), ("retry", self._retry_all)):
             btn = Button(parent=self)
             bind_text(btn, "media."+key)
             btn.clicked.connect(callback)
+            if key == "retry":
+                bind_text(btn, "media.retryCell", "toolTip")
             row.addWidget(btn)
         self._insert = Button(variant="primary", parent=self)
         bind_text(self._insert, "media.insert")
@@ -389,6 +417,20 @@ class Filmstrip(QWidget):
     def put_thumbnail(self, request, image, *, actual_pts=None):
         return self._images.put(request, image, actual_pts=actual_pts)
 
+    def retry_thumbnail(self, request):
+        """只重试仍在当前视窗的失败格。也可在失败格上单击鼠标右键。"""
+        return self._images.retry(request.key)
+
+    def _retry_all(self):
+        self._images.retry()
+
+    def set_waveform_visible(self, visible=True):
+        """切换波形，不改变音频流选择、选段和素材身份。"""
+        self._show_wave.setChecked(bool(visible))
+
+    def waveform_visible(self):
+        return self._show_wave.isChecked()
+
     def _apply(self):
         try:
             self.request_range(*(int(f.text()) for f in self._fields))
@@ -401,7 +443,9 @@ class Filmstrip(QWidget):
 
     def _refresh(self):
         src = self._source
-        self._view.setFixedHeight(self._height()+(112 if src and src.groups else 56))
+        self._show_wave.setEnabled(src is None or bool(src.groups))
+        show = bool(src and src.groups and self.waveform_visible())
+        self._view.setFixedHeight(self._height()+(112 if show else 56))
         self._name.setText(src.title if src else "")
         span = self._view.preview or self._selection
         for i, edit in enumerate(self._fields):

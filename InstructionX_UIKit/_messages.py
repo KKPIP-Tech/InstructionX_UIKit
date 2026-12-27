@@ -2,6 +2,7 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "media.retryCell": ("重试所有失败格。右键点击单个失败格可仅重试该格。", "Retry all failed cells. Right-click one failed cell to retry only that cell."),
     "media.scopeDraft": ("草稿 {number}", "Draft {number}"),
     "media.fieldGroup": ("属性分组", "Property groups"),
     "media.otherFields": ("其他", "Other"),

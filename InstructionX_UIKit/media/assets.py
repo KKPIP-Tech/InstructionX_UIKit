@@ -2,7 +2,7 @@
 """素材身份、帧缩略图订阅和源范围的拖放协议。图片缓存同时限制条目与字节。"""
 
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 import json
 
@@ -151,6 +151,7 @@ class Thumbnails(QObject):
                 self.cancelled.emit(self.pending.pop(key))
         for key, req in sorted(self.wanted.items(), key=lambda kv: kv[1].priority):
             if key not in self.cache and key not in self.pending and key not in self.failed and key in self.wanted:
+                req = replace(req, request_id=identity())
                 self.pending[key] = req
                 self.requested.emit(req)
 
@@ -195,9 +196,15 @@ class Thumbnails(QObject):
             self.failed.clear()
             self.bytes = 0
 
-    def retry(self):
-        self.failed.clear()
+    def retry(self, key=None):
+        if key is None:
+            self.failed.clear()
+        elif key in self.failed and key in self.wanted:
+            self.failed.remove(key)
+        else:
+            return False
         self._dispatch()
+        return True
 
 
 _MIME = "application/x-instructionx-media-range"

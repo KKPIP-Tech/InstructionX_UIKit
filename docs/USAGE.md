@@ -6015,6 +6015,8 @@ bucket、low_index、high_index 和最后一个有效样本之后的 end。缺�
 
 订阅 `thumbnail_requested`，按请求中的 `size` 提供物理像素图像。
 `put_thumbnail(request, image, actual_pts=...)` 仅接受当前订阅的结果，图像传 `None` 表示读取失败。
+用 `retry_thumbnail(request)` 或右键点击失败格单独重试，重试按钮会处理所有失败格。
+`set_waveform_visible(False)` 仅收起波形，不更改选段中的声道组。
 宿主可订阅 `request_cancelled` 释放工作。`scrubbed(None)` 代表退出掠览，
 `seek_requested` 为精确定位。选段通过 `range_requested` 请求，宿主确认后调用 `set_selection`。
 `insert_requested` 返回带素材版本和声道组的 `SourceRange`，不自动写入时间轴。
