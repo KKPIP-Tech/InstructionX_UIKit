@@ -4,10 +4,11 @@
 from .edits import MediaEdit
 from .masks import MaskNode, MediaMask, mask_combine, mask_coverage
 from .frames import MediaFrame, MediaHit, MediaMapping, MediaView
+from .parameters import ClipParameter
 from .planes import NV12
 from .timing import MediaSpan, MediaTime
 
 __all__ = [
-    "MediaEdit", "MaskNode", "MediaMask", "mask_combine", "mask_coverage",
+    "ClipParameter", "MediaEdit", "MaskNode", "MediaMask", "mask_combine", "mask_coverage",
     "NV12", "MediaFrame", "MediaHit", "MediaMapping", "MediaView", "MediaSpan", "MediaTime",
 ]

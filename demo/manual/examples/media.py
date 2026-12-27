@@ -283,3 +283,133 @@ def video_viewer():
                                  f"帧 {hit.frame_id}    PTS {float(hit.pts):.3f} s    视图 {hit.view_revision}")
 
     return Preview()
+
+def clip_inspector():
+    """按属性定义编辑选中片段，可以同时对多个实例做相对调整。
+
+    选中两个镜头，将缩放增量设为 5。观察 80% 和 110% 分别变成 85% 和 115%，再试一次撤销。
+
+    选区、画面、动画时间和历史归宿主管理。向检查器回填数据时不会再次请求修改。"""
+    from PySide6.QtWidgets import QWidget, QLabel, QVBoxLayout, QHBoxLayout
+    from InstructionX_UIKit import T
+    from InstructionX_UIKit.components import Button, ClipInspector, SegmentedControl, VideoViewer
+    from InstructionX_UIKit.media import ClipParameter
+    from PySide6.QtGui import QImage, QColor, QPainter
+    from PySide6.QtCore import Qt, QRectF
+
+    class Example(QWidget):
+        def __init__(self):
+            super().__init__()
+            self.resize(940, 468)
+            self.revision, self.keys, self.history = 0, {}, []
+            self.data = {"A": {"scale": 80, "x": 96, "y": -54, "rotation": 0},
+                         "B": {"scale": 110, "x": 0, "y": 0, "rotation": 0}}
+            self.inspector = ClipInspector(self)
+            self.inspector.set_schema([
+                ClipParameter("scale", "缩放", 1, 240, 1, "%", 100, True),
+                ClipParameter("x", "水平偏移", -1920, 1920, 1, " px", 0, True),
+                ClipParameter("y", "垂直偏移", -1080, 1080, 1, " px", 0, True),
+                ClipParameter("rotation", "旋转", -360, 360, 1, "°", 0, True),
+            ])
+            layout = QVBoxLayout(self)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(T("layout.inline.gap"))
+            bar = QHBoxLayout()
+            self.selected = SegmentedControl(["镜头 A", "镜头 B", "两个镜头"], current=2, parent=self)
+            self.selected.currentChanged.connect(self.select)
+            self.back = Button("撤销", parent=self)
+            self.back.clicked.connect(self.undo)
+            bar.addWidget(self.selected)
+            bar.addStretch()
+            bar.addWidget(self.back)
+            layout.addLayout(bar)
+            body = QHBoxLayout()
+            body.setSpacing(T("layout.gutter"))
+            self.video = VideoViewer(controls=False, parent=self)
+            self.video.setMinimumHeight(T("layout.control.h.md")*8)
+            self.video.set_frame(self.picture(), source_size=(3840, 2160))
+            body.addWidget(self.video, 3)
+            body.addWidget(self.inspector, 2)
+            self.body = body
+            layout.addLayout(body, 1)
+            self.note = QLabel(self)
+            self.note.setWordWrap(True)
+            layout.addWidget(self.note)
+            self.inspector.parameter_previewed.connect(self.preview)
+            self.inspector.cancelled.connect(self.refresh)
+            self.inspector.parameter_requested.connect(self.apply)
+            self.inspector.key_requested.connect(self.apply)
+            self.select()
+
+        def picture(self):
+            image = QImage(960, 540, QImage.Format_RGBA8888)
+            image.fill(QColor(T("color.primary")))
+            painter = QPainter(image)
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(T("color.primary.subtle")))
+            painter.drawEllipse(QRectF(284, 82, 392, 392))
+            painter.setBrush(QColor(T("color.warning")))
+            painter.drawEllipse(QRectF(380, 178, 200, 200))
+            painter.end()
+            return image
+
+        def resizeEvent(self, event):
+            from PySide6.QtWidgets import QBoxLayout
+            self.body.setDirection(QBoxLayout.TopToBottom if self.width() < 660 else QBoxLayout.LeftToRight)
+            super().resizeEvent(event)
+
+        def select(self):
+            self.ids = (("A",), ("B",), ("A", "B"))[self.selected.current()]
+            self.inspector.set_selection(self.ids)
+            self.refresh()
+
+        def preview(self, edit):
+            row = self.data[self.ids[0]].copy()
+            if edit.kind == "parameter":
+                row[edit.context["path"]] = edit.after[0]
+            self.show_transform(row)
+
+        def show_transform(self, row):
+            from PySide6.QtGui import QTransform
+            transform = QTransform()
+            transform.translate(1920+row["x"], 1080+row["y"])
+            transform.rotate(row["rotation"])
+            transform.scale(row["scale"]/100, row["scale"]/100)
+            transform.translate(-1920, -1080)
+            self.video.set_view(transform=(transform.m11(), transform.m12(), transform.m21(),
+                                           transform.m22(), transform.dx(), transform.dy()))
+
+        def apply(self, edit):
+            from copy import deepcopy
+            if edit.base_revision != self.revision:
+                self.inspector.reject_edit(edit.operation_id, "请重新选择镜头")
+                return
+            self.history = (self.history+[deepcopy((self.data, self.keys))])[-64:]
+            path = edit.context["path"]
+            for name, value in zip(edit.targets, edit.after):
+                if edit.kind == "parameter":
+                    self.data[name][path] = value
+                elif edit.context["action"] == "remove":
+                    self.keys.pop((name, path), None)
+                else:
+                    self.keys[name, path] = (edit.context["time"], value)
+            self.revision += 1
+            self.refresh()
+
+        def undo(self):
+            if self.history:
+                self.data, self.keys = self.history.pop()
+                self.revision += 1
+                self.refresh()
+
+        def refresh(self, *_):
+            self.inspector.set_values(self.data, revision=self.revision)
+            self.inspector.set_key_context(time=240, keys={key: value for (clip, key), value in self.keys.items()
+                                                           if clip == self.ids[0]})
+            self.show_transform(self.data[self.ids[0]])
+            self.back.setEnabled(bool(self.history))
+            self.note.setText(f"缩放    A  {self.data['A']['scale']:g}%    B  {self.data['B']['scale']:g}%"
+                              f"        局部帧 240    已写入 {len(self.keys)} 个关键帧")
+
+    return Example()

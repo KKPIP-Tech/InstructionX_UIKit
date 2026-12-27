@@ -24,6 +24,9 @@ SECTIONS = (
     ("media_picture", "画面与播放", pages([
         ("video_viewer", "VideoViewer 视频检视器"),
     ])),
+    ("media_assets", "素材与检查器", pages([
+        ("clip_inspector", "ClipInspector 片段属性检查器"),
+    ])),
 )
 
 CLASSES = {key: label.split()[0] for _, _, entries in SECTIONS for key, label, _ in entries}

@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、198 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、199 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -75,7 +75,7 @@ numpy>=2.0
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 | 体验宣传片中的工作区 | 搜索 `00:33`，或进入「扩展与集成 → 组合工作台」，选择语言后点击「打开组合工作台」。[操作与快捷键](#component-workbench) |
 
-目录有 18 类、276 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 18 类、277 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5843,3 +5843,7 @@ app.exec()
 `set_masks(paths, revision=7)` 接收 MediaMask 数组。节点 MaskNode 保存全幅源像素、两条相对切线与稳定 ID。通过 `set_tool("mask")` 选择节点，拖动调整、双击曲线插点。pen、rectangle 和 ellipse 创建新路径，点击首点闭合钢笔路径。创建草稿须显式 commit_mask，cancel_edit 取消，set_mask_options 可切换可见性与只读。数值输入通过 select_node、request_mask 走相同的请求通道。
 
 移动仅发 mask_previewed，松手一次发 mask_edit_requested(MediaEdit)。宿主验证操作 ID、目标和 base_revision 后更新工程并记录一次历史，再调用 `set_masks(paths, revision=8, operation_id=edit.operation_id)`。拒绝时使用 reject_edit；撤销也要分配新修订。mask_coverage 按路径顺序执行扩张、盒滤波羽化、反相、透明度和 add、subtract、intersect，返回浮点覆盖率。默认不写文件或修改帧。
+
+### ClipInspector 片段属性检查器
+
+`ClipInspector.set_schema([ClipParameter("gain", "增益", -60, 12, 0.5, " dB", 0, True)])` 定义字段。使用 `set_selection(["a","b"])` 及 `set_values({"a":{"gain":2},"b":{"gain":3}}, revision=4)` 选中两个实例。可传 locked 和 limits 指定逐对象锁与范围。拖动标签或 `request_parameter("gain", 1, mode="delta")` 保留原始差异，absolute 统一赋值。parameter_requested 的 before、after 与 targets 一一对应。宿主可回填新版本或 reject_edit。set_key_context 传入已映射的参数时刻和分段 ID，key_requested 只请求变更，由宿主管理动画数据。
