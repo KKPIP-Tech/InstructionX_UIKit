@@ -18,7 +18,7 @@ class TrackContent:
         self.images = Thumbnails(view)
         self.images.requested.connect(view.owner.thumbnail_requested)
         self.images.cancelled.connect(view.owner.request_cancelled)
-        self.images.ready.connect(view.redraw)
+        self.images.ready.connect(view.invalidate_layer)
         self.wanted, self.grips = [], []
         self.cached = {}
 
@@ -27,7 +27,7 @@ class TrackContent:
         self.assets = {a.id: a for a in assets}
         self.waves = dict(waves)
         self.cached.clear()
-        self.view.redraw()
+        self.view.invalidate_layer()
 
     def begin(self):
         self.wanted.clear()

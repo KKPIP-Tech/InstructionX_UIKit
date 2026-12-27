@@ -22,6 +22,7 @@ class Lanes:
         self.offset = self.maximum = 0
         self.reveal = None
         self.row_top = None
+        self._centers = {}
         self.hits, self.rows, self.handles, self.marks = [], [], [], []
         self.press_state = self.ghost = self.error = self.last = None
         self.timer = QTimer(view)
@@ -101,7 +102,7 @@ class Lanes:
                 before += span
         self.offset = min(self.maximum, max(0, self.offset))
         y = top-self.offset
-        row_y = {}
+        row_y = self._centers = {}
         conns = []
         with p.clip(QRectF(0, top, v.width(), max(0, height-top))):
             for lane, h in rows:
@@ -163,15 +164,6 @@ class Lanes:
                             p.line(x, src, x, dest, col)
                             p.dot(x, src, 3, "bg.base", border=col, width=2)
                             self.handles.append((QRectF(x-6, src-6, 12, 12), c))
-                if self.ghost:
-                    self._draw_preview(p, row_y)
-                if self.effect_drop:
-                    rect, target, span = self.effect_drop
-                    if span:
-                        a, b = map(self.x, span)
-                        rect = QRectF(a, rect.y(), max(4, b-a), rect.height())
-                        p.line(self.x(target.cut), rect.top()-2, self.x(target.cut), rect.bottom()+2, "primary", 2)
-                    p.box(rect, ink("primary", .16), 4, border="primary", width=2)
         if self.content:
             self.content.finish()
         if self.maximum:
@@ -232,6 +224,23 @@ class Lanes:
         if selection and r.width() >= 32:
             for edge in (r.left()+3, r.right()-6):
                 p.box(QRectF(edge, r.center().y()-6, 3, 12), "primary", 1)
+
+    def draw_feedback(self, p, height):
+        """播放中拖动和效果落点只更新前景，不改变轨道命中或缩略图订阅。"""
+        if self.row_top is None or not (self.ghost or self.effect_drop):
+            return
+        area = QRectF(self.view.left(), self.row_top, self.view.span(), max(0, height-self.row_top))
+        with p.clip(area):
+            if self.ghost:
+                self._draw_preview(p, self._centers)
+            if self.effect_drop:
+                rect, target, span = self.effect_drop
+                if span:
+                    a, b = map(self.x, span)
+                    rect = QRectF(a, rect.y(), max(4, b-a), rect.height())
+                    cut = self.x(target.cut)
+                    p.line(cut, rect.top()-2, cut, rect.bottom()+2, "primary", 2)
+                p.box(rect, ink("primary", .16), 4, border="primary", width=2)
 
     def _draw_preview(self, p, centers):
         for key in self.ghost.targets:
