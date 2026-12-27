@@ -21,7 +21,8 @@ from .catalog import topics
 
 _SUPPORT = {
     "video_viewer": (components.VideoViewer, media.MediaFrame, media.MediaView, media.MediaHit,
-                     media.MediaMapping, media.MediaTime, media.MediaSpan, media.NV12),
+                     media.MediaMapping, media.MediaTime, media.MediaSpan, media.NV12,
+                     media.MediaEdit, media.MediaMask, media.MaskNode, media.mask_coverage),
     "tokens": (ThemeManager, T, TokenState, set_font, set_property, kit.Breakpoint,
                kit.DensityManager, kit.DensitySpec, kit.apply_shadow, kit.build_qss,
                kit.set_accessible, kit.accessibility_state),

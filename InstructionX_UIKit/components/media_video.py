@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QW
 
 from ..i18n import bind_text, tr, watch
 from ..media import NV12, MediaFrame, MediaMapping, MediaView
+from ..media._mask_tool import MaskTool
 from ..media._viewer import Picture, Probe
 from ..theme import T, ThemeManager, set_font, set_property
 from .segmented import SegmentedControl
@@ -21,7 +22,11 @@ class VideoViewer(QWidget):
     pointer_clicked = Signal(object)
     pointer_moved = Signal(object)
     view_changed = Signal(object)
-    tool_changed = Signal(str)
+    mask_previewed = Signal(object)
+    mask_edit_requested = Signal(object)
+    mask_selection_changed = Signal(str, object)
+    cancelled = Signal(object)
+    edit_rejected = Signal(object, str)
     frame_drawn = Signal(object)
     activity_changed = Signal(bool)
     backend_changed = Signal(str)
@@ -73,6 +78,7 @@ class VideoViewer(QWidget):
         layout.addWidget(self._bar)
         body = QHBoxLayout()
         body.setSpacing(T("layout.gutter"))
+        self._masks = MaskTool(self)
         self._picture = Picture(self)
         self._probe = Probe(self)
         self._probe.copy.clicked.connect(self.copy_coordinates)
@@ -136,6 +142,7 @@ class VideoViewer(QWidget):
 
     def _refresh(self, *_):
         self._picture.surface.update()
+        self._masks._key = None
         self.viewport().update()
         self._probe.update()
 
@@ -162,6 +169,7 @@ class VideoViewer(QWidget):
 
     def clear(self):
         """清除画面与手势，保留显式的来源约束。"""
+        self._masks.sync((), 0, None, True)
         self._frame = self._shown = self._confirmed = None
         self._state = "loading"
         self._resize_view()
@@ -192,6 +200,7 @@ class VideoViewer(QWidget):
         if prev and (prev.source_id, prev.epoch, prev.clip_id) != (
                 frame.source_id, frame.epoch, frame.clip_id):
             self.viewport().cancel()
+            self._masks.sync((), 0, None, True)
             self._shown = self._confirmed = None
             self._revision += 1
         if prev is not None and (self._shown is None or prev is not self._shown.frame):
@@ -227,11 +236,49 @@ class VideoViewer(QWidget):
 
     def set_tool(self, tool):
         """选用 pick 或 pan，无内置快捷键。鼠标中键始终可平移。"""
-        if tool not in ("pick", "pan"):
+        if tool not in ("pick", "pan", *MaskTool.names):
             raise ValueError("未知工具")
         self.viewport().cancel()
+        self._masks.cancel()
         self._tool = tool
         self._show_probe(None)
+
+    def set_masks(self, paths, *, revision=0, operation_id=None, reset=False):
+        """用宿主确认的 MediaMask 序列替换路径。低版本或过期回执返回 False。"""
+        return self._masks.sync(paths, revision, operation_id, reset)
+
+    def masks(self):
+        return self._masks.paths
+
+    def set_mask_options(self, *, visible=True, read_only=False):
+        self._masks.cancel()
+        self._masks.visible, self._masks.read_only = bool(visible), bool(read_only)
+        self.viewport().update()
+
+    def select_node(self, mask_id, node_id):
+        """允许宿主列表选择重叠节点。"""
+        if not any(m.id == mask_id and any(n.id == node_id for n in m.nodes)
+                   for m in self.masks()):
+            raise KeyError(node_id)
+        self._masks.select(mask_id, node_id)
+
+    def request_mask(self, mask):
+        """数值面板可与画面共用提交通道。"""
+        return self._masks.edit(mask)
+
+    def mask_draft(self):
+        return self._masks.draft
+
+    def commit_mask(self):
+        draft = self._masks.draft
+        return bool(draft and self._masks.edit(draft))
+
+    def cancel_edit(self):
+        self._masks.cancel()
+        self.viewport().cancel()
+
+    def reject_edit(self, operation_id, reason):
+        return self._masks.session.reject(operation_id, reason)
 
     def add_layer(self, paint):
         """注册只读叠层回调 paint(painter, mapping)，绘制坐标为逻辑像素。"""
@@ -260,6 +307,7 @@ class VideoViewer(QWidget):
         if self._shown and self._shown.frame is mapping.frame and self._shown.revision == self._revision:
             return
         self._confirmed = None
+        self._masks.cancel()
         self._shown = mapping
         self._show_probe(None)
         self.frame_drawn.emit(mapping.frame)

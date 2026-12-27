@@ -5,17 +5,18 @@
 def video_viewer():
     """向检视器提交带时间戳的视频帧，读取原始素材坐标。
 
-    点击画面查看像素、UV、帧号和时间。滚轮围绕指针缩放，中键拖动平移。可打开本地图片取样。
+    点击画面查看像素、UV、帧号和时间。滚轮围绕指针缩放，中键拖动平移。选择蒙版节点可拖动路径，支持打开本地图片取样。
 
     演示由宿主绘制逐帧编号的测试源。播放时若按下与释放之间换帧，请暂停后重新取点。"""
     from fractions import Fraction
-    from math import cos, sin
+    from math import cos, sin, tau
+    from dataclasses import replace
     from PySide6.QtCore import QTimer, QPointF, Qt
     from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPolygonF
     from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QVBoxLayout, QWidget
     from InstructionX_UIKit import LIGHT, T, set_font
-    from InstructionX_UIKit.components import Button, VideoViewer
-    from InstructionX_UIKit.media import MediaFrame, MediaTime
+    from InstructionX_UIKit.components import Button, ComboBox, VideoViewer, DoubleSpinBox, CheckBox
+    from InstructionX_UIKit.media import MediaFrame, MediaTime, MediaMask
 
     class Preview(QWidget):
         def __init__(self):
@@ -55,10 +56,122 @@ def video_viewer():
             actions.addStretch()
             layout.addLayout(actions)
             layout.addWidget(self.readout)
+            tools = QHBoxLayout()
+            tools.setSpacing(T("layout.inline.gap"))
+            self.tools = ComboBox(["指针取样", "蒙版节点", "钢笔", "矩形", "椭圆", "平移"], parent=self)
+            self.tools.setAccessibleName("画面工具")
+            self.commit = Button("提交路径", variant="primary", parent=self)
+            self.cancel = Button("取消", parent=self)
+            self.undo = Button("撤销", parent=self)
+            self.feather = DoubleSpinBox(0, 120, 12, 2, 0, " px", parent=self)
+            self.feather.setAccessibleName("羽化半径")
+            self.invert = CheckBox("反相", parent=self)
+            self.combine = ComboBox(["相加", "相减", "相交"], parent=self)
+            self.combine.setAccessibleName("蒙版合成")
+            self.history, self.revision = [], 0
+            self.mask_bar = QWidget(self)
+            self.mask_bar.setLayout(tools)
+            self.mask_options = QWidget(self)
+            props = QHBoxLayout(self.mask_options)
+            props.setContentsMargins(0, 0, 0, 0)
+            props.setSpacing(T("layout.inline.gap"))
+            tools.setContentsMargins(0, 0, 0, 0)
+            for widget in (self.tools, self.commit, self.cancel, self.undo):
+                tools.addWidget(widget)
+            tools.addStretch()
+            for widget in (QLabel("羽化", self.mask_options), self.feather, self.invert, self.combine):
+                props.addWidget(widget)
+            props.addStretch()
+            layout.addWidget(self.mask_bar)
+            layout.addWidget(self.mask_options)
+            self.mask_options.hide()
+            self.tools.currentIndexChanged.connect(self.select_tool)
+            self.commit.clicked.connect(self.submit_mask)
+            self.cancel.clicked.connect(self.viewer.cancel_edit)
+            self.undo.clicked.connect(self.undo_mask)
+            self.feather.editingFinished.connect(self.update_mask)
+            self.invert.clicked.connect(self.update_mask)
+            self.combine.activated.connect(self.update_mask)
+            self.viewer.mask_edit_requested.connect(self.apply_mask)
+            self.viewer.mask_selection_changed.connect(self.selected_mask)
+            self.viewer.mask_previewed.connect(self.preview_mask)
+            self.active_id = None
+            self.undo.setEnabled(False)
+            self.commit.hide()
+            self.cancel.hide()
             self.background = self.landscape()
             self.colors = [QColor(LIGHT["color."+key]) for key in ("bg.base", "text.primary", "warning")]
             self.playing = False
             self.present()
+
+        def select_tool(self, index):
+            tool = ("pick", "mask", "pen", "rectangle", "ellipse", "pan")[index]
+            if self.playing:
+                self.toggle()
+            editing = tool not in ("pick", "pan")
+            current = self.viewer.displayed_frame
+            self.play.setEnabled(not editing and current is not None and current.source_id == "mountains")
+            self.step.setEnabled(self.play.isEnabled())
+            self.viewer.set_tool(tool)
+            self.viewer.set_mask_options(visible=editing)
+            self.viewer.set_controls(True, inspector=not editing)
+            self.mask_options.setVisible(editing)
+            self.commit.setVisible(editing)
+            self.cancel.setVisible(editing)
+            self.viewer.set_title("蒙版编辑" if editing else "实时预览")
+            if tool == "mask" and not self.viewer.masks() and self.viewer.displayed_frame:
+                w, h = self.viewer.displayed_frame.source_size
+                nodes = [(w*(0.53+0.23*cos(i*tau/19)), h*(0.50+0.35*sin(i*tau/19))) for i in range(19)]
+                path = MediaMask(nodes, feather_px=12, label="示例路径")
+                self.viewer.set_masks([path], revision=self.revision)
+                self.selected_mask(path.id, None)
+            self.readout.setText("拖动节点调整轮廓，双击曲线插入节点。新建闭合路径后点击提交。"
+                                 if editing else "点击画面读取原始坐标。")
+
+        def preview_mask(self, edit):
+            self.readout.setText(f"当前路径有 {len(edit.after.nodes)} 个节点，尚未提交。")
+
+        def selected_mask(self, mask_id, node_id):
+            self.active_id = mask_id
+            path = next((p for p in self.viewer.masks() if p.id == mask_id), None)
+            if path:
+                self.feather.setValue(path.feather_px)
+                self.invert.setChecked(path.inverted)
+                self.combine.setCurrentIndex(("add", "subtract", "intersect").index(path.combine))
+
+        def update_mask(self):
+            path = next((p for p in self.viewer.masks() if p.id == self.active_id), None)
+            if path and not self.viewer.mask_draft():
+                self.viewer.request_mask(replace(path, feather_px=self.feather.value(),
+                    inverted=self.invert.isChecked(), combine=("add", "subtract", "intersect")[self.combine.currentIndex()]))
+
+        def submit_mask(self):
+            if not self.viewer.commit_mask():
+                self.readout.setText("选择钢笔绘制闭合路径，或用矩形、椭圆工具拖出新轮廓。")
+
+        def apply_mask(self, edit):
+            if self.revision != edit.base_revision:
+                self.viewer.reject_edit(edit.operation_id, "版本已更新")
+                return
+            before = self.viewer.masks()
+            self.history = (self.history+[before])[-64:]
+            paths = [edit.after if p.id == edit.after.id else p for p in before]
+            if edit.before is None:
+                paths.append(edit.after)
+            self.revision += 1
+            self.viewer.set_masks(paths, revision=self.revision, operation_id=edit.operation_id)
+            self.selected_mask(edit.after.id, None)
+            self.undo.setEnabled(True)
+            self.readout.setText(f"已提交第 {self.revision} 次编辑，共 {len(paths)} 条路径。")
+
+        def undo_mask(self):
+            if self.history:
+                self.revision += 1
+                paths = self.history.pop()
+                self.viewer.set_masks(paths, revision=self.revision)
+                self.selected_mask(paths[-1].id if paths else None, None)
+                self.undo.setEnabled(bool(self.history))
+                self.readout.setText("已恢复上一次提交前的路径。")
 
         def landscape(self):
             # 从主题色生成一张固定的测试底片，切换界面主题时不重着色。
@@ -136,6 +249,11 @@ def video_viewer():
         def reset(self):
             if self.playing:
                 self.toggle()
+            self.tools.setCurrentIndex(0)
+            self.history.clear()
+            self.revision = 0
+            self.viewer.set_masks((), reset=True)
+            self.undo.setEnabled(False)
             self.viewer.set_view(fit="contain", zoom=1, pan=(0, 0))
             self.viewer.set_source_label("远山 · 编号测试源")
             self.number = 756
