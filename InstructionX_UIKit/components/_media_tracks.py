@@ -2,7 +2,7 @@
 """多轨原生编辑工具栏和时间轴的受控事务。"""
 
 from dataclasses import replace
-from math import ceil
+from math import floor
 
 from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
@@ -213,7 +213,8 @@ class TrackTools(QWidget):
         if self.readonly:
             raise EditConflict("readonly", key)
         rate = self.sequence.frame_rate
-        tolerance = ceil(self.tolerance*self.owner.time_window().duration*rate/self.owner.viewport().span())
+        # 一帧可能跨几十个逻辑像素。不能向上取整而越过宿主给定的屏幕容差。
+        tolerance = floor(self.tolerance*self.owner.time_window().duration*rate/self.owner.viewport().span())
         policy = kwargs.pop("policy", replace(self.policy, tolerance=tolerance))
         return plan_edit(self.sequence, action, key, policy=policy, playhead=self.owner.position(), **kwargs)
 
