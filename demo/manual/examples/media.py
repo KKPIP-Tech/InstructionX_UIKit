@@ -967,3 +967,32 @@ def audio_level_meter():
             super().hideEvent(event)
 
     return Monitor()
+
+
+def keyframe_editor():
+    """在播放头处取样并编辑局部关键帧，手动控制插值和两侧切线。
+
+    选中菱形后拖动圆形切线柄，双击曲线插入保持原形的新点。拖动空白处可框选多个关键点，也可在下方输入精确值。
+
+    示例宿主为蒙版的不透明度提供百分比范围。所有改动通过同一版本的编辑请求回填，显示域与参数硬限制相互独立。"""
+    from InstructionX_UIKit.components import KeyframeEditor
+    from InstructionX_UIKit.media import Keyframe, KeyCurve, ClipParameter
+
+    class Keys(KeyframeEditor):
+        def __init__(self):
+            super().__init__()
+            self.resize(910, 436)
+            field = ClipParameter("opacity", "不透明度", 0, 100, .1, "%", animatable=True)
+            points = tuple(Keyframe(str(i), i*240, v, "bezier", (-110, 0), (110, 0), True)
+                           for i, v in enumerate((10., 80., 60., 95., 20.)))
+            self.keys_requested.connect(self.confirm)
+            self.set_curves((KeyCurve("蒙版 01", field, points, time_domain="clip"),), revision=1)
+            self.set_window(0, 960)
+            self.set_domain(0, 100)
+            self.set_position(480)
+            self.select_keys(("2",))
+
+        def confirm(self, edit):
+            self.set_curves((edit.after,), revision=edit.base_revision+1, operation_id=edit.operation_id)
+
+    return Keys()
