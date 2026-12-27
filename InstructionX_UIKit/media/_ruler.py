@@ -2,8 +2,9 @@
 """媒体概览、时间标尺和轨道共享的一次绘制及命中。"""
 
 from fractions import Fraction
-from math import ceil, floor, log10
+from math import ceil, floor, log10, ulp
 
+from PySide6.QtCanvasPainter import QCanvasPath
 from PySide6.QtCore import QEvent, QRectF, Qt
 
 from ..i18n import tr
@@ -30,6 +31,7 @@ class Ruler(Surface):
         self.drag = self.skim = self.preview = None
         self.lanes = None
         self.overview = True
+        self._peaks_key = self._peaks_path = None
         self.setMinimumHeight(212)
 
     def left(self):
@@ -54,7 +56,39 @@ class Ruler(Surface):
 
     def frame_at(self, x, *, endpoint=False):
         v = self.owner
-        return v._clamp(floor(self.at(x)*v._clock.rate), endpoint=endpoint)
+        t = self.at(x)*v._clock.rate
+        frame = floor(t)
+        # 仅校正由屏幕浮点坐标往返产生的舍入误差，切点左侧仍命中上一帧。
+        if isinstance(x, float) and t != frame:
+            distance = (frame+1-t)*self.span()/(v._window.duration*v._clock.rate)
+            if distance < 8*ulp(float(self.width())):
+                frame += 1
+        return v._clamp(frame, endpoint=endpoint)
+
+    @staticmethod
+    def _bars(samples, x, width):
+        n = len(samples)
+        step = max(1, ceil(n/max(1, width/2)))
+        for i in range(0, n, step):
+            height = max(samples[i:i+step])*18
+            if height > 0:
+                px = x+(i+.5)*width/n
+                yield px, 50-height, px, 50+height
+
+    def _peaks(self, p, samples, x, width):
+        if not samples:
+            return
+        if not p.gpu:
+            p.lines(self._bars(samples, x, width), "text.secondary")
+            return
+        key = samples, x, width
+        if self._peaks_key != key:
+            path = QCanvasPath(min(len(samples)*2, width+2))
+            for a, b, c, d in self._bars(samples, x, width):
+                path.moveTo(a, b)
+                path.lineTo(c, d)
+            self._peaks_key, self._peaks_path = key, path
+        p.path(self._peaks_path, border="text.secondary")
 
     def _draw(self, p):
         v = self.owner
@@ -68,13 +102,7 @@ class Ruler(Surface):
             nav = QRectF(x, 28, width, 44)
             p.box(nav, "bg.muted", T("radius.sm"))
             if bounds:
-                samples = v._overview
-                n = len(samples)
-                step = max(1, ceil(n/max(1, width/2)))
-                if n:
-                    p.lines(((x+(i+.5)*width/n, 50-value*18, x+(i+.5)*width/n, 50+value*18)
-                             for i in range(0, n, step) if (value := max(samples[i:i+step])) > 0),
-                            "text.secondary")
+                self._peaks(p, v._overview, x, width)
                 a, b = self.x(w.start, bounds), self.x(w.end, bounds)
                 p.box(QRectF(a, 28, b-a, 44), ink("primary.subtle", .76),
                       T("radius.sm"), border="primary")
@@ -140,9 +168,11 @@ class Ruler(Surface):
         gap = major / count
         lines = []
         last_label = -1e6
-        for k in range(ceil(w.start/gap), floor(w.end/gap)+1):
-            t = k*gap
-            tx = self.x(t)
+        first = ceil(w.start/gap)
+        origin = x+float((first*gap-w.start)*width/w.duration)
+        step = float(gap*width/w.duration)
+        for k in range(first, floor(w.end/gap)+1):
+            tx = origin+(k-first)*step
             big = k % count == 0
             lines.append((tx, y+(52 if big else 58), tx, y+64))
             if big:
@@ -150,7 +180,7 @@ class Ruler(Surface):
                 pos = max(x, min(tx-lw*.5, x+width-lw))
                 if pos >= last_label+lw or not k:
                     last_label = pos
-                    p.text(QRectF(pos, y+24, lw, 24), v._format(t), "text.secondary",
+                    p.text(QRectF(pos, y+24, lw, 24), v._format(k*gap), "text.secondary",
                            "left" if pos == x else "right" if pos == x+width-lw else "center")
         p.lines(lines, "border.strong")
 
