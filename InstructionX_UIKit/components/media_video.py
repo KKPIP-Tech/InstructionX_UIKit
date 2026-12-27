@@ -56,6 +56,7 @@ class VideoViewer(QWidget):
         self._layers = []
         self._tool = "pick"
         self._view = MediaView()
+        self._grade = None
         platform = QApplication.platformName()
         software = backend == "raster" or platform in ("minimal", "offscreen")
         self._backend = "raster" if software else "rhi"
@@ -327,6 +328,16 @@ class VideoViewer(QWidget):
             return self._shown
         return None
 
+    def set_grade_preview(self, preview):
+        """可选的线性工作域预览。传 None 清除，不覆盖源帧身份。"""
+        from ..media.grading import GradePreview
+        if preview is not None and not isinstance(preview, GradePreview):
+            raise TypeError("需要 GradePreview")
+        if preview != self._grade:
+            self._grade = preview
+            self._revision += 1
+            self._refresh()
+
     def _crop_panel(self):
         if self._crop is None:
             self._crop = CropPanel(self)
@@ -456,10 +467,12 @@ class VideoViewer(QWidget):
         if self._frame and viewport.width() and viewport.height():
             if self.tool == "compare":
                 return self._compare.mapping(viewport)
-            return MediaMapping(self._frame, (viewport.width(), viewport.height()), self.view,
+            mapping = MediaMapping(self._frame, (viewport.width(), viewport.height()), self.view,
                                 dpr=viewport.devicePixelRatioF(), revision=self._revision,
                                 composition=self._crop.draft if self._crop and self.tool == "crop" else
                                 self._crop.base if self._crop else None, editing=self.tool == "crop")
+            mapping.grade = self._grade
+            return mapping
         return None
 
     def _painted(self, mapping):

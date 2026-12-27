@@ -17,6 +17,9 @@ layout(std140, binding=0) uniform Video {
     vec4 rangeB;
     vec4 convertB;
     vec4 compare;
+    vec4 grading;
+    vec4 atlas;
+    vec4 layer[80];
 } params;
 
 void main() {

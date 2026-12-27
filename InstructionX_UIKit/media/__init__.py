@@ -8,6 +8,8 @@ from .comparison import ComparisonFrame, ComparisonMapping, linear_difference, l
 from .composition import CropConstraints, MediaTransform
 from .curves import KeyCurve, Keyframe
 from .edits import MediaEdit
+from .grading import (ColorContext, ColorLut, ColorWheel, GradeLayer, GradePreview, GradeStack, LutPreset,
+                      LutRequest, TonePoint)
 from .levels import Channel, ChannelLayout, LevelInbox, LevelReading, MeterBlock, PeakReset
 from .masks import MaskNode, MediaMask, mask_combine, mask_coverage
 from .frames import MediaFrame, MediaHit, MediaMapping, MediaView
@@ -26,6 +28,8 @@ __all__ = [
     "ComparisonFrame", "ComparisonMapping", "linear_difference", "linear_rgb",
     "CropConstraints", "MediaTransform",
     "KeyCurve", "Keyframe",
+    "ColorContext", "ColorLut", "ColorWheel", "GradeLayer", "GradePreview", "GradeStack",
+    "LutPreset", "LutRequest", "TonePoint",
     "Channel", "ChannelLayout", "LevelInbox", "LevelReading", "MeterBlock", "PeakReset",
     "MediaAsset", "MediaDrop", "MediaImport", "ThumbnailRequest",
     "PeakBlock", "PeakRequest", "SourceRange",

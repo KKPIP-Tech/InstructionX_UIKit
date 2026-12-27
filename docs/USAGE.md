@@ -6125,3 +6125,12 @@ meter.push_levels(MeterBlock(1, 0, 2, (1.0, .5), (1., .25), (True, False)))
 `set_mode` 支持 dual、luma、rgb、vector 和 histogram，`set_hold(True)` 冻结读数，
 保留独立播放时钟。原片复查由 `original_requested` 交给宿主，采样区间和桶计数通过
 `probe_changed` 读取。未知信号范围下只显示原始码值。
+
+#### GradeStack 与 VideoViewer 调色预览
+
+`GradeStack((GradeLayer(...), ...), version)` 按顺序在浮点线性空间处理曝光、对比度、饱和度、
+三段色轮、分段线性亮度曲线、LUT 和混合强度。`sample(rgb, bypass=False)` 返回显示变换前的数值。
+`ColorLut` 使用形状为 [N,3] 或 [蓝,绿,红,3] 的有限浮点表，三个轴均为归一化输入。
+`VideoViewer.set_grade_preview(GradePreview(stack, context))` 启用单帧模式下的构图预览。
+内置转换支持同原色空间的 linear、srgb 和 bt709，其他域由应用转换。GPU 单通道容纳 16 个生效层，
+曲线和 LUT 图集最多 64 MiB，超出时走软件参考。实际显示可通过 `render_stats()` 核对。

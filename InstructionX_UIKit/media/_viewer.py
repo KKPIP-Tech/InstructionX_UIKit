@@ -85,6 +85,8 @@ class RasterFrame(QWidget):
             p.setTransform(mapping.forward)
             p.setClipRect(mapping.source_rect)
             image = f.image.to_image() if isinstance(f.image, NV12) else f.image
+            if getattr(mapping, "grade", None):
+                image = mapping.grade.raster(image)
             p.drawImage(QRectF(0, 0, w, h), image)
         p.end()
         owner._painted(mapping)
