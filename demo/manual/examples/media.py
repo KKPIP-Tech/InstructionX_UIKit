@@ -1309,7 +1309,8 @@ def color_inspector():
     """
     from dataclasses import replace
     import numpy as np
-    from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal, Qt
+    from queue import Empty, Queue
+    from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Signal
     from InstructionX_UIKit.components import ColorInspector, VideoScopes
     from InstructionX_UIKit.media import (AnalysisKey, ColorContext, ColorWheel, GradeLayer, GradeStack,
                                          LutPreset, MediaFrame, SignalRange, TonePoint)
@@ -1317,10 +1318,24 @@ def color_inspector():
     class Mail(QObject):
         ready = Signal(object)
 
+        def __init__(self, parent):
+            super().__init__(parent)
+            self.results = Queue(maxsize=1)
+            self.timer = QTimer(self, interval=16)
+            self.timer.timeout.connect(self.collect)
+
+        def collect(self):
+            try:
+                result = self.results.get_nowait()
+            except Empty:
+                return
+            self.timer.stop()
+            self.ready.emit(result)
+
     class Analyze(QRunnable):
-        def __init__(self, mail, image, key, preview):
+        def __init__(self, results, image, key, preview):
             super().__init__()
-            self.mail, self.image, self.key, self.preview = mail, image, key, preview
+            self.results, self.image, self.key, self.preview = results, image, key, preview
 
         def run(self):
             result = None
@@ -1330,7 +1345,8 @@ def color_inspector():
                 corrected = replace(self.preview, split=0).raster(image)
                 result = _scope_values(corrected, self.key)
             finally:
-                self.mail.ready.emit(result)
+                # 工作线程只持有本次计算和有界结果队列，退出时无需访问界面对象。
+                self.results.put_nowait(result)
 
     class Example(ColorInspector):
         def __init__(self):
@@ -1339,8 +1355,8 @@ def color_inspector():
             self.scopes = VideoScopes(self, compact=True)
             self.scopes.set_mode("luma")
             self.layout().addWidget(self.scopes)
-            self.mail = Mail()
-            self.mail.ready.connect(self.done, Qt.QueuedConnection)
+            self.mail = Mail(self)
+            self.mail.ready.connect(self.done)
             self.busy = False
             self.pending = None
             self.scope_requested.connect(self.scopes.set_target)
@@ -1369,7 +1385,10 @@ def color_inspector():
             if self.busy or key != self.scope_target():
                 return
             self.busy, self.pending = True, None
-            QThreadPool.globalInstance().start(Analyze(self.mail, self.image, key, self.grade_preview()))
+            job = Analyze(self.mail.results, self.image, key, self.grade_preview())
+            QThreadPool.globalInstance().start(job)
+            if self.isVisible():
+                self.mail.timer.start()
 
         def done(self, result):
             self.busy = False
@@ -1379,13 +1398,17 @@ def color_inspector():
                 self.schedule(self.pending)
 
         def hideEvent(self, event):
+            self.mail.timer.stop()
             self.scopes.on_ui_deactivated()
             super().hideEvent(event)
 
         def showEvent(self, event):
             super().showEvent(event)
             self.scopes.on_ui_activated()
-            if not self.busy and self.pending:
+            if self.busy:
+                self.mail.timer.start()
+                self.mail.collect()
+            elif self.pending:
                 self.schedule(self.pending)
 
         def apply(self, edit):
