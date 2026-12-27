@@ -171,6 +171,8 @@ class Interaction(QWidget):
 
     def cancel(self):
         self.press = None
+        if self.owner._masks.gesture is not None:
+            self.owner._masks.cancel()
         self._move.stop()
         self.point = None
         self.unsetCursor()
@@ -189,6 +191,10 @@ class Interaction(QWidget):
             event.ignore()
             return
         point = event.position()
+        if event.button() == Qt.LeftButton and o.tool in o._masks.names:
+            o._masks.press(point)
+            event.accept()
+            return
         pan = event.button() == Qt.MiddleButton or o.tool == "pan"
         if not pan and o.map_to_source(point) is None:
             event.ignore()
@@ -212,14 +218,27 @@ class Interaction(QWidget):
         return False
 
     def mouseMoveEvent(self, event):
+        if self.owner.tool in self.owner._masks.names and not self.press:
+            self.owner._masks.move(event.position())
+            return
         if not self._drag(event.position()):
             self.point = event.position()
             if not self._move.isActive():
                 self._move.start(16)
 
+    def mouseDoubleClickEvent(self, event):
+        if self.owner.tool == "mask" and self.owner._ready():
+            self.owner._masks.insert(event.position())
+            event.accept()
+        else:
+            super().mouseDoubleClickEvent(event)
+
     def mouseReleaseEvent(self, event):
         o = self.owner
         point = event.position()
+        if event.button() == Qt.LeftButton and o._masks.gesture:
+            o._masks.release(point)
+            return
         if not self.press or event.button() != self.press[-1]:
             return
         panned = self._drag(point)
@@ -268,6 +287,7 @@ class Interaction(QWidget):
                 p.drawText(self.rect(), Qt.AlignCenter | Qt.TextWordWrap, message)
                 return
             if o._shown:
+                o._masks.paint(p, o._shown)
                 for layer in tuple(o._layers):
                     p.save()
                     try:

@@ -5837,3 +5837,9 @@ app.exec()
 - `controls=False` 只显示画面。控件文案可使用 set_translations 的 media.* 键替换。set_frame 与 set_view 回填不触发用户点击。frame_drawn 是绘制通知，不能作为实际呈现统计。隐藏时只保留最新待绘帧。Demo 中的 1280 × 720 编号图用于演示 4K 源坐标映射。
 
 视频视口默认由 QRhiWidget 选择平台图形后端，支持 RGBA8 以及 `NV12(width, height, y, uv, y_stride, uv_stride, limited=True, matrix="bt709")`。宽高为正偶数，两个平面按各自的整行字节跨度提供，色度顺序为 UV。矩阵支持 bt601、bt709 和 bt2020 系数，按 full 或 limited 范围转换，未提供 HDR 显示变换。传 `backend="raster"` 可显式使用软件路径。离屏、设备初始化或上传失败可通过 `render_stats()` 查询 backend、reason、uploads、upload_bytes、submitted 等可用字段。帧提交数不能代表实显帧率。着色器使用锁定的 PySide6 工具离线重建，命令为 `python tools/build_line_shaders.py media`。
+
+### VideoViewer 蒙版工具
+
+`set_masks(paths, revision=7)` 接收 MediaMask 数组。节点 MaskNode 保存全幅源像素、两条相对切线与稳定 ID。通过 `set_tool("mask")` 选择节点，拖动调整、双击曲线插点。pen、rectangle 和 ellipse 创建新路径，点击首点闭合钢笔路径。创建草稿须显式 commit_mask，cancel_edit 取消，set_mask_options 可切换可见性与只读。数值输入通过 select_node、request_mask 走相同的请求通道。
+
+移动仅发 mask_previewed，松手一次发 mask_edit_requested(MediaEdit)。宿主验证操作 ID、目标和 base_revision 后更新工程并记录一次历史，再调用 `set_masks(paths, revision=8, operation_id=edit.operation_id)`。拒绝时使用 reject_edit；撤销也要分配新修订。mask_coverage 按路径顺序执行扩张、盒滤波羽化、反相、透明度和 add、subtract、intersect，返回浮点覆盖率。默认不写文件或修改帧。
