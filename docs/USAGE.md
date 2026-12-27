@@ -6114,6 +6114,8 @@ meter.push_levels(MeterBlock(1, 0, 2, (1.0, .5), (1., .25), (True, False)))
 
 ### VideoScopes 视频示波器
 
+`VideoScopes(compact=True)` 适合停靠在检视器右侧。下拉列表切换亮度、RGB、色度和直方图，保留冻结与帧标识，悬停摘要可查完整分析信息。调用 `set_compact(False)` 恢复区域和原片控件。
+
 `AnalysisKey.for_frame(frame, SignalRange(bits, black, white, center, space, transfer), grade_version=...)`
 记录帧标识、信号范围、区域、采样步长和调色版本。调用 `set_target(key)` 后监听
 `analysis_requested(key)`，只回填属于该键的 `set_scope_frame(ScopeFrame(...))`。
