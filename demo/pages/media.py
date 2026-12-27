@@ -30,6 +30,7 @@ SECTIONS = (
         ("clip_inspector", "ClipInspector 片段属性检查器"),
     ])),
     ("media_time", "时间轴与字幕", pages([
+        ("caption_editor", "CaptionEditor 字幕轨道与双语校对"),
         ("keyframe_editor", "KeyframeEditor 关键帧曲线"),
         ("filmstrip", "Filmstrip 胶片时间线"),
         ("media_timeline", "MediaTimeline 多轨时间轴"),
