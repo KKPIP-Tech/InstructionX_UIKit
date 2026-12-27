@@ -17,6 +17,7 @@ from shiboken6 import isValid
 
 from ..theme import T
 from .planes import NV12
+from ._grade_rhi import GradeAtlas, PARAM_BYTES
 
 
 @lru_cache(maxsize=2)
@@ -40,6 +41,7 @@ class _TextureSet:
     def __init__(self):
         self.device = self.key = self.uploaded = None
         self.objects = {}
+        self.atlas_key = None
         self.uploaded_b = None
 
     def clear(self):
@@ -47,6 +49,7 @@ class _TextureSet:
             if isValid(item):
                 item.deleteLater()
         self.objects.clear()
+        self.atlas_key = None
         self.uploaded_b = None
         self.device = self.key = self.uploaded = None
 
@@ -54,13 +57,14 @@ class _TextureSet:
         self.objects[name] = obj
         return obj
 
-    def prepare(self, device, target, image, second=None):
+    def prepare(self, device, target, image, second, atlas):
         def descriptor(src):
             if isinstance(src, NV12):
                 return src.width, src.height, True
             return (*src.size().toTuple(), False)
 
-        key = (descriptor(image), descriptor(second) if second is not None else None, target.sampleCount())
+        key = (descriptor(image), descriptor(second) if second is not None else None, target.sampleCount(),
+               atlas.width, atlas.height)
         if self.device is device and self.key == key:
             return False
         self.clear()
@@ -79,12 +83,16 @@ class _TextureSet:
 
         picture, chroma = textures(key[0], "")
         other, other_uv = textures(key[1], "B") if key[1] else (picture, chroma)
+        table = picture
+        if atlas.width:
+            table = _created(self.add("atlas", device.newTexture(QRhiTexture.Format.RGBA16F,
+                                                                   QSize(atlas.width, atlas.height))))
         linear = QRhiSampler.Filter.Linear
         mode = QRhiSampler.AddressMode.ClampToEdge
         sampler = _created(self.add("sampler", device.newSampler(
             linear, linear, QRhiSampler.Filter.None_, mode, mode, mode)))
         uniform = _created(self.add("uniform", device.newBuffer(
-            QRhiBuffer.Type.Dynamic, QRhiBuffer.UsageFlag.UniformBuffer, 192)))
+            QRhiBuffer.Type.Dynamic, QRhiBuffer.UsageFlag.UniformBuffer, 192+PARAM_BYTES)))
         _created(self.add("vertex", device.newBuffer(
             QRhiBuffer.Type.Immutable, QRhiBuffer.UsageFlag.VertexBuffer, 24)))
         bindings = self.add("bindings", device.newShaderResourceBindings())
@@ -94,7 +102,8 @@ class _TextureSet:
                               b.sampledTexture(1, frag, picture, sampler),
                               b.sampledTexture(2, frag, chroma, sampler),
                               b.sampledTexture(3, frag, other, sampler),
-                              b.sampledTexture(4, frag, other_uv, sampler)])
+                              b.sampledTexture(4, frag, other_uv, sampler),
+                              b.sampledTexture(5, frag, table, sampler)])
         _created(bindings)
         p = self.add("pipeline", device.newGraphicsPipeline())
         stage = QRhiShaderStage
@@ -214,7 +223,8 @@ class VideoSurface(QRhiWidget):
             image = mapping.frame.image
             maps = getattr(mapping, "maps", ())
             second = maps[1].frame.image if maps and all(maps) else None
-            created = state.prepare(device, target, image, second)
+            atlas = GradeAtlas(getattr(mapping, "grade", None))
+            created = state.prepare(device, target, image, second, atlas)
             self.stats["resources"] = len(state.objects)
             self.stats["format"] = "NV12" if isinstance(image, NV12) else "RGBA8"
         elif mapping is None:
@@ -228,7 +238,8 @@ class VideoSurface(QRhiWidget):
                     batch.uploadStaticBuffer(resources["vertex"], 0, pack("=6f", 0, 0, 2, 0, 0, 2))
                 size = state.upload(batch, image)
                 other_size = state.upload(batch, second, "B") if second is not None else 0
-                batch.updateDynamicBuffer(resources["uniform"], 0, _constants(mapping, device, bg))
+                table_bytes = atlas.upload(state, batch)
+                batch.updateDynamicBuffer(resources["uniform"], 0, _constants(mapping, device, bg)+atlas.constants)
         except Exception:
             batch.release()
             raise
@@ -241,7 +252,8 @@ class VideoSurface(QRhiWidget):
                 cb.setShaderResources(resources["bindings"])
                 cb.setVertexInput(0, [(resources["vertex"], 0)])
                 cb.draw(3)
-                self.stats["upload_bytes"] += size+other_size
+                self.stats["upload_bytes"] += size+other_size+table_bytes
+                self.stats["atlas_uploads"] = self.stats.get("atlas_uploads", 0)+int(table_bytes > 0)
                 self.stats["uploads"] += int(size > 0)+int(other_size > 0)
                 state.uploaded, state.uploaded_b = image, second
         finally:
