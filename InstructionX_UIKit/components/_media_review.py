@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QHeaderView, QLabe
 
 from ..i18n import bind_text, tr
 from ..media.edits import identity
+from ..media._targets import hit_size, edge_radius
 from ..media.sequence import EditConflict
 from ..theme import T, set_font
 from .button import Button
@@ -225,7 +226,9 @@ class Review(QWidget):
     def draw(self, p, lanes, a, b, top):
         self.hits = []
         seq, idx = lanes.tools.sequence, lanes.tools.index
-        self.area = QRectF(lanes.view.left(), top, lanes.view.span(), 46)
+        size = hit_size(lanes.view)
+        mid = top + size/2
+        self.area = QRectF(lanes.view.left(), top, lanes.view.span(), size*2)
         p.box(self.area, "bg.subtle", T("radius.sm"))
         groups = []
         for m in idx.markers(a, b):
@@ -234,7 +237,7 @@ class Review(QWidget):
             t = seq.marker_at(m)[0]
             x = lanes.x(t)
             if m.duration:
-                r = QRectF(x, top+22, max(1, lanes.x(t+m.duration)-x), 20)
+                r = QRectF(x, top+size+2, max(1, lanes.x(t+m.duration)-x), size-4)
                 visible = r.intersected(self.area)
                 p.box(visible, "primary.subtle", 2, border="primary" if m.id == self.current else "border")
                 p.text(visible.adjusted(4, 0, -4, 0), m.title or m.id)
@@ -245,28 +248,28 @@ class Review(QWidget):
                 groups.append((x, [m.id]))
         for x, keys in groups:
             col = "primary" if self.current in keys else "success" if seq.marker_map[keys[0]].done else "warning"
-            r = QRectF(x-11, top, 22, 22)
+            r = QRectF(x-size/2, top, size, size)
             self.hits.append((r, tuple(keys), False))
             if len(keys) > 1:
-                r = QRectF(x-15, top+1, 30, 20)
+                r = QRectF(x-15, mid-10, 30, 20)
                 p.box(r, col, 8)
                 p.text(r, str(len(keys)), "on.primary", "center", "xs", True)
             else:
-                p.polygon(((x-7, top+4), (x+7, top+4), (x, top+16)), col)
+                p.polygon(((x-7, mid-7), (x+7, mid-7), (x, mid+5)), col)
         if self.preview:
             start, duration = self.preview
             x = lanes.x(start)
-            p.box(QRectF(x, top, max(2, lanes.x(start+duration)-x), 44), None, 2, border="primary", width=2)
-        return top+48
+            p.box(QRectF(x, top, max(2, lanes.x(start+duration)-x), size*2-2), None, 2, border="primary", width=2)
+        return top+size*2+2
 
     def press(self, event, lanes):
         pos = event.position()
         if not hasattr(self, "area") or not self.area.contains(pos):
             return False
         frame = lanes.view.frame_at(pos.x())
-        for box, ids, span in reversed(self.hits):
-            if not box.contains(pos):
-                continue
+        hits = [h for h in reversed(self.hits) if h[0].contains(pos)]
+        if hits:
+            box, ids, span = min(hits, key=lambda h: (abs(h[0].center().x()-pos.x()), h[1]))
             if len(ids) > 1:
                 self.cluster = set(ids)
                 self.current = None
@@ -276,7 +279,8 @@ class Review(QWidget):
             self.current = ids[0]
             self.reload()
             kind = "move"
-            if span and min(abs(box.left()-pos.x()), abs(box.right()-pos.x())) < 6:
+            if span and min(abs(box.left()-pos.x()), abs(box.right()-pos.x())) < min(
+                    edge_radius(lanes.view, 6), box.width()/3):
                 kind = "left" if pos.x() < box.center().x() else "right"
             self.gesture = kind, self.current, frame
             return True
