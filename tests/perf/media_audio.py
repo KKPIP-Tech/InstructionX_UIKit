@@ -92,6 +92,7 @@ class Audio:
         self.panner.set_layout(bus)
         self.panner.set_objects(tuple(objects(0)), 0)
         self.panner.select(("0",))
+        self.meter.set_auto_refresh(False)
         self.meter.set_channels(bus, running=True)
         self.meter_in = self.meter.inbox()
         self.waves.set_source("test", sample_rate=RATE, channels=("L", "R"), length=self.mix.length)
@@ -101,7 +102,8 @@ class Audio:
         self.spectrum.set_mode("overlay")
         self.origin = self.seq = None
         self.samples, self.readings, self.accepted = [], set(), []
-        self.timer = Pace(self.window, self.mix.produce, self.advance, publish=self.publish)
+        self.timer = Pace(self.window, self.mix.produce, self.advance,
+                          publish=self.publish, seal=self.meter_in.seal)
 
     def devices(self):
         result = {}
@@ -177,5 +179,5 @@ class Audio:
                     source="silent-analysis", hardware_underflows=None, overloads=len(accepted),
                     expected_overloads=sorted(accepted),
                     missed_overloads=sorted(accepted-self.readings), signal_blocks=len(self.timer.work),
-                    audio_buffers=2, notifications=1, replaced=self.timer.replaced, arrivals=len(self.samples),
+                    audio_buffers=2, clocked=True, notifications=1, replaced=self.timer.replaced, arrivals=len(self.samples),
                     stats={n: w.viewport().render_stats() for n, w in self.views.items()}, device=self.devices())

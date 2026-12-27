@@ -95,11 +95,13 @@ class Workbench:
         self.panner.set_layout(bus)
         self.panner.set_objects(tuple(objects(0)), 0)
         self.panner.select(("0",))
+        self.meter.set_auto_refresh(False)
         self.meter.set_channels(bus, running=True)
         self.meter_in = self.meter.inbox()
         self.panner.viewport().drawn.connect(self.objects_drawn)
         self.meter.viewport().drawn.connect(self.meter_drawn)
-        self.timer = Pace(w, self.produce, self.advance, publish=self.publish)
+        self.timer = Pace(w, self.produce, self.advance,
+                          publish=self.publish, seal=self.meter_in.seal)
 
     def devices(self):
         result = Audio.devices(self)
@@ -200,5 +202,5 @@ class Workbench:
                     source="synthetic RGBA8", source_pixels=UHD, hardware_underflows=None, overloads=len(accepted),
                     expected_overloads=sorted(accepted),
                     missed_overloads=sorted(accepted-self.readings), arrivals=len(self.samples), thumbnails=self.thumbs,
-                    replaced=self.timer.replaced, stats={n: w.viewport().render_stats() for n, w in self.views.items()},
+                    audio_buffers=2, clocked=True, replaced=self.timer.replaced, stats={n: w.viewport().render_stats() for n, w in self.views.items()},
                     preview=self.viewer.render_stats(), device=self.devices())

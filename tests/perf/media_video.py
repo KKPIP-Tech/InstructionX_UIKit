@@ -64,10 +64,10 @@ class Pace(QObject):
 
     pulse = Signal()
 
-    def __init__(self, parent, produce, consume, *, publish=None):
+    def __init__(self, parent, produce, consume, *, publish=None, seal=None):
         super().__init__(parent)
         self.produce = produce
-        self.publish = publish
+        self.publish, self.seal = publish, seal
         self.consume = consume
         self.pulse.connect(self.deliver, Qt.QueuedConnection)
         self.lock = Lock()
@@ -95,10 +95,11 @@ class Pace(QObject):
                     sleep(remaining/NS)
                 if self.stopped.is_set():
                     break
-                if self.publish:
-                    self.publish(seq, data)
-                published = now()
                 with self.lock:
+                    # 音频与画面同一事务发布。耗时的解码和分析已在锁外完成。
+                    if self.publish:
+                        self.publish(seq, data)
+                    published = now()
                     post = self.pending is None
                     self.pending = (seq, data, published)
                     self.replaced += not post
@@ -113,6 +114,9 @@ class Pace(QObject):
     def deliver(self):
         with self.lock:
             item, self.pending = self.pending, None
+            if item and self.seal and not self.seal():
+                self.failure = "上批音频尚未被消费"
+                self.stopped.set()
         if item and not self.stopped.is_set():
             self.consume(*item)
 
