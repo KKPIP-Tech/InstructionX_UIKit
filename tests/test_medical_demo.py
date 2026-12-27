@@ -36,6 +36,7 @@ from tests.medical_inputs import complete, ecg_files, make_ecg, sample_root
 
 
 TITLES = {
+    "advanced_media": "媒体组件（EXP）",
     "flight_instruments": "飞行与航行仪表（EXP）",
     "medical": "医疗数据可视化与HIS系统（EXP）",
 }

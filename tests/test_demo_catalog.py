@@ -100,6 +100,10 @@ def check_search(window):
                    for _, title, _ in pages}
     assert "Attitude" in instruments and not instruments.intersection(expected)
     expected.update(instruments)
+    media = {title.split()[0] for category, _, pages in NAV if category == "advanced_media"
+             for _, title, _ in pages if title.split()[0] in vars(components)}
+    assert "VideoViewer" in media and not expected.intersection(media)
+    expected.update(media)
     assert len(NEW_COMPONENTS) == len(expected) and set(NEW_COMPONENTS.values()) == expected
     for keyword in ("新增组件", "本轮新增", "新增"):
         edit.setText(keyword)
@@ -108,7 +112,7 @@ def check_search(window):
         assert visible_keys() == set(NEW_COMPONENTS)
         assert sidebar._count.text() == f"{len(expected)} 个条目"
     assert {header.group.key for header, _, _ in sidebar._categories if header.isVisible()} == {
-        "actions", "advanced", "data_views", "workspaces", "flight_instruments",
+        "actions", "advanced", "advanced_media", "data_views", "workspaces", "flight_instruments",
     }
     ThemeManager.instance().toggle()
     QApplication.processEvents()
