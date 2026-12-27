@@ -6210,3 +6210,11 @@ spectrum.push_bins(bins, version=1, serial=0, sample=0)
 `set_routes({(input_id, output_id): gain_db}, revision)` 提供实际稀疏连接。缺项代表断开，0 dB 为直通。`edit_routes(pairs, db)` 仅修改草稿，`None` 表示暂时断开。整批通过才写入草稿。用 `changes()` 查看差异，`output_summary(id)` 报告同相相加上界。面板不做自动衰减或监听。
 
 `apply_routes()` 发出一次 `routes_requested`，宿主确认后通过 `set_routes(..., operation_id=...)` 更新实际路由。拒绝用 `reject_routes(operation_id, reason, errors=...)`。端口重排只改变显示顺序，失效的草稿会进入 `conflicts()`，可通过 `reassign` 改接或 `revert` 还原。
+
+### 输出快照与任务边界
+
+`ExportProject` 固定项目 ID、修订、帧率、整段范围、原片引用、入出点、选择区间和语言。范围按半开项目帧计。每个 `ExportSource` 都有版本与影响区间。不同封装、设备、编码和字幕组合由宿主以 `ExportCapability` 声明。音频以角色、总线和有序声道 ID 定义。视频码率和音频码率单位均为 bit/s。
+
+`ExportSpec` 是一份不可变导出快照。调用 `problems` 核对能力与原片状态。输出帧数取区间时长乘以目标帧率向上取整，`estimate_mb` 使用十进制 MB、忽略封装开销，缺少码率时返回空值。宿主仍需核对目录写权限、重名、原版本是否可取和服务状态。原片离线或只提供代理时不得静默替换。
+
+`ExportQueue` 区分预检、等待回执和已分配任务。通过 `ExportJob` 回填真实阶段、进度和结果。仅以宿主终态为准，已完成任务不会被迟到的进度覆盖。失败后的重试沿用旧快照、重新预检并分配新 ID。队列默认最多显示 512 项，宿主完成归档后可 `forget` 已终结任务。
