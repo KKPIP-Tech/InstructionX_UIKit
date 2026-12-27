@@ -189,6 +189,8 @@ def observe(app, scene, folder, warmup, duration, *, external=True):
     save(folder/"slow.json", app.slow)
     save(folder/"resources.json", samples)
     save(folder/"samples.json", scene.samples)
+    if hasattr(scene.timer, "work"):
+        save(folder/"source.json", scene.timer.work)
     report = dict(**metrics, max_task_ns=maximum, long_tasks=count,
                   resources={k: max((r[k] for r in samples if k in r and r[k] is not None), default=None)
                              for k in ("working_set", "private_bytes", "dedicated_bytes", "shared_bytes",

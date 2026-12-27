@@ -3,10 +3,11 @@
 
 from fractions import Fraction
 from math import cos, sin
-from time import perf_counter_ns as now
+from threading import Event, Lock, Thread
+from time import perf_counter_ns as now, sleep
 
 import numpy as np
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QObject, Qt, Signal, Slot
 from PySide6.QtGui import QImage
 
 from InstructionX_UIKit.components import VideoViewer
@@ -16,7 +17,7 @@ from tests.perf.qt_frame_probe import device_info
 
 
 class Scroll:
-    """使用按帧偏移的全幅明度和色度条纹，每帧提交完整像素数组。"""
+    """静态测试卡之外有持续运动的明度、色度条纹。使用按帧偏移的完整独立像素数组。"""
 
     def __init__(self, nv12):
         self.nv12 = nv12
@@ -53,7 +54,71 @@ class Scroll:
         if self.nv12:
             a, b = w*offset, w*(offset+h)
             return NV12(w, h, self.base[a:b], self.chroma[a//2:b//2])
-        return self.base.copy(0, offset, w, h)
+        # 持有只读的连续像素，不复用被宿主改写的缓冲。每帧仍上传完整 3840×2160。
+        pixels = self.base.constBits()[offset*w*4:(offset+h)*w*4]
+        return QImage(pixels, w, h, w*4, QImage.Format_RGBA8888)
+
+
+class Pace(QObject):
+    """宿主时钟运行在独立线程。只允许一个在途通知，消息内的帧不会无限堆积。"""
+
+    pulse = Signal()
+
+    def __init__(self, parent, produce, consume):
+        super().__init__(parent)
+        self.produce = produce
+        self.consume = consume
+        self.pulse.connect(self.deliver, Qt.QueuedConnection)
+        self.lock = Lock()
+        self.pending = None
+        self.stopped = Event()
+        self.replaced = 0
+        self.failure = None
+        self.work = []
+
+    def start(self, origin, rate):
+        self.origin, self.rate = origin, rate
+        self.thread = Thread(target=self.run, name="media-source")
+        self.thread.start()
+
+    def run(self):
+        seq = 0
+        try:
+            while not self.stopped.is_set():
+                begin = now()
+                data = self.produce(seq)
+                ready = now()
+                due = self.origin+seq*NS//self.rate
+                remaining = due-now()
+                if remaining > 0:
+                    sleep(remaining/NS)
+                if self.stopped.is_set():
+                    break
+                published = now()
+                with self.lock:
+                    post = self.pending is None
+                    self.pending = (seq, data, published)
+                    self.replaced += not post
+                if post:
+                    self.pulse.emit()
+                self.work.append((seq, begin, ready, due, published))
+                seq += 1
+        except Exception as exc:
+            self.failure = repr(exc)
+
+    @Slot()
+    def deliver(self):
+        with self.lock:
+            item, self.pending = self.pending, None
+        if item and not self.stopped.is_set():
+            self.consume(*item)
+
+    def stop(self):
+        self.stopped.set()
+        self.thread.join(timeout=4)
+        if self.thread.is_alive() or self.failure:
+            raise RuntimeError(self.failure or "供帧线程未退出")
+        self.pending = None
 
 
 class Video:
@@ -66,13 +131,11 @@ class Video:
         self.source = Scroll(scene == "A1")
         self.window = self.viewer = VideoViewer(controls=False)
         self.viewer.set_frame(self.source.frame(0), source_id=scene, frame_id=0)
-        self.timer = QTimer(self.window, interval=1)
-        self.timer.setTimerType(Qt.PreciseTimer)
-        self.timer.timeout.connect(self.advance)
+        self.timer = Pace(self.window, self.source.frame, self.advance)
         self.viewer.frame_drawn.connect(self.painted)
         self.samples = []
-        self.last = -1
         self.origin = None
+        self.arrival = 0
 
     def devices(self):
         if self.viewer.render_stats()["backend"] != "rhi":
@@ -84,21 +147,16 @@ class Video:
 
     def launch(self, origin, start, stop):
         self.origin = origin
-        self.timer.start()
+        self.timer.start(origin, self.rate)
 
-    def advance(self):
+    def advance(self, n, image, arrival):
+        self.arrival = arrival
         t = now()
-        n = (t-self.origin)*self.rate//NS
-        if self.last == n:
-            return
-        image = self.source.frame(n)
-        self.last = n
-        self.arrival = now()
         pts = Fraction(n, self.rate)
         frame = MediaFrame(image, self.scene, n, pts, duration=Fraction(1, self.rate))
         if not self.viewer.set_frame(frame):
             self.app.errors.append("同源帧被拒绝")
-        self.samples.append((n, t, self.arrival, now()))
+        self.samples.append((n, self.arrival, t, now()))
 
     def painted(self, frame):
         if self.origin is not None:
@@ -110,5 +168,5 @@ class Video:
         self.origin = None
 
     def result(self):
-        return dict(rate=self.rate, source="synthetic", arrivals=len(self.samples),
+        return dict(rate=self.rate, source="synthetic", arrivals=len(self.samples), replaced=self.timer.replaced,
                     stats=self.viewer.render_stats(), device=self.devices())
