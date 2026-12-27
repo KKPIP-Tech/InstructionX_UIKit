@@ -1449,3 +1449,61 @@ def spectrum_analyzer():
             self.timer.start()
 
     return Example()
+
+
+def loudness_history():
+    """在模拟节目总线上查看独立的瞬时、短时、综合响度和真峰值。
+
+    横向拖动请求复测，点击曲线固定对照值。切换目标查看偏差，重置时只更换当前测量会话。
+
+    示例用合成读数模拟仪表服务。生产项目由宿主从源信号独立计算选区和整段统计。
+    """
+    from math import sin
+    from PySide6.QtCore import QTimer
+    from InstructionX_UIKit.components import LoudnessHistory
+    from InstructionX_UIKit.media import LoudnessSession, LoudnessMetrics
+
+    class Example(LoudnessHistory):
+        def __init__(self):
+            super().__init__()
+            self.setMinimumHeight(402)
+            self.set_targets((("项目 A  ·  −23 LUFS", -23), ("项目 B  ·  −16 LUFS", -16)))
+            self.set_target(-23)
+            self.begin(7)
+            for _ in range(900):
+                self.tick()
+            self.timer = QTimer(self, interval=200)
+            self.timer.timeout.connect(self.tick)
+            self.interval_selected.connect(self.measure)
+            self.reset_requested.connect(self.reset_bus)
+
+        def begin(self, sid, token=None):
+            self.n, self.sid = 0, sid
+            self.set_session(LoudnessSession(sid, "节目总线", 0, "模拟", .4, 3), operation_id=token)
+
+        def tick(self):
+            self.n += 1
+            t = self.n/5
+            s = -21+3.2*sin(t*.16)+1.8*sin(t*.54)
+            m = s+3.4*sin(t*1.32)+2.7*sin(t*2.46)
+            self.append_metrics(LoudnessMetrics(self.sid, self.n, t,
+                                m if t >= .4 else None, s if t >= 3 else None,
+                                -21.6 if t >= 3 else None, 6.4 if t >= 3 else None, -1.7))
+
+        def measure(self, req):
+            selected = -21.6+1.4*sin(float(req.interval.start)/10)
+            result = LoudnessMetrics(self.sid, self.n, req.interval.end, integrated=selected)
+            self.set_interval_result(req, result)
+
+        def reset_bus(self, req):
+            self.begin(self.sid+1, req.operation_id)
+
+        def on_ui_deactivated(self):
+            self.timer.stop()
+            super().on_ui_deactivated()
+
+        def on_ui_activated(self):
+            super().on_ui_activated()
+            self.timer.start()
+
+    return Example()
