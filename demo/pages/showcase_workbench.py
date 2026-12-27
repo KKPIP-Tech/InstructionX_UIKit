@@ -1,9 +1,8 @@
 # -*- coding: utf-8 -*-
-"""UIKit Showcase Workbench 演示页。
+"""组合工作台专题入口与独立保留的原集成示例。
 
-本页把 UIKit 的工作区、Dock、DataGrid、Chart、Blueprint 和 CodeEditor
-组合成一个独立的验证工作台。所有行数据、图表序列、节点拓扑、编辑器文本、
-布局状态和按钮回调都由 Demo 创建，Kit 只提供被调用的组件和工作区容器。
+专题页使用 WorkbenchLauncher 打开 demo.workbench 中的组件预览窗口。
+ShowcaseWorkbench 供 --classic 入口使用。示例数据、布局状态和按钮回调都归 Demo。
 """
 
 from __future__ import annotations

@@ -2,7 +2,7 @@
 """组合工作台独立入口。传入 --english 打开英文版，--classic 打开原集成示例。
 
 该入口只创建 QApplication、主题和 Demo 工作台，不加载 InstructionX 主窗口、
-服务容器或业务模块。示例数据和交互回调全部由 Showcase 页面提供。
+服务容器或业务模块。示例数据和交互回调全部由 Demo 提供。
 """
 
 from __future__ import annotations
