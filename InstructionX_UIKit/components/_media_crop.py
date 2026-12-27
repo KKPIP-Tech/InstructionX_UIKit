@@ -17,6 +17,7 @@ from ..theme import T, set_font
 from .button import Button
 from .checkbox import CheckBox
 from .combo_box import ComboBox
+from .dialog import overlay_color
 from .line_edit import LineEdit
 
 
@@ -309,7 +310,7 @@ class CropPanel(QWidget):
         shade.addRect(QRectF(self.viewer.viewport().rect()))
         shade.addPolygon(outline)
         p.setRenderHint(QPainter.Antialiasing)
-        p.fillPath(shade, ink("text.primary", .46))
+        p.fillPath(shade, overlay_color())
         for color, thickness in (("text.primary", 3), ("bg.base", 1.5)):
             p.setPen(QPen(ink(color), thickness))
             p.drawPolygon(outline)
