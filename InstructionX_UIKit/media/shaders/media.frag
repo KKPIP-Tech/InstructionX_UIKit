@@ -20,12 +20,14 @@ layout(std140, binding=0) uniform Video {
     vec4 grading;
     vec4 atlas;
     vec4 layer[80];
+    vec4 maskTone;
 } params;
 layout(binding=1) uniform sampler2D imagePlane;
 layout(binding=2) uniform sampler2D uvPlane;
 layout(binding=3) uniform sampler2D imageB;
 layout(binding=4) uniform sampler2D uvB;
 layout(binding=5) uniform sampler2D atlasPlane;
+layout(binding=6) uniform sampler2D maskPlane;
 
 bool insideFrame(vec2 uv, vec4 rect) {
     return all(greaterThanEqual(uv, rect.xy)) && all(lessThan(uv, rect.zw));
@@ -125,6 +127,10 @@ void main() {
             vec4 pixel = valueA();
             pixel.rgb = graded(pixel.rgb);
             color = vec4(mix(params.backdrop.rgb, pixel.rgb, pixel.a), 1.);
+            if (params.maskTone.a > 0.0) {
+                float shade = (1.0-texture(maskPlane, coord).r)*params.maskTone.a;
+                color.rgb = mix(color.rgb, params.maskTone.rgb, shade);
+            }
         }
     } else if (b) {
         vec4 pixel = valueB();

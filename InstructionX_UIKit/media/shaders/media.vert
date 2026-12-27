@@ -20,6 +20,7 @@ layout(std140, binding=0) uniform Video {
     vec4 grading;
     vec4 atlas;
     vec4 layer[80];
+    vec4 maskTone;
 } params;
 
 void main() {
