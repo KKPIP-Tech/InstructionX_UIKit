@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 from InstructionX_UIKit import LIGHT, T, set_font
 from InstructionX_UIKit.theme import set_property
 from InstructionX_UIKit.components import (
-    Button, CaptionEditor, CheckBox, ClipInspector, ComboBox, ExportPanel, MediaBin,
+    Button, CaptionEditor, CheckBox, ClipInspector, ComboBox, ExportPanel, IconButton, MediaBin,
     MediaTimeline, MediaTransport, SegmentedControl, VideoScopes, VideoViewer,
 )
 from InstructionX_UIKit.media import (
@@ -95,6 +95,14 @@ def _row(layout):
 
 def _button(layout, text, callback, primary=False):
     button = Button(text, variant="primary" if primary else "default", parent=layout.parentWidget())
+    button.clicked.connect(callback)
+    layout.addWidget(button)
+    return button
+
+
+def _step_button(layout, symbol, label, callback):
+    button = IconButton(text=symbol, variant="default", parent=layout.parentWidget(), accessible_name=label)
+    button.setToolTip(label)
     button.clicked.connect(callback)
     layout.addWidget(button)
     return button
@@ -227,9 +235,9 @@ class MediaWorkbench(QWidget):
         self.detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.nodes, row = _box(self.analysis, row=True)
         items.addWidget(self.nodes)
-        self.prev_node = _button(row, "上一点", self.previous_node)
-        self.next_node = _button(row, "下一点", self.following_node)
-        self.add_node = _button(row, "插入点", self.insert_node)
+        self.prev_node = _step_button(row, "‹", "上一点", self.previous_node)
+        self.next_node = _step_button(row, "›", "下一点", self.following_node)
+        self.add_node = _step_button(row, "+", "插入点", self.insert_node)
         self.scopes = VideoScopes(self.analysis, compact=True)
         self.scopes.set_mode("luma")
         items.addWidget(self.scopes, 1)
@@ -256,8 +264,8 @@ class MediaWorkbench(QWidget):
         self.pack = _button(row, "收拢空隙", self.pack_story)
         self.track = _button(row, "添加图层", self.new_track)
         self.audible = _button(row, "分离原声", self.audio)
-        self.earlier = _button(row, "向前一位", self.previous)
-        self.later = _button(row, "向后一位", self.following)
+        self.earlier = _step_button(row, "←", "向前一位", self.previous)
+        self.later = _step_button(row, "→", "向后一位", self.following)
         self.cut = _button(row, "切分", self.split, True)
         column.addWidget(self.timeline, 1)
         row = _row(column)
