@@ -88,7 +88,6 @@ class CropPanel(QWidget):
         col.addStretch()
         col.addLayout(buttons)
         self.hide()
-        owner.viewport().installEventFilter(self)
         owner.add_layer(self.paint_layer)
         watch(self)
         self._retranslate()
@@ -336,8 +335,8 @@ class CropPanel(QWidget):
             elif key != "pivot":
                 p.drawRect(QRectF(pos.x()-4, pos.y()-4, 8, 8))
 
-    def eventFilter(self, obj, event):
-        if self.viewer.tool != "crop" or not self.draft or self.busy or self.session.pending:
+    def handle_input(self, obj, event):
+        if not self.draft or self.busy or self.session.pending:
             return False
         typ = event.type()
         if typ in (QEvent.Hide, QEvent.WindowDeactivate, QEvent.FocusOut, QEvent.UngrabMouse) and self.drag:
