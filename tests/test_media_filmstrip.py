@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PySide6.QtCore import Qt, QPoint, QEvent
 from PySide6.QtGui import QImage, QColor
 from PySide6.QtTest import QTest
+from _media_wait import until
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit import ThemeManager, set_language, set_translations
 
@@ -34,7 +35,7 @@ class FilmTests(unittest.TestCase):
         w.resize(932, 380)
         w.set_source(MediaAsset("a", "画面", 960, 60, groups=("s",)))
         w.show()
-        QTest.qWait(92)
+        until(lambda: bool(self.requests))
         self.addCleanup(w.deleteLater)
         self.addCleanup(w.close)
 
@@ -58,7 +59,7 @@ class FilmTests(unittest.TestCase):
         events = []
         w.range_requested.connect(events.append)
         v = w.viewport()
-        QTest.qWait(67)
+        until(lambda: bool(self.requests))
         start = QPoint(round(v.x(60)), 70)
         QTest.mousePress(v, Qt.LeftButton, Qt.NoModifier, start)
         QTest.mouseRelease(v, Qt.LeftButton, Qt.NoModifier, QPoint(v.width()-1, 70))
@@ -67,7 +68,7 @@ class FilmTests(unittest.TestCase):
         self.assertTrue(all(c.frame < 480 for c in self.requests))
         self.requests.clear()
         w.set_source(MediaAsset("one", "单帧", 1, 60, start=122))
-        QTest.qWait(50)
+        until(lambda: bool(self.requests))
         self.assertEqual([r.frame for r in self.requests], [122])
 
     def test_late_image(self):
@@ -75,7 +76,7 @@ class FilmTests(unittest.TestCase):
         old = self.requests[0]
         w.set_source(MediaAsset("b", "画面", 960, 60, groups=("s",)))
         self.requests.clear()
-        QTest.qWait(75)
+        until(lambda: bool(self.requests))
         new = self.requests[0]
         image = QImage(*old.size, QImage.Format_RGBA8888)
         image.fill(Qt.red)

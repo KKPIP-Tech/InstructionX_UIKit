@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PySide6.QtCore import Qt, QPoint, QEvent
 from PySide6.QtGui import QImage, QColor
 from PySide6.QtTest import QTest
+from _media_wait import until
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit import ThemeManager, set_language, set_translations
 
@@ -33,7 +34,7 @@ class BinTests(unittest.TestCase):
         w.set_selection(("a",))
         w.resize(820, 452)
         w.show()
-        QTest.qWait(144)
+        until(lambda: bool(self.reqs))
         self.addCleanup(w.deleteLater)
         self.addCleanup(w.close)
 

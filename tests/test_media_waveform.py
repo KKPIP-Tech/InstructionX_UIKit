@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PySide6.QtCore import Qt, QPoint, QEvent
 from PySide6.QtGui import QImage, QColor
 from PySide6.QtTest import QTest
+from _media_wait import until
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit import ThemeManager, set_language, set_translations
 
@@ -97,11 +98,11 @@ class WaveTests(unittest.TestCase):
         w.peaks_requested.connect(cmds.append)
         w.request_cancelled.connect(cancelled.append)
         w.set_source("next", sample_rate=48000, length=768000, channels=("L",))
-        QTest.qWait(20)
+        until(lambda: bool(cmds))
         req = cmds[-1]
         self.assertGreater(req.bucket, 1)
         w.set_window(0, 256)
-        QTest.qWait(18)
+        until(lambda: req in cancelled and cmds[-1].bucket == 1)
         self.assertIn(req, cancelled)
         self.assertEqual(cmds[-1].bucket, 1)
         self.assertTrue(w.put_peaks("L", PeakBlock(0, np.zeros(cmds[-1].end)), request=cmds[-1]))
