@@ -887,24 +887,27 @@ def filmstrip():
 
     在选框外拖动新建选区，拖动两端精修。滚轮缩放，移动指针进行掠览，点击确认定位。插入按钮把选段发送给示例宿主。
 
-    每个缩略图由示例按请求尺寸绘制。掠览不改变项目播放头，按键绑定和跨面板插入由宿主决定。"""
+    开始时监看项目第 100 帧。掠览期间临时显示素材帧，移开后恢复项目画面。示例按请求尺寸提供缩略图和显示帧。"""
     import numpy as np
     from PySide6.QtWidgets import QWidget, QLabel, QVBoxLayout
     from InstructionX_UIKit import T
-    from InstructionX_UIKit.components import Filmstrip
-    from InstructionX_UIKit.media import MediaAsset, PeakBlock
+    from InstructionX_UIKit.components import Filmstrip, VideoViewer
+    from InstructionX_UIKit.media import MediaAsset, MediaFrame, PeakBlock
 
     class FilmDemo(QWidget):
         def __init__(self):
             super().__init__()
-            self.resize(886, 420)
+            self.resize(886, 640)
             column = QVBoxLayout(self)
             column.setContentsMargins(0, 0, 0, 0)
             column.setSpacing(T("layout.inline.gap"))
+            self.viewer = VideoViewer(self, controls=False)
+            self.viewer.setMinimumHeight(200)
             self.strip = Filmstrip(self)
-            self.label = QLabel("模拟海岸镜头  ·  未定位", self)
-            column.addWidget(self.strip)
+            self.label = QLabel(self)
+            column.addWidget(self.viewer, 1)
             column.addWidget(self.label)
+            column.addWidget(self.strip)
             self.strip.thumbnail_requested.connect(self.provide)
             self.strip.range_requested.connect(self.select_range)
             self.strip.insert_requested.connect(self.insert)
@@ -915,7 +918,7 @@ def filmstrip():
             self.strip.set_source(MediaAsset("coast", "海岸 / 模拟片段", 960, 60,
                                   groups=("原声",)), waveform=preview)
             self.strip.set_selection((180, 720))
-            self.position = 100
+            self.seek(100)
 
         def provide(self, request):
             self.strip.put_thumbnail(request, _media_still(request.size, request.frame))
@@ -925,10 +928,17 @@ def filmstrip():
 
         def seek(self, frame):
             self.position = frame
+            self.program = MediaFrame(_media_still((960, 540), frame), "project", frame, frame/60)
             self.skim(None)
 
         def skim(self, frame):
-            self.label.setText(f"定位至第 {self.position} 帧" if frame is None else f"掠览第 {frame} 帧")
+            if frame is None:
+                self.viewer.set_frame(self.program)
+                self.label.setText(f"项目第 {self.position} 帧")
+            else:
+                image = _media_still((960, 540), frame)
+                self.viewer.set_frame(MediaFrame(image, "coast", frame, frame/60))
+                self.label.setText(f"掠览素材第 {frame} 帧  ·  项目停留在第 {self.position} 帧")
 
         def insert(self, request):
             self.label.setText(f"宿主收到插入请求，共 {request.end-request.start} 帧")
