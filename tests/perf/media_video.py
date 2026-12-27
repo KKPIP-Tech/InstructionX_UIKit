@@ -64,9 +64,10 @@ class Pace(QObject):
 
     pulse = Signal()
 
-    def __init__(self, parent, produce, consume):
+    def __init__(self, parent, produce, consume, *, publish=None):
         super().__init__(parent)
         self.produce = produce
+        self.publish = publish
         self.consume = consume
         self.pulse.connect(self.deliver, Qt.QueuedConnection)
         self.lock = Lock()
@@ -94,6 +95,8 @@ class Pace(QObject):
                     sleep(remaining/NS)
                 if self.stopped.is_set():
                     break
+                if self.publish:
+                    self.publish(seq, data)
                 published = now()
                 with self.lock:
                     post = self.pending is None
