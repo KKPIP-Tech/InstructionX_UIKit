@@ -68,6 +68,7 @@ class MaskTool(QObject):
         if self.selected and self.node not in {n.id for n in self.selected.nodes}:
             self.node = None
         self.refresh()
+        self.viewer._sync_mask_panel(reset=True)
         return True
 
     @property
@@ -80,26 +81,32 @@ class MaskTool(QObject):
         if staged is not None:
             self.refresh()
         self.session.cancel()
+        if staged is not None:
+            self.viewer._sync_mask_panel(reset=True)
 
     def edit(self, path, *, preview=False):
         old = next((s for s in self.paths if s.id == path.id), None)
         if self.read_only or self.session.pending or (old and old.locked):
             return False
         frame = self.viewer.displayed_frame
-        if not frame:
+        if not frame or not self.viewer._ready():
             return False
         context = dict(frame=frame.identity, node_id=self.node, view_revision=self.viewer._revision)
         edit = MediaEdit("mask", self.session.revision, (path.id,), old, path,
                          self.session.draft.operation_id if self.session.draft else identity(), context)
         if preview:
+            self.active = path.id
             self.draft = path
             self.refresh()
             return self.session.preview(edit)
         if not path.closed:
             return False
         self.draft = self.gesture = self.hover = None
+        self.active = path.id
         self.refresh()
-        return self.session.submit(edit)
+        accepted = self.session.submit(edit)
+        self.viewer._sync_mask_panel(reset=True)
+        return accepted
 
     def _local(self, point):
         mapping = self.viewer._shown
@@ -133,7 +140,8 @@ class MaskTool(QObject):
 
     def press(self, point):
         v = self.viewer
-        if self.read_only or self.session.pending or not self.visible:
+        if (self.read_only or self.session.pending or not self.visible
+                or self.draft and (self.draft.closed or v.tool != "pen")):
             return
         origin = self._local(point)
         if v.tool == "mask":
@@ -209,13 +217,14 @@ class MaskTool(QObject):
             return
         self.move(point)
         self.gesture = None
+        self.viewer._sync_mask_panel()
         if self.viewer.tool == "mask" and self.draft:
             self.edit(self.draft)
         elif not self.draft:
             self.session.cancel()
 
     def insert(self, point):
-        if self.read_only or not self.visible or self.session.pending:
+        if self.read_only or not self.visible or self.session.pending or self.draft:
             return
         choice = None
         m = self.viewer._shown
