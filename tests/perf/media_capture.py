@@ -129,6 +129,21 @@ def uploads(rows, target, start, stop):
     return dict(submissions=len(active), bytes=delta, mib_per_second=delta*NS/(stop-start)/2**20)
 
 
+def displayed_peaks(events, rows, expected, origin, rate, start, stop):
+    """只核对系统实际显示的表头。报告可见时间与削波采样时刻之差。"""
+    first = {}
+    for stamp, index in events:
+        if start <= stamp < stop:
+            entry = rows[index]["targets"].get("meter", {})
+            for key, sample in enumerate(entry.get("clips", ())):
+                if sample is not None:
+                    first.setdefault((key, sample), stamp)
+    wanted = set(map(tuple, expected))
+    shown = wanted & first.keys()
+    return dict(expected=len(wanted), visible=len(shown), missing=sorted(wanted-shown),
+                latency_ns=times([first[key]-(origin+key[1]*NS//rate) for key in shown]))
+
+
 def session_count():
     """只读本机既有 PresentMon 服务的 ETW 计数器，不启动或调整系统采集器。"""
     if os.name != "nt":
@@ -268,6 +283,12 @@ def observe(app, scene, folder, warmup, duration, *, external=True):
                                        "handles", "gdi_objects", "user_objects", "threads")},
                   images=(initial, final), issues=sorted(set(issues)), scene=scene.result(),
                   warmup_ns=warmup, duration_ns=duration, collector_loss=loss)
+    details = report["scene"]
+    if "expected_overloads" in details:
+        report["overloads"] = displayed_peaks(events, rows, details["expected_overloads"], origin,
+                                             details["sample_rate"], start, stop)
+        if report["overloads"]["missing"]:
+            report["issues"].append("实显表头未显示全部单采样过载")
     if getattr(scene, "view_timer", None) is not None:
         save(folder/"interaction.json", scene.view_timer.work)
         report["interaction"] = measure(events, rows, start, stop, "view")

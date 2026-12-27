@@ -198,6 +198,7 @@ class Workbench:
             raise RuntimeError("缺少胶片或字幕")
         return dict(rate=60, sample_rate=RATE, channels=12, objects=64, masks=[len(a.nodes) for a in self.paths],
                     source="synthetic RGBA8", source_pixels=UHD, hardware_underflows=None, overloads=len(accepted),
+                    expected_overloads=sorted(accepted),
                     missed_overloads=sorted(accepted-self.readings), arrivals=len(self.samples), thumbnails=self.thumbs,
                     replaced=self.timer.replaced, stats={n: w.viewport().render_stats() for n, w in self.views.items()},
                     preview=self.viewer.render_stats(), device=self.devices())

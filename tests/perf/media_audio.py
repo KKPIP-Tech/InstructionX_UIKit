@@ -144,13 +144,15 @@ class Audio:
         if self.seq is None or self.origin is None:
             return
         n = self.seq
+        details = {}
         if name == "meter":
             row = self.meter.reading(0)
             if not row:
                 return
             n = row.last_sample//STEP
-            for i in range(12):
-                last = self.meter.reading(i).last_clip
+            clips = tuple(self.meter.reading(i).last_clip for i in range(12))
+            details["clips"] = clips
+            for i, last in enumerate(clips):
                 if last is not None:
                     self.readings.add((i, last))
         elif name == "spectrum":
@@ -161,7 +163,7 @@ class Audio:
         elif name == "panner":
             n = self.panner.objects()[0].version
         self.app.submit(name, n, arrival=self.arrival if n == self.seq else None, sample=n*STEP,
-                        pts_ns=self.origin+n*NS//60)
+                        pts_ns=self.origin+n*NS//60, **details)
 
     def conclude(self):
         self.timer.stop()
@@ -173,6 +175,7 @@ class Audio:
                     if self.start <= self.timer.origin+sample*NS//RATE < self.stop}
         return dict(rate=60, sample_rate=RATE, channels=12, objects=64, points=POINTS, waveforms=2,
                     source="silent-analysis", hardware_underflows=None, overloads=len(accepted),
+                    expected_overloads=sorted(accepted),
                     missed_overloads=sorted(accepted-self.readings), signal_blocks=len(self.timer.work),
                     audio_buffers=2, notifications=1, replaced=self.timer.replaced, arrivals=len(self.samples),
                     stats={n: w.viewport().render_stats() for n, w in self.views.items()}, device=self.devices())

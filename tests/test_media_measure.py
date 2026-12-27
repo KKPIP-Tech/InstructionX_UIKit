@@ -9,7 +9,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tests.perf.media_capture import lost_events, measure, times, uploads
+from tests.perf.media_capture import displayed_peaks, lost_events, measure, times, uploads
 
 
 class DisplayAccounting(unittest.TestCase):
@@ -54,6 +54,16 @@ class DisplayAccounting(unittest.TestCase):
         self.assertIsNone(uploads(data, "video", 0, 10))
         data[3]["targets"]["video"]["uploaded"] = 0
         self.assertIsNone(uploads(data, "video", 4, 10))
+
+    def test_peaks_require_actual_display(self):
+        events = [(99, 0), (100, 1), (110, 2), (190, 4), (200, 5)]
+        samples = [(9, None), (11, None), (11, None), (12, None), (11, 15), (16, 15)]
+        data = [dict(targets={"meter": dict(clips=a)}) for a in samples]
+        expected = [(0, 9), (0, 11), (0, 12), (1, 15), (0, 16)]
+        stats = displayed_peaks(events, data, expected, 0, 10**9, 100, 200)
+        self.assertEqual(stats["visible"], 2)
+        self.assertEqual(stats["missing"], [(0, 9), (0, 12), (0, 16)])
+        self.assertEqual(stats["latency_ns"]["maximum"], 175)
 
     def test_incomplete(self):
         result = measure([], [], 10, 20, "video")
