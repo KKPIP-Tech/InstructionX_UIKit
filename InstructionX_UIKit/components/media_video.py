@@ -261,8 +261,8 @@ class VideoViewer(QWidget):
         if not panning:
             self.viewport().cancel()
         self._mode.set_current(self._fits.index(view.fit), animate=user, emit=False)
-        self._show_probe(None)
-        self._refresh()
+        self._show_probe(None, refresh=self._overlay_needed())
+        self._picture.surface.update()
         if user:
             self.view_changed.emit(view)
 
@@ -482,6 +482,11 @@ class VideoViewer(QWidget):
             return mapping
         return None
 
+    def _overlay_needed(self):
+        shown = self._shown
+        return bool(self._layers or not shown or not shown.valid or hasattr(shown, "pair") or
+                    self._masks.current() and not self._masks.gpu(shown))
+
     def _painted(self, mapping):
         self._draws += 1
         if mapping is None or self._frame is not mapping.frame or mapping.revision != self._revision:
@@ -492,9 +497,8 @@ class VideoViewer(QWidget):
         self._confirmed = None
         self._masks.cancel()
         self._shown = mapping
-        self._show_probe(None, refresh=bool(
-            self._layers or self._masks.paths or not last or not last.valid or not mapping.valid
-            or hasattr(mapping, "pair")))
+        self._show_probe(None, refresh=self._overlay_needed() or not last or not last.valid
+                         or self._masks.current() and not self._masks.gpu(last))
         self.frame_drawn.emit(mapping.frame)
 
     def _ready(self):

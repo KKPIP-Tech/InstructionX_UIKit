@@ -181,7 +181,8 @@ class Interaction(QWidget):
         self._move.stop()
         self.point = None
         self.unsetCursor()
-        self.update()
+        if self.owner._hit or self.owner._layers:
+            self.update()
 
     def event(self, event):
         if event.type() in (QEvent.UngrabMouse, QEvent.WindowDeactivate, QEvent.Hide, QEvent.FocusOut):
