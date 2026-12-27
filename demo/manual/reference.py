@@ -23,15 +23,15 @@ _SUPPORT = {
     "media_workbench": (components.VideoViewer, components.MediaBin, components.MediaTimeline,
                         components.MediaTransport, components.ClipInspector, components.CaptionEditor,
                         components.VideoScopes, components.ExportPanel),
-    "export_panel": (components.ExportPanel, media.ExportVideo, media.ExportAudio, media.ExportPreset, media.ExportCapability, media.ExportProject, media.ExportSource, media.ExportSpec, media.ExportRequest, media.ExportJob, media.ExportPreview,),
-    "channel_matrix": (components.ChannelMatrix, media.RoutePorts, media.GainRange, media.RouteChange, media.OutputSummary, media.Channel,),
+    "export_panel": (components.ExportPanel, media.ExportVideo, media.ExportAudio, media.ExportPreset, media.ExportCapability, media.ExportProject, media.ExportSource, media.ExportSpec, media.ExportRequest, media.ExportJob, media.ExportPreview, media.ExportQueue,),
+    "channel_matrix": (components.ChannelMatrix, media.RoutePorts, media.GainRange, media.RouteChange, media.OutputSummary, media.RouteMap, media.Channel,),
     "loudness_history": (components.LoudnessHistory, media.LoudnessSession, media.LoudnessMetrics, media.LoudnessSeries, media.LoudnessRequest,),
-    "spectrum_analyzer": (components.SpectrumAnalyzer, media.SpectrumFormat, media.SpectrumHistory, media.SpectrumBand, media.SpectrumProbe,),
+    "spectrum_analyzer": (components.SpectrumAnalyzer, media.SpectrumFormat, media.SpectrumHistory, media.SpectrumBand, media.SpectrumProbe, media.SpectrumAxis, media.SpectrumFrame,),
     "spatial_audio_panner": (components.SpatialAudioPanner, media.SoundObject, media.SoundProjection, media.ChannelLayout, media.Channel, media.move_sound_objects,),
-    "effect_browser": (components.EffectBrowser, media.EffectPreset, media.EffectCapabilities, media.EffectTarget, media.EffectInstance, media.EffectPreview,),
-    "color_inspector": (components.ColorInspector, media.ColorContext, media.GradeStack, media.GradeLayer, media.ColorWheel, media.TonePoint, media.LutPreset, media.ColorLut,),
-    "video_scopes": (components.VideoScopes, media.AnalysisKey, media.SignalRange, media.ScopeFrame,),
-    "caption_editor": (components.CaptionEditor, media.CaptionCue, media.CaptionTrack, media.CaptionPolicy, media.CaptionSource, media.CaptionTask,),
+    "effect_browser": (components.EffectBrowser, media.EffectPreset, media.EffectCapabilities, media.EffectTarget, media.EffectInstance, media.EffectPreview, media.EffectPlan, media.effect_mime, media.plan_effect,),
+    "color_inspector": (components.ColorInspector, media.ColorContext, media.GradeStack, media.GradeLayer, media.ColorWheel, media.TonePoint, media.LutPreset, media.ColorLut, media.GradePreview, media.LutRequest,),
+    "video_scopes": (components.VideoScopes, media.AnalysisKey, media.SignalRange, media.ScopeFrame, media.scope_region,),
+    "caption_editor": (components.CaptionEditor, media.CaptionCue, media.CaptionTrack, media.CaptionPolicy, media.CaptionSource, media.CaptionTask, media.CaptionProblem, media.grapheme_boundaries,),
     "keyframe_editor": (components.KeyframeEditor, media.Keyframe, media.KeyCurve, media.ClipParameter,),
     "audio_level_meter": (components.AudioLevelMeter, media.Channel, media.ChannelLayout, media.MeterBlock, media.LevelInbox, media.LevelReading, media.PeakReset,),
     "media_bin": (components.MediaBin, media.MediaAsset, media.MediaImport, media.MediaDrop,),
@@ -45,7 +45,8 @@ _SUPPORT = {
     "clip_inspector": (components.ClipInspector, media.ClipParameter, media.MediaEdit,),
     "video_viewer": (components.VideoViewer, media.ComparisonFrame, media.ComparisonMapping, media.MediaTransform, media.CropConstraints, media.MediaFrame, media.MediaView, media.MediaHit,
                      media.MediaMapping, media.MediaTime, media.MediaSpan, media.NV12,
-                     media.MediaEdit, media.MediaMask, media.MaskNode, media.mask_coverage),
+                     media.MediaEdit, media.MediaMask, media.MaskNode, media.mask_coverage, media.mask_combine,
+                     media.linear_difference, media.linear_rgb),
     "tokens": (ThemeManager, T, TokenState, set_font, set_property, kit.Breakpoint,
                kit.DensityManager, kit.DensitySpec, kit.apply_shadow, kit.build_qss,
                kit.set_accessible, kit.accessibility_state),
@@ -256,7 +257,7 @@ def import_line(key: str, owner: str) -> str:
         return f"from InstructionX_UIKit.medical import {owner}"
     if key == "spatial_view" and getattr(spatial, owner, None) is target:
         return f"from InstructionX_UIKit.spatial import {owner}"
-    for module in (components, layouts, spatial, charts, blueprint, code_editor, anim, kit):
+    for module in (components, layouts, media, spatial, charts, blueprint, code_editor, anim, kit):
         if getattr(module, owner, None) is target:
             return f"from {module.__name__} import {owner}"
     return f"from {target.__module__} import {owner}"
