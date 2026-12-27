@@ -80,7 +80,7 @@ class Workbench:
         self.viewer.set_masks(self.paths)
         self.viewer.set_tool("mask")
         self.viewer.select_node("path1", "1-0")
-        self.viewer.add_layer(self.caption)
+        self.viewer.add_frame_layer(self.caption, bounds=self.caption_rect)
         self.viewer.frame_drawn.connect(self.painted)
         asset = MediaAsset("source", "测试片段", LENGTH, 60, dimensions=UHD)
         self.time.thumbnail_requested.connect(self.timeline_thumb)
@@ -121,12 +121,15 @@ class Workbench:
         path = a.with_node(0, replace(node, point=pos))
         return block, positions, self.source.frame(n), (self.paths[0], path)
 
+    def caption_rect(self, mapping):
+        bounds = mapping.bounds.intersected(QRectF(self.viewer.viewport().rect()))
+        return QRectF(bounds.center().x()-152, bounds.bottom()-68, 304, 44)
+
     def caption(self, p, mapping):
         n = mapping.frame.frame_id
         cue, = self.captions.active(n % LENGTH)
         self.last_caption = n, cue.id
-        bounds = mapping.bounds.intersected(QRectF(self.viewer.viewport().rect()))
-        r = QRectF(bounds.center().x()-152, bounds.bottom()-68, 304, 44)
+        r = self.caption_rect(mapping)
         color = QColor(T("color.bg.base"))
         color.setAlpha(215)
         p.setBrush(color)
@@ -174,6 +177,8 @@ class Workbench:
 
     def painted(self, frame):
         if self.origin is not None and self.seq is not None:
+            if self.last_caption != (frame.frame_id, f"cc{frame.frame_id % LENGTH//60}"):
+                self.app.errors.append("字幕与当前视频帧不一致")
             self.app.submit("video", frame.frame_id, arrival=self.arrival,
                             pts_ns=self.origin+int(frame.pts*NS), cue=self.last_caption,
                             mask=self.viewer.masks()[1].nodes[0].point)
@@ -185,11 +190,6 @@ class Workbench:
     def strip(self):
         if self.origin is not None and self.seq is not None:
             self.app.submit("film", self.seq, interval=self.film.selection())
-
-    def flushed(self, app):
-        row = app.current["targets"]
-        if self.last_caption and self.origin is not None and "video" in row:
-            row["video"]["cue"] = self.last_caption
 
     def result(self):
         accepted = {(i, s) for i, s in self.accepted if self.start <= self.timer.origin+s*NS//RATE < self.stop}
