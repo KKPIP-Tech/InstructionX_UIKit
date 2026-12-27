@@ -73,6 +73,7 @@ numpy>=2.0
 | 在页内跳转 | 使用右侧「本页内容」。空间有限或画布较宽时，使用顶栏同名菜单 |
 | 后退、前进、回首页 | 顶栏箭头或 `Alt+Left`、`Alt+Right`、`Alt+Home`。阅读历史保留最近 128 个位置 |
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
+| 体验宣传片中的工作区 | 搜索 `00:33`，或进入「扩展与集成 → 组合工作台」，选择语言后点击「打开组合工作台」。[操作与快捷键](#component-workbench) |
 
 目录有 17 类、275 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
@@ -3588,15 +3589,38 @@ window = create_standalone_host()
 window.show()
 ```
 
-完整的 Showcase Workbench 也可以脱离主 Demo 直接启动，不加载 InstructionX
-服务或业务模块：
+<a id="component-workbench"></a>
+
+#### 组合工作台
+
+运行 `uv run --no-sync main.py`，打开「扩展与集成 → 组合工作台」。选择「中文」或
+「English」，点击「打开组合工作台」。下方的「运行示例」也会打开同一个窗口。
+选择「完整脚本」可以复制整套示例，使用已安装 UIKit 的 Python 环境独立运行。
+
+按宣传片 00:33 起的操作，可以体验一次完整的布局调整。
+
+1. 在「预览」中拖动滑杆，把进度从 47% 调到 77%。圆环、进度条、右侧属性值和底部 Python 用法会同步更新。在「属性面板」中调整圆环直径、线宽和状态颜色，或切换只读状态。
+2. 拖动「属性面板」的标题栏，把它移出主窗口。也可以双击标题栏切换浮动和停靠。此时中央预览区会随可用空间变宽。
+3. 切到「图表」查看柱状图、环形图、雷达图和桑基图。再切到「蓝图」拖动节点。左侧组件列表中还可以试用按钮、开关、树形列表、数据表格和代码编辑器。
+4. 在工作台内按 `Ctrl+K`，搜索「恢复默认布局」（英文为 `Restore default layout`）并回车，或直接按 `Ctrl+1`。属性面板重新停靠，窗口回到「预览」，进度仍为 77%。
+
+用 `Ctrl+S` 记录当前窗口的面板位置、标签顺序、所选页面和分隔条位置，按
+`Ctrl+2` 恢复。首次保存之前，`Ctrl+2` 会打开属性面板浮动的预览布局。
+布局记录只在当前窗口内有效。恢复布局不会覆盖进度、蓝图节点位置或编辑器草稿。
+
+也可以在仓库根目录直接启动工作台。
 
 ```powershell
-.venv\Scripts\python.exe -m demo.showcase_main
+uv run --no-sync python -m demo.showcase_main
+uv run --no-sync python -m demo.showcase_main --english
 ```
 
-该入口的所有示例数据、属性、任务、图表序列和编辑器文本均由 Demo 页面提供，
-UIKit 仍只提供组件和工作区 API。
+`demo/workbench/window.py` 中的 `ComponentWorkbench` 用 `WorkspaceView` 组织标签和底部面板，
+由 `DockManager` 管理左右面板，通过 `PageContributionHost` 挂载图表页。
+示例数据、命令回调和布局记录都由 Demo 提供。原来的集成示例仍可用
+`uv run --no-sync python -m demo.showcase_main --classic` 单独启动。
+
+#### 浮动面板
 
 `FloatingPanel` 提供无模态浮动容器，内容和几何持久化由调用方管理。
 
