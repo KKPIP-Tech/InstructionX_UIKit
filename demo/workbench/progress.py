@@ -206,8 +206,19 @@ class Magnifier(QGraphicsView):
         previous = self.proxy.widget()
         self.proxy.setWidget(control)
         if previous is not None:
+            previous.hide()
             previous.deleteLater()
+        self.proxy.setVisible(self.isVisible())
         self._fit()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.proxy.show()
+        self._fit()
+
+    def hideEvent(self, event):
+        self.proxy.hide()
+        super().hideEvent(event)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
