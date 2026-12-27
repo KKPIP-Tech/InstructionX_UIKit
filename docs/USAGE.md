@@ -6098,3 +6098,16 @@ meter.push_levels(MeterBlock(1, 0, 2, (1.0, .5), (1., .25), (True, False)))
 `preview_transform(value)` 或拖动调整草稿。`reset_transform()` 只复位当前草稿。
 监听 `transform_previewed` 与 `transform_requested`，在后者回填新修订与原 operation_id。
 离开工具后源图和蒙版都按确认后的框取样，界面缩放、手柄移动不会重新编码原帧。
+
+#### VideoViewer 双帧对比
+
+将 `ComparisonFrame(frame, name, transfer, space, version, transform, project_time)`
+传给 `set_pair(a,b)`。两侧分别携带帧、源到项目映射、处理版本与实际项目时刻。允许单侧缺失。
+`set_mode("wipe")` 使用划像，`set_split(.44)` 控制左侧比例。另有 `side_by_side` 和
+`difference`。差值仅对同一时刻、共同原色空间、受支持传递函数且具有有效交集的区域生效。
+可选 linear、srgb、bt709，其他域请宿主先转换。使用 `linear_difference` 可在显示量化前核对浮点差值。
+
+`set_locks(time=True, view=True)` 控制时刻校验和视野联动，主动取样发出 `sample_requested(side,hits)`。
+`pin_reference()` 保持 A，解锁发出 `reference_requested(request_id, b, previous_a)`，
+宿主在 `set_pair` 带回 request_id 后更新。失败用 `reference_failed` 反馈。
+`comparison()` 给出已绘制的映射。返回单帧模式用 `set_tool("pick")`。
