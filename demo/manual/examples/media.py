@@ -1400,3 +1400,52 @@ def spatial_audio_panner():
             self.set_objects(objects.values(), event.base_revision+1, operation_id=event.operation_id)
 
     return Example()
+
+
+def spectrum_analyzer():
+    """从模拟分析总线接收单边频谱，观察窄峰和随时间移动的频带。
+
+    切到瀑布或叠加，移动探针查读历史，点击固定频率，横向拖动选择频带。冻结后等待数秒再恢复。
+
+    示例直接合成分析值。接入工程时由音频工作线程加窗、执行 FFT 并提供参考量和样本位置。
+    """
+    import numpy as np
+    from PySide6.QtCore import QTimer
+    from InstructionX_UIKit.components import SpectrumAnalyzer
+    from InstructionX_UIKit.media import SpectrumFormat
+
+    class Example(SpectrumAnalyzer):
+        def __init__(self):
+            super().__init__(history_rows=192)
+            self.setMinimumHeight(402)
+            self.set_format(SpectrumFormat(1, 48000, 4096, "Hann", 1024, reference=1., corrected=True))
+            self.set_axis(20, 20000)
+            self.set_probe(1019.53125, pinned=False)
+            self.rng = np.random.default_rng(12)
+            self.f = np.log2(1+np.arange(2049)*48000/4096)
+            self.serial = 0
+            for _ in range(192):
+                self.tick()
+            self.timer = QTimer(self, interval=21)
+            self.timer.timeout.connect(self.tick)
+
+        def tick(self):
+            t = self.serial*1024/48000
+            f = self.f
+            floor = -39-1.48*(f-8)**2+5*np.sin(f*4+t*2)
+            wave = 18*np.exp(-((f-9.4-2*np.sin(2*t))/.58)**2)
+            wave += 11*np.exp(-((f-7.6-.8*np.sin(3*t))/.34)**2)
+            db = floor+wave+self.rng.normal(0, 5, len(f))
+            db[87] = -24+6*np.sin(5*t)
+            self.push_bins(10**(np.minimum(-1, db)/20), version=1, serial=self.serial, sample=self.serial*1024)
+            self.serial += 1
+
+        def on_ui_deactivated(self):
+            self.timer.stop()
+            super().on_ui_deactivated()
+
+        def on_ui_activated(self):
+            super().on_ui_activated()
+            self.timer.start()
+
+    return Example()

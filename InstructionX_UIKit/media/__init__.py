@@ -23,6 +23,7 @@ from .scopes import AnalysisKey, ScopeFrame, SignalRange, scope_region
 from .sequence import EditConflict, MediaClip, MediaMarker, MediaSequence, MediaTrack, SequenceIndex
 from .source_audio import AudioChange, SourceAudio
 from .spatial_audio import SoundObject, SoundProjection, move_sound_objects
+from .spectrum import SpectrumAxis, SpectrumBand, SpectrumFormat, SpectrumFrame, SpectrumHistory, SpectrumProbe
 from .timing import FrameClock, MediaCommand, MediaSpan, MediaTime, MediaWindow, TimeSegment
 
 __all__ = [
@@ -42,6 +43,7 @@ __all__ = [
     "EditConflict", "EditPolicy", "MediaClip", "MediaMarker", "MediaSequence", "MediaTrack",
     "SequenceIndex", "plan_edit",
     "SoundObject", "SoundProjection", "move_sound_objects",
+    "SpectrumFormat", "SpectrumHistory", "SpectrumBand", "SpectrumAxis", "SpectrumProbe", "SpectrumFrame",
     "FrameClock", "MediaCommand", "MediaWindow", "TimeSegment",
     "ClipParameter", "MediaEdit", "MaskNode", "MediaMask", "mask_combine", "mask_coverage",
     "NV12", "MediaFrame", "MediaHit", "MediaMapping", "MediaView", "MediaSpan", "MediaTime",

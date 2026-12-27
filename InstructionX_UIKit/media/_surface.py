@@ -253,6 +253,7 @@ class _Canvas(QCanvasPainterWidget):
 class Surface(QWidget):
     """绘制和命中共用 QWidget 本地坐标。Canvas 无焦点，鼠标事件由父视图直接接收。"""
 
+    canvas_class = _Canvas
     drawn = Signal()
     backend_changed = Signal(str)
 
@@ -263,7 +264,7 @@ class Surface(QWidget):
         platform = QApplication.platformName()
         self._reason = ("raster" if backend == "raster" else
                         platform if platform in ("offscreen", "minimal") else "")
-        self._canvas = None if self._reason else _Canvas(self)
+        self._canvas = None if self._reason else self.canvas_class(self)
         self._frames = 0
         if self._canvas:
             self._canvas.fault.connect(self._fallback, Qt.QueuedConnection)
