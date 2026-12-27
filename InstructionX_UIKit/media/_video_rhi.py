@@ -40,39 +40,51 @@ class _TextureSet:
     def __init__(self):
         self.device = self.key = self.uploaded = None
         self.objects = {}
+        self.uploaded_b = None
 
     def clear(self):
         for item in reversed(tuple(self.objects.values())):
             if isValid(item):
                 item.deleteLater()
         self.objects.clear()
+        self.uploaded_b = None
         self.device = self.key = self.uploaded = None
 
     def add(self, name, obj):
         self.objects[name] = obj
         return obj
 
-    def prepare(self, device, target, image):
-        nv = isinstance(image, NV12)
-        w, h = (image.width, image.height) if nv else image.size().toTuple()
-        key = (w, h, nv, target.sampleCount())
+    def prepare(self, device, target, image, second=None):
+        def descriptor(src):
+            if isinstance(src, NV12):
+                return src.width, src.height, True
+            return (*src.size().toTuple(), False)
+
+        key = (descriptor(image), descriptor(second) if second is not None else None, target.sampleCount())
         if self.device is device and self.key == key:
             return False
         self.clear()
         self.device = device
-        fmt = QRhiTexture.Format
-        frmt = fmt.R8 if nv else fmt.RGBA8
-        if not device.isTextureFormatSupported(frmt) or (nv and not device.isTextureFormatSupported(fmt.RG8)):
-            raise RuntimeError("media.format")
-        picture = _created(self.add("image", device.newTexture(frmt, QSize(w, h))))
-        chroma = (_created(self.add("uv", device.newTexture(fmt.RG8, QSize(w//2, h//2))))
-                  if nv else picture)
+
+        def textures(data, suffix):
+            w, h, nv = data
+            fmt = QRhiTexture.Format
+            frmt = fmt.R8 if nv else fmt.RGBA8
+            if not device.isTextureFormatSupported(frmt) or (nv and not device.isTextureFormatSupported(fmt.RG8)):
+                raise RuntimeError("media.format")
+            picture = _created(self.add("image"+suffix, device.newTexture(frmt, QSize(w, h))))
+            chroma = (_created(self.add("uv"+suffix, device.newTexture(fmt.RG8, QSize(w//2, h//2))))
+                      if nv else picture)
+            return picture, chroma
+
+        picture, chroma = textures(key[0], "")
+        other, other_uv = textures(key[1], "B") if key[1] else (picture, chroma)
         linear = QRhiSampler.Filter.Linear
         mode = QRhiSampler.AddressMode.ClampToEdge
         sampler = _created(self.add("sampler", device.newSampler(
             linear, linear, QRhiSampler.Filter.None_, mode, mode, mode)))
         uniform = _created(self.add("uniform", device.newBuffer(
-            QRhiBuffer.Type.Dynamic, QRhiBuffer.UsageFlag.UniformBuffer, 96)))
+            QRhiBuffer.Type.Dynamic, QRhiBuffer.UsageFlag.UniformBuffer, 192)))
         _created(self.add("vertex", device.newBuffer(
             QRhiBuffer.Type.Immutable, QRhiBuffer.UsageFlag.VertexBuffer, 24)))
         bindings = self.add("bindings", device.newShaderResourceBindings())
@@ -80,7 +92,9 @@ class _TextureSet:
         frag = b.StageFlag.FragmentStage
         bindings.setBindings([b.uniformBuffer(0, b.StageFlag.VertexStage | frag, uniform),
                               b.sampledTexture(1, frag, picture, sampler),
-                              b.sampledTexture(2, frag, chroma, sampler)])
+                              b.sampledTexture(2, frag, chroma, sampler),
+                              b.sampledTexture(3, frag, other, sampler),
+                              b.sampledTexture(4, frag, other_uv, sampler)])
         _created(bindings)
         p = self.add("pipeline", device.newGraphicsPipeline())
         stage = QRhiShaderStage
@@ -99,23 +113,27 @@ class _TextureSet:
         self.key = key
         return True
 
-    def upload(self, batch, image):
-        if image is self.uploaded:
+    def upload(self, batch, image, suffix=""):
+        prev = self.uploaded_b if suffix else self.uploaded
+        if image is prev or (isinstance(image, QImage) and isinstance(prev, QImage)
+                             and image.cacheKey() == prev.cacheKey()):
             return 0
         if isinstance(image, NV12):
             for name, data, stride in (("image", image.y, image.y_stride), ("uv", image.uv, image.uv_stride)):
                 part = QRhiTextureSubresourceUploadDescription(data)
-                part.setSourceSize(self.objects[name].pixelSize())
+                part.setSourceSize(self.objects[name+suffix].pixelSize())
                 part.setDataStride(stride)
-                batch.uploadTexture(self.objects[name],
+                batch.uploadTexture(self.objects[name+suffix],
                                     QRhiTextureUploadDescription(QRhiTextureUploadEntry(0, 0, part)))
             return len(image.y)+len(image.uv)
         rgba = image if image.format() == QImage.Format_RGBA8888 else image.convertToFormat(QImage.Format_RGBA8888)
-        batch.uploadTexture(self.objects["image"], rgba)
+        batch.uploadTexture(self.objects["image"+suffix], rgba)
         return rgba.sizeInBytes()
 
 
-def _constants(mapping, device, bg):
+def _side(mapping, device):
+    if mapping is None:
+        return (0, 0, 1 if device.isYUpInNDC() else -1, 0)+(0,)*16
     frame = mapping.frame
     yuv = frame.image if isinstance(frame.image, NV12) else None
     w, h = frame.source_size
@@ -125,11 +143,20 @@ def _constants(mapping, device, bg):
     xx, xy = mapping.source_at(vw, 0)
     yx, yy = mapping.source_at(0, vh)
     limited = yuv and yuv.limited
-    return pack("=24f", ox/w, oy/h, 1 if device.isYUpInNDC() else -1, int(bool(yuv)),
-                (xx-ox)/w, (xy-oy)/h, (yx-ox)/w, (yy-oy)/h, l/w, t/h, (l+cw)/w, (t+ch)/h,
-                16/255 if limited else 0, 255/219 if limited else 1,
-                128/255, 255/224 if limited else 1,
-                *(yuv.coefficients() if yuv else (0, 0, 0, 0)), *bg.getRgbF())
+    return (ox/w, oy/h, 1 if device.isYUpInNDC() else -1, int(bool(yuv)),
+            (xx-ox)/w, (xy-oy)/h, (yx-ox)/w, (yy-oy)/h, l/w, t/h, (l+cw)/w, (t+ch)/h,
+            16/255 if limited else 0, 255/219 if limited else 1,
+            128/255, 255/224 if limited else 1,
+            *(yuv.coefficients() if yuv else (0, 0, 0, 0)))
+
+
+def _constants(mapping, device, bg):
+    sides = getattr(mapping, "maps", (mapping, None))
+    params = (1, 0, 0, 0)
+    if hasattr(mapping, "pair"):
+        params = (mapping.cut/mapping.viewport[0], 2 if mapping.mode == "difference" else 1,
+                  *({"srgb": 1, "bt709": 2}.get(s.transfer, 0) if s else 0 for s in mapping.pair))
+    return pack("=48f", *_side(sides[0], device), *bg.getRgbF(), *_side(sides[1], device), *params)
 
 
 class VideoSurface(QRhiWidget):
@@ -185,7 +212,9 @@ class VideoSurface(QRhiWidget):
         ready = mapping is not None and mapping.valid
         if ready:
             image = mapping.frame.image
-            created = state.prepare(device, target, image)
+            maps = getattr(mapping, "maps", ())
+            second = maps[1].frame.image if maps and all(maps) else None
+            created = state.prepare(device, target, image, second)
             self.stats["resources"] = len(state.objects)
             self.stats["format"] = "NV12" if isinstance(image, NV12) else "RGBA8"
         elif mapping is None:
@@ -198,6 +227,7 @@ class VideoSurface(QRhiWidget):
                 if created:
                     batch.uploadStaticBuffer(resources["vertex"], 0, pack("=6f", 0, 0, 2, 0, 0, 2))
                 size = state.upload(batch, image)
+                other_size = state.upload(batch, second, "B") if second is not None else 0
                 batch.updateDynamicBuffer(resources["uniform"], 0, _constants(mapping, device, bg))
         except Exception:
             batch.release()
@@ -211,9 +241,9 @@ class VideoSurface(QRhiWidget):
                 cb.setShaderResources(resources["bindings"])
                 cb.setVertexInput(0, [(resources["vertex"], 0)])
                 cb.draw(3)
-                self.stats["upload_bytes"] += size
-                self.stats["uploads"] += int(size > 0)
-                state.uploaded = image
+                self.stats["upload_bytes"] += size+other_size
+                self.stats["uploads"] += int(size > 0)+int(other_size > 0)
+                state.uploaded, state.uploaded_b = image, second
         finally:
             cb.endPass()
         self._recorded = mapping

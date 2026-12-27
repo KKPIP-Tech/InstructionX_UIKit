@@ -14,6 +14,7 @@ from ..media._mask_tool import MaskTool
 from ..media._viewer import Picture, Probe
 from ..theme import T, ThemeManager, set_font, set_property
 from ._media_crop import CropPanel
+from ._media_pair import PairPanel
 from .segmented import SegmentedControl
 
 
@@ -25,6 +26,12 @@ class VideoViewer(QWidget):
     view_changed = Signal(object)
     transform_previewed = Signal(object)
     transform_requested = Signal(object)
+    sample_requested = Signal(str, object)
+    split_changed = Signal(float)
+    reference_requested = Signal(str, object, object)
+    reference_changed = Signal(object)
+    comparison_changed = Signal(str, bool, bool)
+    comparison_view_changed = Signal(str, object)
     mask_previewed = Signal(object)
     mask_edit_requested = Signal(object)
     mask_selection_changed = Signal(str, object)
@@ -79,7 +86,7 @@ class VideoViewer(QWidget):
         row.addWidget(self._info, 1)
         row.addWidget(self._mode)
         layout.addWidget(self._bar)
-        self._crop = None
+        self._crop = self._compare = self._single = None
         body = self._body = QHBoxLayout()
         body.setSpacing(T("layout.gutter"))
         self._masks = MaskTool(self)
@@ -129,8 +136,13 @@ class VideoViewer(QWidget):
         self._responsive()
 
     def _responsive(self):
-        self._probe.setVisible(self._controls and self._inspector and self.tool != "crop" and self.width() >= 640
+        self._probe.setVisible(self._controls and self._inspector and self.tool not in ("crop", "compare") and self.width() >= 640
                                and self.height() >= T("layout.control.h.md")*12)
+        pair = self.tool == "compare"
+        if self._compare:
+            self._compare.setVisible(pair and self._controls and self.width() >= 680 and self.height() >= 442)
+            self._compare.tab.setVisible(pair)
+        self._mode.setVisible(not pair)
         if self._crop:
             self._crop.setVisible(self.tool == "crop" and self._controls)
         self._title.setVisible(self.width() >= 400)
@@ -175,6 +187,8 @@ class VideoViewer(QWidget):
 
     def clear(self):
         """清除画面与手势，保留显式的来源约束。"""
+        if self.tool == "compare":
+            self.set_tool("pick")
         self._masks.sync((), 0, None, True)
         if self._crop:
             self._crop.clear()
@@ -200,6 +214,8 @@ class VideoViewer(QWidget):
             frame = MediaFrame(frame, **metadata)
         elif not isinstance(frame, MediaFrame) or metadata:
             raise TypeError("请传入 MediaFrame、NV12 或 QImage")
+        if self.tool == "compare":
+            self.set_tool("pick")
         prev = self._frame
         if ((self._source is not None and self._source != (frame.source_id, frame.epoch))
                 or (prev and prev.source_id == frame.source_id and frame.epoch < prev.epoch)):
@@ -249,18 +265,67 @@ class VideoViewer(QWidget):
 
     def set_tool(self, tool):
         """选用 pick 或 pan，无内置快捷键。鼠标中键始终可平移。"""
-        if tool not in ("pick", "pan", "crop", *MaskTool.names):
+        if tool == "compare" and (not self._compare or not self._compare.enabled):
+            raise ValueError("请先指定对比帧")
+        if tool not in ("pick", "pan", "crop", "compare", *MaskTool.names):
             raise ValueError("未知工具")
         self.viewport().cancel()
         self._masks.cancel()
         old, self._tool = self.tool, tool
+        if old == "compare" and tool != old:
+            self._compare.close_mode()
+            self._frame, self._state = self._single
+            self._single = self._shown = self._confirmed = None
         if tool == "crop":
             self._start_transform()
-        if old != tool and "crop" in (old, tool):
+        if old != tool and {"crop", "compare"}.intersection((old, tool)):
             self._responsive()
             self._revision += 1
             self._refresh()
         self._show_probe(None)
+
+    def _pair_panel(self):
+        if self._compare is None:
+            self._compare = PairPanel(self)
+            self._body.addWidget(self._compare)
+        return self._compare
+
+    def set_pair(self, a, b, *, request_id=None):
+        """进入对比模式。两侧为 ComparisonFrame 或 MediaFrame，缺少一侧可传 None。"""
+        if self.tool != "compare":
+            self._single = self._frame, self._state
+        return self._pair_panel().set_pair(a, b, request_id)
+
+    def set_mode(self, mode):
+        """对比模式 wipe、side_by_side、difference。回到普通画面用 set_tool("pick")。"""
+        self._pair_panel().set_mode(mode)
+
+    def set_split(self, ratio):
+        self._pair_panel().set_split(ratio)
+
+    def split(self):
+        return self._compare.split if self._compare else .5
+
+    def set_locks(self, *, time=True, view=True):
+        self._pair_panel().locks(time, view)
+
+    def pin_reference(self, pinned=True):
+        return self._pair_panel().pin_reference(pinned)
+
+    def reference_failed(self, request_id):
+        panel = self._compare
+        if not panel or not request_id or request_id != panel.pending:
+            return False
+        panel.pending, panel.offline = None, True
+        panel._labels()
+        self._show_probe(None)
+        return True
+
+    def comparison(self):
+        """取得上一张已绘制的 ComparisonMapping，允许原始两侧取点和差值核对。"""
+        if self.tool == "compare" and hasattr(self._shown, "pair"):
+            return self._shown
+        return None
 
     def _crop_panel(self):
         if self._crop is None:
@@ -389,6 +454,8 @@ class VideoViewer(QWidget):
     def _mapping(self):
         viewport = self.viewport()
         if self._frame and viewport.width() and viewport.height():
+            if self.tool == "compare":
+                return self._compare.mapping(viewport)
             return MediaMapping(self._frame, (viewport.width(), viewport.height()), self.view,
                                 dpr=viewport.devicePixelRatioF(), revision=self._revision,
                                 composition=self._crop.draft if self._crop and self.tool == "crop" else
@@ -443,6 +510,8 @@ class VideoViewer(QWidget):
         if self._state != "ready":
             return tr(self, "media."+self._state)
         if self._shown and not self._shown.valid:
+            if hasattr(self._shown, "pair") and self._shown.reason:
+                return tr(self, "media."+self._shown.reason)
             return tr(self, "media.unmapped")
         return ""
 
@@ -463,6 +532,8 @@ class VideoViewer(QWidget):
                 text += f"   {hit.pixel[0]} × {hit.pixel[1]}    UV {hit.uv[0]:.4f}, {hit.uv[1]:.4f}"
             if shown:
                 text += f"    {float(shown.frame.pts):.3f} s"
+            if self.tool == "compare":
+                text = self._compare.status(shown)
             self._foot.setText(self._crop.status() if self.tool == "crop" and self._crop else text)
         self.viewport().update()
 

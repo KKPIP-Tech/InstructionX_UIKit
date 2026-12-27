@@ -75,7 +75,10 @@ class RasterFrame(QWidget):
         mapping = owner._mapping()
         p = QPainter(self)
         p.fillRect(self.rect(), QColor(T("color.bg.muted")))
-        if mapping and mapping.valid:
+        if mapping and mapping.valid and hasattr(mapping, "paint_raster"):
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            mapping.paint_raster(p)
+        elif mapping and mapping.valid:
             f = mapping.frame
             w, h = f.source_size
             p.setRenderHint(QPainter.SmoothPixmapTransform)
@@ -285,6 +288,10 @@ class Interaction(QWidget):
             if message := o._message():
                 p.setPen(QColor(T("color.text.primary")))
                 p.drawText(self.rect(), Qt.AlignCenter | Qt.TextWordWrap, message)
+                return
+            if o._shown and hasattr(o._shown, "pair"):
+                if o._compare and o._compare.enabled:
+                    o._compare.paint_layer(p, o._shown)
                 return
             if o._shown:
                 o._masks.paint(p, o._shown)

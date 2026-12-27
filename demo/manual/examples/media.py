@@ -16,7 +16,7 @@ def video_viewer():
     from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QVBoxLayout, QWidget
     from InstructionX_UIKit import LIGHT, T, set_font
     from InstructionX_UIKit.components import Button, ComboBox, VideoViewer, DoubleSpinBox, CheckBox
-    from InstructionX_UIKit.media import MediaFrame, MediaTime, MediaMask, MediaTransform
+    from InstructionX_UIKit.media import MediaFrame, MediaTime, MediaMask, MediaTransform, ComparisonFrame
 
     class Preview(QWidget):
         def __init__(self):
@@ -58,7 +58,7 @@ def video_viewer():
             layout.addWidget(self.readout)
             tools = QHBoxLayout()
             tools.setSpacing(T("layout.inline.gap"))
-            self.tools = ComboBox(["指针取样", "蒙版节点", "钢笔", "矩形", "椭圆", "平移", "裁切变换"], parent=self)
+            self.tools = ComboBox(["指针取样", "蒙版节点", "钢笔", "矩形", "椭圆", "平移", "裁切变换", "双帧对比"], parent=self)
             self.tools.setAccessibleName("画面工具")
             self.commit = Button("提交路径", variant="primary", parent=self)
             self.cancel = Button("取消", parent=self)
@@ -94,6 +94,8 @@ def video_viewer():
             self.combine.activated.connect(self.update_mask)
             self.transform_history = []
             self.viewer.transform_requested.connect(self.apply_transform)
+            self.viewer.reference_requested.connect(self.release_reference)
+            self.viewer.sample_requested.connect(self.sample_pair)
             self.viewer.mask_edit_requested.connect(self.apply_mask)
             self.viewer.mask_selection_changed.connect(self.selected_mask)
             self.viewer.mask_previewed.connect(self.preview_mask)
@@ -107,14 +109,29 @@ def video_viewer():
             self.present()
 
         def select_tool(self, index):
-            tool = ("pick", "mask", "pen", "rectangle", "ellipse", "pan", "crop")[index]
+            tool = ("pick", "mask", "pen", "rectangle", "ellipse", "pan", "crop", "compare")[index]
             if self.playing:
                 self.toggle()
             editing = tool not in ("pick", "pan")
             current = self.viewer.displayed_frame
             self.play.setEnabled(not editing and current is not None and current.source_id == "mountains")
             self.step.setEnabled(self.play.isEnabled())
-            self.viewer.set_tool(tool)
+            if tool == "compare" and current:
+                if current.source_id == "mountains":
+                    current = replace(current, image=self.background)
+                gray = current.image.convertToFormat(QImage.Format_Grayscale8)
+                self.original = ComparisonFrame(replace(current, image=gray), "黑白参考", "srgb", "sRGB")
+                self.color = ComparisonFrame(current, "原片", "srgb", "sRGB")
+                self.viewer.set_pair(self.original, self.color)
+                self.viewer.set_split(.44)
+                self.viewer.set_title("画面对比")
+                self.mask_options.hide()
+                self.commit.hide()
+                self.cancel.hide()
+                self.undo.setEnabled(False)
+                self.readout.setText("拖动分隔线，双击回中。切换并排、差值或点击画面检查两侧像素。")
+                return
+            self.viewer.set_tool("pick" if tool == "compare" else tool)
             if tool == "crop":
                 self.viewer.set_title("素材变换")
                 self.viewer.set_mask_options(visible=False)
@@ -177,6 +194,12 @@ def video_viewer():
             self.selected_mask(edit.after.id, None)
             self.undo.setEnabled(True)
             self.readout.setText(f"已提交第 {self.revision} 次编辑，共 {len(paths)} 条路径。")
+
+        def release_reference(self, request, current, old):
+            self.viewer.set_pair(self.original, current, request_id=request)
+
+        def sample_pair(self, side, hits):
+            self.readout.setText("    ".join(f"{hit.side}  原片像素 {hit.pixel}" for hit in hits))
 
         def apply_transform(self, edit):
             if self.viewer.set_transform(edit.after, revision=edit.base_revision+1,
