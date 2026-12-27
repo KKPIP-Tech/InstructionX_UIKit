@@ -5861,6 +5861,24 @@ app.exec()
 
 视频视口默认由 QRhiWidget 选择平台图形后端，支持 RGBA8 以及 `NV12(width, height, y, uv, y_stride, uv_stride, limited=True, matrix="bt709")`。宽高为正偶数，两个平面按各自的整行字节跨度提供，色度顺序为 UV。矩阵支持 bt601、bt709 和 bt2020 系数，按 full 或 limited 范围转换，未提供 HDR 显示变换。传 `backend="raster"` 可显式使用软件路径。离屏、设备初始化或上传失败可通过 `render_stats()` 查询 backend、reason、uploads、upload_bytes、submitted 等可用字段。帧提交数不能代表实显帧率。着色器使用锁定的 PySide6 工具离线重建，命令为 `python tools/build_line_shaders.py media`。
 
+#### VideoInbox 后台送帧
+
+解码线程使用完整 `MediaFrame` 送入单帧入口。Qt 事件队列中至多等待一条唤醒通知。
+入口隐藏时继续合并，在恢复显示时交出最新一帧。允许倒放，按送入顺序决定新旧。
+外部缓冲请先复制，提交后不得修改同一个帧对象。
+
+```python
+# 在界面线程建立一次播放订阅。只把入口交给工作线程。
+inbox = viewer.open_inbox("camera", epoch=7)
+
+# 在解码线程中使用已有的 QImage 或 NV12 和秒时间戳。
+accepted = inbox.push(MediaFrame(image, "camera", frame_id, pts, epoch=7))
+```
+
+- `push` 返回接收状态。素材或世代不符、入口已关闭时返回 False。用 `stats()` 查看合并、取走、拒绝和取消数。调用 `close()` 终止当前入口。
+- 重新打开入口、切换来源、清空、接受直接回填的帧、进入对比或离开 ready 状态都会关闭旧入口。每次定位或重新连接推进世代。宿主在送入前自行排序并过滤过期的异步解码结果。
+- 最终定位结果在界面线程通过 `set_frame` 单独回填。编辑事务、定位回执和音频事件不通过此入口合并。
+
 ### VideoViewer 蒙版工具
 
 `set_masks(paths, revision=7)` 接收 MediaMask 数组。节点 MaskNode 保存全幅源像素、两条相对切线与稳定 ID。通过 `set_tool("mask")` 选择节点，拖动调整、双击曲线插点。pen、rectangle 和 ellipse 创建新路径，点击首点闭合钢笔路径。创建草稿须显式 commit_mask，cancel_edit 取消，set_mask_options 可切换可见性与只读。数值输入通过 select_node、request_mask 走相同的请求通道。
