@@ -102,11 +102,11 @@ class Picture(QWidget):
     def __init__(self, owner):
         super().__init__(owner)
         self.owner = owner
-        if owner._backend == "rhi":
+        self.can_accelerate = owner._backend == "rhi"
+        self.retrying = False
+        if self.can_accelerate:
             try:
-                from ._video_rhi import VideoSurface
-                self.surface = VideoSurface(self)
-                self.surface.failed.connect(self._fallback, Qt.QueuedConnection)
+                self.surface = self._gpu_surface()
             except (ImportError, RuntimeError) as exc:
                 owner._backend = "raster"
                 owner._reason = str(exc)
@@ -123,20 +123,46 @@ class Picture(QWidget):
         else:
             self.surface.refresh_frame()
 
-    def _fallback(self, reason):
-        if isinstance(self.surface, RasterFrame):
-            return
-        old = self.surface
-        self.owner._backend = "raster"
-        self.owner._reason = reason
-        self.surface = RasterFrame(self)
-        self.surface.setGeometry(self.rect())
-        self.surface.stackUnder(self.overlay)
-        self.surface.show()
+    def _gpu_surface(self):
+        from ._video_rhi import VideoSurface
+        view = VideoSurface(self)
+        view.failed.connect(self._fallback, Qt.QueuedConnection)
+        return view
+
+    def _replace(self, surface, backend, reason):
+        old, self.surface = self.surface, surface
+        self.owner._backend, self.owner._reason = backend, reason
+        surface.setGeometry(self.rect())
+        surface.stackUnder(self.overlay)
+        self.owner._resize_view()
+        surface.show()
         old.hide()
         old.deleteLater()
-        self.owner._resize_view()
+
+    def _fallback(self, reason):
+        if self.sender() is not self.surface or isinstance(self.surface, RasterFrame):
+            return
+        self.retrying = False
+        self._replace(RasterFrame(self), "raster", reason)
         self.owner.backend_changed.emit("raster")
+
+    def retry(self):
+        if not self.can_accelerate or not isinstance(self.surface, RasterFrame):
+            return False
+        try:
+            view = self._gpu_surface()
+        except (ImportError, RuntimeError) as exc:
+            self.owner._reason = str(exc)
+            return False
+        self.retrying = True
+        self._replace(view, "rhi", self.owner._reason)
+        return True
+
+    def recovered(self):
+        if self.retrying:
+            self.retrying = False
+            self.owner._reason = ""
+            self.owner.backend_changed.emit("rhi")
 
     def _restore(self):
         self.owner.on_ui_activated()

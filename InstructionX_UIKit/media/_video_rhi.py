@@ -232,6 +232,8 @@ class VideoSurface(MediaComposition, QRhiWidget):
         parent = self.parentWidget()
         if parent and mapping and parent.surface is self:
             parent.owner._painted(mapping)
+        if parent and parent.surface is self and parent.retrying and not self._broken:
+            parent.recovered()
 
     def render(self, cb):
         if self._broken:

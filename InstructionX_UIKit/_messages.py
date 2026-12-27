@@ -2,6 +2,8 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "media.retryGpu": ("重试 GPU", "Retry GPU"),
+    "media.softwareReason": ("当前以软件绘制画面。重试创建 GPU 资源。", "Using software rendering. Retry GPU initialization."),
     "media.maskRaise": ("上移", "Move up"),
     "media.maskLower": ("下移", "Move down"),
     "media.maskManual": ("保留手工", "Keep"),
