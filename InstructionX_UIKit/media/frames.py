@@ -10,7 +10,7 @@ from math import floor, isfinite
 from PySide6.QtCore import QPointF, QRectF
 from PySide6.QtGui import QImage, QTransform
 
-from .planes import NV12
+from .planes import NV12, VideoTexture
 from .timing import MediaTime, rational
 
 
@@ -29,7 +29,7 @@ class MediaFrame:
     同源的 epoch 单调递增，定位、重连和切换代理时由宿主推进。
     """
 
-    image: QImage | NV12 = field(repr=False)
+    image: QImage | NV12 | VideoTexture = field(repr=False)
     source_id: str = ""
     frame_id: int = 0
     pts: Fraction | MediaTime = Fraction(0)
@@ -45,12 +45,12 @@ class MediaFrame:
     color_info: str = ""
 
     def __post_init__(self):
-        if not isinstance(self.image, NV12) and (not isinstance(self.image, QImage) or self.image.isNull()):
+        if not isinstance(self.image, (NV12, VideoTexture)) and (not isinstance(self.image, QImage) or self.image.isNull()):
             raise ValueError("帧图像无效")
         if type(self.frame_id) is not int or type(self.epoch) is not int or self.epoch < 0:
             raise ValueError("帧号或世代无效")
         image = self.image
-        if isinstance(image, NV12):
+        if isinstance(image, (NV12, VideoTexture)):
             size = image.width, image.height
         else:
             image = QImage(image)

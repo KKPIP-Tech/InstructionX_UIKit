@@ -6,6 +6,13 @@ from dataclasses import dataclass, field
 from PySide6.QtGui import QImage
 
 
+def _coefficients(matrix):
+    kr, kb = {"bt601": (0.299, 0.114), "bt709": (0.2126, 0.0722),
+              "bt2020": (0.2627, 0.0593)}[matrix]
+    kg = 1-kr-kb
+    return 2*(1-kr), -2*kb*(1-kb)/kg, -2*kr*(1-kr)/kg, 2*(1-kb)
+
+
 @dataclass(frozen=True, slots=True, eq=False)
 class NV12:
     """8 位 4:2:0，两平面均从首行开始。按字节描述跨度，行尾填充不参与取样。"""
@@ -66,10 +73,7 @@ class NV12:
                 self.uv.constBits() if isinstance(self.uv, QImage) else self.uv)
 
     def coefficients(self):
-        kr, kb = {"bt601": (0.299, 0.114), "bt709": (0.2126, 0.0722),
-                  "bt2020": (0.2627, 0.0593)}[self.matrix]
-        kg = 1-kr-kb
-        return 2*(1-kr), -2*kb*(1-kb)/kg, -2*kr*(1-kr)/kg, 2*(1-kb)
+        return _coefficients(self.matrix)
 
     def to_image(self):
         """仅用于无 GPU 的显式软件显示和数值对照，按块转换，避免整帧浮点副本。"""
@@ -95,3 +99,59 @@ class NV12:
                 pixels[i:end, :, channel] = np.clip(np.rint(value), 0, 255)
             pixels[i:end, :, 3] = 255
         return out
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class VideoTexture:
+    """由宿主按本次 QRhi 设备借出一帧。
+
+    acquire(device, commands) 返回上下文管理器。进入时给出 RGBA8 纹理或 NV12 两张纹理。
+    纹理必须在同一设备上有效、单采样、从顶行开始，且可用作复制源。仅接收 Qt 纹理对象。
+    退出时可通过 QRhi 的 deleteLater 释放，或在同一命令队列继续使用。
+    设备更换、缓存失效时可能重新取得同一帧。无法再次提供时返回 None 或借出 None。
+    每个不同内容使用独立的 VideoTexture，禁止借出仍在跨设备写入的纹理。
+    """
+
+    width: int
+    height: int
+    acquire: object = field(repr=False)
+    format: str = "rgba8"
+    limited: bool = True
+    matrix: str = "bt709"
+    fallback: QImage | NV12 | None = field(default=None, repr=False)
+
+    def __post_init__(self):
+        if (self.format not in ("rgba8", "nv12") or not callable(self.acquire)
+                or any(type(n) is not int or n <= 0 for n in (self.width, self.height))):
+            raise ValueError("需要正整数尺寸、纹理格式和借用函数")
+        size = self.width, self.height
+        image = self.fallback
+        if self.format == "nv12":
+            if (any(n % 2 for n in size) or type(self.limited) is not bool
+                    or self.matrix not in ("bt601", "bt709", "bt2020")):
+                raise ValueError("NV12 纹理尺寸或颜色约定无效")
+            if image is not None and (not isinstance(image, NV12) or (image.width, image.height) != size
+                                      or (image.limited, image.matrix) != (self.limited, self.matrix)):
+                raise ValueError("备用 NV12 与纹理的尺寸、量程或矩阵不一致")
+        elif image is not None:
+            if not isinstance(image, QImage) or image.isNull() or image.size().toTuple() != size:
+                raise ValueError("备用图像必须与纹理尺寸相同")
+            copy = QImage(image)
+            copy.setDevicePixelRatio(1)
+            object.__setattr__(self, "fallback", copy)
+
+    def coefficients(self):
+        if self.format != "nv12":
+            raise ValueError("RGBA8 不使用 YUV 系数")
+        return _coefficients(self.matrix)
+
+
+def cpu_image(image):
+    """只取明确提供的备用平面。不要隐式回读或猜测颜色空间。"""
+    return image.fallback if isinstance(image, VideoTexture) else image
+
+
+def frame_sides(mapping):
+    if hasattr(mapping, "pair"):
+        return tuple((side, ref.frame) for side, ref in zip("AB", mapping.pair) if ref)
+    return (("A", mapping.frame),)

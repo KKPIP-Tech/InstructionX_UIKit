@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """跨后端视频纹理。资源只属于当前设备，不保留宿主可写缓冲。"""
 
+from contextlib import ExitStack
 from functools import lru_cache
 from pathlib import Path
 from struct import pack
@@ -21,7 +22,7 @@ from ._composition import MediaComposition
 from ._frame_layer import FrameLayer
 from ._mask_handles import Handles
 from ._mask_pixels import Coverage
-from .planes import NV12
+from .planes import NV12, VideoTexture, frame_sides
 from ._grade_rhi import GradeAtlas, PARAM_BYTES
 
 
@@ -40,12 +41,49 @@ def _created(resource):
     return resource
 
 
+def _yuv(image):
+    return isinstance(image, NV12) or isinstance(image, VideoTexture) and image.format == "nv12"
+
+
+def _borrow(stack, device, cb, source):
+    """只接受当前设备的完整可复制纹理，失败不碰源对象，也不尝试跨设备转换。"""
+    try:
+        lease = source.acquire(device, cb)
+        texture = stack.enter_context(lease) if lease is not None else None
+        if texture is None:
+            return (), "unavailable"
+        fmt, flag = QRhiTexture.Format, QRhiTexture.Flag
+        w, h = source.width, source.height
+        if source.format == "nv12":
+            planes = tuple(texture)
+            expected = ((fmt.R8, w, h), (fmt.RG8, w//2, h//2))
+        else:
+            planes = (texture,)
+            expected = ((fmt.RGBA8, w, h),)
+        if len(planes) != len(expected):
+            return (), "planes"
+        for plane, (kind, width, height) in zip(planes, expected):
+            if not isinstance(plane, QRhiTexture) or not isValid(plane):
+                return (), "invalid"
+            if plane.rhi() is not device:
+                return (), "device"
+            if plane.format() != kind or plane.pixelSize() != QSize(width, height) or plane.sampleCount() != 1:
+                return (), "format"
+            if (not plane.flags() & flag.UsedAsTransferSource or plane.flags() & (
+                    flag.CubeMap | flag.ThreeDimensional | flag.TextureArray | flag.OneDimensional | flag.sRGB)):
+                return (), "flags"
+        return planes, ""
+    except Exception as exc:
+        return (), type(exc).__name__
+
+
 class _TextureSet:
     """持有最近成功上传的图像。QRhi 的更新批次复制或共享数据直到消费完毕。"""
 
     def __init__(self):
         self.device = self.key = self.uploaded = None
         self.objects = {}
+        self.reasons = ["", ""]
         self.layers = FrameLayer()
         self.handles = Handles()
         self.coverage = Coverage()
@@ -57,6 +95,7 @@ class _TextureSet:
             if isValid(item):
                 item.deleteLater()
         self.objects.clear()
+        self.reasons = ["", ""]
         self.layers = FrameLayer()
         self.handles = Handles()
         self.coverage = Coverage()
@@ -70,8 +109,8 @@ class _TextureSet:
 
     def prepare(self, device, target, image, second, atlas, mask_size):
         def descriptor(src):
-            if isinstance(src, NV12):
-                return src.width, src.height, True
+            if isinstance(src, (NV12, VideoTexture)):
+                return src.width, src.height, _yuv(src)
             return (*src.size().toTuple(), False)
 
         key = (descriptor(image), descriptor(second) if second is not None else None, target.sampleCount(),
@@ -149,11 +188,15 @@ class _TextureSet:
                             QRhiTextureUploadDescription(QRhiTextureUploadEntry(0, 0, part)))
         return len(patch.pixels)
 
-    def upload(self, batch, image, suffix=""):
+    def upload(self, batch, image, suffix="", copied=()):
         prev = self.uploaded_b if suffix else self.uploaded
         if image is prev or (isinstance(image, QImage) and isinstance(prev, QImage)
                              and image.cacheKey() == prev.cacheKey()):
             return 0
+        if isinstance(image, VideoTexture):
+            if suffix in copied:
+                return 0
+            image = image.fallback
         if isinstance(image, NV12):
             # 两种格式都按原始字节上传。16 位色度平面只是 UV 两字节的容器，不做灰度转换。
             # 保留 NV12 的不可变缓冲至本帧结束。未对齐的行仍用带显式跨度的复制路径。
@@ -184,7 +227,7 @@ def _side(mapping, device):
     if mapping is None:
         return (0, 0, 1 if device.isYUpInNDC() else -1, 0)+(0,)*16
     frame = mapping.frame
-    yuv = frame.image if isinstance(frame.image, NV12) else None
+    yuv = frame.image if _yuv(frame.image) else None
     w, h = frame.source_size
     l, t, cw, ch = mapping.crop
     vw, vh = mapping.viewport
@@ -222,7 +265,8 @@ class VideoSurface(MediaComposition, QRhiWidget):
         self.frameSubmitted.connect(self._submitted)
         self._broken = False
         self._recorded = None
-        self.stats = dict(api="", uploads=0, upload_bytes=0, submitted=0, resources=0)
+        self.stats = dict(api="", uploads=0, upload_bytes=0, submitted=0, resources=0,
+                          texture_copies=0, texture_fallbacks=0, texture_reason="")
 
     def _fail(self, error="media.rhi"):
         if not self._broken:
@@ -256,6 +300,50 @@ class VideoSurface(MediaComposition, QRhiWidget):
         except Exception as exc:
             self._fail(exc)
 
+    def _import_frames(self, cb, mapping, image, second):
+        """先同时核验两侧，不能取得的帧不得覆盖固定参考或触发旧画面命中。"""
+        state = self.resources
+        frames = frame_sides(mapping)
+        unavailable, copies, copied = [], [], set()
+        reasons = ["", ""]
+        with ExitStack() as stack:
+            for i, data in enumerate((image, second)):
+                prev = state.uploaded_b if i else state.uploaded
+                if not isinstance(data, VideoTexture):
+                    continue
+                if data is prev:
+                    reasons[i] = state.reasons[i]
+                    continue
+                planes, reason = _borrow(stack, state.device, cb, data)
+                if reason:
+                    reasons[i] = reason
+                    if data.fallback is None:
+                        unavailable.append((*frames[i], reason))
+                    else:
+                        self.stats["texture_fallbacks"] += 1
+                    continue
+                suffix = "B" if i else ""
+                copied.add(suffix)
+                copies.extend((state.objects[name+suffix], src)
+                              for name, src in zip(("image", "uv"), planes))
+            self.stats["texture_reason"] = reasons[0] or reasons[1]
+            if unavailable:
+                mapping.unavailable = tuple(unavailable)
+                return None
+            state.reasons = reasons
+            if copies:
+                # 先记录复制，借用退出时源仍归宿主。设备命令按顺序执行，无需读回像素。
+                batch = state.device.nextResourceUpdateBatch()
+                try:
+                    for dst, src in copies:
+                        batch.copyTexture(dst, src)
+                except Exception:
+                    batch.release()
+                    raise
+                cb.resourceUpdate(batch)
+                self.stats["texture_copies"] += len(copies)
+        return copied
+
     def _draw(self, cb):
         target, device = self.renderTarget(), self.rhi()
         owner = self.parentWidget().owner
@@ -272,8 +360,19 @@ class VideoSurface(MediaComposition, QRhiWidget):
             paths = (owner._masks.current() if owner._masks.gpu(mapping) and owner._state == "ready" else ())
             mask_size = mapping.frame.source_size if any(m.closed for m in paths) else None
             created = state.prepare(device, target, image, second, atlas, mask_size)
-            self.stats["format"] = "NV12" if isinstance(image, NV12) else "RGBA8"
+            self.stats["format"] = "NV12" if _yuv(image) else "RGBA8"
+            copied = ()
+            if isinstance(image, VideoTexture) or isinstance(second, VideoTexture):
+                copied = self._import_frames(cb, mapping, image, second)
+                if copied is None:
+                    ready = False
+                    if created:
+                        state.clear()
+                        self.stats["resources"] = 0
+            else:
+                self.stats["texture_reason"] = ""
         elif mapping is None:
+            self.stats["texture_reason"] = ""
             state.clear()
             self.stats["resources"] = 0
         batch = device.nextResourceUpdateBatch()
@@ -282,8 +381,8 @@ class VideoSurface(MediaComposition, QRhiWidget):
             if ready:
                 if created:
                     batch.uploadStaticBuffer(resources["vertex"], 0, pack("=6f", 0, 0, 2, 0, 0, 2))
-                size = state.upload(batch, image)
-                other_size = state.upload(batch, second, "B") if second is not None else 0
+                size = state.upload(batch, image, copied=copied)
+                other_size = state.upload(batch, second, "B", copied) if second is not None else 0
                 table_bytes = atlas.upload(state, batch)
                 handle_bytes = state.handles.update(state, target, batch, mapping, owner._masks, paths)
                 layer_bytes = state.layers.update(state, target, batch, mapping, owner)

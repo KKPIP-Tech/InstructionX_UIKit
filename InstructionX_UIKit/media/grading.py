@@ -9,7 +9,7 @@ from PySide6.QtGui import QImage
 
 from .comparison import linear_rgb
 from .edits import identity
-from .planes import NV12
+from .planes import NV12, cpu_image
 from .sequence import EditConflict
 
 
@@ -266,6 +266,9 @@ class GradePreview:
 
     def raster(self, image):
         """离屏或设备回退时的可核对参考路径，按行块限制中间数组。"""
+        image = cpu_image(image)
+        if image is None:
+            raise ValueError("纹理没有可用于软件调色的备用画面")
         if isinstance(image, NV12):
             image = image.to_image()
         if not self.enabled:

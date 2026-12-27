@@ -2,6 +2,7 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "media.textureMissing": ("无法读取当前纹理，等待替代画面", "Texture unavailable. Waiting for a replacement frame."),
     "media.retryGpu": ("重试 GPU", "Retry GPU"),
     "media.softwareReason": ("当前以软件绘制画面。重试创建 GPU 资源。", "Using software rendering. Retry GPU initialization."),
     "media.maskRaise": ("上移", "Move up"),

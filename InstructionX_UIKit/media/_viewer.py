@@ -7,7 +7,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QGridLayout, QLabel, QWidget
 
-from .planes import NV12
+from .planes import NV12, cpu_image, frame_sides
 from .._viewport_activity import ViewportActivity
 from ..components.button import Button
 from ..i18n import bind_text, tr
@@ -75,6 +75,13 @@ class RasterFrame(QWidget):
         mapping = owner._mapping()
         p = QPainter(self)
         p.fillRect(self.rect(), QColor(T("color.bg.muted")))
+        if mapping and mapping.valid:
+            mapping.unavailable = tuple((side, frame, "raster") for side, frame in frame_sides(mapping)
+                                        if cpu_image(frame.image) is None)
+        if mapping and getattr(mapping, "unavailable", ()):
+            p.end()
+            owner._painted(mapping)
+            return
         if mapping and mapping.valid and hasattr(mapping, "paint_raster"):
             p.setRenderHint(QPainter.SmoothPixmapTransform)
             mapping.paint_raster(p)
@@ -84,7 +91,9 @@ class RasterFrame(QWidget):
             p.setRenderHint(QPainter.SmoothPixmapTransform)
             p.setTransform(mapping.forward)
             p.setClipRect(mapping.source_rect)
-            image = f.image.to_image() if isinstance(f.image, NV12) else f.image
+            image = cpu_image(f.image)
+            if isinstance(image, NV12):
+                image = image.to_image()
             if getattr(mapping, "grade", None):
                 image = mapping.grade.raster(image)
             p.drawImage(QRectF(0, 0, w, h), image)

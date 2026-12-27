@@ -5872,6 +5872,41 @@ app.exec()
 
 着色器使用锁定的 PySide6 工具离线重建，命令为 `python tools/build_line_shaders.py media`。
 
+#### 直接从宿主的 QRhi 纹理取帧
+
+已在 GUI 线程用 Qt RHI 生成画面的宿主，可传入 `VideoTexture`。每一帧使用独立的描述对象，
+`acquire(device, commands)` 在检视器的绘制线程调用，按需借出与这一帧对应的有效纹理。
+下例中的 `pool` 和 `frame_id` 由应用提供。
+
+```python
+from contextlib import contextmanager
+from InstructionX_UIKit.media import VideoTexture
+
+def show_frame(viewer, pool, frame_id, pts):
+    @contextmanager
+    def acquire(device, commands):
+        with pool.borrow(device, frame_id) as texture:
+            yield texture
+
+    image = VideoTexture(3840, 2160, acquire)
+    viewer.set_frame(image, source_id="preview", frame_id=frame_id, pts=pts)
+```
+
+- 纹理由宿主创建和释放。借出时须已创建、同设备、可作复制源（`QRhiTexture.Flag.UsedAsTransferSource`），
+  单采样、二维、顶行在前、未启用硬件 sRGB 转换。RGBA8 给出一张 `QRhiTexture`。
+  `format="nv12"` 给出 R8 亮度与半宽半高 RG8 色度的二元组，按实际源指定 `matrix` 与 `limited`。
+- 组件把复制命令记入当前队列后退出上下文。退出表示复制命令已经记录，GPU 可能仍在执行。
+  通过同队列继续排入写入命令，或对独占资源调用 Qt 的 `deleteLater()`。复用外部原生内存前，
+  宿主须自行确认 GPU 已完成。不要在上下文中启动另一帧、换源、更新界面或等待解码。
+- 缩放和平移复用组件的设备副本。设备更换后可能重新借用同一帧。提供 `fallback=` 对应尺寸的
+  QImage 或同色彩约定的 NV12 可支持设备重建、软件显示、CPU 比色和缩略图。只有 GPU 数据时，
+  `color_at` 不触发回读，没有可用数值就返回 None。使用 `render_stats()` 查看
+  `texture_copies`（成功排入复制的平面数）、`texture_reason`、`texture_fallbacks` 和 `unavailable`。
+- 暂时无纹理可借用时返回或借出 None。缺少备用画面时，组件暂停取点，发出
+  `texture_requested(side, frame, reason)`。当前侧为 A，对比时区分 A 和 B。
+  在 GUI 线程用 `supply_texture(side, frame, image)` 回填该帧的画面，须使用原请求对象。
+  若已切换画面或移交了新的副本，旧回调返回 False。固定的 A 侧补图不改变 B 侧和锁定状态。
+
 #### VideoInbox 后台送帧
 
 解码线程使用完整 `MediaFrame` 送入单帧入口。Qt 事件队列中至多等待一条唤醒通知。
