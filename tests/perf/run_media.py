@@ -24,12 +24,15 @@ from tests.perf.spatial_capture import hardware
 
 
 def make(app, args):
+    if args.scene == "B":
+        from tests.perf.media_masks import MaskScene
+        return MaskScene(app)
     return Video(app, args.scene, args.rate)
 
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("scene", choices=("A1", "A2"))
+    cli.add_argument("scene", choices=("A1", "A2", "B"))
     cli.add_argument("--rate", type=int, choices=(24, 30, 60), default=60)
     cli.add_argument("--theme", choices=("light", "dark"), default="light")
     cli.add_argument("--rounds", type=int, default=5)
