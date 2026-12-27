@@ -3,9 +3,12 @@
 
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
-from dataclasses import dataclass, field, replace
+from collections.abc import Mapping
+from copy import copy
+from dataclasses import dataclass, field
 from fractions import Fraction
 from heapq import heappop, heappush
+from itertools import chain
 from types import MappingProxyType
 
 from .timing import rational
@@ -117,13 +120,67 @@ class MediaMarker:
             raise EditConflict("marker", self.id)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, eq=False)
+class _ClipPages(Mapping):
+    """ID 对应稳定槽位。固定轨重排只改少量片段值，页表不保留历史快照。"""
+
+    size = 256
+
+    positions: Mapping
+    pages: tuple
+
+    @classmethod
+    def build(cls, clips):
+        positions = {c.id: i for i, c in enumerate(clips)}
+        pages = tuple(clips[i:i+cls.size] for i in range(0, len(clips), cls.size))
+        return cls(MappingProxyType(positions), pages)
+
+    def __getitem__(self, key):
+        page, offset = divmod(self.positions[key], self.size)
+        return self.pages[page][offset]
+
+    def __len__(self):
+        return len(self.positions)
+
+    def __iter__(self):
+        return iter(self.positions)
+
+    def copy(self):
+        return {c.id: c for c in chain.from_iterable(self.pages)}
+
+    def changed(self, clips):
+        pages, dirty = list(self.pages), {}
+        for c in clips:
+            page, offset = divmod(self.positions[c.id], self.size)
+            if page not in dirty:
+                dirty[page] = list(pages[page])
+            dirty[page][offset] = c
+        for i, entries in dirty.items():
+            pages[i] = tuple(entries)
+        return _ClipPages(self.positions, tuple(pages))
+
+
+class _ClipTuple:
+    """保留 clips 元组接口。只有宿主枚举整个项目时才需要把更新的页合成连续元组。"""
+
+    def __get__(self, obj, owner=None):
+        if obj is None:
+            return ()
+        if obj._clips is None:
+            object.__setattr__(obj, "_clips", tuple(chain.from_iterable(obj._pages.pages)))
+        return obj._clips
+
+    def __set__(self, obj, value):
+        object.__setattr__(obj, "_clips", tuple(value))
+
+
+@dataclass(frozen=True)
 class MediaSequence:
     """轨序由 tracks 给出。锁和区间冲突在快照生效前统一校验。"""
 
     frame_rate: Fraction
     tracks: tuple[MediaTrack, ...] = ()
-    clips: tuple[MediaClip, ...] = ()
+    clips: tuple[MediaClip, ...] = _ClipTuple()
     markers: tuple[MediaMarker, ...] = ()
     revision: int = 0
     start: int = 0
@@ -140,7 +197,12 @@ class MediaSequence:
                 or type(self.start) is not int or (self.end is not None and
                 (type(self.end) is not int or self.end < self.start))):
             raise EditConflict("sequence")
-        for k in ("track", "clip", "marker"):
+        pages = _ClipPages.build(self.clips)
+        if len(pages) != len(self.clips):
+            raise EditConflict("duplicate", "clip")
+        object.__setattr__(self, "_pages", pages)
+        object.__setattr__(self, "clip_map", MappingProxyType(pages))
+        for k in ("track", "marker"):
             values = tuple(getattr(self, k+"s"))
             indexed = {obj.id: obj for obj in values}
             if len(indexed) != len(values):
@@ -148,6 +210,7 @@ class MediaSequence:
             object.__setattr__(self, k+"s", values)
             object.__setattr__(self, k+"_map", MappingProxyType(indexed))
         by_track = defaultdict(list)
+        dependencies = set()
         last = self.start if self.end is None else self.end
         for clip in self.clips:
             if clip.track_id not in self.track_map:
@@ -155,6 +218,7 @@ class MediaSequence:
             if clip.start < self.start:
                 raise EditConflict("bounds", clip.id)
             if clip.owner is not None:
+                dependencies.add(clip.owner)
                 parent = self.clip_map.get(clip.owner)
                 if not parent or not parent.contains(clip.pin) or not clip.contains(clip.pin):
                     raise EditConflict("anchor", clip.id)
@@ -172,6 +236,8 @@ class MediaSequence:
         for mark in self.markers:
             if mark.owner is not None and mark.owner not in self.clip_map:
                 raise EditConflict("marker", mark.id)
+            if mark.owner is not None:
+                dependencies.add(mark.owner)
         ordered = {}
         for track in self.tracks:
             items = tuple(sorted(by_track[track.id], key=lambda c: (c.start, c.id)))
@@ -185,6 +251,8 @@ class MediaSequence:
         if any(c.audio for c in self.clips):
             from .source_audio import validate_audio
             object.__setattr__(self, "visible_end", validate_audio(self))
+            dependencies.update(p.original_clip for c in self.clips for p in c.audio if p.detached and p.linked)
+        object.__setattr__(self, "_dependencies", frozenset(dependencies))
 
     def audio_spans(self):
         """每条原声实例只出现一次，返回当前载体、项目帧区间和源样本区间。"""
@@ -220,7 +288,24 @@ class MediaSequence:
 
     def restored(self, revision):
         """宿主撤销时提升版本号，避免旧操作回执匹配恢复后的数据。"""
-        return replace(self, revision=revision)
+        if type(revision) is not int or revision < 0:
+            raise EditConflict("sequence")
+        result = copy(self)
+        object.__setattr__(result, "revision", revision)
+        return result
+
+    def _replace_span(self, track, start, clips):
+        """仅接收规划器校验过的等长、同轨且无外部依赖的替换段。"""
+        result = self.restored(self.revision+1)
+        pages = self._pages.changed(clips)
+        rows = self.ordered.copy()
+        row = rows[track]
+        rows[track] = row[:start]+clips+row[start+len(clips):]
+        object.__setattr__(result, "ordered", MappingProxyType(rows))
+        object.__setattr__(result, "_pages", pages)
+        object.__setattr__(result, "clip_map", MappingProxyType(pages))
+        object.__setattr__(result, "_clips", None)
+        return result
 
 
 class _IntervalIndex:
@@ -244,8 +329,16 @@ class _IntervalIndex:
 class SequenceIndex:
     """可见区索引按快照构造一次。动态角色行按最早释放的最小空闲行分配。"""
 
-    def __init__(self, sequence):
+    def __init__(self, sequence, *, previous=None):
         self.sequence = sequence
+        if previous and sequence._pages.positions is previous.sequence._pages.positions:
+            # 只有恢复版本或等长固定轨编辑会复用槽位，行分配与标记投影保持不变。
+            self.lanes, self.row_for = previous.lanes, previous.row_for
+            self._marks, self.rows = previous._marks, previous.rows.copy()
+            for track, row in sequence.ordered.items():
+                if row is not previous.sequence.ordered[track]:
+                    self.rows[track, 0] = _IntervalIndex((c.start, c.end, c) for c in row)
+            return
         self.lanes = []
         self.row_for = {}
         self.rows = {}
@@ -270,6 +363,7 @@ class SequenceIndex:
                 self.lanes.append(key)
                 self.rows[key] = _IntervalIndex(entries)
         self.lanes = tuple(self.lanes)
+        self.row_for = MappingProxyType(self.row_for)
         marks = []
         for marker in sequence.markers:
             frame, visible = sequence.marker_at(marker)
