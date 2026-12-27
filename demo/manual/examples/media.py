@@ -337,93 +337,158 @@ def video_viewer():
     return Preview()
 
 def clip_inspector():
-    """按属性定义编辑选中片段，可以同时对多个实例做相对调整。
+    """按属性定义编辑选中片段。视频、检查器和关键帧编辑器读取同一组局部参数。
 
-    选中两个镜头，将缩放增量设为 5。观察 80% 和 110% 分别变成 85% 和 115%，再试一次撤销。
+    选中两个镜头，将缩放增量设为 5。观察 80% 和 110% 分别变成 85% 和 115%。尝试写入关键帧，再拖动曲线上的点或切换片段起点。
 
-    选区、画面、动画时间和历史归宿主管理。向检查器回填数据时不会再次请求修改。"""
-    from PySide6.QtWidgets import QWidget, QLabel, QVBoxLayout, QHBoxLayout
-    from InstructionX_UIKit import T
-    from InstructionX_UIKit.components import Button, ClipInspector, SegmentedControl, VideoViewer
-    from InstructionX_UIKit.media import ClipParameter
-    from PySide6.QtGui import QImage, QColor, QPainter
-    from PySide6.QtCore import Qt, QRectF
+    选区、源画面、局部时间和历史归宿主管理。属性拖动只预览，松手提交后才写入历史。曲线按片段局部帧取样，移动整段时不改局部时刻。
+    """
+    from dataclasses import replace
+    from PySide6.QtCore import Qt, QSignalBlocker
+    from PySide6.QtGui import QColor, QImage, QPainter, QTransform
+    from PySide6.QtWidgets import QBoxLayout, QWidget, QLabel, QVBoxLayout, QHBoxLayout
+    from InstructionX_UIKit import T, LIGHT, set_font
+    from InstructionX_UIKit.components import Button, ClipInspector, KeyframeEditor, SegmentedControl, Slider, VideoViewer
+    from InstructionX_UIKit.media import ClipParameter, KeyCurve, Keyframe, MediaFrame
 
     class Example(QWidget):
         def __init__(self):
             super().__init__()
-            self.resize(940, 468)
-            self.revision, self.keys, self.history = 0, {}, []
-            self.data = {"A": {"scale": 80, "x": 96, "y": -54, "rotation": 0},
-                         "B": {"scale": 110, "x": 0, "y": 0, "rotation": 0}}
+            self.resize(970, 526)
+            self.revision, self.history, self.origin = 0, [], 240
+            self.fields = (
+                ClipParameter("scale", "缩放", 1, 240, 1, "%", 100, True, group="画面"),
+                ClipParameter("x", "水平偏移", -1920, 1920, 1, " px", 0, True, group="画面"),
+                ClipParameter("y", "垂直偏移", -1080, 1080, 1, " px", 0, True, group="画面"),
+                ClipParameter("rotation", "旋转", -360, 360, 1, "°", 0, True, group="画面"),
+                ClipParameter("opacity", "不透明度", 0, 100, 1, "%", 100, True, group="混合"),
+            )
+            self.curves = {}
+            for name, scale in (("A", 80), ("B", 110)):
+                for field in self.fields:
+                    points = (Keyframe("fade", 45, 65), Keyframe("full", 165, 100)) if field.path == "opacity" else ()
+                    base = scale if field.path == "scale" else (96 if name == "A" and field.path == "x" else field.default)
+                    self.curves[name, field.path] = KeyCurve(name, field, points, base, "clip", self.origin)
             self.inspector = ClipInspector(self)
-            self.inspector.set_schema([
-                ClipParameter("scale", "缩放", 1, 240, 1, "%", 100, True),
-                ClipParameter("x", "水平偏移", -1920, 1920, 1, " px", 0, True),
-                ClipParameter("y", "垂直偏移", -1080, 1080, 1, " px", 0, True),
-                ClipParameter("rotation", "旋转", -360, 360, 1, "°", 0, True),
-            ])
+            self.inspector.set_schema(self.fields)
             layout = QVBoxLayout(self)
             layout.setContentsMargins(0, 0, 0, 0)
             layout.setSpacing(T("layout.inline.gap"))
             bar = QHBoxLayout()
             self.selected = SegmentedControl(["镜头 A", "镜头 B", "两个镜头"], current=2, parent=self)
+            self.selected.setAccessibleName("选中镜头")
             self.selected.currentChanged.connect(self.select)
             self.back = Button("撤销", parent=self)
             self.back.clicked.connect(self.undo)
+            self.move = Button("移至项目帧 420", parent=self)
+            self.move.clicked.connect(self.relocate)
+            self.toggle = Button("显示曲线", parent=self)
+            self.toggle.setCheckable(True)
+            self.toggle.toggled.connect(self.expand)
             bar.addWidget(self.selected)
             bar.addStretch()
-            bar.addWidget(self.back)
+            for b in (self.move, self.toggle, self.back):
+                bar.addWidget(b)
             layout.addLayout(bar)
-            body = QHBoxLayout()
+            body = self.body = QHBoxLayout()
             body.setSpacing(T("layout.gutter"))
             self.video = VideoViewer(controls=False, parent=self)
             self.video.setMinimumHeight(T("layout.control.h.md")*8)
-            self.video.set_frame(self.picture(), source_size=(3840, 2160))
+            self.stills = {key: _media_still((960, 540), 240, i) for i, key in enumerate(("A", "B"))}
+            self._cache = None
             body.addWidget(self.video, 3)
             body.addWidget(self.inspector, 2)
-            self.body = body
             layout.addLayout(body, 1)
+            self.playhead = Slider(minimum=0, maximum=359, value=240, parent=self)
+            self.playhead.setAccessibleName("片段局部帧")
+            self.playhead.valueChanged.connect(self.scrub)
+            layout.addWidget(self.playhead)
             self.note = QLabel(self)
+            self.note.setTextFormat(Qt.PlainText)
             self.note.setWordWrap(True)
+            set_font(self.note, "sm")
             layout.addWidget(self.note)
+            self.keys = KeyframeEditor(self)
+            self.keys.hide()
+            layout.addWidget(self.keys)
             self.inspector.parameter_previewed.connect(self.preview)
-            self.inspector.cancelled.connect(self.refresh)
+            self.inspector.cancelled.connect(self.restore_picture)
+            self.inspector.edit_rejected.connect(self.restore_picture)
             self.inspector.parameter_requested.connect(self.apply)
             self.inspector.key_requested.connect(self.apply)
+            self.inspector.parameter_selected.connect(self.pick_path)
+            self.keys.curve_changed.connect(self.pick_curve)
+            self.keys.active_key_changed.connect(self.pick_key)
+            self.keys.keys_requested.connect(self.apply_curve)
+            self.keys.keys_previewed.connect(self.preview_curve)
+            self.keys.cancelled.connect(self.restore_picture)
+            self.keys.edit_rejected.connect(self.restore_picture)
             self.select()
 
-        def picture(self):
-            image = QImage(960, 540, QImage.Format_RGBA8888)
-            image.fill(QColor(T("color.primary")))
-            painter = QPainter(image)
-            painter.setRenderHint(QPainter.Antialiasing)
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor(T("color.primary.subtle")))
-            painter.drawEllipse(QRectF(284, 82, 392, 392))
-            painter.setBrush(QColor(T("color.warning")))
-            painter.drawEllipse(QRectF(380, 178, 200, 200))
-            painter.end()
-            return image
-
         def resizeEvent(self, event):
-            from PySide6.QtWidgets import QBoxLayout
             self.body.setDirection(QBoxLayout.TopToBottom if self.width() < 660 else QBoxLayout.LeftToRight)
             super().resizeEvent(event)
+
+        def expand(self, on):
+            self.keys.setVisible(on)
+            self.toggle.setText("收起曲线" if on else "显示曲线")
 
         def select(self):
             self.ids = (("A",), ("B",), ("A", "B"))[self.selected.current()]
             self.inspector.set_selection(self.ids)
             self.refresh()
 
+        def pick_curve(self, name, path):
+            self.inspector.select_parameter(path)
+            self.mark_keys()
+
+        def pick_path(self, path):
+            self.keys.select_curve(self.ids[0], path)
+            self.mark_keys()
+
+        def pick_key(self, ids, path, name):
+            if not ids:
+                return
+            curve = self.curves[name, path]
+            k = next(k for k in curve.keys if k.id == ids[-1])
+            with QSignalBlocker(self.playhead):
+                self.playhead.setValue(k.frame)
+            self.scrub(keep_selection=True)
+
+        def mark_keys(self):
+            c = self.keys.curve()
+            if c:
+                self.keys.select_keys(tuple(k.id for k in c.keys if k.frame == self.playhead.value()))
+
+        def values(self, name, local, draft=None):
+            row = {f.path: self.curves[name, f.path].sample(local) for f in self.fields}
+            if draft:
+                row[draft.parameter.path] = draft.sample(local)
+            return row
+
         def preview(self, edit):
-            row = self.data[self.ids[0]].copy()
-            if edit.kind == "parameter":
-                row[edit.context["path"]] = edit.after[0]
+            row = self.values(self.ids[0], self.playhead.value())
+            row[edit.context["path"]] = edit.after[0]
             self.show_transform(row)
 
+        def preview_curve(self, edit):
+            self.show_transform(self.values(self.ids[0], self.playhead.value(), edit.after))
+
+        def restore_picture(self, *_):
+            self.show_transform(self.values(self.ids[0], self.playhead.value()))
+
         def show_transform(self, row):
-            from PySide6.QtGui import QTransform
+            local, name = self.playhead.value(), self.ids[0]
+            cache = name, local, self.origin, row["opacity"], self.revision
+            if self._cache != cache:
+                self._cache = cache
+                image = QImage(960, 540, QImage.Format_RGBA8888)
+                image.fill(QColor(LIGHT["color.text.primary"]))
+                with QPainter(image) as p:
+                    p.setOpacity(row["opacity"]/100)
+                    p.drawImage(0, 0, self.stills[name])
+                self.video.set_frame(MediaFrame(image, name, local+self.origin, (local+self.origin)/60,
+                                                source_size=(3840, 2160), clip_id=name))
             transform = QTransform()
             transform.translate(1920+row["x"], 1080+row["y"])
             transform.rotate(row["rotation"])
@@ -432,37 +497,96 @@ def clip_inspector():
             self.video.set_view(transform=(transform.m11(), transform.m12(), transform.m21(),
                                            transform.m22(), transform.dx(), transform.dy()))
 
+        def remember(self):
+            self.history.append((self.curves, self.origin, self.playhead.value()))
+            del self.history[:-64]
+            self.revision += 1
+
         def apply(self, edit):
-            from copy import deepcopy
             if edit.base_revision != self.revision:
                 self.inspector.reject_edit(edit.operation_id, "请重新选择镜头")
                 return
-            self.history = (self.history+[deepcopy((self.data, self.keys))])[-64:]
-            path = edit.context["path"]
+            changed = dict(self.curves)
+            path, frame = edit.context["path"], self.playhead.value()
             for name, value in zip(edit.targets, edit.after):
-                if edit.kind == "parameter":
-                    self.data[name][path] = value
-                elif edit.context["action"] == "remove":
-                    self.keys.pop((name, path), None)
+                curve = self.curves[name, path]
+                key = next((k for k in curve.keys if k.frame == frame), None)
+                if edit.kind == "key" and edit.context["action"] == "remove":
+                    if key:
+                        changed[name, path] = curve.remove((key.id,))
+                elif key:
+                    changed[name, path] = curve.update(key.id, value=value)
+                elif edit.kind == "key" or curve.keys:
+                    changed[name, path] = curve.insert(frame, value=value)[0]
                 else:
-                    self.keys[name, path] = (edit.context["time"], value)
-            self.revision += 1
+                    changed[name, path] = replace(curve, base=value)
+            if self.curves == changed:
+                self.inspector.reject_edit(edit.operation_id, "该时刻的数值没有变化")
+                return
+            self.remember()
+            self.curves = changed
+            self.inspector.select_parameter(path)
+            self.refresh(panel=edit.operation_id)
+            if edit.kind == "key":
+                self.toggle.setChecked(True)
+                self.keys.fit_values()
+
+        def apply_curve(self, edit):
+            candidate = edit.after
+            if edit.base_revision != self.revision or any(not 0 <= k.frame < 360 for k in candidate.keys):
+                self.keys.reject_edit(edit.operation_id, "关键帧须在片段内")
+                return
+            if self.curves[edit.targets] == candidate:
+                return
+            ids = set(edit.context["keys"])
+            if edit.kind == "insert":
+                ids = {k.id for k in candidate.keys}-{k.id for k in edit.before.keys}
+            point = next((k for k in candidate.keys if k.id in ids), None)
+            self.remember()
+            self.curves = {**self.curves, edit.targets: candidate}
+            if point:
+                with QSignalBlocker(self.playhead):
+                    self.playhead.setValue(point.frame)
+            self.refresh(curve=edit.operation_id)
+            if ids:
+                self.keys.select_keys(tuple(k.id for k in candidate.keys if k.id in ids))
+
+        def relocate(self):
+            self.remember()
+            self.origin = 420 if self.origin == 240 else 240
+            self.curves = {k: replace(c, origin=self.origin) for k, c in self.curves.items()}
             self.refresh()
 
         def undo(self):
             if self.history:
-                self.data, self.keys = self.history.pop()
+                self.curves, self.origin, local = self.history.pop()
+                with QSignalBlocker(self.playhead):
+                    self.playhead.setValue(local)
                 self.revision += 1
                 self.refresh()
 
-        def refresh(self, *_):
-            self.inspector.set_values(self.data, revision=self.revision)
-            self.inspector.set_key_context(time=240, keys={key: value for (clip, key), value in self.keys.items()
-                                                           if clip == self.ids[0]})
-            self.show_transform(self.data[self.ids[0]])
+        def refresh(self, *, panel=None, curve=None):
+            curves = [self.curves[self.ids[0], field.path] for field in self.fields]
+            self.keys.set_curves(curves, revision=self.revision, operation_id=curve)
+            self.keys.set_window(self.origin, self.origin+360)
+            self.keys.select_curve(self.ids[0], self.inspector.parameter())
+            self.scrub(panel=panel)
             self.back.setEnabled(bool(self.history))
-            self.note.setText(f"缩放    A  {self.data['A']['scale']:g}%    B  {self.data['B']['scale']:g}%"
-                              f"        局部帧 240    已写入 {len(self.keys)} 个关键帧")
+            self.move.setText("移至项目帧 420" if self.origin == 240 else "移至项目帧 240")
+
+        def scrub(self, *_, panel=None, keep_selection=False):
+            local = self.playhead.value()
+            values = {name: self.values(name, local) for name in ("A", "B")}
+            here = {path: k.id for (name, path), c in self.curves.items() if name == self.ids[0]
+                    for k in c.keys if k.frame == local}
+            self.inspector.set_values(values, revision=self.revision, operation_id=panel)
+            self.inspector.set_key_context(time=local, domain="clip", keys=here)
+            self.keys.set_position(self.origin+local)
+            if not keep_selection:
+                self.mark_keys()
+            self.show_transform(values[self.ids[0]])
+            self.note.setText(f"缩放    A  {values['A']['scale']:g}%    B  {values['B']['scale']:g}%"
+                              f"        项目帧 {self.origin+local}    ·    局部帧 {local}    ·    当前画面 {self.ids[0]}")
 
     return Example()
 
