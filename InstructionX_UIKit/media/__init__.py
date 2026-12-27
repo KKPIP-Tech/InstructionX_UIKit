@@ -12,6 +12,8 @@ from .grading import (ColorContext, ColorLut, ColorWheel, GradeLayer, GradePrevi
                       LutRequest, TonePoint)
 from .levels import Channel, ChannelLayout, LevelInbox, LevelReading, MeterBlock, PeakReset
 from .masks import MaskNode, MediaMask, mask_combine, mask_coverage
+from .effects import (EffectCapabilities, EffectInstance, EffectPlan, EffectPreset, EffectPreview, EffectTarget,
+                      effect_mime, plan_effect)
 from .frames import MediaFrame, MediaHit, MediaMapping, MediaView
 from .parameters import ClipParameter
 from .peaks import PeakBlock, PeakRequest, SourceRange
@@ -24,6 +26,8 @@ from .timing import FrameClock, MediaCommand, MediaSpan, MediaTime, MediaWindow,
 
 __all__ = [
     "CaptionSource", "CaptionTask", "CaptionCue", "CaptionPolicy", "CaptionProblem", "CaptionTrack", "grapheme_boundaries",
+    "EffectCapabilities", "EffectInstance", "EffectPlan", "EffectPreset", "EffectPreview", "EffectTarget",
+    "effect_mime", "plan_effect",
     "AnalysisKey", "ScopeFrame", "SignalRange", "scope_region",
     "ComparisonFrame", "ComparisonMapping", "linear_difference", "linear_rgb",
     "CropConstraints", "MediaTransform",

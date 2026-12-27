@@ -24,6 +24,7 @@ class Lanes:
         self.timer = QTimer(view)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self._preview)
+        self.effect_drop = None
         self.audio_part = None
         self.expanded = set()
         self.content = self.review = self.curves = None
@@ -134,6 +135,13 @@ class Lanes:
                             self.handles.append((QRectF(x-6, src-6, 12, 12), c))
                 if self.ghost:
                     self._draw_preview(p, row_y)
+                if self.effect_drop:
+                    rect, target, span = self.effect_drop
+                    if span:
+                        a, b = map(self.x, span)
+                        rect = QRectF(a, rect.y(), max(4, b-a), rect.height())
+                        p.line(self.x(target.cut), rect.top()-2, self.x(target.cut), rect.bottom()+2, "primary", 2)
+                    p.box(rect, ink("primary", .16), 4, border="primary", width=2)
         if self.content:
             self.content.finish()
         if self.maximum:

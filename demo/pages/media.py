@@ -28,6 +28,7 @@ SECTIONS = (
         ("video_viewer", "VideoViewer 视频检视器"),
     ])),
     ("media_assets", "素材与检查器", pages([
+        ("effect_browser", "EffectBrowser 特效与转场浏览器"),
         ("media_bin", "MediaBin 素材库"),
         ("clip_inspector", "ClipInspector 片段属性检查器"),
     ])),
