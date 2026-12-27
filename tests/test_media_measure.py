@@ -3,13 +3,15 @@
 
 import os
 import sys
+import subprocess
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tests.perf.media_capture import displayed_peaks, lost_events, measure, times, uploads
+from tests.perf.media_capture import displayed_peaks, lost_events, measure, session_count, times, uploads
 
 
 class DisplayAccounting(unittest.TestCase):
@@ -42,6 +44,19 @@ class DisplayAccounting(unittest.TestCase):
                      ("lost", None), ("lost", 0), ("consumers", 0), ("qpc", 1199))]):
             self.assertIsNone(lost_events(before, bad, clock))
         self.assertIsNone(lost_events(dict(before, qpc=1101), after, clock))
+
+    @unittest.skipUnless(os.name == "nt", "只读 Windows 采集会话")
+    def test_timeout(self):
+        error = subprocess.TimeoutExpired("pwsh", 15)
+        with patch("subprocess.check_output", side_effect=[error, b'{"lost":37}']) as query:
+            self.assertEqual(session_count(), {"lost": 37, "attempts": 2})
+            self.assertEqual([c.kwargs["timeout"] for c in query.call_args_list], [15, 30])
+        with patch("subprocess.check_output", side_effect=error) as query:
+            self.assertEqual(session_count(), {"error": "TimeoutExpired", "attempts": 2})
+            self.assertEqual(query.call_count, 2)
+        with patch("subprocess.check_output", side_effect=PermissionError()) as query:
+            self.assertEqual(session_count()["error"], "PermissionError")
+            query.assert_called_once()
 
     def test_uploads(self):
         data = [dict(targets={"video": dict(submitted=t, uploaded=n*2**20)}) for t,n in (

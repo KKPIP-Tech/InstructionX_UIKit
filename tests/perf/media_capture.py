@@ -160,14 +160,19 @@ if(-not $s -or -not $c -or $s.PathName -notmatch 'PresentMonService[.]exe"?$'){t
 qpc=$c.Timestamp_PerfTime;frequency=$c.Frequency_PerfTime;events=$c.EventsLoggedpersec;
 lost=$c.EventsLost} | ConvertTo-Json -Compress
 """
-    try:
-        shell = shutil.which("pwsh.exe") or "powershell.exe"
-        result = subprocess.check_output([shell, "-NoProfile", "-NonInteractive", "-Command", command],
-                                         timeout=15, stderr=subprocess.DEVNULL,
-                                         creationflags=subprocess.CREATE_NO_WINDOW)
-        return json.loads(result)
-    except (OSError, subprocess.SubprocessError, ValueError) as exc:
-        return {"error": type(exc).__name__}
+    shell = shutil.which("pwsh.exe") or "powershell.exe"
+    # 只在观测窗口之外读取。主机繁忙时允许一次超时重试，不沿用其他轮次的值。
+    for attempt, timeout in enumerate((15, 30), 1):
+        try:
+            result = subprocess.check_output([shell, "-NoProfile", "-NonInteractive", "-Command", command],
+                                             timeout=timeout, stderr=subprocess.DEVNULL,
+                                             creationflags=subprocess.CREATE_NO_WINDOW)
+            return dict(json.loads(result), attempts=attempt)
+        except subprocess.TimeoutExpired:
+            continue
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError) as exc:
+            return {"error": type(exc).__name__, "attempts": attempt}
+    return {"error": "TimeoutExpired", "attempts": 2}
 
 
 def lost_events(before, after, clock):
