@@ -263,6 +263,7 @@ class MediaWorkbench(QWidget):
         row = _row(column)
         self.notice = _label(row, "拖动片段换序，双击蒙版轮廓插入节点。", flexible=True)
         self.status = _label(row, "")
+        self.clear_loop = _button(row, "清除循环", self.stop_loop)
         self.locate = _button(row, "定位播放头", self.locate_head)
 
     def caption_area(self, layout):
@@ -379,8 +380,7 @@ class MediaWorkbench(QWidget):
                 self.captions.set_speech([.45+.37*sin(i*.056)*cos(i*.6) for i in range(960)], 0, 960)
             if state.active and state.active.track_id == "cc":
                 self.captions.select_cue(state.selection)
-            for bar in (self.transport, self.caption_clock):
-                bar.set_state(length=seq.visible_end, frame_rate=seq.frame_rate, position=state.frame)
+            self.sync_clocks()
             self.track_count.setText(f"{len(seq.tracks)} 轨")
             self.selection_info(operation_id if origin == "inspector" else None)
             self.undo.setEnabled(bool(self.project.past))
@@ -669,10 +669,16 @@ class MediaWorkbench(QWidget):
         bar = self.sender()
         state = self.project.state
         frame = state.frame
-        if cmd.kind == "play" and frame >= state.sequence.visible_end-1:
-            frame = 0
+        span = self.timeline.loop_span()
+        if cmd.kind == "play":
+            if span and not span[0] <= frame < span[1]:
+                frame = span[0]
+            elif not span and frame >= state.sequence.visible_end-1:
+                frame = 0
         elif cmd.kind == "step":
             frame += cmd.value
+            if span and span[0] <= state.frame < span[1]:
+                frame = span[0]+(frame-span[0]) % (span[1]-span[0])
         elif cmd.kind == "seek":
             frame = cmd.value
         frame = min(max(frame, 0), state.sequence.visible_end-1)
@@ -715,8 +721,28 @@ class MediaWorkbench(QWidget):
             self.project.seek(cmd.value)
             self.show_frame()
 
+    def sync_clocks(self):
+        state = self.project.state
+        seq = state.sequence
+        span = self.timeline.loop_span()
+        for bar in (self.transport, self.caption_clock):
+            bar.set_state(length=seq.visible_end, frame_rate=seq.frame_rate, position=state.frame,
+                          loop_span=span, mode="section" if span else "once", playing=self._alarm.isActive())
+        self.clear_loop.setVisible(bool(span))
+        if span:
+            self.clear_loop.setText(f"清除循环  {span[0]}–{span[1]-1}")
+
+    def stop_loop(self):
+        self.timeline.request_loop(None)
+
     def loop(self, cmd):
-        self.timeline.set_loop(cmd.value, request=cmd)
+        if self.timeline.set_loop(cmd.value, request=cmd):
+            if self._alarm.isActive():
+                # 更改循环后从当前显示帧继续计时，不能以旧循环开始时累积的秒数重新定位。
+                self._start = self.project.state.frame
+                self._zero = perf_counter()
+            self.sync_clocks()
+            self.output_project()
 
     def jump(self, key, frame, revision):
         if revision == self.project.state.sequence.revision:
