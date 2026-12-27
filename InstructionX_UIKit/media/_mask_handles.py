@@ -22,7 +22,7 @@ def _stage(stage):
     return shader
 
 
-def _geometry(mask, scale, editable, selected):
+def _geometry(mask, scale, editable, selected, closure=None):
     # 以物理像素误差细分贝塞尔曲线，放大时按更细的档位重建。直边直接保留精确端点。
     lines = array("f")
     if any(any(n.incoming) or any(n.outgoing) for n in mask.nodes):
@@ -41,7 +41,7 @@ def _geometry(mask, scale, editable, selected):
             if node.id == selected:
                 active = node
             else:
-                lines.extend((*node.point, *node.point, 1))
+                lines.extend((*node.point, *node.point, 2 if node.id == closure else 1))
         if active:
             x, y = active.point
             for dx, dy in (active.incoming, active.outgoing):
@@ -132,7 +132,7 @@ class Handles:
         for mask in paths:
             editable = visible and not mask.locked
             selected = tool.node if tool.active == mask.id else None
-            key = mask, scale, editable, selected
+            key = mask, scale, editable, selected, tool.closure_node(mask)
             prev = self.cache.get(mask.id)
             if prev and prev[0] == key:
                 payload = prev[1]

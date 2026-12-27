@@ -210,6 +210,13 @@ class MaskTool(QObject):
         l, t, w, h = mapping.crop
         return max(l, min(l+w, pos[0])), max(t, min(t+h, pos[1]))
 
+    def closure_node(self, path):
+        """只有当前钢笔草稿的三个不同锚点到齐后才提示闭合。"""
+        if (self.viewer.tool == "pen" and path is self.draft and not path.closed
+                and len({n.point for n in path.nodes}) >= 3):
+            return path.nodes[0].id
+        return None
+
     def _nearest(self, point):
         mapping = self.viewer._shown
         candidates = []
@@ -231,7 +238,9 @@ class MaskTool(QObject):
             distance, mask, i, handle = entry
             node = mask.nodes[i]
             current = self.active == mask.id and self.node == node.id
-            return (distance, not current, mask.id, node.id, handle != "point")
+            # 两个锚点实际相叠时优先选中的点。扩展触控热区仍然按最近距离拾取。
+            on_selected = current and distance <= 5
+            return (not on_selected, distance, not current, mask.id, node.id, handle != "point")
         return min(candidates, key=order, default=None)
 
     def press(self, point):
@@ -257,7 +266,7 @@ class MaskTool(QObject):
             if path.nodes:
                 a, b = v._shown.project(*path.nodes[0].point)
                 if hypot(a-point.x(), b-point.y()) <= hit_size(v.viewport())/2:
-                    if len({node.point for node in path.nodes}) >= 3:
+                    if self.closure_node(path) is not None:
                         self.edit(replace(path, closed=True), preview=True)
                     return
             path = replace(path, nodes=path.nodes+(MaskNode(origin, linked=True),))
@@ -391,18 +400,21 @@ class MaskTool(QObject):
             p.drawPath(line)
             if self.read_only or mask.locked or self.viewer.tool not in self.names:
                 continue
+            closure = self.closure_node(mask)
             for node in mask.nodes:
                 pos = mapping.forward.map(QPointF(*node.point))
                 selected = mask.id == self.active and node.id == self.node
                 p.setPen(QPen(ink, 1.4))
-                p.setBrush(ink if selected else light)
+                highlighted = selected or node.id == closure
+                p.setBrush(ink if highlighted else light)
                 if selected:
                     for dx, dy in (node.incoming, node.outgoing):
                         if dx or dy:
                             tip = mapping.forward.map(QPointF(node.point[0]+dx, node.point[1]+dy))
                             p.drawLine(pos, tip)
                             p.drawEllipse(tip, 4, 4)
+                if highlighted:
                     p.setPen(QPen(light, 2))
-                r = 5 if selected else 3.5
+                r = 5 if highlighted else 3.5
                 p.drawEllipse(pos, r, r)
         p.restore()
