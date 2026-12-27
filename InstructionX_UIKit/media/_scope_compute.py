@@ -99,6 +99,9 @@ class ScopeCompute:
             if isValid(obj):
                 obj.deleteLater()
         self._objects.clear()
+        # QRhiResource 不是 QObject。deleteLater 后不能在 Python 成员里继续引用旧地址。
+        self._pipeline = self._bindings = None
+        self._params = self._source = self._buckets = None
         self._device = self._result = None
         self._input_capacity = self._output_capacity = 0
         self._zero = b""

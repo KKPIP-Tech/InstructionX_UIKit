@@ -3,6 +3,7 @@
 
 from collections import OrderedDict
 from contextlib import contextmanager
+from weakref import ref
 
 from PySide6.QtCanvasPainter import QCanvasPainter as Canvas, QCanvasPainterWidget
 from PySide6.QtCore import QLineF, QPointF, QRectF, Qt, Signal
@@ -214,6 +215,15 @@ class _Canvas(MediaComposition, QCanvasPainterWidget):
         self.setSharedPainter(False)
         self.setFillColor(ink("bg.base"))
         self.renderFailed.connect(self._failed)
+        # 析构时 Qt 不保证再调用 Python 的资源失效覆写。已关闭的视口可能仍被宿主持有。
+        handle = ref(self)
+
+        def forget():
+            canvas = handle()
+            if canvas is not None and hasattr(canvas, "_device"):
+                canvas._reset()
+
+        self.destroyed.connect(forget)
 
     def _reset(self):
         self._textures = OrderedDict()
