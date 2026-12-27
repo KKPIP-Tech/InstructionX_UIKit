@@ -85,6 +85,11 @@ def main():
     for i in range(args.rounds):
         scene = make(app, args)
         try:
+            # Windows 改变显示拓扑时可能替换 QScreen，不能跨轮持有已销毁的包装对象。
+            screen = screen4k(app)
+            if (screen.name(), screen.refreshRate(), screen.devicePixelRatio()) != (
+                    meta["screen"], meta["hz"], meta["dpr"]):
+                raise RuntimeError("轮次之间显示器配置发生变化")
             expose(scene.window, screen)
             QTest.qWait(350)
             gpu = scene.devices()
@@ -96,6 +101,10 @@ def main():
                 raise RuntimeError("设备或物理尺寸发生变化")
             record = observe(app, scene, root/f"round-{i+1:02d}", int(args.warmup*NS), int(args.seconds*NS),
                              external=not args.no_display_trace)
+            current = scene.window.screen()
+            if (current.name(), current.refreshRate(), current.devicePixelRatio()) != (
+                    meta["screen"], meta["hz"], meta["dpr"]):
+                raise RuntimeError("采集期间屏幕配置发生变化")
             if args.clip:
                 save(root/f"round-{i+1:02d}"/"decoder.json", scene.source.work)
             results.append(record)
