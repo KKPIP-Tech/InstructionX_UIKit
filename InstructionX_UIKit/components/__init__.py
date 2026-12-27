@@ -202,6 +202,7 @@ from .media_panner import SpatialAudioPanner
 from .media_spectrum import SpectrumAnalyzer
 from .media_loudness import LoudnessHistory
 from .media_matrix import ChannelMatrix
+from .media_export import ExportPanel
 from .message import Message
 from .nav_menu import NavMenu
 from .notification import Notification

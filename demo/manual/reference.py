@@ -20,6 +20,7 @@ from .catalog import topics
 
 
 _SUPPORT = {
+    "export_panel": (components.ExportPanel, media.ExportVideo, media.ExportAudio, media.ExportPreset, media.ExportCapability, media.ExportProject, media.ExportSource, media.ExportSpec, media.ExportRequest, media.ExportJob, media.ExportPreview,),
     "channel_matrix": (components.ChannelMatrix, media.RoutePorts, media.GainRange, media.RouteChange, media.OutputSummary, media.Channel,),
     "loudness_history": (components.LoudnessHistory, media.LoudnessSession, media.LoudnessMetrics, media.LoudnessSeries, media.LoudnessRequest,),
     "spectrum_analyzer": (components.SpectrumAnalyzer, media.SpectrumFormat, media.SpectrumHistory, media.SpectrumBand, media.SpectrumProbe,),
