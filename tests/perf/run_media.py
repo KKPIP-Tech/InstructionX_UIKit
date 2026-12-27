@@ -1,0 +1,92 @@
+# -*- coding: utf-8 -*-
+"""在真实物理屏幕运行媒体场景。默认持续五轮，同时保存系统显示与应用任务原始记录。"""
+
+import argparse
+import os
+from pathlib import Path
+import platform
+import sys
+from time import strftime
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from PySide6 import __version__
+from PySide6.QtCore import QEvent, qVersion
+from PySide6.QtTest import QTest
+
+from InstructionX_UIKit import ThemeManager
+from tests.perf.media_capture import MediaRecorder, observe
+from tests.perf.media_video import Video
+from tests.perf.medical_capture import expose, identity, screen4k
+from tests.perf.medical_display import NS, save
+from tests.perf.spatial_capture import hardware
+
+
+def make(app, args):
+    return Video(app, args.scene, args.rate)
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("scene", choices=("A1", "A2"))
+    cli.add_argument("--rate", type=int, choices=(24, 30, 60), default=60)
+    cli.add_argument("--theme", choices=("light", "dark"), default="light")
+    cli.add_argument("--rounds", type=int, default=5)
+    cli.add_argument("--warmup", type=float, default=5)
+    cli.add_argument("--seconds", type=float, default=60)
+    cli.add_argument("--output", type=Path)
+    cli.add_argument("--diagnostic", action="store_true", help="允许短时间，单轮与缺少系统采样的调试")
+    cli.add_argument("--no-display-trace", action="store_true")
+    args = cli.parse_args()
+    if min(args.seconds, args.warmup, args.rounds) <= 0:
+        cli.error("轮数、预热和观察区间必须大于 0")
+    if not args.diagnostic and (args.rounds < 5 or args.seconds < 60 or args.warmup < 5 or args.no_display_trace):
+        cli.error("短测或无实显追踪时请使用 --diagnostic")
+    if __version__ != "6.12.0":
+        cli.error("使用项目锁定的 PySide6 6.12.0")
+    app = MediaRecorder([])
+    ThemeManager.instance().set_mode(args.theme)
+    ThemeManager.instance().apply(app)
+    app.setQuitOnLastWindowClosed(False)
+    root = args.output or ROOT/"temp"/"media-performance"/strftime("%Y%m%d-%H%M%S")/args.scene
+    root.mkdir(parents=True, exist_ok=False)
+    if app.platformName() in ("offscreen", "minimal"):
+        cli.error("须在真实桌面运行")
+    screen = screen4k(app)
+    meta = dict(**identity(), **hardware(), scene=args.scene, python=platform.python_version(),
+                qt=qVersion(), pyside=__version__, system=platform.platform(), platform=app.platformName(),
+                pid=os.getpid(), screen=screen.name(), hz=screen.refreshRate(), dpr=screen.devicePixelRatio(),
+                physical=(screen.size()*screen.devicePixelRatio()).toTuple(), theme=args.theme, command=sys.argv,
+                window="passive-bottom", diagnostic=args.diagnostic)
+    results = []
+    for i in range(args.rounds):
+        scene = make(app, args)
+        try:
+            expose(scene.window, screen)
+            QTest.qWait(350)
+            gpu = scene.devices()
+            if not i:
+                meta.update(devices=gpu)
+                save(root/"configuration.json", meta)
+                print(gpu, flush=True)
+            elif gpu != meta["devices"]:
+                raise RuntimeError("设备或物理尺寸发生变化")
+            record = observe(app, scene, root/f"round-{i+1:02d}", int(args.warmup*NS), int(args.seconds*NS),
+                             external=not args.no_display_trace)
+            results.append(record)
+            save(root/"report.json", results)
+            print(args.scene, i+1, *(record[k] for k in ("displayed_fps", "new_fps", "display_interval_ns",
+                                                        "max_task_ns", "issues")), flush=True)
+        finally:
+            scene.window.close()
+            scene.window.deleteLater()
+            app.sendPostedEvents(None, QEvent.DeferredDelete)
+            app.processEvents()
+    print("采集完成，请核对版本匹配、显示时刻、丢失计数、画质与持续负载。", flush=True)
+    if any(row["issues"] for row in results):
+        raise SystemExit(2)
+
+
+if __name__ == "__main__":
+    main()

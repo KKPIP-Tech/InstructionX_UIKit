@@ -1,0 +1,42 @@
+# -*- coding: utf-8 -*-
+"""媒体采集的区间与新帧计数逻辑。合成日志仅用于算法测试。"""
+
+import os
+import sys
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from tests.perf.media_capture import measure, times
+
+
+class DisplayAccounting(unittest.TestCase):
+    def test_half_open(self):
+        events = [(99, 0), (100, 1), (119, 2), (159, 3), (200, 4)]
+        rows = [dict(targets={"video": dict(version=v, arrival=t-4, pts_ns=t-9)})
+                for (t, _), v in zip(events, (12, 12, 13, 16, 17))]
+        for row, (t, _) in zip(rows, events):
+            row["begin"] = t-2
+        state = measure(events, rows, 100, 200, "video")
+        self.assertTrue(state["covered"])
+        self.assertEqual((state["displayed"], state["new_frames"]), (3, 2))
+        self.assertEqual((state["missed_versions"], state["repeated"]), (2, 1))
+        self.assertEqual(state["display_interval_ns"]["samples"], 3)
+        self.assertEqual(state["arrival_to_display_ns"]["p99"], 4)
+        self.assertEqual(state["pts_to_display_ns"]["p99"], 9)
+        state = measure(events, rows, 100, 200, "other")
+        self.assertEqual(state["unassigned"], 3)
+        self.assertEqual(state["new_frames"], 0)
+
+    def test_incomplete(self):
+        result = measure([], [], 10, 20, "video")
+        self.assertFalse(result["covered"])
+        self.assertIsNone(result["first_ns"])
+        self.assertIsNone(result["arrival_to_display_ns"]["p50"])
+        self.assertEqual(times(list(range(100)))["p95"], 94)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
