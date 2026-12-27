@@ -1210,3 +1210,150 @@ def color_inspector():
             self.set_lut(request, np.stack((r, g, b), -1)*tint)
 
     return Example()
+
+
+def effect_browser():
+    """从目录选择转场，试用和正式写入各自独立。
+
+    悬停看短预览，或点试用并拖动进度。把 24 帧改成 40 帧，检查缩短建议，再选择是否应用。也可切换目标，试用单个片段或一次给两个片段添加效果。
+
+    此处由示例绘制画面、保存效果栈并分配实例 ID。业务项目应按最新项目快照再次确认素材余量和插件能力。
+    """
+    from dataclasses import replace
+    from PySide6.QtCore import QTimer, Qt
+    from PySide6.QtGui import QPainter, QImage
+    from InstructionX_UIKit.components import EffectBrowser
+    from InstructionX_UIKit.media import (
+        MediaSequence, MediaClip, MediaTrack, EffectTarget, EffectCapabilities, EffectPreset, EffectInstance,
+    )
+
+    class Example(EffectBrowser):
+        def __init__(self):
+            super().__init__()
+            self.setMinimumHeight(408)
+            self.seq = MediaSequence(60, (MediaTrack("V", story=True), MediaTrack("A", kind="audio")), (
+                MediaClip("a", "V", 0, 240, source_length=252),
+                MediaClip("b", "V", 240, 240, source_in=12, source_length=252),
+                MediaClip("c", "A", 0, 480),
+            ))
+            self.current_cut = None
+            self.timer = QTimer(self, interval=33)
+            self.timer.timeout.connect(self.tick)
+            self.active = None
+            self.cover_requested.connect(self.cover)
+            self.preview_requested.connect(self.start)
+            self.preview_cancelled.connect(self.stop)
+            self.preview_seek_requested.connect(self.seek)
+            self.transition_requested.connect(self.commit)
+            self.effect_requested.connect(self.commit)
+            self.set_capabilities(EffectCapabilities(plugins=("demo",), quality="proxy"))
+            self.set_kind("transition")
+            self.set_timing(24)
+            presets = []
+            for kind, entries in (
+                ("transition", (("mix", "叠化"), ("left", "向左擦除"), ("down", "向下擦除"),
+                                ("push", "推移"), ("center", "从中心展开"), ("right", "向右擦除"))),
+                ("video", (("mono", "黑白"), ("mirror", "镜像"), ("negative", "负片"))),
+                ("audio", (("fade", "音量渐入"), ("out", "音量渐出"))),
+            ):
+                media = "audio" if kind == "audio" else "video"
+                for i, (key, name) in enumerate(entries):
+                    category = "混合" if key == "mix" else "运动" if kind == "transition" else "基础"
+                    presets.append(EffectPreset(key, name, kind, category, plugin="demo", media=(media,),
+                                                cover=str(i)))
+            self.set_catalog(presets, favorites=("mix", "push"))
+            choices = self.targets()
+            self.set_target(self.seq, choices[0], choices=choices, frame=240)
+
+        def targets(self):
+            rev = self.seq.revision
+            return (EffectTarget(("a", "b"), rev, cut=240, label="海岸 → 晚霞   ·   240", existing=self.current_cut),
+                    EffectTarget(("a",), rev, label="海岸"), EffectTarget(("b",), rev, label="晚霞"),
+                    EffectTarget(("a", "b"), rev, label="两个画面片段"), EffectTarget(("c",), rev, label="环境声"))
+
+        def picture(self, key, size, u):
+            w, h = size
+            img = _media_still(size, round(90*u), 1)
+            if key == "mono":
+                return img.convertToFormat(QImage.Format_Grayscale8).convertToFormat(QImage.Format_RGBA8888)
+            if key == "mirror":
+                return img.flipped(Qt.Horizontal)
+            if key == "negative":
+                img.invertPixels()
+                return img
+            p = QPainter(img)
+            if key in ("fade", "out"):
+                from math import sin
+                from InstructionX_UIKit import T
+                from PySide6.QtGui import QColor
+                p.fillRect(img.rect(), QColor(T("color.bg.subtle")))
+                p.setPen(QColor(T("color.primary")))
+                for x in range(0, w, 3):
+                    envelope = x/w if key == "fade" else 1-x/w
+                    a = round(h*.42*envelope*(.62+.38*sin(x*.25+u*6)))
+                    p.drawLine(x, h//2-a, x, h//2+a)
+                p.drawLine(round(w*u), 0, round(w*u), h)
+            else:
+                end = _media_still(size, round(90*u)+220, 6)
+                end = end.flipped(Qt.Horizontal)
+                d = round(w*u)
+                if key == "mix":
+                    p.setOpacity(u)
+                elif key == "left":
+                    p.setClipRect(w-d, 0, d, h)
+                elif key == "down":
+                    p.setClipRect(0, 0, w, round(h*u))
+                elif key == "right":
+                    p.setClipRect(0, 0, d, h)
+                elif key == "center":
+                    p.setClipRect((w-d)//2, 0, d, h)
+                else:
+                    p.translate(w-d, 0)
+                p.drawImage(0, 0, end)
+            p.end()
+            return img
+
+        def cover(self, req):
+            self.put_cover(req, self.picture(req.source_id, req.size, .48))
+
+        def start(self, req):
+            self.active, self.u = req, 0.
+            self.tick()
+            self.timer.start()
+
+        def seek(self, req, value):
+            self.u = value
+            self.tick()
+
+        def stop(self, req):
+            if req == self.active:
+                self.timer.stop()
+                self.active = None
+
+        def tick(self):
+            if self.active:
+                frame = self.picture(self.active.plan.preset.id, (640, 360), self.u)
+                self.set_preview(self.active, frame, self.u)
+                self.u = (self.u+1/60) % 1
+
+        def commit(self, event):
+            plan = event.after
+            plan.target.validate(self.seq, plan.preset)
+            rev = self.seq.revision+1
+            clips, ids = [], []
+            for c in self.seq.clips:
+                if c.id in event.targets and (not plan.span or not ids):
+                    ids.append(f"FX-{rev}-{c.id}")
+                    instance = EffectInstance(ids[-1], plan.preset.id, plan.preset.version, plan.parameters)
+                    if plan.span:
+                        self.current_cut = replace(instance, duration=plan.span[1]-plan.span[0], align=plan.align)
+                    else:
+                        i = plan.positions[event.targets.index(c.id)]
+                        c = replace(c, effects=(*c.effects[:i], instance, *c.effects[i:]))
+                clips.append(c)
+            self.seq = replace(self.seq, revision=rev, clips=tuple(clips))
+            choices = self.targets()
+            t = next(t for t in choices if t.clips == event.targets and t.cut == plan.target.cut)
+            self.confirm_effect(event.operation_id, self.seq, t, instance_ids=ids, choices=choices)
+
+    return Example()

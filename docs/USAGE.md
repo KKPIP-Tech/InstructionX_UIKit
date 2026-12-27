@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、209 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、210 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -75,7 +75,7 @@ numpy>=2.0
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 | 体验宣传片中的工作区 | 搜索 `00:33`，或进入「扩展与集成 → 组合工作台」，选择语言后点击「打开组合工作台」。[操作与快捷键](#component-workbench) |
 
-目录有 18 类、287 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 18 类、288 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -6147,3 +6147,18 @@ meter.push_levels(MeterBlock(1, 0, 2, (1.0, .5), (1., .25), (True, False)))
 `set_lut(request, values)` 传入原请求及整张表。维度、域、版本或请求不匹配时保留原表。
 用 `set_scope_target(key)` 关联示波来源，监听 `scope_requested`，通过 `set_scope_data`
 回填该帧、区域、旁路状态和处理版本对应的统计。
+
+### EffectBrowser 特效与转场浏览器
+
+用 `set_catalog(presets, favorites=...)` 提供预设和收藏，用 `set_capabilities` 明确插件、可处理的像素格式、声道布局和预览档位。未声明插件或适用轨道的预设可浏览。响应 `cover_requested` 时调用 `put_cover` 回填目标尺寸的图像。将 `preview_requested` 和 `preview_seek_requested` 接到宿主的试用管线，通过 `set_preview(request, frame, progress)` 更新画面和混合位置，收到 `preview_cancelled` 时释放任务资源。试用不创建实例。
+
+`set_target(sequence, target, choices=..., frame=...)` 同时提供目标和可用候选。片段集合按顺序生成独立实例。接缝使用左右 ID 和整数帧 cut。可给出按速率折算后的 `handles=(左尾, 右头)` 和版本，省略时按源长度、入点与变速推算。居中长度 N 的区间为 `[cut-N//2, cut-N//2+N)`。左尾覆盖后段，右头覆盖前段。余量不足须确认缩短。替换时传入 `existing`，检查 `after.dropped` 了解未沿用字段。
+
+```python
+timeline.set_effect_filter(browser.compatible)
+timeline.effect_dropped.connect(browser.select_drop)
+browser.set_kind("transition")
+browser.set_timing(24, "center")
+```
+
+宿主收到 `effect_requested` 或 `transition_requested` 后复核版本、目标和余量。成功时调用 `confirm_effect(operation_id, sequence, target, instance_ids=...)` 返回新快照和实例 ID，检查器可订阅 `instances_created`。失败调用 `reject_edit` 保留旧效果。

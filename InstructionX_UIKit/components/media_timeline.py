@@ -13,6 +13,7 @@ from ..media.assets import MediaDrop, read_range
 from ..media._lanes import Lanes
 from ..media._ruler import Ruler
 from ..media.edits import identity
+from ..media.effects import EffectTarget, read_effect
 from ..media.sequence import EditConflict, MediaSequence
 from ._media_review import Review
 from ._media_strips import TrackContent
@@ -42,6 +43,7 @@ class MediaTimeline(QWidget):
     marker_activated = Signal(str, str)
     jump_requested = Signal(str, object, int)
     insert_requested = Signal(object)
+    effect_dropped = Signal(object, object)
     thumbnail_requested = Signal(object)
     request_cancelled = Signal(object)
     _units = ("tc", "frames", "samples")
@@ -78,7 +80,7 @@ class MediaTimeline(QWidget):
         top.addWidget(self._units_view)
         self._review = None
         self._content = None
-        self._accept_drop = None
+        self._accept_drop = self._effect_filter = None
         self.setAcceptDrops(True)
         self._tools = None
         self._controls = controls
@@ -406,6 +408,7 @@ class MediaTimeline(QWidget):
             self._view.lanes = Lanes(self._view, tools)
             self._view.lanes.content = self._content
             self._view.setMinimumHeight(self._view.top()+T("layout.control.h.md")*6)
+        self._view.lanes.effect_drop = None
         if reset or not old or old.frame_rate != sequence.frame_rate:
             self.set_timebase(sequence.frame_rate, sample_rate=self._sample_rate, offset=self._origin)
         start = sequence.start/sequence.frame_rate
@@ -584,13 +587,70 @@ class MediaTimeline(QWidget):
             return None
         return self.drop_target(span, self._view.frame_at(pos.x(), endpoint=True), lane[0])
 
+    def set_effect_filter(self, callback):
+        """宿主校验预设和目标是否适配。未提供判定时不接受效果拖放。"""
+        self._effect_filter = callback
+
+    def _effect_at(self, event, data):
+        seq, lanes = self.sequence(), self._view.lanes
+        if (not lanes or not seq or self._tools.readonly or self._tools.session.pending or not self._effect_filter):
+            return None
+        pos = self._view.mapFrom(self, event.position())
+        if pos.x() < self._view.left() or not self._view.rect().contains(pos.toPoint()):
+            return None
+        for rect, clip in reversed(lanes.hits):
+            if not rect.contains(pos):
+                continue
+            preset = data.preset
+            span = ()
+            if preset.kind == "transition":
+                cut = min((clip.start, clip.end), key=lambda f: abs(lanes.x(f)-pos.x()))
+                if abs(lanes.x(cut)-pos.x()) > 14:
+                    return None
+                row = self._tools.index.row_for.get(clip.id)
+                pair = self._tools.index.visible(row, cut-1, cut+1)
+                before = next((c for c in pair if c.end == cut), None)
+                after = next((c for c in pair if c.start == cut), None)
+                if not before or not after:
+                    return None
+                target = EffectTarget((before.id, after.id), seq.revision, cut=cut)
+                pre = data.duration//2 if data.align == "center" else data.duration if data.align == "end" else 0
+                span = (cut-pre, cut-pre+data.duration)
+            else:
+                target = EffectTarget((clip.id,), seq.revision, index=len(clip.effects))
+            try:
+                target.validate(seq, preset)
+                if not self._effect_filter(preset, target):
+                    return None
+            except EditConflict:
+                return None
+            return rect, target, span
+        return None
+
+    def _effect_highlight(self, value):
+        if self._view.lanes:
+            self._view.lanes.effect_drop = value
+            self._view.redraw()
+
     def dragEnterEvent(self, event):
-        if self.sequence() and read_range(event.mimeData()):
+        if self.sequence() and (read_range(event.mimeData()) or (self._effect_filter and read_effect(event.mimeData()))):
             event.acceptProposedAction()
         else:
             event.ignore()
 
     def dragMoveEvent(self, event):
+        if effect := read_effect(event.mimeData()):
+            value = self._effect_at(event, effect)
+            self._effect_highlight(value)
+            if value:
+                _, target, span = value
+                self._status.setText(tr(self, "media.effectDrop", name=effect.preset.title,
+                                        target=" / ".join(target.clips), index=span or (target.index or 0)+1))
+                event.acceptProposedAction()
+            else:
+                self._status.setText(tr(self, "media.blockedDrop"))
+                event.ignore()
+            return
         cmd = self._drop_at(event)
         if cmd:
             event.acceptProposedAction()
@@ -601,10 +661,21 @@ class MediaTimeline(QWidget):
             event.ignore()
 
     def dragLeaveEvent(self, event):
+        self._effect_highlight(None)
         self._refresh()
         super().dragLeaveEvent(event)
 
     def dropEvent(self, event):
+        if effect := read_effect(event.mimeData()):
+            value = self._effect_at(event, effect)
+            self._effect_highlight(None)
+            if value:
+                self.effect_dropped.emit(effect.preset, value[1])
+                event.acceptProposedAction()
+            else:
+                event.ignore()
+            self._refresh()
+            return
         cmd = self._drop_at(event)
         if cmd:
             self.insert_requested.emit(cmd)
