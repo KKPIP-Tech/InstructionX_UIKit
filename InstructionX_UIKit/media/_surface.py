@@ -172,6 +172,12 @@ class Painter:
             self.p.setFont(font)
             self.p.drawText(rect, flags[align] | Qt.AlignVCenter | Qt.TextSingleLine, text)
 
+    def static_layer(self):
+        if self.gpu and self.canvas._layer_image is not None:
+            self.p.drawImage(self.canvas._layer_image, QRectF(self.view.rect()))
+        else:
+            self.view._draw_static(self)
+
     def image(self, rect, image, source=None):
         if image is None or image.isNull() or rect.isEmpty():
             return
@@ -194,6 +200,7 @@ class _Canvas(MediaComposition, QCanvasPainterWidget):
     def __init__(self, parent):
         super().__init__(parent)
         self._init_composition()
+        self.layer_builds = 0
         self._reset()
         self.setFocusPolicy(Qt.NoFocus)
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
@@ -206,12 +213,68 @@ class _Canvas(MediaComposition, QCanvasPainterWidget):
         self._textures = OrderedDict()
         self._bytes = 0
         self._used = set()
-        self._device = None
+        self._device = self._layer_image = self._layer = self._layer_key = self._geometry = None
 
     def graphicsResourcesInvalidated(self):
         self._composition.invalidate()
         self._reset()
         super().graphicsResourcesInvalidated()
+
+    def _release_layer(self, ctx):
+        if self._layer_image is not None:
+            ctx.removeImage(self._layer_image)
+        if self._layer is not None:
+            ctx.destroyCanvas(self._layer)
+        self._layer_image = self._layer = self._layer_key = self._geometry = None
+
+    def prePaint(self, ctx):
+        super().prePaint(ctx)
+        try:
+            if self._device != (ctx, self.rhi()):
+                self._reset()
+                self._device = (ctx, self.rhi())
+            self._used.clear()
+            self._prepare_layer(ctx)
+        except Exception as exc:
+            self._failed(exc)
+
+    def _prepare_layer(self, ctx):
+        """一张与目标物理像素相同的透明图层。失效后复用分配，尺寸变化及时释放。"""
+        view = self.parentWidget()
+        version = view._static_key()
+        size = self.renderTarget().pixelSize()
+        shape = size, self.devicePixelRatioF(), self.sampleCount(), self.size()
+        if self._layer is not None and (version is None or shape != self._geometry):
+            self._release_layer(ctx)
+        if version is None or size.isEmpty() or self.size().isEmpty() or size.width()*size.height() > 4096*2304:
+            return
+        key = version, view._layer_revision, view.font()
+        if key == self._layer_key:
+            return
+        if self._layer is None:
+            layer = ctx.createCanvas(size, self.sampleCount())
+            if layer.isNull():
+                return
+            layer.setFillColor(QColor(Qt.transparent))
+            self._layer, self._geometry = layer, shape
+        self.beginCanvasPainting(self._layer)
+        try:
+            ctx.save()
+            try:
+                ctx.scale(size.width()/self.width(), size.height()/self.height())
+                view._draw_static(Painter(view, ctx, self))
+            finally:
+                ctx.restore()
+        finally:
+            self.endCanvasPainting()
+        if self._layer_image is None:
+            image = ctx.addImage(self._layer, Canvas.ImageFlag.Premultiplied)
+            if image.isNull():
+                self._release_layer(ctx)
+                return
+            self._layer_image = image
+        self._layer_key = key
+        self.layer_builds += 1
 
     def texture(self, ctx, image):
         key = image.cacheKey()
@@ -241,10 +304,6 @@ class _Canvas(MediaComposition, QCanvasPainterWidget):
         owner = self.parentWidget()
         ctx.save()
         try:
-            if self._device != (ctx, self.rhi()):
-                self._reset()
-                self._device = (ctx, self.rhi())
-            self._used.clear()
             owner._draw(Painter(owner, ctx, self))
             self._composition.painted(self)
             owner._presented()
@@ -268,6 +327,7 @@ class Surface(QWidget):
         platform = QApplication.platformName()
         self._reason = ("raster" if backend == "raster" else
                         platform if platform in ("offscreen", "minimal") else "")
+        self._layer_revision = 0
         self._canvas = None if self._reason else self.canvas_class(self)
         self._frames = 0
         if self._canvas:
@@ -275,7 +335,14 @@ class Surface(QWidget):
         self.setAttribute(Qt.WA_OpaquePaintEvent)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.StrongFocus)
-        ThemeManager.instance().theme_changed.connect(self.redraw)
+        ThemeManager.instance().theme_changed.connect(self.invalidate_layer)
+
+    def _static_key(self):
+        return None
+
+    def invalidate_layer(self):
+        self._layer_revision += 1
+        self.redraw()
 
     def _fallback(self, reason):
         if self._canvas:
@@ -290,7 +357,10 @@ class Surface(QWidget):
         """绘制次数不代表屏幕实际呈现次数。"""
         return {"backend": "canvas" if self._canvas else "raster", "reason": self._reason,
                 "draws": self._frames, "dpr": self.devicePixelRatioF(),
-                "texture_bytes": self._canvas._bytes if self._canvas else 0}
+                "layer_builds": self._canvas.layer_builds if self._canvas else 0,
+                "texture_bytes": self._canvas._bytes if self._canvas else 0,
+                "layer_bytes": (self._canvas._geometry[0].width()*self._canvas._geometry[0].height()*4
+                                if self._canvas and self._canvas._geometry else 0)}
 
     def _presented(self):
         self._frames += 1

@@ -69,7 +69,20 @@ class _Waves(Surface):
         t = self.owner._window.at(x-r.left(), r.width())
         return max(0, min(self.owner._length, floor(t)))
 
+    def _static_key(self):
+        v = self.owner
+        return (v._window, v._channels, v._mode.current(), v._reference(), v._amplitude,
+                self.preview or v._selection, tr(v, "media.loading"), tr(v, "media.noAudio"))
+
     def _draw(self, p):
+        v, r = self.owner, self.field()
+        p.static_layer()
+        if v._channels and v._position is not None:
+            with p.clip(r):
+                x = self.x(v._position)
+                p.line(x, r.top(), x, r.bottom(), "warning", 2)
+
+    def _draw_static(self, p):
         v, r = self.owner, self.field()
         p.box(r, "bg.subtle", T("radius.sm"))
         if not v._channels:
@@ -107,9 +120,6 @@ class _Waves(Surface):
             if selected:
                 for x in map(self.x, selected):
                     p.line(x, r.top(), x, r.bottom(), "primary", 2)
-            if v._position is not None:
-                x = self.x(v._position)
-                p.line(x, r.top(), x, r.bottom(), "warning", 2)
         for i, key in enumerate(channels):
             h = r.height()/len(channels)
             p.text(QRectF(2, r.top()+i*h, 56, h), key, ("primary", "success", "warning", "danger")[i % 4],
@@ -362,9 +372,11 @@ class AudioWaveform(QWidget):
         self._cache[key] = block
         self._bytes += block.nbytes
         while len(self._cache) > 256 or self._bytes > 64*1024*1024:
-            self._bytes -= self._cache.popitem(last=False)[1].nbytes
+            evicted, old = self._cache.popitem(last=False)
+            self._bytes -= old.nbytes
+            self._memo.pop(evicted[0], None)
         self._memo.pop(channel, None)
-        self._view.redraw()
+        self._view.invalidate_layer()
         self._refresh()
         return True
 
@@ -418,6 +430,7 @@ class AudioWaveform(QWidget):
         for req in requests:
             self.request_cancelled.emit(req)
         self._cache.clear()
+        self._view.invalidate_layer()
         self._memo.clear()
         self._bytes = 0
 
@@ -431,7 +444,7 @@ class AudioWaveform(QWidget):
         for cmd in pending:
             self.request_cancelled.emit(cmd)
         self._schedule()
-        self._view.redraw()
+        self._view.invalidate_layer()
 
     def _apply(self):
         try:
