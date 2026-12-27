@@ -329,7 +329,8 @@ class VideoSurface(MediaComposition, QRhiWidget):
             self.stats["texture_reason"] = reasons[0] or reasons[1]
             if unavailable:
                 mapping.unavailable = tuple(unavailable)
-                return None
+                if not hasattr(mapping, "pair") or not mapping.keep_available(unavailable):
+                    return None
             state.reasons = reasons
             if copies:
                 # 先记录复制，借用退出时源仍归宿主。设备命令按顺序执行，无需读回像素。
@@ -364,6 +365,12 @@ class VideoSurface(MediaComposition, QRhiWidget):
             copied = ()
             if isinstance(image, VideoTexture) or isinstance(second, VideoTexture):
                 copied = self._import_frames(cb, mapping, image, second)
+                if copied is not None and getattr(mapping, "unavailable", ()):
+                    # A 和 B 的绑定槽保持不变，未交付侧不上传，着色器中的有效区域为空。
+                    if mapping.maps[0] is None:
+                        image = None
+                    if mapping.maps[1] is None:
+                        second = None
                 if copied is None:
                     ready = False
                     if created:
@@ -381,7 +388,7 @@ class VideoSurface(MediaComposition, QRhiWidget):
             if ready:
                 if created:
                     batch.uploadStaticBuffer(resources["vertex"], 0, pack("=6f", 0, 0, 2, 0, 0, 2))
-                size = state.upload(batch, image, copied=copied)
+                size = state.upload(batch, image, copied=copied) if image is not None else 0
                 other_size = state.upload(batch, second, "B", copied) if second is not None else 0
                 table_bytes = atlas.upload(state, batch)
                 handle_bytes = state.handles.update(state, target, batch, mapping, owner._masks, paths)

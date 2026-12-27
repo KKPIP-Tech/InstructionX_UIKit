@@ -79,9 +79,10 @@ class RasterFrame(QWidget):
             mapping.unavailable = tuple((side, frame, "raster") for side, frame in frame_sides(mapping)
                                         if cpu_image(frame.image) is None)
         if mapping and getattr(mapping, "unavailable", ()):
-            p.end()
-            owner._painted(mapping)
-            return
+            if not hasattr(mapping, "pair") or not mapping.keep_available(mapping.unavailable):
+                p.end()
+                owner._painted(mapping)
+                return
         if mapping and mapping.valid and hasattr(mapping, "paint_raster"):
             p.setRenderHint(QPainter.SmoothPixmapTransform)
             mapping.paint_raster(p)

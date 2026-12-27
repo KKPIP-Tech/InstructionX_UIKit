@@ -117,6 +117,20 @@ class ComparisonMapping:
                 return "pairOverlap"
         return ""
 
+    def keep_available(self, missing):
+        """当前提交仅展示可用侧，不能让未更新的纹理参加命中或差值。"""
+        self.unavailable = tuple(missing)
+        if self.mode == "difference" or not all(self.maps) or len(missing) != 1:
+            return False
+        index = int(missing[0][0] == "B")
+        self.requested_frame = self.frame
+        self.pair = tuple(None if i == index else ref for i, ref in enumerate(self.pair))
+        self.maps[index] = None
+        self.first = self.maps[1-index]
+        self.frame, self.view = self.first.frame, self.first.view
+        self.reason = "textureMissing"
+        return True
+
     def hits(self, x, y):
         if not self.valid:
             return ()

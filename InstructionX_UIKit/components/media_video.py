@@ -703,20 +703,23 @@ class VideoViewer(QWidget):
 
     def _painted(self, mapping):
         self._draws += 1
-        if mapping is None or self._frame is not mapping.frame or mapping.revision != self._revision:
+        if mapping is None or mapping.revision != self._revision:
+            return
+        if self._frame is not getattr(mapping, "requested_frame", mapping.frame):
             return
         missing = getattr(mapping, "unavailable", ())
-        if missing:
-            if self._missing_textures != missing:
-                self._wait_for_textures(missing)
+        changed = missing != self._missing_textures
+        if changed:
+            self._wait_for_textures(missing)
+        if missing and not hasattr(mapping, "requested_frame"):
+            if changed or self._shown:
                 self._shown = self._confirmed = None
                 self.viewport().cancel()
                 self._masks.invalidate_frame()
                 self._show_probe(None)
             return
-        if self._missing_textures:
-            self._wait_for_textures(())
-        if self._shown and self._shown.frame is mapping.frame and self._shown.revision == self._revision:
+        if (self._shown and self._shown.frame is mapping.frame and self._shown.revision == self._revision
+                and getattr(self._shown, "unavailable", ()) == missing):
             return
         last = self._shown
         self._confirmed = None
@@ -764,7 +767,7 @@ class VideoViewer(QWidget):
     def _message(self):
         if self._state != "ready":
             return tr(self, "media."+self._state)
-        if self._missing_textures:
+        if self._missing_textures and not getattr(self._shown, "requested_frame", None):
             return tr(self, "media.textureMissing")
         if self._shown and not self._shown.valid:
             if hasattr(self._shown, "pair") and self._shown.reason:
@@ -790,7 +793,7 @@ class VideoViewer(QWidget):
                 text += f"   {hit.pixel[0]} × {hit.pixel[1]}    UV {hit.uv[0]:.4f}, {hit.uv[1]:.4f}"
             if shown:
                 text += f"    {float(shown.frame.pts):.3f} s"
-            if self.tool == "compare" and not self._missing_textures:
+            if self.tool == "compare" and (not self._missing_textures or shown):
                 text = self._compare.status(shown)
             self._foot.setText(self._crop.status() if self.tool == "crop" and self._crop else text)
         if refresh or hit is not None or previous is not None:
@@ -843,4 +846,5 @@ class VideoViewer(QWidget):
         return dict(**extra, backend=self._backend, reason=self._reason, retrying=self._picture.retrying,
                     draws=self._draws, discarded=self._discarded,
                     unavailable=tuple((side, frame.identity, why) for side, frame, why in self._missing_textures),
-                    active=self._active, pending=int(self._frame is not self.displayed_frame))
+                    active=self._active, pending=int(bool(self._missing_textures) or
+                                                     self._frame is not self.displayed_frame))
