@@ -211,7 +211,7 @@ class MediaWorkbench(QWidget):
         self.fit = _button(row, "适应画面", self.fit_view)
         self.video = VideoViewer(middle, controls=False)
         self.video.setMinimumHeight(T("layout.control.h.md")*5)
-        self.video.add_layer(self.overlay)
+        self.video.add_frame_layer(self.overlay, bounds=self.overlay_area, cache_key=self.overlay_key)
         col.addWidget(self.video, 1)
         self.transport = MediaTransport(middle, inline=True)
         self.transport.set_capabilities(["play", "pause", "step", "seek"])
@@ -301,8 +301,8 @@ class MediaWorkbench(QWidget):
         self.tools.currentIndexChanged.connect(self.use_tool)
         self.splitter.splitterMoved.connect(self.height_changed)
         self.side.currentChanged.connect(self.switch_inspector)
-        self.captions_visible.toggled.connect(v.viewport().update)
-        self.safe.toggled.connect(v.viewport().update)
+        self.captions_visible.toggled.connect(v.refresh_frame_layers)
+        self.safe.toggled.connect(v.refresh_frame_layers)
         v.pointer_clicked.connect(self.probe)
         v.mask_selection_changed.connect(self.selected_node)
         v.mask_edit_requested.connect(self.change_mask)
@@ -484,27 +484,43 @@ class MediaWorkbench(QWidget):
         codes = [np.clip(np.rint(x), 0, 255).astype(np.uint8) for x in (y, cb, cr)]
         self.scopes.set_scope_frame(ScopeFrame.from_planes(key, codes[0], cb=codes[1], cr=codes[2], rgb=rgb))
 
+    def caption(self, mapping):
+        if not self.captions_visible.isChecked():
+            return ""
+        seq, frame = self.project.state.sequence, mapping.frame.frame_id
+        return "\n".join(c.title for c in seq.ordered["cc"] if c.contains(frame))
+
+    def overlay_key(self, mapping):
+        return self.safe.isChecked(), self.caption(mapping)
+
+    def caption_box(self, mapping):
+        rect = mapping.bounds.intersected(QRectF(self.video.viewport().rect()))
+        caption = self.caption(mapping)
+        if not caption or rect.isEmpty():
+            return QRectF()
+        inset = T("layout.inline.gap")
+        metrics = self.video.viewport().fontMetrics()
+        height = metrics.height()*(1+caption.count("\n"))+inset
+        width = min(rect.width(), max(metrics.horizontalAdvance(line) for line in caption.split("\n"))+inset*4)
+        return QRectF(rect.center().x()-width/2, rect.bottom()-height-inset*2, width, height).intersected(rect)
+
+    def overlay_area(self, mapping):
+        if self.safe.isChecked():
+            return mapping.bounds.intersected(QRectF(self.video.viewport().rect()))
+        return self.caption_box(mapping)
+
     def overlay(self, p, mapping):
         rect = mapping.bounds.intersected(QRectF(self.video.viewport().rect()))
-        if rect.isEmpty():
-            return
-        p.setClipRect(rect)
-        seq, frame = self.project.state.sequence, mapping.frame.frame_id
         light = QColor(LIGHT["color.bg.base"])
         if self.safe.isChecked():
             p.setPen(QPen(light, 1, Qt.DashLine))
             for f in (.05, .1):
                 dx, dy = rect.width()*f, rect.height()*f
                 p.drawRect(rect.adjusted(dx, dy, -dx, -dy))
-        if not self.captions_visible.isChecked():
+        area = self.caption_box(mapping)
+        if area.isEmpty():
             return
-        caption = "\n".join(c.title for c in seq.ordered["cc"] if c.contains(frame))
-        if not caption:
-            return
-        inset = T("layout.inline.gap")
-        height = p.fontMetrics().height()*(1+caption.count("\n"))+inset
-        width = min(rect.width(), max(p.fontMetrics().horizontalAdvance(line) for line in caption.split("\n"))+inset*4)
-        area = QRectF(rect.center().x()-width/2, rect.bottom()-height-inset*2, width, height)
+        caption = self.caption(mapping)
         fill = QColor(LIGHT["color.text.primary"])
         fill.setAlpha(200)
         p.setPen(Qt.NoPen)
