@@ -155,12 +155,22 @@ class _TextureSet:
                              and image.cacheKey() == prev.cacheKey()):
             return 0
         if isinstance(image, NV12):
-            for name, data, stride in (("image", image.y, image.y_stride), ("uv", image.uv, image.uv_stride)):
+            # 两种格式都按原始字节上传。16 位色度平面只是 UV 两字节的容器，不做灰度转换。
+            # 保留 NV12 的不可变缓冲至本帧结束。未对齐的行仍用带显式跨度的复制路径。
+            for name, data, stride, fmt in (
+                    ("image", image.y, image.y_stride, QImage.Format_Grayscale8),
+                    ("uv", image.uv, image.uv_stride, QImage.Format_Grayscale16)):
+                texture = self.objects[name+suffix]
+                size = texture.pixelSize()
+                if stride % 4 == 0:
+                    plane = QImage(data, size.width(), size.height(), stride, fmt)
+                    if not plane.isNull():
+                        batch.uploadTexture(texture, plane)
+                        continue
                 part = QRhiTextureSubresourceUploadDescription(data)
-                part.setSourceSize(self.objects[name+suffix].pixelSize())
+                part.setSourceSize(size)
                 part.setDataStride(stride)
-                batch.uploadTexture(self.objects[name+suffix],
-                                    QRhiTextureUploadDescription(QRhiTextureUploadEntry(0, 0, part)))
+                batch.uploadTexture(texture, QRhiTextureUploadDescription(QRhiTextureUploadEntry(0, 0, part)))
             return len(image.y)+len(image.uv)
         rgba = image if image.format() == QImage.Format_RGBA8888 else image.convertToFormat(QImage.Format_RGBA8888)
         batch.uploadTexture(self.objects["image"+suffix], rgba)
