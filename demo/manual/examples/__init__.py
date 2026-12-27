@@ -62,6 +62,7 @@ class Lesson:
         if self.build is desktop.showcase_workbench:
             # 可复制脚本在下方附带整个窗口的定义，核心代码与实际构造参数一致。
             source = source.replace("    from demo.workbench.window import ComponentWorkbench\n\n", "")
+            source = source.replace("def showcase_workbench(*, english=False):", "def showcase_workbench():")
             source = source.replace("english=english", f"english={bool(options.get('english'))}")
         # 完整脚本附上外部图源及地理样本，不依赖 Demo 的包和资源文件。
         import_provider = "    from demo.instruments.map_provider import BayProvider\n"
