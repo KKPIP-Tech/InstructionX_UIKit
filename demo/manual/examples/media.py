@@ -78,6 +78,11 @@ def video_viewer():
             self.viewer.reference_requested.connect(self.release_reference)
             self.viewer.sample_requested.connect(self.sample_pair)
             self.viewer.mask_edit_requested.connect(self.apply_mask)
+            self.viewer.mask_stack_requested.connect(self.apply_mask)
+            self.tracking = Button("模拟跟踪结果", parent=self)
+            self.tracking.clicked.connect(self.offer)
+            self.tracking.hide()
+            tools.insertWidget(1, self.tracking)
             self.viewer.mask_previewed.connect(self.preview_mask)
             self.undo.setEnabled(False)
             self.cancel.hide()
@@ -92,6 +97,7 @@ def video_viewer():
             if self.playing:
                 self.toggle()
             editing = tool not in ("pick", "pan")
+            self.tracking.setVisible(tool in ("pen", "mask", "rectangle", "ellipse"))
             current = self.viewer.displayed_frame
             self.play.setEnabled(not editing and current is not None and current.source_id == "mountains")
             self.step.setEnabled(self.play.isEnabled())
@@ -135,15 +141,31 @@ def video_viewer():
         def preview_mask(self, edit):
             self.readout.setText(f"当前路径有 {len(edit.after.nodes)} 个节点，尚未提交。")
 
+        def offer(self):
+            token = self.viewer.begin_mask_tracking()
+            if not token:
+                self.readout.setText("先确认一条路径，再模拟收到跟踪结果。")
+                return
+            def shift(m):
+                w, h = self.viewer.displayed_frame.source_size
+                return replace(m, nodes=tuple(replace(n, point=(n.point[0]*.95+w*.04, n.point[1]*.95+h*.02))
+                                              for n in m.nodes))
+            paths = tuple(shift(m) if not m.locked else m for m in token.before)
+            if self.viewer.offer_mask_result(token, paths):
+                self.readout.setText("已模拟跟踪结果，可保留手工修改，或选择载入结果。")
+
         def apply_mask(self, edit):
             if self.revision != edit.base_revision:
                 self.viewer.reject_edit(edit.operation_id, "版本已更新")
                 return
             before = self.viewer.masks()
             self.history = (self.history+[before])[-64:]
-            paths = [edit.after if p.id == edit.after.id else p for p in before]
-            if edit.before is None:
-                paths.append(edit.after)
+            if edit.kind == "masks":
+                paths = edit.after
+            else:
+                paths = [edit.after if p.id == edit.after.id else p for p in before]
+                if edit.before is None:
+                    paths.append(edit.after)
             self.revision += 1
             self.viewer.set_masks(paths, revision=self.revision, operation_id=edit.operation_id)
             self.undo.setEnabled(True)

@@ -5885,6 +5885,15 @@ accepted = inbox.push(MediaFrame(image, "camera", frame_id, pts, epoch=7))
 
 在 `controls=True, inspector=True` 的检视器中，选择任一蒙版工具即可打开属性栏。路径页调整羽化、扩张、反相、不透明度和合成方式。节点页按编号选点，位置以原片像素表示，入、出切线为相对偏移，支持联动、断开、转为角点和曲线中点插入。多次修改先预览，点击提交后仅发一个请求，取消可放弃草稿。拒绝时可以恢复同帧同版本的草稿。使用 `set_controls(True, inspector=False)` 可改由宿主自行提供属性面板。
 
+图层按照 `masks()` 的顺序合成。`move_mask(mask_id, index)` 以零为起点，锁定层不允许改变位置。
+`begin_mask_tracking()` 取得带当前帧与版本的请求凭证。宿主可以异步处理 `request.before`，
+在 GUI 线程调用 `offer_mask_result(request, paths)` 交回原凭证与相同图层 ID 的候选结果。
+只保留最近一次请求。换帧、切源或换版本后旧结果无效。收到建议时，手工草稿继续保留。
+`resolve_mask_result(False)` 丢弃建议，传 True 则放弃手动草稿并发起整组替换。
+换序与应用跟踪都发送 `mask_stack_requested(edit)`，其中 before、after 为整组路径。
+预览期间 `masks()` 始终返回已确认版本。宿主通过 `set_masks(edit.after, revision=edit.base_revision+1,
+operation_id=edit.operation_id)` 接收，或用 `reject_edit` 恢复。组件不执行跟踪推理。
+
 移动仅发 mask_previewed，松手一次发 mask_edit_requested(MediaEdit)。宿主验证操作 ID、目标和 base_revision 后更新工程并记录一次历史，再调用 `set_masks(paths, revision=8, operation_id=edit.operation_id)`。拒绝时使用 reject_edit；撤销也要分配新修订。mask_coverage 按路径顺序执行扩张、盒滤波羽化、反相、透明度和 add、subtract、intersect，返回浮点覆盖率。默认不写文件或修改帧。
 
 ### ClipInspector 片段属性检查器

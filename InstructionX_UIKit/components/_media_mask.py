@@ -102,6 +102,16 @@ class MaskPanel(QWidget):
         self._node_page()
         for i in range(self.stack.count()):
             self.stack.widget(i).setProperty("role", "plain")
+        self.proposal = QWidget(self)
+        self.proposal.setProperty("role", "plain")
+        choices = _layout(QHBoxLayout, self.proposal)
+        self.keep = _button(self.proposal, "maskManual", self._keep)
+        self.accept = _button(self.proposal, "maskLoad", self._accept)
+        bind_text(self.accept, "media.maskResult", "toolTip")
+        bind_text(self.keep, "media.maskKeep", "toolTip")
+        choices.addWidget(self.keep)
+        choices.addWidget(self.accept)
+        col.addWidget(self.proposal)
         self.info = _text(self)
         self.info.setWordWrap(True)
         col.addWidget(self.info)
@@ -158,6 +168,12 @@ class MaskPanel(QWidget):
         bind_text(self.combine, "media.maskCombine", "accessibleName")
         self.combine.currentChanged.connect(self._flags)
         root.addWidget(self.combine)
+        order = _layout(QHBoxLayout)
+        self.up = _button(page, "maskRaise", self._up)
+        self.down = _button(page, "maskLower", self._down)
+        order.addWidget(self.up)
+        order.addWidget(self.down)
+        root.addLayout(order)
         root.addStretch(1)
 
     def _node_page(self):
@@ -338,6 +354,20 @@ class MaskPanel(QWidget):
         if not self._loading and self._editable() and not self._invalid:
             self._preview(replace(self._path, feather_px=number))
 
+    def _keep(self):
+        self.v.resolve_mask_result(False)
+
+    def _accept(self):
+        self.v.resolve_mask_result(True)
+
+    def _up(self):
+        if self._path and self.up.isEnabled():
+            self.v.move_mask(self._path.id, self.paths.currentIndex()-1)
+
+    def _down(self):
+        if self._path and self.down.isEnabled():
+            self.v.move_mask(self._path.id, self.paths.currentIndex()+1)
+
     def _commit(self):
         if self._read() and self._editable():
             self.v.commit_mask()
@@ -352,7 +382,8 @@ class MaskPanel(QWidget):
     def _can_recover(self):
         edit = self.tool.session.last_rejected
         frame = self.v.displayed_frame
-        return bool(edit and frame and edit.context["frame"] == frame.identity and not self.tool.draft
+        return bool(edit and edit.kind == "mask" and frame and edit.context["frame"] == frame.identity
+                    and not self.tool.draft
                     and self.tool.session.revision == edit.base_revision and self.tool.visible
                     and not self.tool.read_only and not self.tool.session.pending and self.v._ready())
 
@@ -371,9 +402,11 @@ class MaskPanel(QWidget):
         msg = ""
         if self.tool.session.pending:
             msg = tr(self, "media.pending")
+        elif self.tool.proposal:
+            msg = tr(self, "media.maskOffer")
         elif self._invalid:
             msg = tr(self, self._invalid)
-        elif self._reason and self._can_recover():
+        elif self._reason and self.tool.session.last_rejected and not dirty:
             msg = tr(self, "media.maskFailed", reason=self._reason)
         elif not p:
             msg = tr(self, "media.maskNoPath")
@@ -390,7 +423,17 @@ class MaskPanel(QWidget):
         self.tabs.setEnabled(p is not None)
         self.nodes.setEnabled(bool(p and p.nodes and not self._invalid and not self.tool.gesture))
         self.cancel.setEnabled(dirty or bool(self._invalid))
-        self.apply.setEnabled(bool(edit and p.closed and dirty and not self._invalid))
+        self.apply.setEnabled(bool(edit and p.closed and dirty and not self._invalid and not self.tool.proposal))
+        self.proposal.setVisible(bool(self.tool.proposal))
+        self.accept.setEnabled(not self.tool.gesture and self.tool.can_change_stack())
+        paths = self.tool.paths
+        i = self.paths.currentIndex()
+        move = bool(edit and not dirty and not self.tool.proposal and not self.tool.gesture
+                    and self.tool.can_change_stack() and len(paths) > 1 and 0 <= i < len(paths))
+        self.up.setEnabled(move and i > 0 and not paths[i-1].locked)
+        self.down.setEnabled(move and i < len(paths)-1 and not paths[i+1].locked)
+        self.up.setVisible(len(paths) > 1)
+        self.down.setVisible(len(paths) > 1)
         self.recover.setVisible(self._can_recover() and bool(self._reason))
         for widget in self.values.values():
             widget.setEnabled(edit)

@@ -35,6 +35,7 @@ class VideoViewer(QWidget):
     comparison_view_changed = Signal(str, object)
     mask_previewed = Signal(object)
     mask_edit_requested = Signal(object)
+    mask_stack_requested = Signal(object)
     mask_selection_changed = Signal(str, object)
     cancelled = Signal(object)
     edit_rejected = Signal(object, str)
@@ -238,6 +239,7 @@ class VideoViewer(QWidget):
         self._stop_delivery()
         if self.tool == "compare":
             self.set_tool("pick")
+        self._masks.invalidate_frame()
         self._masks.sync((), 0, None, True)
         if self._crop:
             self._crop.clear()
@@ -259,7 +261,7 @@ class VideoViewer(QWidget):
         self._confirmed = None
         self.viewport().cancel()
         if state != "ready":
-            self._masks.cancel()
+            self._masks.invalidate_frame()
         self._sync_mask_panel(reset=True)
         self._show_probe(None)
 
@@ -285,6 +287,10 @@ class VideoViewer(QWidget):
             self._stop_delivery()
         if self.tool == "compare":
             self.set_tool("pick")
+        if (prev and (self._masks.tracking or self._masks.proposal or self._masks.draft
+                      or self._masks.session.pending or self._masks.session.last_rejected)
+                and (prev.identity != frame.identity or prev.source_size != frame.source_size)):
+            self._masks.invalidate_frame()
         if prev and (prev.source_id, prev.epoch, prev.clip_id) != (
                 frame.source_id, frame.epoch, frame.clip_id):
             self.viewport().cancel()
@@ -485,6 +491,8 @@ class VideoViewer(QWidget):
 
     def set_mask_options(self, *, visible=True, read_only=False):
         self._masks.cancel()
+        if read_only or not visible:
+            self._masks.tracking = self._masks.proposal = None
         self._masks.visible, self._masks.read_only = bool(visible), bool(read_only)
         self._masks.refresh()
         if self._mask_panel:
@@ -501,6 +509,25 @@ class VideoViewer(QWidget):
     def request_mask(self, mask):
         """数值面板可与画面共用提交通道。"""
         return self._masks.edit(mask)
+
+    def move_mask(self, mask_id, index):
+        """将图层移到从零开始的目标位置，发出一次完整的图层变更请求。"""
+        return self._masks.move_layer(mask_id, index)
+
+    def begin_mask_tracking(self):
+        """为宿主的异步计算取得凭证。新凭证替代本视图的上一个请求。"""
+        return self._masks.request_tracking()
+
+    def offer_mask_result(self, request, paths):
+        """将宿主的跟踪建议放入待确认区，不覆盖手工草稿。请回传原凭证。"""
+        return self._masks.offer(request, paths)
+
+    def mask_proposal(self):
+        return self._masks.proposal
+
+    def resolve_mask_result(self, accept):
+        """保留手工修改或请求应用跟踪结果。最终由宿主确认版本。"""
+        return self._masks.resolve(accept)
 
     def mask_draft(self):
         return self._masks.draft
@@ -525,7 +552,11 @@ class VideoViewer(QWidget):
             self._crop.cancel()
             self._foot.setText(str(reason))
             return True
-        return self._masks.session.reject(operation_id, reason)
+        if self._masks.session.reject(operation_id, reason):
+            self._masks.refresh()
+            self._sync_mask_panel(reset=True)
+            return True
+        return False
 
     def add_frame_layer(self, paint, *, bounds=None, cache_key=None):
         """将只读绘制回调与视频一起提交。bounds 可返回局部逻辑矩形，cache_key 可按内容复用。"""
