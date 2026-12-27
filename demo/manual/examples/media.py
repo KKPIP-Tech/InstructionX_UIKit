@@ -996,3 +996,51 @@ def keyframe_editor():
             self.set_curves((edit.after,), revision=edit.base_revision+1, operation_id=edit.operation_id)
 
     return Keys()
+
+
+def caption_editor():
+    """把画面、语音波形和字幕校对放在一个编辑器里。
+
+    选择字幕可定位画面。切换到列表，定位存在重叠的句子并对齐下一句。也可切换双语显示。
+
+    排除结束帧。语音峰值由示例生成，实际字幕保存和项目修订由宿主处理。
+    """
+    from math import sin
+    from InstructionX_UIKit.components import CaptionEditor
+    from InstructionX_UIKit.media import CaptionCue, CaptionPolicy
+
+    class Example(CaptionEditor):
+        def __init__(self):
+            super().__init__()
+            self.setMinimumHeight(474)
+            self.set_policy(CaptionPolicy(min_frames=30, max_lines=2, max_per_second=18))
+            cues = []
+            for i, (a, b, zh, en) in enumerate((
+                (0, 240, "黎明以前，", "Before dawn,"),
+                (240, 600, "风从海面吹来。", "wind rises off the sea."),
+                (600, 792, "海风扬起了衣角。", "It lifts the hem of a coat."),
+                (780, 870, "远处，", "In the distance,"),
+                (870, 960, "灯塔亮了。", ""),
+            ), 1):
+                tag = str(i).zfill(2)
+                cues.append(CaptionCue(tag, "简体中文", a, b, zh, pair=tag))
+                if en:
+                    cues.append(CaptionCue("E"+tag, "English", a, b, en, pair=tag))
+            self.set_cues(cues, frame_rate=60, revision=1, reset=True)
+            self.set_speech([abs(sin(i*.044)*sin(i*.66))*.85+.09 for i in range(960)], 0, 960,
+                            edges=(228, 240, 600, 780, 870), tolerance=4)
+            self.select_cue("02")
+            self._seek("02", 480, "initial")
+            self.seek_requested.connect(self._seek)
+            self.cue_edit_requested.connect(self._accept)
+
+        def _seek(self, key, frame, source):
+            self.set_playhead(frame)
+            self.set_picture(_media_still((960, 540), frame))
+
+        def _accept(self, edit):
+            self.set_cues(edit.after, revision=edit.base_revision+1, operation_id=edit.operation_id)
+            if edit.kind == "create":
+                self.select_cue(edit.targets[0])
+
+    return Example()

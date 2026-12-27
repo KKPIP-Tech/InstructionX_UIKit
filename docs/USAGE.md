@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、206 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、207 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -75,7 +75,7 @@ numpy>=2.0
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 | 体验宣传片中的工作区 | 搜索 `00:33`，或进入「扩展与集成 → 组合工作台」，选择语言后点击「打开组合工作台」。[操作与快捷键](#component-workbench) |
 
-目录有 18 类、284 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 18 类、285 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -6064,3 +6064,17 @@ meter.push_levels(MeterBlock(1, 0, 2, (1.0, .5), (1., .25), (True, False)))
 `grapheme_boundaries(text)` 返回 Python 字符串中的字素边界。字幕通过 `pair` 关联不同语言，
 通过 `owner` 和 `pin` 关联父镜头。镜头换序后由宿主调用 `cue.follow(before, after)`，
 在同一次项目变更中回填，缺少父镜头时可选拒绝、固定到项目或就近重连。
+
+### CaptionEditor 字幕轨道与双语校对
+
+`set_cues(cues, frame_rate=..., revision=..., reset=True)` 打开字幕快照。通过 `set_policy` 配置阻断与提示，
+通过 `set_locale(language, second=..., linked=False)` 指定双语配对和是否联动修剪。
+`set_window(start, end)`、`set_playhead(frame)` 与 `set_speech(peaks, start, end, edges=...)`
+都使用项目帧。传入 `set_picture(image, safe=(x,y,w,h))` 设置画面与归一化安全区，画面由宿主选择。
+`set_review_mode(True)` 切换到列表，`set_follow(True)` 仅跟随滚动。使用 `select_cue(id)`
+进行静默定位，监听 `seek_requested(id, frame, origin)` 处理主动定位。宿主处理快捷键时检查 `is_composing()`。
+
+跨镜头移动可在 `set_cues` 传入 `sequence`，连接点越界时根据 `anchor_requested` 选择
+`reanchor(operation_id, anchors)` 重新挂接或固定。普通编辑通过 `cue_previewed` 预览，
+由 `cue_edit_requested` 请求提交。确认使用原 operation_id 和新版本再次调用 `set_cues`，
+拒绝使用 `reject_edit`。保存期间本地草稿独立保留，播放回执不会移动插入点。
