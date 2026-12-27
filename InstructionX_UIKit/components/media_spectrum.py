@@ -69,7 +69,7 @@ class _Spectrum(Surface):
             self.rows.draw(p, r, *params)
             if v.mode == "overlay":
                 p.box(r, ink("bg.base", .58))
-        self._grid(p, r)
+        p.static_layer()
         frame = v.history.at()
         if not frame:
             p.text(r, tr(v, "media.spectralData"), "text.secondary", "center")
@@ -84,8 +84,14 @@ class _Spectrum(Surface):
                       ink("primary", .16), border="primary")
         self._probe(p, r)
 
-    def _grid(self, p, r):
+    def _static_key(self):
         v = self.owner
+        if v.format:
+            return v.axis, v.mode, v.format, v.db_range, v.history.capacity
+        return None
+
+    def _draw_static(self, p):
+        v, r = self.owner, self.area()
         fmt, axis = v.format, v.axis
         low, high = v.db_range
         time_axis = v.mode == "waterfall"
@@ -276,6 +282,7 @@ class SpectrumAnalyzer(QWidget):
     def _retranslate(self):
         self._tabs.set_items([tr(self, "media.spectral"+key) for key in ("Bars", "Rows", "Both")], emit=False)
         self._tabs.set_current(self._modes.index(self.mode), animate=False, emit=False)
+        self._view.invalidate_layer()
         self._axis.set_items([tr(self, "media.spectralLog"), tr(self, "media.linear")])
         self._refresh()
 

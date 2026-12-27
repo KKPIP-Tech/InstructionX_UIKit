@@ -88,14 +88,34 @@ class _Room(Surface):
         p.text(QRectF(x+16, y-10, 80, 20), tr(v, "media.listener"), "text.secondary")
         return x, y
 
-    def _draw(self, p):
-        v, items = self.owner, self.owner.display_objects()
+    def _static_key(self):
+        return self.owner.projection, self.owner._layout, self.hasFocus()
+
+    def _draw_static(self, p):
+        v = self.owner
         origin, scale, w, axis, top, bottom = self.geometry_map()
         p.box(QRectF(self.rect()), "bg.base")
         p.box(QRectF(1, 1, w-2, self.height()-2), "bg.subtle", T("radius.md"),
               border="primary" if self.hasFocus() else None)
         with p.clip(QRectF(2, 2, w-4, self.height()-4)):
-            cx, cy = self._environment(p, origin, scale, w)
+            self._environment(p, origin, scale, w)
+        p.box(QRectF(w+T("layout.inline.gap"), 1, self.width()-w-T("layout.inline.gap"), self.height()-2),
+              "bg.subtle", T("radius.md"))
+        full = self.width() >= 486
+        p.text(QRectF(w+16, 12, self.width()-w-20, 20), tr(v, "media.height") if full else "Z", "text.secondary")
+        p.line(axis, top, axis, bottom, "border.strong", 4)
+        for i in range(5):
+            y = bottom-(bottom-top)*i/4
+            if full:
+                p.text(QRectF(w+8, y-10, 52, 20), f"{i/4:.2f}", "text.secondary", "right")
+            p.line(axis-26, y, axis-14, y, "text.secondary")
+
+    def _draw(self, p):
+        v, items = self.owner, self.owner.display_objects()
+        origin, scale, w, axis, top, bottom = self.geometry_map()
+        p.static_layer()
+        with p.clip(QRectF(2, 2, w-4, self.height()-4)):
+            cx, cy = v.projection.project((0., 0., 0.), origin, scale)
             self._index(items)
             seen = {}
             for o in sorted(items, key=lambda a: a.id == v._primary):
@@ -122,16 +142,6 @@ class _Room(Surface):
                 if count > 1:
                     p.box(QRectF(i*5+6, j*5-25, 24, 18), "primary", 8)
                     p.text(QRectF(i*5+6, j*5-25, 24, 18), str(count), "on.primary", "center")
-        p.box(QRectF(w+T("layout.inline.gap"), 1, self.width()-w-T("layout.inline.gap"), self.height()-2),
-              "bg.subtle", T("radius.md"))
-        full = self.width() >= 486
-        p.text(QRectF(w+16, 12, self.width()-w-20, 20), tr(v, "media.height") if full else "Z", "text.secondary")
-        p.line(axis, top, axis, bottom, "border.strong", 4)
-        for i in range(5):
-            y = bottom-(bottom-top)*i/4
-            if full:
-                p.text(QRectF(w+8, y-10, 52, 20), f"{i/4:.2f}", "text.secondary", "right")
-            p.line(axis-26, y, axis-14, y, "text.secondary")
         primary = next((o for o in items if o.id == v._primary), None)
         if primary:
             y = bottom-primary.xyz[2]*(bottom-top)
@@ -359,6 +369,7 @@ class SpatialAudioPanner(QWidget):
         self._plane.set_items([tr(self, "media.panPlane"), "XY", "XZ", "YZ"])
         self._fields[4].setSuffix(tr(self, "media.panDecibels"))
         self._sync_projection()
+        self._room.invalidate_layer()
         self._refresh()
 
     def viewport(self):
