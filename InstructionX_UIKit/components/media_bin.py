@@ -32,7 +32,7 @@ class _Shelf(Surface):
 
     def grid(self):
         gap = T("layout.gutter")
-        n = max(1, int((self.width()+gap)/(188+gap)))
+        n = 1 if self.owner._compact else max(1, int((self.width()+gap)/(188+gap)))
         return n, (self.width()-(n-1)*gap)/n, 148 if n > 1 else 82, gap
 
     def _draw(self, p):
@@ -83,7 +83,8 @@ class _Shelf(Surface):
                 p.text(tag, tr(v, "media.proxy" if a.online else "media.offlineProxy"), "primary", "center")
             seconds = float(a.at(a.end)-a.at(a.start))
             time = a.clock.timecode(frame) if self.hover and self.hover[0] == key else f"{seconds:.2f} s"
-            badge = QRectF(hero.right()-90, hero.bottom()-24, 86, 20)
+            badge_w = min(86, hero.width()-4)
+            badge = QRectF(hero.right()-badge_w-2, hero.bottom()-22, badge_w, 20)
             p.box(badge, ink("bg.base", .94), 4)
             p.text(badge, time, "text.primary", "center", "xs")
             ox, oy = (x+8, y+102) if columns > 1 else (hero.right()+gap, y+18)
@@ -187,8 +188,9 @@ class MediaBin(QWidget):
     import_requested = Signal(object)
     _kinds = ("allMedia", "video", "audio", "caption")
 
-    def __init__(self, parent=None, *, backend="auto"):
+    def __init__(self, parent=None, *, backend="auto", compact=False):
         super().__init__(parent)
+        self._compact = bool(compact)
         self._assets, self._ranges = {}, {}
         self._folder = ""
         self._revision = -1
@@ -270,9 +272,19 @@ class MediaBin(QWidget):
         self._filter.currentChanged.connect(self._filter_items)
         self._tree.currentItemChanged.connect(self._choose_folder)
         self._browse.clicked.connect(self._import)
-        self.setAcceptDrops(True)
+        self._chrome = (title, self._filter, self._browse, panel, *self._fields, *self._buttons.values(), self._summary)
+        self.set_compact(compact)
         watch(self)
         self._retranslate()
+
+    def set_compact(self, compact):
+        """只保留单列素材卡片。仍可由宿主选择、设置源区间并接收拖放请求。"""
+        self._compact = bool(compact)
+        for item in self._chrome:
+            item.setVisible(not compact)
+        self.setAcceptDrops(not compact)
+        self._view.offset = 0
+        self._view.redraw()
 
     def _retranslate(self):
         i = self._filter.current()
