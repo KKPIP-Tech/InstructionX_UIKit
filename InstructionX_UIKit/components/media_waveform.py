@@ -6,9 +6,10 @@ from fractions import Fraction
 from math import ceil, floor, isfinite, log2
 
 from PySide6.QtCore import QEvent, QRectF, Qt, QTimer, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
+from ..media._rows import ToolRow
 from ..media._targets import edge_radius
 from ..media._surface import Surface, ink
 from ..media.peaks import PeakBlock, PeakRequest, SourceRange
@@ -230,8 +231,7 @@ class AudioWaveform(QWidget):
         col = QVBoxLayout(self)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(T("layout.inline.gap"))
-        row = QHBoxLayout()
-        row.setSpacing(T("layout.inline.gap"))
+        row = ToolRow(self)
         self._title = QLabel(self)
         bind_text(self._title, "media.waveform")
         set_font(self._title, "title.sm", "semibold")
@@ -242,14 +242,13 @@ class AudioWaveform(QWidget):
         row.addStretch(1)
         row.addWidget(self._channel)
         row.addWidget(self._mode)
-        col.addLayout(row)
+        col.addWidget(row)
         self._view = _Waves(self, backend)
         bind_text(self._view, "media.waveform", "accessibleName")
         self._channel.currentIndexChanged.connect(self._view.redraw)
         self._mode.currentChanged.connect(self._view.redraw)
         col.addWidget(self._view, 1)
-        row = QHBoxLayout()
-        row.setSpacing(T("layout.inline.gap"))
+        row = ToolRow(self)
         self._fields = []
         for key in ("sampleIn", "sampleOut"):
             field = LineEdit(parent=self)
@@ -262,7 +261,7 @@ class AudioWaveform(QWidget):
             bind_text(btn, "media."+key)
             btn.clicked.connect(slot)
             row.addWidget(btn)
-        col.addLayout(row)
+        col.addWidget(row)
         self._summary = QLabel(self)
         self._summary.setWordWrap(True)
         self._summary.setTextFormat(Qt.PlainText)
