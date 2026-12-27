@@ -236,10 +236,13 @@ class VideoViewer(QWidget):
         if self._crop and (reset_crop or self._crop.base is None):
             self._crop.clear()
             self._start_transform()
+        was_waiting = self._state != "ready"
         self._state = "ready"
         if self._active:
             self._picture.surface.update()
-            self.viewport().update()
+            # RHI 更新平面不会改变透明交互层。空层重绘会迫使窗口逐帧上传整张光栅背板。
+            if was_waiting:
+                self.viewport().update()
         return True
 
     def set_view(self, view=None, **changes):
@@ -481,10 +484,13 @@ class VideoViewer(QWidget):
             return
         if self._shown and self._shown.frame is mapping.frame and self._shown.revision == self._revision:
             return
+        last = self._shown
         self._confirmed = None
         self._masks.cancel()
         self._shown = mapping
-        self._show_probe(None)
+        self._show_probe(None, refresh=bool(
+            self._layers or self._masks.paths or not last or not last.valid or not mapping.valid
+            or hasattr(mapping, "pair")))
         self.frame_drawn.emit(mapping.frame)
 
     def _ready(self):
@@ -528,7 +534,8 @@ class VideoViewer(QWidget):
             return tr(self, "media.unmapped")
         return ""
 
-    def _show_probe(self, hit):
+    def _show_probe(self, hit, *, refresh=True):
+        previous = self._hit
         self._hit = hit
         shown = self._shown
         if self._controls:
@@ -548,7 +555,8 @@ class VideoViewer(QWidget):
             if self.tool == "compare":
                 text = self._compare.status(shown)
             self._foot.setText(self._crop.status() if self.tool == "crop" and self._crop else text)
-        self.viewport().update()
+        if refresh or hit is not None or previous is not None:
+            self.viewport().update()
 
     def copy_coordinates(self):
         """将最近一次有效源坐标写入剪贴板。"""
