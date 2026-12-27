@@ -160,7 +160,7 @@ class VideoViewer(QWidget):
         self._refresh()
 
     def _refresh(self, *_):
-        self._picture.surface.update()
+        self._picture.refresh_frame()
         self._masks._key = None
         self.viewport().update()
         self._probe.update()
@@ -241,7 +241,7 @@ class VideoViewer(QWidget):
         was_waiting = self._state != "ready"
         self._state = "ready"
         if self._active:
-            self._picture.surface.update()
+            self._picture.refresh_frame()
             # RHI 更新平面不会改变透明交互层。空层重绘会迫使窗口逐帧上传整张光栅背板。
             if was_waiting:
                 self.viewport().update()
@@ -262,7 +262,7 @@ class VideoViewer(QWidget):
             self.viewport().cancel()
         self._mode.set_current(self._fits.index(view.fit), animate=user, emit=False)
         self._show_probe(None, refresh=self._overlay_needed())
-        self._picture.surface.update()
+        self._picture.refresh_frame()
         if user:
             self.view_changed.emit(view)
 

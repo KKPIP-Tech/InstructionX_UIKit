@@ -17,6 +17,7 @@ from shiboken6 import isValid
 
 from ..components.dialog import overlay_color
 from ..theme import T
+from ._composition import MediaComposition
 from ._mask_handles import Handles
 from ._mask_pixels import Coverage
 from .planes import NV12
@@ -191,13 +192,14 @@ def _constants(mapping, device, bg):
     return pack("=48f", *_side(sides[0], device), *bg.getRgbF(), *_side(sides[1], device), *params)
 
 
-class VideoSurface(QRhiWidget):
+class VideoSurface(MediaComposition, QRhiWidget):
     """一张全屏三角形完成采样和坐标映射。录入命令与提交回调分开记录。"""
 
     failed = Signal(str)
 
     def __init__(self, parent):
         super().__init__(parent)
+        self._init_composition()
         self.resources = _TextureSet()
         self.destroyed.connect(self.resources.clear)
         self.renderFailed.connect(self._fail)
@@ -217,6 +219,7 @@ class VideoSurface(QRhiWidget):
 
     def releaseResources(self):
         self._recorded = None
+        self._composition.invalidate()
         self.resources.clear()
         self.stats["resources"] = 0
 
@@ -292,3 +295,4 @@ class VideoSurface(QRhiWidget):
         finally:
             cb.endPass()
         self._recorded = mapping
+        self._composition.painted(self)

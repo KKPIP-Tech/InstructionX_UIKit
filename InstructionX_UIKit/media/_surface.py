@@ -10,6 +10,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen, QPolygon
 from PySide6.QtWidgets import QApplication, QWidget
 
 from .._canvas_labels import window_labels
+from ._composition import MediaComposition
 from ..theme import T, ThemeManager
 
 
@@ -183,7 +184,7 @@ class Painter:
             self.p.drawImage(rect, image, source)
 
 
-class _Canvas(QCanvasPainterWidget):
+class _Canvas(MediaComposition, QCanvasPainterWidget):
     """纹理归独立画笔所有。失效或窗口迁移时抛弃上一代句柄。"""
 
     fault = Signal(str)
@@ -192,6 +193,7 @@ class _Canvas(QCanvasPainterWidget):
 
     def __init__(self, parent):
         super().__init__(parent)
+        self._init_composition()
         self._reset()
         self.setFocusPolicy(Qt.NoFocus)
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
@@ -207,6 +209,7 @@ class _Canvas(QCanvasPainterWidget):
         self._device = None
 
     def graphicsResourcesInvalidated(self):
+        self._composition.invalidate()
         self._reset()
         super().graphicsResourcesInvalidated()
 
@@ -243,6 +246,7 @@ class _Canvas(QCanvasPainterWidget):
                 self._device = (ctx, self.rhi())
             self._used.clear()
             owner._draw(Painter(owner, ctx, self))
+            self._composition.painted(self)
             owner._presented()
         except Exception as exc:
             self._failed(exc)
@@ -294,8 +298,11 @@ class Surface(QWidget):
 
     def redraw(self):
         if self._canvas:
-            self._canvas.setFillColor(ink("bg.base"))
-            self._canvas.update()
+            color = ink("bg.base")
+            if self._canvas.fillColor() != color:
+                self._canvas.setFillColor(color)
+                self._canvas.setAttribute(Qt.WA_OpaquePaintEvent, color.alpha() == 255)
+            self._canvas.refresh_frame()
         else:
             self.update()
 
