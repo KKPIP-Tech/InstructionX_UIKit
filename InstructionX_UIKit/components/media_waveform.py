@@ -9,6 +9,7 @@ from PySide6.QtCore import QEvent, QRectF, Qt, QTimer, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
+from ..media._targets import edge_radius
 from ..media._surface import Surface, ink
 from ..media.peaks import PeakBlock, PeakRequest, SourceRange
 from ..media.timing import MediaWindow, rational
@@ -149,7 +150,7 @@ class _Waves(Surface):
         start, kind = self.index(x), "new"
         if span:
             dist = tuple(abs(self.x(i)-x) for i in span)
-            if min(dist) <= 8:
+            if min(dist) <= edge_radius(self, 8):
                 if dist[0] != dist[1]:
                     self.edge = int(dist[1] < dist[0])
                 kind = "edge"

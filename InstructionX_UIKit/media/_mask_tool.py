@@ -8,6 +8,7 @@ from PySide6.QtGui import QColor, QImage, QPen, QPainterPath
 
 from ..components.dialog import overlay_color
 from ..theme import T
+from ._targets import hit_size
 from .edits import EditSession, MediaEdit, identity
 from .masks import MaskNode, MediaMask, mask_coverage
 
@@ -109,20 +110,26 @@ class MaskTool(QObject):
     def _nearest(self, point):
         mapping = self.viewer._shown
         candidates = []
+        radius = hit_size(self.viewer.viewport())/2
         for mask in reversed(self.paths):
             for n, node in enumerate(mask.nodes):
                 for handle in ("point", "incoming", "outgoing"):
                     pt = node.point
                     if handle != "point":
                         delta = getattr(node, handle)
-                        if self.node != node.id or not any(delta):
+                        if self.active != mask.id or self.node != node.id or not any(delta):
                             continue
                         pt = pt[0]+delta[0], pt[1]+delta[1]
                     p = mapping.forward.map(QPointF(*pt))
                     distance = hypot(p.x()-point.x(), p.y()-point.y())
-                    if distance <= T("layout.control.h.md")/2:
+                    if distance <= radius:
                         candidates.append((distance, mask, n, handle))
-        return min(candidates, key=lambda x: (x[0], x[1].id, x[2])) if candidates else None
+        def order(entry):
+            distance, mask, i, handle = entry
+            node = mask.nodes[i]
+            current = self.active == mask.id and self.node == node.id
+            return (distance, not current, mask.id, node.id, handle != "point")
+        return min(candidates, key=order, default=None)
 
     def press(self, point):
         v = self.viewer
@@ -145,13 +152,13 @@ class MaskTool(QObject):
                 return
             if path.nodes:
                 a, b = v._shown.project(*path.nodes[0].point)
-                if hypot(a-point.x(), b-point.y()) <= T("layout.control.h.md")/2:
+                if hypot(a-point.x(), b-point.y()) <= hit_size(v.viewport())/2:
                     if len({node.point for node in path.nodes}) >= 3:
                         self.edit(replace(path, closed=True), preview=True)
                     return
             path = replace(path, nodes=path.nodes+(MaskNode(origin, linked=True),))
             index, handle = len(path.nodes)-1, "outgoing"
-            self.node = path.nodes[index].id
+            self.active, self.node = path.id, path.nodes[index].id
             self.edit(path, preview=True)
         else:
             self.cancel()
@@ -208,7 +215,7 @@ class MaskTool(QObject):
             self.session.cancel()
 
     def insert(self, point):
-        if self.read_only or self.session.pending:
+        if self.read_only or not self.visible or self.session.pending:
             return
         choice = None
         m = self.viewer._shown
@@ -231,7 +238,7 @@ class MaskTool(QObject):
                 t = (lo+hi)/2
                 if choice is None or distance(t) < choice[0]:
                     choice = distance(t), mask, i, t
-        if choice and choice[0] <= (T("layout.control.h.sm")/2)**2:
+        if choice and choice[0] <= (hit_size(self.viewer.viewport())/2)**2:
             _, mask, index, t = choice
             updated = mask.insert(index, t)
             self.select(mask.id, updated.nodes[index+1].id)
@@ -281,7 +288,7 @@ class MaskTool(QObject):
                 continue
             for node in mask.nodes:
                 pos = mapping.forward.map(QPointF(*node.point))
-                selected = node.id == self.node
+                selected = mask.id == self.active and node.id == self.node
                 p.setPen(QPen(ink, 1.4))
                 p.setBrush(ink if selected else light)
                 if selected:

@@ -10,6 +10,7 @@ from PySide6.QtGui import QDrag
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
+from ..media._targets import edge_radius
 from ..media._surface import Surface
 from ..media.assets import MediaAsset, ThumbnailRequest, Thumbnails, range_mime
 from ..media.timing import MediaWindow
@@ -168,7 +169,7 @@ class _Film(Surface):
         kind = "new"
         if span:
             a, b = map(self.x, span)
-            if min(abs(x-a), abs(x-b)) <= 12:
+            if min(abs(x-a), abs(x-b)) <= edge_radius(self, 12):
                 kind = "left" if abs(x-a) <= abs(x-b) else "right"
             elif a < x < b:
                 kind = "insert"

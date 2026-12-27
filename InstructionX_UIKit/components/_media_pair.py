@@ -9,6 +9,7 @@ from PySide6.QtGui import QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
+from ..media._targets import hit_size
 from ..media._surface import ink
 from ..media.comparison import ComparisonFrame, ComparisonMapping
 from ..media.edits import identity
@@ -330,7 +331,7 @@ class PairPanel(QWidget):
         x, y = pos.toTuple()
         side = int(x >= mapping.cut)
         ox = (side+.5)*obj.width()/2 if self.mode == "side_by_side" else obj.width()/2
-        near = self.mode == "wipe" and abs(x-min(obj.width()-16, max(16, mapping.divider))) <= 16
+        near = self.mode == "wipe" and abs(x-min(obj.width()-16, max(16, mapping.divider))) <= hit_size(obj)/2
         if typ == QEvent.Wheel:
             scale = 1.2**max(-6, min(6, (event.angleDelta().y() or event.pixelDelta().y())/120))
             old = self.views[side]
