@@ -417,6 +417,7 @@ class MediaTimeline(QWidget):
         if reset or old is None:
             self.set_window(start, end)
             self._view.lanes.offset = 0
+            self._view.lanes.reveal = None
             self.set_position(sequence.start)
         if self._review and reset:
             self._review.cluster = self._review.current = None
@@ -468,6 +469,23 @@ class MediaTimeline(QWidget):
 
     def select_clip(self, key):
         return self._tools.select(key) if self.sequence() else False
+
+    def reveal_clip(self, key, *, horizontal=True):
+        """下次绘制时滚动至片段所在行。保留选区和播放头，不覆盖用户隐藏或折叠的行。"""
+        seq = self.sequence()
+        clip = seq.clip_map.get(key) if seq else None
+        if not clip or seq.track_map[clip.track_id].hidden:
+            return False
+        _, row = self._tools.index.row_for[key]
+        if row and clip.track_id in self._tools.collapsed:
+            return False
+        if horizontal:
+            a, b = clip.start/seq.frame_rate, clip.end/seq.frame_rate
+            if b <= self._window.start or a >= self._window.end:
+                self._center((a+b)/2)
+        self._view.lanes.reveal = key
+        self._view.redraw()
+        return True
 
     def selected_clip(self):
         return self._tools.selected if self._tools else None
