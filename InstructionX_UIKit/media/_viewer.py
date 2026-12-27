@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication, QGridLayout, QLabel, QWidget
 
 from .planes import NV12, cpu_image, frame_sides
 from .._viewport_activity import ViewportActivity
+from ..accessibility import _announce
 from ..components.button import Button
 from ..i18n import bind_text, tr
 from ..theme import T, set_font, set_property
@@ -216,6 +217,7 @@ class Interaction(QWidget):
         bind_text(self, "media.videoArea", "accessibleName")
         self.press = None
         self.point = None
+        self._detail = ""
         self._move = QTimer(self)
         self._move.setSingleShot(True)
         self._move.timeout.connect(self._publish)
@@ -316,9 +318,18 @@ class Interaction(QWidget):
         if hit:
             o._confirmed = hit
             o._show_probe(hit)
-            self.setAccessibleDescription(tr(self, "media.probeDetail", frame=hit.frame_id,
-                                             x=hit.pixel[0], y=hit.pixel[1]))
+            _announce(self, self._detail)
             o.pointer_clicked.emit(hit)
+
+    def describe(self, hit):
+        """确认后保留坐标。指针悬停、语言更新和撤销旧帧都不触发公告。"""
+        if not hit and not self._detail:
+            return
+        text = tr(self, "media.probeDetail", frame=hit.frame_id,
+                  x=hit.pixel[0], y=hit.pixel[1]) if hit else ""
+        if text or self.accessibleDescription() == self._detail:
+            self.setAccessibleDescription(text)
+        self._detail = text
 
     def _publish(self):
         if self.point is None:

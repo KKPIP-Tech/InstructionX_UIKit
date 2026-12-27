@@ -4,9 +4,9 @@
 from math import ceil
 
 from PySide6.QtCore import QEvent, QRectF, QSignalBlocker, Qt, QTimer, Signal
-from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent
 from PySide6.QtWidgets import QBoxLayout, QGridLayout, QHBoxLayout, QLabel, QScrollBar, QVBoxLayout, QWidget
 
+from ..accessibility import _announce
 from ..i18n import bind_text, tr, watch
 from ..media._rows import ToolRow
 from ..media._surface import Surface, ink
@@ -370,8 +370,7 @@ class ChannelMatrix(QWidget):
         self._refresh()
         self._expose()
         self.cell_focused.emit(input_id, output_id)
-        if QAccessible.isActive() and self.isVisible():
-            QAccessible.updateAccessibility(QAccessibleAnnouncementEvent(self._view, self.describe(*self._pair)))
+        _announce(self._view, self.describe(*self._pair))
         return True
 
     def select_box(self, start, end):

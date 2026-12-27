@@ -4,9 +4,9 @@
 from dataclasses import replace
 
 from PySide6.QtCore import QEvent, QSignalBlocker, Qt, QTimer, Signal
-from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent
 from PySide6.QtWidgets import QBoxLayout, QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
+from ..accessibility import _announce
 from ..i18n import bind_text, tr, watch
 from ..media._rows import ToolRow
 from ..media.exporting import ExportCapability, ExportPreview, ExportProject, ExportQueue, ExportSpec
@@ -48,11 +48,6 @@ def _check(parent, key):
     widget = CheckBox(parent=parent)
     bind_text(widget, "media."+key)
     return widget
-
-
-def _announce(widget, text):
-    if widget.isVisible() and QAccessible.isActive():
-        QAccessible.updateAccessibility(QAccessibleAnnouncementEvent(widget, text))
 
 
 class _Jobs(QWidget):

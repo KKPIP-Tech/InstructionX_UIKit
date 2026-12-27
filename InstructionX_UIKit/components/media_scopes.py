@@ -10,6 +10,7 @@ from PySide6.QtGui import QImage, QPainterPath, QPen, QRhiCommandBuffer
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 from shiboken6 import isValid
 
+from ..accessibility import _announce
 from ..i18n import bind_text, tr, watch
 from ..media._scope_compute import ScopeCompute, _Job
 from ..media._surface import Surface, _Canvas, ink
@@ -523,6 +524,8 @@ class VideoScopes(QWidget):
         self._drag = None
         self._status()
         self._overlay()
+        if self._hold.isChecked() and self._frame:
+            _announce(self, tr(self, "media.scopeHeldFrame", id=self._frame.key.frame_id))
 
     def _range(self, full):
         if full and self._frame and self._frame.clipped:
@@ -567,6 +570,7 @@ class VideoScopes(QWidget):
         brief = [parts[0], *parts[6:]]
         if self._hold.isChecked():
             parts.insert(0, tr(self, "media.scopeHold"))
+            brief.insert(0, parts[0])
         elif self._key and self._key != k:
             lag = self._key.frame_id-k.frame_id
             parts.insert(0, tr(self, "media.scopeOld", lag=lag) if lag else tr(self, "media.gradeStale"))
