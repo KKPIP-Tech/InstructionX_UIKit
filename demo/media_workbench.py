@@ -21,7 +21,7 @@ from InstructionX_UIKit.components import (
 )
 from InstructionX_UIKit.media import (
     AnalysisKey, AudioChange, ClipParameter, ComparisonFrame, EditConflict, ExportAudio,
-    ExportCapability, ExportJob, ExportPreset, ExportVideo, MediaFrame, MediaTrack, ScopeFrame,
+    ExportCapability, ExportJob, ExportPreset, ExportVideo, MediaFrame, MediaTrack,
     SignalRange,
 )
 from demo.manual.examples.media import _media_still
@@ -490,7 +490,7 @@ class MediaWorkbench(QWidget):
         cb = 128+(rgb[..., 2]-y)/(2*(1-.0722))
         cr = 128+(rgb[..., 0]-y)/(2*(1-.2126))
         codes = [np.clip(np.rint(x), 0, 255).astype(np.uint8) for x in (y, cb, cr)]
-        self.scopes.set_scope_frame(ScopeFrame.from_planes(key, codes[0], cb=codes[1], cr=codes[2], rgb=rgb))
+        self.scopes.set_planes(key, codes[0], cb=codes[1], cr=codes[2], rgb=rgb)
 
     def caption(self, mapping):
         if not self.captions_visible.isChecked():

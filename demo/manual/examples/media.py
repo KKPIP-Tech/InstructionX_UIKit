@@ -1262,11 +1262,10 @@ def caption_editor():
     return Example()
 
 
-def _scope_values(img, key):
+def _scope_planes(img):
     """按 RGB 码值所在的 BT.709 原色和示例的全量程约定生成三个统计面。"""
     import numpy as np
     from PySide6.QtGui import QImage
-    from InstructionX_UIKit.media import ScopeFrame
 
     rgba = img.convertToFormat(QImage.Format_RGBA8888)
     rgb = np.frombuffer(rgba.constBits(), np.uint8).reshape(rgba.height(), rgba.width(), 4)[..., :3]
@@ -1274,15 +1273,21 @@ def _scope_values(img, key):
     cb = 128+(rgb[..., 2]-y)/(2*(1-.0722))
     cr = 128+(rgb[..., 0]-y)/(2*(1-.2126))
     codes = [np.clip(np.rint(x), 0, 255).astype(np.uint8) for x in (y, cb, cr)]
-    return ScopeFrame.from_planes(key, codes[0], cb=codes[1], cr=codes[2], rgb=rgb)
+    return dict(luma=codes[0], cb=codes[1], cr=codes[2], rgb=rgb.copy())
+
+
+def _scope_values(img, key):
+    """工作线程也可以按相同约定在宿主计算完整统计。"""
+    from InstructionX_UIKit.media import ScopeFrame
+    return ScopeFrame.from_planes(key, **_scope_planes(img))
 
 
 def video_scopes():
-    """从宿主收到原始码值桶，以相同的分析版本查看波形、矢量、RGB 和直方图。
+    """将画面的整数分量交给示波器，以相同的分析版本查看波形、矢量、RGB 和直方图。
 
     点击选择区域后在上方画面反向或正向框选。冻结后切换画面，读数仍属于冻结帧，解除时追到最新帧。
 
-    示例在宿主侧按原片像素计算桶。接入解码或分析服务时直接回填对应版本的 ScopeFrame。
+    示例由宿主指定色彩转换，示波器在支持计算和回读的 GPU 上分桶。已有分析服务可直接回填对应版本的 ScopeFrame。
     """
     from PySide6.QtWidgets import QVBoxLayout, QWidget
     from InstructionX_UIKit import T
@@ -1321,7 +1326,7 @@ def video_scopes():
                 region_version=region.region_version if region else 0))
 
         def analyze(self, key):
-            self.scopes.set_scope_frame(_scope_values(self.image, key))
+            self.scopes.set_planes(key, **_scope_planes(self.image))
 
     return Example()
 

@@ -6197,7 +6197,13 @@ meter.push_levels(MeterBlock(1, 0, 2, (1.0, .5), (1., .25), (True, False)))
 
 `AnalysisKey.for_frame(frame, SignalRange(bits, black, white, center, space, transfer), grade_version=...)`
 记录帧标识、信号范围、区域、采样步长和调色版本。调用 `set_target(key)` 后监听
-`analysis_requested(key)`，只回填属于该键的 `set_scope_frame(ScopeFrame(...))`。
+`analysis_requested(key)`，宿主可用 `set_scope_frame(ScopeFrame(...))` 回填属于该键的统计，
+也可用 `set_planes(key, luma, cb=cb, cr=cr, rgb=rgb, columns=448, bins=256)` 提供原始整数码值。
+亮度和可选的成对色度平面形状为 (高, 宽)，可选的 RGB 用 (高, 宽, 3)。宿主负责色彩转换。
+提供整幅原片或代理，组件按源像素区域和采样步长取样。只在可见、未冻结且键匹配时接收，
+返回值表示是否接收，缓冲区在返回后即可复用。监听 `scope_frame_changed(frame)` 取得真正就绪的统计。
+原生视口以 QRhi 计算分桶，最多保留最新一项。无计算或回读能力、快照超过 64 MiB 或桶超过
+32 MiB 时在 CPU 按相同规则计算。可用 `analysis_stats()` 查询上次来源、回退原因和是否仍在排队。
 整幅整数平面可用 `ScopeFrame.from_planes` 分块生成参考统计。已有分析服务可直接提供
 逐码直方图、亮度矩阵、方形色度密度图与三分量矩阵。矩阵第 0 行对应最低码值。
 数量不匹配、旧区域或过期版本都无法冒充当前测量。
