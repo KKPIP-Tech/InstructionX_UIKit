@@ -1,0 +1,356 @@
+# -*- coding: utf-8 -*-
+"""媒体时间轴。每条轨道使用同一个有理时间窗和已呈现的播放头。"""
+
+from fractions import Fraction
+from math import ceil, floor, isfinite
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+
+from ..i18n import bind_text, tr, watch
+from ..media._ruler import Ruler
+from ..media.timing import CommandQueue, FrameClock, MediaWindow, rational
+from ..theme import T, set_font, set_property
+from .button import Button
+from .line_edit import LineEdit
+from .segmented import SegmentedControl
+
+
+class MediaTimeline(QWidget):
+    """独立标尺、项目时间窗与播放定位。位置以帧号表示，窗口与时间戳以秒表示。"""
+
+    window_changed = Signal(object, object, str, int)
+    scrubbed = Signal(object)
+    seek_requested = Signal(object)
+    loop_requested = Signal(object)
+    live_requested = Signal()
+    _units = ("tc", "frames", "samples")
+
+    def __init__(self, parent=None, *, backend="auto", overview=True, controls=True):
+        super().__init__(parent)
+        self._clock = FrameClock(1)
+        self._valid = False
+        self._sample_rate = None
+        self._origin = self._window_revision = 0
+        self._unit = "tc"
+        self._window = MediaWindow(0, 1)
+        self._bounds = self._loop = None
+        self._pts = Fraction(0)
+        self._overview = ()
+        self._queue = CommandQueue()
+        self._error = ""
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setSpacing(T("layout.inline.gap"))
+        self._header = QWidget(self)
+        top = self._row(self._header)
+        self._title = QLabel(self._header)
+        set_font(self._title, "title.sm", "semibold")
+        self._rate = QLabel(self._header)
+        set_font(self._rate, "sm")
+        set_property(self._rate, "role", "secondary")
+        self._units_view = SegmentedControl(parent=self._header)
+        self._units_view.currentChanged.connect(self._change_unit)
+        bind_text(self._units_view, "media.timeUnit", "accessibleName")
+        top.addWidget(self._title)
+        top.addWidget(self._rate)
+        top.addStretch(1)
+        top.addWidget(self._units_view)
+        self._view = Ruler(self, backend)
+        self._view.overview = bool(overview)
+        self._view.setMinimumHeight(212 if overview else 112)
+        bind_text(self._view, "media.ruler", "accessibleName")
+        self._layout.addWidget(self._view, 1)
+        self._footer = QWidget(self)
+        row = self._row(self._footer)
+        self._fields, self._prompts = [], []
+        for key, caption in (("startAt", "windowStart"), ("visibleFrames", "windowLength"),
+                             ("headFrame", "headShort")):
+            prompt = QLabel(self._footer)
+            set_font(prompt, "sm")
+            bind_text(prompt, "media."+caption)
+            row.addWidget(prompt)
+            self._prompts.append(prompt)
+            field = LineEdit(parent=self._footer)
+            bind_text(field, "media."+key, "accessibleName")
+            bind_text(field, "media."+key, "toolTip")
+            field.setMinimumWidth(T("layout.control.h.md")*2)
+            field.setMaximumWidth(T("layout.control.h.md")*5)
+            field.returnPressed.connect(self._enter)
+            row.addWidget(field, 1)
+            self._fields.append(field)
+        self._locate = Button(parent=self._footer)
+        self._locate.clicked.connect(self.locate_head)
+        self._clear = Button(parent=self._footer)
+        self._clear.clicked.connect(self._clear_loop)
+        bind_text(self._clear, "media.clearLoop")
+        row.addWidget(self._locate)
+        row.addWidget(self._clear)
+        self._status = QLabel(self)
+        self._status.setWordWrap(True)
+        self._status.setTextFormat(Qt.PlainText)
+        set_font(self._status, "sm")
+        self._layout.addWidget(self._status)
+        self._header.setVisible(controls)
+        self._footer.setVisible(controls)
+        self._status.setVisible(controls)
+        watch(self)
+        self._retranslate()
+
+    def _row(self, panel):
+        row = QHBoxLayout(panel)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(T("layout.inline.gap"))
+        self._layout.addWidget(panel)
+        return row
+
+    def _retranslate(self):
+        self._title.setText(tr(self, "media.timeline" if self._view.lanes else "media.ruler"))
+        self._units_view.set_items([tr(self, "media."+n) for n in self._units], emit=False)
+        self._units_view.set_current(self._units.index(self._unit), animate=False, emit=False)
+        self._refresh()
+
+    def set_timebase(self, frame_rate, *, sample_rate=None, offset=0, epoch=None):
+        """设置正有理帧率、可选采样率与时码帧偏移。时基变更撤销未确认的旧手势。"""
+        if epoch is not None and epoch < self._queue.epoch:
+            return False
+        try:
+            clock = FrameClock(frame_rate)
+            sample_rate = None if sample_rate is None else rational(sample_rate)
+            if type(offset) is not int or (sample_rate is not None and sample_rate <= 0):
+                raise ValueError
+        except (ValueError, TypeError, ZeroDivisionError, OverflowError):
+            self._valid = False
+            self._refresh()
+            return False
+        self._view.cancel()
+        self._clock, self._sample_rate, self._origin = clock, sample_rate, offset
+        self._valid = True
+        self._queue.reset(self._queue.epoch+1 if epoch is None else epoch)
+        self._loop = None
+        if self._unit == "samples" and not sample_rate:
+            self.display_unit("tc")
+        self._refresh()
+        return True
+
+    def set_bounds(self, start=None, end=None):
+        """传入可回看范围，未知时长且不可回看时无参数调用。"""
+        bounds = None if start is None and end is None else MediaWindow(start, end)
+        if bounds and bounds.duration*self._clock.rate < 1:
+            raise ValueError("范围至少需要一帧")
+        self._view.cancel()
+        self._bounds = bounds
+        self._window = self._window.bounded(bounds)
+        if self._loop and (not bounds or self._loop[0] < self._start_frame()
+                           or self._loop[1] > self._end_frame()):
+            self._loop = None
+        self._refresh()
+
+    def set_overview(self, peaks):
+        """传入已归一化的等时长幅度桶，无值时只绘制窗口边界。"""
+        values = tuple(map(float, peaks))
+        if any(not isfinite(v) or not 0 <= v <= 1 for v in values):
+            raise ValueError("概览幅值须位于 0 至 1")
+        self._overview = values
+        self._view.redraw()
+
+    def set_window(self, start, end, *, revision=None):
+        """外部同步视野，不再次发出 window_changed。"""
+        if revision is not None and revision <= self._window_revision:
+            return False
+        w = MediaWindow(start, end)
+        if self._valid and w.duration*self._clock.rate < 1:
+            raise ValueError("时间窗至少需要一帧")
+        self._window = w.bounded(self._bounds)
+        if revision is not None:
+            self._window_revision = revision
+        self._refresh()
+        return True
+
+    def time_window(self):
+        return self._window
+
+    def _window_to(self, w, source, anchor):
+        w = w.bounded(self._bounds)
+        if w != self._window:
+            self._window = w
+            self._window_revision += 1
+            self._refresh()
+            self.window_changed.emit(w, anchor, source, self._window_revision)
+
+    def _center(self, t):
+        self._window_to(self._window.moved(t-self._window.start-self._window.duration/2), "center", t)
+
+    def zoom(self, factor, offset, width):
+        """围绕逻辑像素 offset 对应的项目时刻缩放。"""
+        if not self._valid:
+            return
+        w = self._window
+        factor = min(rational(factor), w.duration*self._clock.rate)
+        self._window_to(w.zoom(factor, offset, width), "zoom", w.at(offset, width))
+
+    def locate_head(self):
+        if self._bounds:
+            self._center(self._pts)
+        else:
+            self.live_requested.emit()
+
+    def display_unit(self, unit=None):
+        if unit is None:
+            return self._unit
+        if unit not in self._units or (unit == "samples" and not self._sample_rate):
+            return False
+        self._unit = unit
+        self._units_view.set_current(self._units.index(unit), emit=False, animate=False)
+        self._refresh()
+        return True
+
+    def _change_unit(self, index):
+        self.display_unit(self._units[index])
+
+    def _format(self, seconds):
+        if self._unit == "samples":
+            return str(floor(seconds*self._sample_rate))
+        frame = self._clock.frame_at(seconds)
+        return self._clock.timecode(frame+self._origin) if self._unit == "tc" else str(frame)
+
+    def _start_frame(self):
+        return floor(self._bounds.start*self._clock.rate)
+
+    def _end_frame(self):
+        return ceil(self._bounds.end*self._clock.rate)
+
+    def _clamp(self, frame, *, endpoint=False):
+        if not self._bounds:
+            return frame
+        return max(self._start_frame(), min(self._end_frame()-int(not endpoint), frame))
+
+    def request_seek(self, frame):
+        """提交精确定位，先保留已确认位置，等待实际解码结果。"""
+        if not (self._bounds and self._valid and type(frame) is int):
+            return None
+        command = self._queue.request("seek", self._clamp(frame), domain="position")
+        self._refresh()
+        self.seek_requested.emit(command)
+        return command
+
+    def set_position(self, frame, *, epoch=None, request=None, pts=None):
+        if epoch is not None and epoch != self._queue.epoch:
+            return False
+        if type(frame) is not int:
+            raise TypeError("帧号须为整数")
+        actual = self._clock.at(frame) if pts is None else rational(pts)
+        if request and (request.domain != "position" or not self._queue.accept(request)):
+            return False
+        self._pts = actual
+        self._error = ""
+        self._refresh()
+        return True
+
+    def position(self):
+        return self._clock.frame_at(self._pts)
+
+    def presented_pts(self):
+        return self._pts
+
+    def loop_span(self):
+        return self._loop
+
+    def _valid_loop(self, span):
+        return span is None or (self._bounds and len(span) == 2
+                                and all(type(n) is int for n in span)
+                                and self._start_frame() <= span[0] < span[1] <= self._end_frame())
+
+    def request_loop(self, span):
+        if not self._valid or not self._valid_loop(span):
+            self._error = tr(self, "media.oneFrame")
+            self._refresh()
+            return None
+        self._error = ""
+        command = self._queue.request("loop", tuple(span) if span else None)
+        self._refresh()
+        self.loop_requested.emit(command)
+        return command
+
+    def _clear_loop(self):
+        self.request_loop(None)
+
+    def set_loop(self, span, *, request=None):
+        if not self._valid_loop(span):
+            return False
+        if request and (request.domain != "loop" or not self._queue.accept(request)):
+            return False
+        self._loop = tuple(span) if span else None
+        self._error = ""
+        self._refresh()
+        return True
+
+    def reject(self, command, reason):
+        if not self._queue.accept(command):
+            return False
+        self._error = str(reason)
+        self._view.cancel()
+        return True
+
+    def viewport(self):
+        return self._view
+
+    def cancel_gesture(self):
+        self._view.cancel()
+
+    def _enter(self):
+        i = self._fields.index(self.sender())
+        try:
+            frame = int(self.sender().text())
+        except ValueError:
+            self._error = tr(self, "media.invalid")
+            self._refresh()
+            return
+        if i == 2:
+            self.request_seek(frame)
+        else:
+            w = self._window
+            t = self._clock.at(frame)
+            if i == 0:
+                self._window_to(w.moved(t-w.start), "input", t)
+            elif frame > 0:
+                self._window_to(MediaWindow(w.start, w.start+t), "input", w.start)
+        self.sender().clearFocus()
+        self._refresh()
+
+    def _refresh(self):
+        clock, w = self._clock, self._window
+        enabled = self._valid and self._bounds is not None
+        self._view.setEnabled(self._valid)
+        self._units_view.setEnabled(self._valid)
+        self._units_view.set_item_enabled(2, self._sample_rate is not None)
+        self._clear.setEnabled(enabled and self._loop is not None)
+        self._locate.setText(tr(self, "media.head" if self._bounds else "media.goLive"))
+        self._rate.setText(tr(self, "media.fps", rate=str(clock.rate)) if self._valid else "")
+        length = ceil(w.end*clock.rate)-floor(w.start*clock.rate)
+        for field, value in zip(self._fields, (clock.frame_at(w.start), length, self.position())):
+            field.setEnabled(enabled)
+            if not field.hasFocus():
+                field.setText(str(value))
+        parts = [tr(self, "media.confirmTime", time=self._format(self._pts)),
+                 tr(self, "media.visibleCount", count=length)]
+        span = self._view.preview if self._view.preview is not None else self._loop
+        if span:
+            parts.append(tr(self, "media.loopBounds", start=self._format(clock.at(span[0])),
+                            end=self._format(clock.at(span[1])), count=span[1]-span[0]))
+        if self._view.skim is not None:
+            parts.append(tr(self, "media.pointerTime", time=self._format(clock.at(self._view.skim))))
+        if self._queue.pending:
+            parts.append(tr(self, "media.clockWait"))
+        if not self._valid:
+            parts = [tr(self, "media.clockError")]
+        self._status.setText(self._error or "  ·  ".join(parts))
+        self._view.redraw()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        wide = self.width() >= T("layout.control.h.md")*22
+        self._rate.setVisible(wide)
+        self._title.setVisible(self.width() >= T("layout.control.h.md")*14)
+        for label in self._prompts:
+            label.setVisible(wide)

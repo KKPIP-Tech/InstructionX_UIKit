@@ -490,3 +490,25 @@ def media_transport():
             self.subscribe(self.isVisible())
 
     return ClockDemo()
+
+
+def media_timeline():
+    """用时间轴控制全局视野、播放头和独立循环范围。
+
+    拖动上方窗口平移或拉伸，滚轮围绕指针缩放。拖动入出点之间的带状区域设置循环，拖动刻度定位。可在输入框填写帧号并按回车确认。
+
+    这段模拟序列由示例宿主提供幅度概览和时钟回执。项目从第 0 帧开始，循环右端不参与播放。"""
+    from math import sin
+    from InstructionX_UIKit.components import MediaTimeline
+
+    timeline = MediaTimeline()
+    timeline.resize(864, 380)
+    timeline.set_timebase(60, sample_rate=48000)
+    timeline.set_bounds(0, 32)
+    timeline.set_window(8, 24)
+    timeline.set_position(960)
+    timeline.set_loop((720, 1200))
+    timeline.set_overview(abs(sin(i*.48)*.52+sin(i*.14)*.34) for i in range(420))
+    timeline.seek_requested.connect(lambda cmd: timeline.set_position(cmd.value, request=cmd))
+    timeline.loop_requested.connect(lambda cmd: timeline.set_loop(cmd.value, request=cmd))
+    return timeline
