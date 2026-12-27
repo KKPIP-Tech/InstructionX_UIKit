@@ -2,6 +2,13 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "media.maskRaise": ("上移", "Move up"),
+    "media.maskLower": ("下移", "Move down"),
+    "media.maskManual": ("保留手工", "Keep"),
+    "media.maskLoad": ("载入结果", "Apply"),
+    "media.maskOffer": ("跟踪结果待确认", "Tracking result ready"),
+    "media.maskResult": ("应用跟踪结果并替换手工修改", "Use the tracked masks and discard manual changes"),
+    "media.maskKeep": ("放弃跟踪结果，保留手工修改", "Discard the suggestion and keep manual changes"),
     "media.maskX": ("X", "X"),
     "media.maskY": ("Y", "Y"),
     "media.maskPx": ("px", "px"),

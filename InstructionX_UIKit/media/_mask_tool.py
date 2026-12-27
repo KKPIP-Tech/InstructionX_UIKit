@@ -21,7 +21,8 @@ class MaskTool(QObject):
         self.viewer = viewer
         self.session = EditSession(self)
         self.session.previewed.connect(viewer.mask_previewed)
-        self.session.requested.connect(viewer.mask_edit_requested)
+        self.session.requested.connect(self._submitted)
+        self.tracking = self.proposal = None
         self.session.rejected.connect(viewer.edit_rejected)
         self.session.cancelled.connect(viewer.cancelled)
         self.paths = ()
@@ -48,6 +49,8 @@ class MaskTool(QObject):
     def current(self):
         if not self.visible:
             return ()
+        if self.session.pending and self.session.pending.kind == "masks":
+            return self.session.pending.after
         if not self.draft:
             return self.paths
         if any(m.id == self.draft.id for m in self.paths):
@@ -58,9 +61,15 @@ class MaskTool(QObject):
         paths = tuple(paths)
         if not all(isinstance(s, MediaMask) for s in paths) or len({s.id for s in paths}) != len(paths):
             raise ValueError("蒙版必须具有唯一标识")
+        if not reset and operation_id is None and revision == self.session.revision:
+            if paths == self.paths:
+                return True
+            if self.session.pending or self.draft or self.proposal or self.tracking:
+                return False
         if not self.session.sync(revision, operation_id=operation_id, reset=reset):
             return False
         self.cancel()
+        self.tracking = self.proposal = None
         self.paths = paths
         if self.active not in {s.id for s in paths}:
             self.active = paths[0].id if paths else None
@@ -89,7 +98,7 @@ class MaskTool(QObject):
         if self.read_only or self.session.pending or (old and old.locked):
             return False
         frame = self.viewer.displayed_frame
-        if not frame or not self.viewer._ready():
+        if not frame or not self.viewer._ready() or frame is not self.viewer._frame:
             return False
         context = dict(frame=frame.identity, node_id=self.node, view_revision=self.viewer._revision)
         edit = MediaEdit("mask", self.session.revision, (path.id,), old, path,
@@ -99,14 +108,101 @@ class MaskTool(QObject):
             self.draft = path
             self.refresh()
             return self.session.preview(edit)
-        if not path.closed:
+        if not path.closed or self.proposal is not None:
             return False
+        self.tracking = None
         self.draft = self.gesture = self.hover = None
         self.active = path.id
         self.refresh()
         accepted = self.session.submit(edit)
         self.viewer._sync_mask_panel(reset=True)
         return accepted
+
+    def invalidate_frame(self):
+        """换帧后尚未生效的建议和提交都不再适用，保留已确认的路径。"""
+        self.tracking = self.proposal = None
+        self.cancel()
+        pending, self.session.pending = self.session.pending, None
+        self.session.last_rejected = None
+        if pending is not None:
+            self.session.cancelled.emit(pending)
+
+    def request_tracking(self):
+        if (not self.can_change_stack() or not self.paths
+                or not any(not p.locked for p in self.paths) or any(not p.closed for p in self.paths)):
+            return None
+        self.proposal = None
+        handle = MediaEdit("track_masks", self.session.revision, tuple(p.id for p in self.paths),
+                           self.paths, None, context=dict(frame=self.viewer.displayed_frame.identity))
+        self.tracking = handle
+        self.viewer._sync_mask_panel()
+        return handle
+
+    def can_change_stack(self):
+        return (self.visible and not self.read_only and not self.session.pending and self.viewer._ready()
+                and self.viewer.displayed_frame is self.viewer._frame and self.viewer.tool in self.names)
+
+    def offer(self, request, paths):
+        if not (self.tracking is request and request is not None and self.can_change_stack()
+                and self.session.revision == request.base_revision and self.paths == request.before
+                and request.context["frame"] == self.viewer.displayed_frame.identity):
+            return False
+        paths = tuple(paths)
+        if (not self._allowed(paths) or paths == self.paths
+                or tuple(p.id for p in paths) != request.targets):
+            return False
+        self.tracking = None
+        self.proposal = paths
+        self.viewer._sync_mask_panel()
+        return True
+
+    def _allowed(self, paths):
+        if not paths or not all(isinstance(p, MediaMask) and p.closed for p in paths):
+            return False
+        if len(paths) != len(self.paths) or {p.id for p in paths} != {p.id for p in self.paths}:
+            return False
+        return all(old == new or not (old.locked or new.locked) for old, new in zip(self.paths, paths))
+
+    def resolve(self, accept):
+        if self.proposal is None:
+            return False
+        if not accept:
+            self.proposal = None
+            self.viewer._sync_mask_panel()
+            return True
+        if self.gesture:
+            return False
+        return self.stack_edit(self.proposal, "tracking")
+
+    def move_layer(self, mask_id, index):
+        if not self.can_change_stack() or self.proposal or self.gesture or self.draft:
+            return False
+        old = next((i for i, mask in enumerate(self.paths) if mask.id == mask_id), None)
+        if old is None or type(index) is not int or not 0 <= index < len(self.paths) or old == index:
+            return False
+        paths = list(self.paths)
+        paths.insert(index, paths.pop(old))
+        return self.stack_edit(tuple(paths), "reorder")
+
+    def stack_edit(self, paths, action):
+        if not self.can_change_stack() or not self._allowed(paths) or paths == self.paths:
+            return False
+        frame = self.viewer.displayed_frame
+        edit = MediaEdit("masks", self.session.revision, tuple(p.id for p in self.paths), self.paths, paths,
+                         context=dict(frame=frame.identity, action=action))
+        self.cancel()
+        if (not self.can_change_stack() or self.viewer.displayed_frame is not frame
+                or self.session.revision != edit.base_revision or self.paths != edit.before):
+            return False
+        self.tracking = self.proposal = None
+        result = self.session.submit(edit)
+        self.refresh()
+        self.viewer._sync_mask_panel(reset=True)
+        return result
+
+    def _submitted(self, edit):
+        signal = self.viewer.mask_stack_requested if edit.kind == "masks" else self.viewer.mask_edit_requested
+        signal.emit(edit)
 
     def _local(self, point):
         mapping = self.viewer._shown
@@ -140,7 +236,7 @@ class MaskTool(QObject):
 
     def press(self, point):
         v = self.viewer
-        if (self.read_only or self.session.pending or not self.visible
+        if (self.read_only or self.session.pending or not self.visible or self.proposal
                 or self.draft and (self.draft.closed or v.tool != "pen")):
             return
         origin = self._local(point)
@@ -224,7 +320,7 @@ class MaskTool(QObject):
             self.session.cancel()
 
     def insert(self, point):
-        if self.read_only or not self.visible or self.session.pending or self.draft:
+        if self.read_only or not self.visible or self.session.pending or self.draft or self.proposal:
             return
         choice = None
         m = self.viewer._shown
