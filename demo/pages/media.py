@@ -39,6 +39,7 @@ SECTIONS = (
         ("media_timeline", "MediaTimeline 多轨时间轴"),
     ])),
     ("media_audio", "音频与声场", pages([
+        ("channel_matrix", "ChannelMatrix 声道路由矩阵"),
         ("loudness_history", "LoudnessHistory 响度历史"),
         ("spectrum_analyzer", "SpectrumAnalyzer 频谱与瀑布图"),
         ("spatial_audio_panner", "SpatialAudioPanner 空间音频点位"),

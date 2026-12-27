@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、213 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、214 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -75,7 +75,7 @@ numpy>=2.0
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 | 体验宣传片中的工作区 | 搜索 `00:33`，或进入「扩展与集成 → 组合工作台」，选择语言后点击「打开组合工作台」。[操作与快捷键](#component-workbench) |
 
-目录有 18 类、291 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 18 类、292 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -6202,3 +6202,11 @@ spectrum.push_bins(bins, version=1, serial=0, sample=0)
 以 `LoudnessSession(id, bus, start, method, momentary_window, short_window)` 初始化会话，单位为秒。通过 `append_metrics(LoudnessMetrics(...))` 提交带测量时刻和序号的完整快照。五项有效位依次对应 M、S、I、响度范围和最大真峰值，可单独使用 `None` 表示待测。可选 `coverage` 描述本次更新覆盖的半开时间窗，空元组代表断流。只有更高序号能修订相同时刻。历史曲线保留各列峰谷，综合值由测量服务独立提供。
 
 `set_target` 只改变参考线。切换算法请更换会话 ID。调用 `set_probe(seconds)` 可固定对照读数，仍会更新整段结果。拖选或 `select_interval(a, b)` 触发 `interval_selected`，从源信号复测后以原请求和截止到 b 的选区快照调用 `set_interval_result`。确认重置后订阅 `reset_requested`，成功时 `set_session(new_session, operation_id=request.operation_id)`，失败时 `reject_reset` 保留原会话。
+
+### ChannelMatrix 声道路由矩阵
+
+`set_ports(RoutePorts(version, inputs, outputs, gain, allowed_pairs))` 的输入和输出分别按整数 ID 标识。权限传允许的 ID 对集合，或传映射并以空字符串表示允许、非空原因为禁用。未声明能力时只读。增益上下限与步长使用 `GainRange`。设备缺失时用 `offline_inputs`、`offline_outputs` 保留原名。
+
+`set_routes({(input_id, output_id): gain_db}, revision)` 提供实际稀疏连接。缺项代表断开，0 dB 为直通。`edit_routes(pairs, db)` 仅修改草稿，`None` 表示暂时断开。整批通过才写入草稿。用 `changes()` 查看差异，`output_summary(id)` 报告同相相加上界。面板不做自动衰减或监听。
+
+`apply_routes()` 发出一次 `routes_requested`，宿主确认后通过 `set_routes(..., operation_id=...)` 更新实际路由。拒绝用 `reject_routes(operation_id, reason, errors=...)`。端口重排只改变显示顺序，失效的草稿会进入 `conflicts()`，可通过 `reassign` 改接或 `revert` 还原。
