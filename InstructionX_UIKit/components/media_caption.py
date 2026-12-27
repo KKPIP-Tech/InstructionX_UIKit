@@ -17,6 +17,7 @@ from ..media.edits import EditSession, identity
 from ..media.sequence import EditConflict
 from ..media.timing import MediaWindow
 from ..theme import T, set_font
+from ._media_caption_batch import BatchReview
 from ._media_cues import CaptionPicture, CueLane, CueModel, CueText
 from .button import Button
 from .checkbox import CheckBox
@@ -50,6 +51,8 @@ class CaptionEditor(QWidget):
     edit_rejected = Signal(object, str)
     cancelled = Signal(object)
     anchor_requested = Signal(object)
+    transcription_requested = Signal(object)
+    transcription_cancelled = Signal(object)
 
     def __init__(self, parent=None, *, backend="auto"):
         super().__init__(parent)
@@ -66,6 +69,7 @@ class CaptionEditor(QWidget):
         self._follow, self._review = False, False
         self._await_anchor = None
         self._buttons = {}
+        self._batch = None
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(T("layout.inline.gap"))
@@ -80,7 +84,8 @@ class CaptionEditor(QWidget):
         bind_text(self._pair, "media.cuePair")
         bind_text(self._link, "media.cueLink")
         bind_text(self._switch, "media.editMode", "accessibleName")
-        _line(self._layout, title, self._locale, self._pair, self._link, None, self._switch)
+        _line(self._layout, title, self._locale, self._pair, self._link, None,
+              self._button("cueBatch", self.show_batch_review), self._switch)
         self._body_layout = QHBoxLayout()
         self._body_layout.setSpacing(T("layout.gutter"))
         self._layout.addLayout(self._body_layout, 1)
@@ -194,6 +199,8 @@ class CaptionEditor(QWidget):
             return False
         self._lane.cancel()
         self._track, self._sequence = track, sequence
+        if self._batch:
+            self._batch.sync(reset=reset)
         self._await_anchor = None
         languages = tuple(dict.fromkeys(c.language for c in track.cues))
         self._locale.set_items(list(languages))
@@ -358,6 +365,26 @@ class CaptionEditor(QWidget):
 
     def viewport(self):
         return self._lane
+
+    def _batch_view(self):
+        if self._batch is None:
+            self._batch = BatchReview(self)
+        return self._batch
+
+    def show_batch_review(self):
+        self._batch_view().show_review()
+
+    def set_caption_sources(self, sources, *, kinds=("transcribe", "translate")):
+        self._batch_view().configure(sources, kinds)
+
+    def request_candidates(self, kind, source_id, start, end, language):
+        return self._batch_view().begin(kind, source_id, start, end, language)
+
+    def set_candidates(self, job, cues=(), *, error=None):
+        return self._batch_view().receive(job, cues, error)
+
+    def cancel_candidates(self):
+        return self._batch_view().stop()
 
     def is_composing(self):
         return self._body.composing

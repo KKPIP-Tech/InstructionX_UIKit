@@ -296,3 +296,31 @@ class CaptionTrack:
             raise EditConflict("locked", tuple(locked))
         return self.change("replace", changes, context={"matches": MappingProxyType(offsets),
                                                        "locked": tuple(locked)}, **kwargs)
+
+
+@dataclass(frozen=True, slots=True)
+class CaptionSource:
+    """配音实例、解码世代和项目映射修订。名称只用于宿主显示。"""
+
+    id: str
+    name: str
+    generation: int
+    mapping_revision: int
+
+    def __post_init__(self):
+        if not self.id or not self.name or any(type(n) is not int or n < 0 for n in
+                                                (self.generation, self.mapping_revision)):
+            raise ValueError("音轨实例或版本无效")
+
+
+@dataclass(frozen=True, slots=True)
+class CaptionTask:
+    """转写和翻译都交给宿主。回执携带原请求快照以隔离重连和撤销。"""
+
+    id: str
+    kind: str
+    source: CaptionSource
+    revision: int
+    start: int
+    end: int
+    language: str
