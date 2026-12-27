@@ -44,7 +44,7 @@ def verify_clip(args):
     probe = ffmpeg.with_name("ffprobe"+ffmpeg.suffix)
     if not all(p.is_file() for p in (ffmpeg, probe, clip)):
         raise ValueError("需提供测试文件与同目录的 ffmpeg、ffprobe")
-    cmd = [str(probe), "-v", "error", "-protocol_whitelist", "file", "-select_streams", "v:0",
+    cmd = [str(probe), "-v", "error", "-protocol_whitelist", "file", "-threads", "6", "-select_streams", "v:0",
            "-show_entries", "stream=codec_name,width,height,sample_aspect_ratio,pix_fmt,color_range,"
            "color_space,field_order,avg_frame_rate,time_base:frame=pts", "-of", "json", str(clip)]
     stream, total = validate(json.loads(subprocess.check_output(cmd, timeout=180)), args.rate,
@@ -79,6 +79,22 @@ def read_frame(stream, dst):
         view = view[count:]
 
 
+class ImagePool:
+    """预分配有限个槽。外部仍持有图像时，bits() 写入前由 Qt 分离旧帧。"""
+
+    def __init__(self, width, height, count):
+        self.slots = [QImage(width, height, QImage.Format_RGBA8888) for _ in range(count)]
+        if not self.slots or any(image.isNull() for image in self.slots):
+            raise MemoryError("RGBA8 帧分配失败")
+        self.cursor = 0
+
+    def read(self, stream):
+        slot = self.slots[self.cursor]
+        read_frame(stream, slot.bits())
+        self.cursor = (self.cursor+1) % len(self.slots)
+        return QImage(slot)
+
+
 class Decoder:
     """解码与界面异步，最多预取三帧。严格按帧到达顺序取出，不丢弃、重复或补帧。"""
 
@@ -105,9 +121,11 @@ class Decoder:
 
     def run(self):
         w, h = UHD
-        if self.nv12:
-            y, uv = bytearray(w*h), bytearray(w*h//2)
         try:
+            if self.nv12:
+                y, uv = bytearray(w*h), bytearray(w*h//2)
+            else:
+                pool = ImagePool(w, h, self.frames.maxsize+3)
             while not self.closing.is_set():
                 begin = now()
                 if self.nv12:
@@ -115,10 +133,7 @@ class Decoder:
                     read_frame(self.reader, uv)
                     data = NV12(w, h, bytes(y), bytes(uv))
                 else:
-                    data = QImage(w, h, QImage.Format_RGBA8888)
-                    if data.isNull():
-                        raise MemoryError("RGBA8 帧分配失败")
-                    read_frame(self.reader, data.bits())
+                    data = pool.read(self.reader)
                 ready = now()
                 i = len(self.work)
                 while not self.closing.is_set():
@@ -136,7 +151,7 @@ class Decoder:
 
     def frame(self, n):
         try:
-            index, data = self.frames.get(timeout=3)
+            index, data = self.frames.get(timeout=3 if n else 12)
         except Empty as error:
             raise RuntimeError(self.failure or "解码没有按时交付") from error
         if n != index:
