@@ -7,9 +7,10 @@ from math import ceil, floor
 
 from PySide6.QtCore import QEvent, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QDrag
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
+from ..media._rows import ToolRow
 from ..media._targets import edge_radius
 from ..media._surface import Surface
 from ..media.assets import MediaAsset, ThumbnailRequest, Thumbnails, range_mime
@@ -291,8 +292,7 @@ class Filmstrip(QWidget):
         col = QVBoxLayout(self)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(T("layout.inline.gap"))
-        top = QHBoxLayout()
-        top.setSpacing(T("layout.inline.gap"))
+        top = ToolRow(self)
         title = QLabel(self)
         bind_text(title, "media.filmstrip")
         set_font(title, "title.sm", "semibold")
@@ -307,15 +307,14 @@ class Filmstrip(QWidget):
         bind_text(self._show_wave, "media.waveform")
         top.addWidget(self._show_wave)
         top.addWidget(self._density)
-        col.addLayout(top)
+        col.addWidget(top)
         self._view = _Film(self, backend)
         self._images.ready.connect(self._view.redraw)
         self._density.currentChanged.connect(self._refresh)
         self._show_wave.toggled.connect(self._refresh)
         bind_text(self._view, "media.filmstrip", "accessibleName")
         col.addWidget(self._view)
-        row = QHBoxLayout()
-        row.setSpacing(T("layout.inline.gap"))
+        row = ToolRow(self)
         self._fields = []
         for key in ("startAt", "outFrame"):
             field = LineEdit(parent=self)
@@ -334,7 +333,7 @@ class Filmstrip(QWidget):
         bind_text(self._insert, "media.insert")
         self._insert.clicked.connect(self._send)
         row.addWidget(self._insert)
-        col.addLayout(row)
+        col.addWidget(row)
         self._status = QLabel(self)
         self._status.setTextFormat(Qt.PlainText)
         self._status.setWordWrap(True)

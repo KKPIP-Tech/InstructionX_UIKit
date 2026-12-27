@@ -9,6 +9,7 @@ from PySide6.QtGui import QDrag
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
+from ..media._rows import ToolRow
 from ..media._surface import Surface, ink
 from ..media.assets import MediaAsset, MediaImport, ThumbnailRequest, Thumbnails, range_mime
 from ..theme import T, set_font
@@ -205,8 +206,7 @@ class MediaBin(QWidget):
         col = QVBoxLayout(self)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(T("layout.inline.gap"))
-        row = QHBoxLayout()
-        row.setSpacing(T("layout.inline.gap"))
+        row = self._head = ToolRow(self)
         title = QLabel(self)
         set_font(title, "title.sm", "semibold")
         bind_text(title, "media.mediaBin")
@@ -218,7 +218,7 @@ class MediaBin(QWidget):
         self._browse = Button(variant="primary", parent=self)
         bind_text(self._browse, "media.addFiles")
         row.addWidget(self._browse)
-        col.addLayout(row)
+        col.addWidget(row)
         body = QHBoxLayout()
         body.setSpacing(T("layout.gutter"))
         panel = QWidget(self)
@@ -244,8 +244,7 @@ class MediaBin(QWidget):
         body.addWidget(panel)
         body.addWidget(self._view, 1)
         col.addLayout(body, 1)
-        row = QHBoxLayout()
-        row.setSpacing(T("layout.inline.gap"))
+        row = self._foot = ToolRow(self)
         self._fields = []
         for key in ("firstFrame", "lastFrame"):
             edit = LineEdit(parent=self)
@@ -262,7 +261,7 @@ class MediaBin(QWidget):
             button.clicked.connect(callback)
             self._buttons[key] = button
             row.addWidget(button)
-        col.addLayout(row)
+        col.addWidget(row)
         self._summary = QLabel(self)
         self._summary.setTextFormat(Qt.PlainText)
         self._summary.setWordWrap(True)
@@ -272,7 +271,7 @@ class MediaBin(QWidget):
         self._filter.currentChanged.connect(self._filter_items)
         self._tree.currentItemChanged.connect(self._choose_folder)
         self._browse.clicked.connect(self._import)
-        self._chrome = (title, self._filter, self._browse, panel, *self._fields, *self._buttons.values(), self._summary)
+        self._chrome = (self._head, panel, self._foot, self._summary)
         self.set_compact(compact)
         watch(self)
         self._retranslate()
