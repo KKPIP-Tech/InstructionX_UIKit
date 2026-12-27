@@ -22,7 +22,8 @@ from .catalog import topics
 _SUPPORT = {
     "media_timeline": (components.MediaTimeline, media.MediaWindow, media.FrameClock, media.TimeSegment,
                        media.MediaClip, media.MediaTrack, media.MediaSequence, media.SequenceIndex,
-                       media.EditPolicy, media.MediaMarker, media.EditConflict, media.plan_edit,),
+                       media.EditPolicy, media.MediaMarker, media.EditConflict, media.plan_edit,
+                       media.AudioChange, media.SourceAudio,),
     "media_transport": (components.MediaTransport, media.FrameClock, media.MediaCommand,),
     "clip_inspector": (components.ClipInspector, media.ClipParameter, media.MediaEdit,),
     "video_viewer": (components.VideoViewer, media.MediaFrame, media.MediaView, media.MediaHit,

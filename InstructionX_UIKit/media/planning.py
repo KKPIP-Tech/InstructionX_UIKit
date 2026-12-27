@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 
 from .edits import MediaEdit, identity
 from .sequence import EditConflict, MediaClip, MediaMarker, MediaSequence, MediaTrack
+from .source_audio import edit_audio, project_audio, split_audio
 
 
 @dataclass(frozen=True, slots=True)
@@ -234,6 +235,9 @@ def plan_edit(base, action, target=None, *, policy=EditPolicy(), delta=0, frame=
                 right = _pin(right, None, None, "fix")
             else:
                 left = _pin(left, None, None, "fix")
+        if c.audio:
+            left_audio, right_audio = split_audio(c, frame-c.start, base.frame_rate)
+            left, right = replace(left, audio=left_audio), replace(right, audio=right_audio)
         clips[c.id] = left
         add(right)
         for child in base.clips:
@@ -332,6 +336,8 @@ def plan_edit(base, action, target=None, *, policy=EditPolicy(), delta=0, frame=
             raise EditConflict("missing", owner)
         clips[c.id] = _pin(c, clips.get(owner), c.start if pin is None else pin, policy.anchor)
         excluded.add(c.id)
+    elif action == "audio":
+        selected = edit_audio(base, clips, c, value)
     elif action == "update":
         if not isinstance(value, MediaClip) or value.id != target:
             raise EditConflict("missing", target)
@@ -340,4 +346,5 @@ def plan_edit(base, action, target=None, *, policy=EditPolicy(), delta=0, frame=
     else:
         raise EditConflict("operation", action)
     _project(base, clips, policy, excluded)
+    project_audio(base, clips, action, target, selected, policy)
     return _result(base, action, tracks, clips, marks, operation_id, selected, details)

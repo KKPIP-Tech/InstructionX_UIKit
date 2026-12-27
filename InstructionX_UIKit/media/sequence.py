@@ -182,6 +182,14 @@ class MediaSequence:
             ordered[track.id] = items
         object.__setattr__(self, "ordered", MappingProxyType(ordered))
         object.__setattr__(self, "visible_end", last)
+        if any(c.audio for c in self.clips):
+            from .source_audio import validate_audio
+            object.__setattr__(self, "visible_end", validate_audio(self))
+
+    def audio_spans(self):
+        """每条原声实例只出现一次，返回当前载体、项目帧区间和源样本区间。"""
+        return {p.id: (clip.id, p.project_span(clip, self.frame_rate), p.samples(self.frame_rate))
+                for clip in self.clips for p in clip.audio}
 
     def marker_at(self, mark):
         """返回投影后的帧号和可见状态。不可见标记仍保留在快照中。"""
