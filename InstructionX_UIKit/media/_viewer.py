@@ -195,8 +195,18 @@ class Interaction(QWidget):
             self.update()
 
     def event(self, event):
-        if event.type() in (QEvent.UngrabMouse, QEvent.WindowDeactivate, QEvent.Hide, QEvent.FocusOut):
-            if hasattr(self, "_move"):
+        # 交互层按当前工具分派输入。属性栏不会在视口析构时继续过滤事件。
+        kind = event.type()
+        cancel = kind in (QEvent.UngrabMouse, QEvent.WindowDeactivate, QEvent.Hide, QEvent.FocusOut)
+        if cancel or kind in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick, QEvent.MouseMove,
+                              QEvent.MouseButtonRelease, QEvent.Wheel):
+            viewer = getattr(self, "owner", None)
+            name = getattr(viewer, "_tool", None)
+            panel = viewer._crop if name == "crop" else viewer._compare if name == "compare" else None
+            if panel is not None and panel.handle_input(self, event):
+                event.accept()
+                return True
+            if cancel and hasattr(self, "_move") and hasattr(viewer, "_masks"):
                 self.cancel()
         return super().event(event)
 

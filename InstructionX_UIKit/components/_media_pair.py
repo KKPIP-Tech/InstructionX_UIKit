@@ -98,7 +98,6 @@ class PairPanel(QWidget):
         self.number.editingFinished.connect(self._enter)
         self.slider.valueChanged.connect(self._slide)
         self.slider.sliderReleased.connect(self.flush)
-        viewer.viewport().installEventFilter(self)
         self._controls()
         watch(self)
         self._retranslate()
@@ -314,7 +313,7 @@ class PairPanel(QWidget):
         self._update()
         self.v.comparison_view_changed.emit("AB"[i], view)
 
-    def eventFilter(self, obj, event):
+    def handle_input(self, obj, event):
         if not self.enabled:
             return False
         typ = event.type()
