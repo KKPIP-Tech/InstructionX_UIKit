@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""UIKit Showcase Workbench Demo 集成回归。"""
+"""原集成示例由 --classic 独立启动，保留数据、扩展和工具面板的回归。"""
 
 import os
 import sys
@@ -19,7 +19,7 @@ from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.code_editor import CodeEditor, DiffEditor
 from InstructionX_UIKit.components import DataGrid, PropertyGrid
 from InstructionX_UIKit.theme import ThemeManager
-from demo.pages.showcase_workbench import ShowcaseWorkbench, create_page
+from demo.pages.showcase_workbench import ShowcaseWorkbench
 
 
 def check(name, condition):
@@ -32,10 +32,10 @@ def main() -> int:
     app = QApplication.instance() or QApplication(sys.argv)
     manager = ThemeManager.instance()
     manager.set_mode("dark")
-    page = create_page()
+    page = ShowcaseWorkbench()
     app.processEvents()
-    workbench = page.findChild(ShowcaseWorkbench)
-    check("Demo 页面创建 ShowcaseWorkbench", workbench is not None)
+    workbench = page
+    check("独立集成窗口创建 ShowcaseWorkbench", page.centralWidget() is workbench.workspace)
     density = page.findChild(QComboBox, "showcase-density")
     check("Showcase 提供 Compact、Standard、Touch 密度切换", density is not None
           and [density.itemData(i) for i in range(density.count())]
