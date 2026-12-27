@@ -124,6 +124,7 @@ class LevelInbox:
         self._lock = Lock()
         self._pending, self._out = _Buffer(self.width), _Buffer(self.width)
         self._next, self._time = 0, -float("inf")
+        self._sealed = False
 
     def push(self, block, timestamp):
         """返回 False 表示布局已过期、区间重复或时钟回退。回调线程不直接进入 Python UI。"""
@@ -147,11 +148,24 @@ class LevelInbox:
             stage.time = timestamp
         return True
 
-    def take(self):
-        """返回值仅在下次交换前有效。"""
+    def seal(self):
+        """仅由消费线程在选定视频帧时调用。划定本次边界，后续生产者写入下一批。
+
+        在取走前重复调用不覆盖已划定的批次。交换后上一次 take() 返回的借用缓冲失效。
+        """
+        if self._sealed:
+            return False
         self._out.clear()
         with self._lock:
             self._out, self._pending = self._pending, self._out
+        self._sealed = True
+        return True
+
+    def take(self):
+        """消费已划定的批次或立即交换。返回值仅在下次 seal() 或 take() 前有效。"""
+        if not self._sealed:
+            self.seal()
+        self._sealed = False
         return self._out
 
 

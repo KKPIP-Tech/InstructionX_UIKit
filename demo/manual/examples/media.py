@@ -1092,7 +1092,7 @@ def audio_level_meter():
 
     点击通道名选择一路，点击峰帽只复位该路。切换均方根模式检查峰帽是否保留。暂停和模拟断流会展示不同状态。
 
-    示例在 GUI 线程产生汇总读数，不连接系统音频。实际应用应由宿主工作线程提交音频摘要。"""
+    示例在 GUI 线程产生汇总读数，不连接系统音频。实际应用应由宿主工作线程提交音频摘要。与视频共用时钟时可关闭自动刷新，在选帧时对输入口调用 seal，再由界面调用 refresh。"""
     from math import sin
     from PySide6.QtCore import QTimer, Qt
     from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget, QLabel
