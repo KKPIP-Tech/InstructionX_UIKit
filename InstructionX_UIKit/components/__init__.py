@@ -192,6 +192,7 @@ from .media_timeline import MediaTimeline
 from .media_waveform import AudioWaveform
 from .media_filmstrip import Filmstrip
 from .media_bin import MediaBin
+from .media_meter import AudioLevelMeter
 from .message import Message
 from .nav_menu import NavMenu
 from .notification import Notification

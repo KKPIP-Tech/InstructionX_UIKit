@@ -20,6 +20,7 @@ from .primitives import Link, Rule, column, icon, ink, label
 
 _NEW = ("新增", "本轮新增", "新增组件")
 _ALIASES = {
+    "audio_level_meter": ("M06", "峰值", "RMS", "电平", "削波",),
     "media_bin": ("M19", "素材", "分箱", "取段", "导入", "代理",),
     "filmstrip": ("M12", "取段", "缩略图", "胶片",),
     "audio_waveform": ("M08", "过零", "波形选区",),

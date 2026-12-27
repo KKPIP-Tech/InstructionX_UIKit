@@ -34,6 +34,7 @@ SECTIONS = (
         ("media_timeline", "MediaTimeline 多轨时间轴"),
     ])),
     ("media_audio", "音频与声场", pages([
+        ("audio_level_meter", "AudioLevelMeter 多声道电平表"),
         ("audio_waveform", "AudioWaveform 音频波形"),
     ])),
 )

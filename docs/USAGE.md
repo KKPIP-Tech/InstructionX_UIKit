@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、204 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、205 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -75,7 +75,7 @@ numpy>=2.0
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 | 体验宣传片中的工作区 | 搜索 `00:33`，或进入「扩展与集成 → 组合工作台」，选择语言后点击「打开组合工作台」。[操作与快捷键](#component-workbench) |
 
-目录有 18 类、282 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 18 类、283 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -6020,3 +6020,24 @@ bucket、low_index、high_index 和最后一个有效样本之后的 end。缺�
 用 `put_thumbnail` 回填。调用 `set_audio_expanded(track_id, True)` 展开各声道。
 拖动波形两端可独立调整原声范围。工具栏中的分离操作需要先选择音频目标轨。
 偏移按样本输入，入出点按帧差输入，增益按 dB 输入。操作仍由宿主统一确认和撤销。
+
+### AudioLevelMeter 多声道电平表
+
+```python
+from InstructionX_UIKit.components import AudioLevelMeter
+from InstructionX_UIKit.media import Channel, ChannelLayout, MeterBlock
+
+meter = AudioLevelMeter()
+meter.set_channels(ChannelLayout(1, (Channel(10, "L"), Channel(20, "R")), "Bus", 48000))
+meter.push_levels(MeterBlock(1, 0, 2, (1.0, .5), (1., .25), (True, False)))
+```
+
+声道按布局顺序给出，稳定整数 ID 不随列位置改变。换布局时递增版本号。第一帧到达前为等待状态，
+若宿主已在运行，可传 `running=True` 开启首包超时。音频回调应由宿主隔离，在工作线程对当前
+`inbox()` 调用 `push(block, monotonic_seconds)`。两个固定缓冲区按峰值取最大、平方和及样本数累加、
+削波位置取最后有效序号。避免从音频回调直接进入 Python 或操作 QWidget。
+
+`set_scale(low, high, warn_db=..., hot_db=...)` 配置显示范围。`set_mode("rms")` 只改变条体，
+`reading(channel_id)` 包含峰值、均方根、峰帽与过载位置。`peak_reset_requested` 发出
+`PeakReset` 后，宿主调用 `reset_through(request, accepted=True)`，只清除截止样本以内的记录。
+`set_paused` 冻结保持时间，`stream_state_changed` 可区分等待、接收、暂停与断流。
