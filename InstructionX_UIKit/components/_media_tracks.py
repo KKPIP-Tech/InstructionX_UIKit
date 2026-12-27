@@ -5,9 +5,10 @@ from dataclasses import replace
 from math import ceil
 
 from PySide6.QtCore import QSignalBlocker, Qt
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr
+from ..media._rows import ToolRow
 from ..media.edits import EditSession
 from ..media.source_audio import AudioChange
 from ..media.planning import EditPolicy, plan_edit
@@ -94,9 +95,8 @@ class TrackTools(QWidget):
         self.retranslate()
 
     def _row(self):
-        row = QHBoxLayout()
-        row.setSpacing(T("layout.inline.gap"))
-        self.layout_box.addLayout(row)
+        row = ToolRow(self)
+        self.layout_box.addWidget(row)
         return row
 
     def retranslate(self):
