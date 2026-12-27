@@ -11,7 +11,7 @@ def video_viewer():
     from fractions import Fraction
     from math import cos, sin, tau
     from dataclasses import replace
-    from PySide6.QtCore import QTimer, QPointF, QRectF, Qt
+    from PySide6.QtCore import QSignalBlocker, QTimer, QPointF, QRectF, Qt
     from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPolygonF
     from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QVBoxLayout, QWidget
     from InstructionX_UIKit import LIGHT, T, set_font
@@ -94,7 +94,12 @@ def video_viewer():
             self.present()
 
         def select_tool(self, index):
-            tool = ("pick", "mask", "pen", "rectangle", "ellipse", "pan", "crop", "compare")[index]
+            tools = ("pick", "mask", "pen", "rectangle", "ellipse", "pan", "crop", "compare")
+            tool = tools[index]
+            if self.keep_path():
+                with QSignalBlocker(self.tools):
+                    self.tools.setCurrentIndex(tools.index(self.viewer.tool))
+                return
             if self.playing:
                 self.toggle()
             editing = tool not in ("pick", "pan")
@@ -138,6 +143,12 @@ def video_viewer():
                 self.viewer.select_node(path.id, path.nodes[6].id)
             self.readout.setText("拖动调整轮廓，双击曲线插点。也可在节点页输入坐标和切线，再提交整条路径。"
                                  if editing else "点击画面读取原始坐标。")
+
+        def keep_path(self):
+            if self.viewer.mask_draft() is None:
+                return False
+            self.readout.setText("请先在属性栏提交或取消当前路径，也可以继续编辑。")
+            return True
 
         def preview_mask(self, edit):
             self.readout.setText(f"当前路径有 {len(edit.after.nodes)} 个节点，尚未提交。")
@@ -190,6 +201,8 @@ def video_viewer():
                 self.readout.setText("构图已应用，可切换到指针取样或蒙版节点。")
 
         def undo_mask(self):
+            if self.keep_path():
+                return
             if self.viewer.tool == "crop":
                 if self.transform_history:
                     self.viewer.set_transform(self.transform_history.pop(), reset=True)
@@ -284,6 +297,8 @@ def video_viewer():
                 self.timer.stop()
 
         def reset(self):
+            if self.keep_path():
+                return
             if self.playing:
                 self.toggle()
             self.tools.setCurrentIndex(0)
@@ -303,6 +318,8 @@ def video_viewer():
             self.present()
 
         def open_image(self):
+            if self.keep_path():
+                return
             from pathlib import Path
             name, _ = QFileDialog.getOpenFileName(self, "选择图片", "", "图片 (*.png *.jpg *.jpeg *.bmp *.webp)")
             if not name:

@@ -5887,6 +5887,8 @@ accepted = inbox.push(MediaFrame(image, "camera", frame_id, pts, epoch=7))
 
 `set_masks(paths, revision=7)` 接收 MediaMask 数组。节点 MaskNode 保存全幅源像素、两条相对切线与稳定 ID。通过 `set_tool("mask")` 选择节点，拖动调整、双击曲线插点。pen、rectangle 和 ellipse 创建新路径，点击首点闭合钢笔路径。创建草稿须显式 commit_mask，cancel_edit 取消，set_mask_options 可切换可见性与只读。数值输入通过 select_node、request_mask 走相同的请求通道。
 
+切换前先检查 `mask_draft()`。有草稿时，切换到其他工具的 `set_tool(name)` 和进入双帧对比的 `set_pair(a, b)` 返回 False 并保留原路径。重复选择当前工具返回 True。宿主可以继续绘制，或在用户确认后调用 `cancel_edit()` 放弃草稿再切换。保留修改时先闭合路径，调用 `commit_mask()` 并等宿主回填后再切换。换帧与换版本仍使旧草稿失效。
+
 在 `controls=True, inspector=True` 的检视器中，选择任一蒙版工具即可打开属性栏。路径页调整羽化、扩张、反相、不透明度和合成方式。节点页按编号选点，位置以原片像素表示，入、出切线为相对偏移，支持联动、断开、转为角点和曲线中点插入。多次修改先预览，点击提交后仅发一个请求，取消可放弃草稿。拒绝时可以恢复同帧同版本的草稿。使用 `set_controls(True, inspector=False)` 可改由宿主自行提供属性面板。
 
 图层按照 `masks()` 的顺序合成。`move_mask(mask_id, index)` 以零为起点，锁定层不允许改变位置。
