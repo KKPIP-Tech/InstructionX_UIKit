@@ -21,6 +21,7 @@ from .primitives import Link, Rule, column, icon, ink, label
 _NEW = ("新增", "本轮新增", "新增组件")
 _ALIASES = {
     **INSTRUMENT_ALIASES,
+    "showcase_workbench": ("宣传片", "00:33", "组件预览", "Workspace", "ComponentWorkbench"),
     "medical_waveform": ("W01", "多通道", "生理波形", "滚动", "扫线"),
     "medical_ecg": ("W02", "ECG", "心电图", "十二导联", "心电纸"),
     "medical_caliper": ("W03", "双游标", "卡尺", "幅值差",),

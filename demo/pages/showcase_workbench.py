@@ -15,6 +15,7 @@ from PySide6.QtCore import QPointF, QSignalBlocker, Qt
 from PySide6.QtGui import QAction, QColor, QPen
 from PySide6.QtWidgets import (
     QComboBox,
+    QHBoxLayout,
     QLabel,
     QMainWindow,
     QSplitter,
@@ -26,12 +27,15 @@ from PySide6.QtWidgets import (
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.code_editor import CodeEditor, DiffEditor
 from InstructionX_UIKit.components import (
+    Button,
+    ComboBox,
     DataGrid,
     LogViewer,
     NavMenu,
     PropertyEntry,
     PropertyEditorSpec,
     PropertyGrid,
+    SegmentedControl,
     TaskItem,
     TaskPanel,
 )
@@ -51,7 +55,7 @@ from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph
 from InstructionX_UIKit.theme import T, ThemeManager, set_font, set_property
 
 from .blueprint import DEMO_OWNER, register_demo_node_types
-from .common import Section, hint_label, make_page
+from .common import Card, hint_label, make_page
 
 __all__ = ["create_page", "ShowcaseWorkbench"]
 
@@ -444,18 +448,69 @@ class ShowcaseWorkbench(QMainWindow):
         )
 
 
+class WorkbenchLauncher(Card):
+    """专题页只创建启动控件。工作台拥有独立的顶层窗口和完整停靠区域。"""
+
+    def __init__(self):
+        super().__init__(
+            "组件预览工作区",
+            description="宣传片 00:33 的工作区。拖动滑杆，将进度从 47% 调到 77%，"
+                        "再把「属性面板」拖出窗口，切换到「图表」查看四种图表。",
+        )
+        tools = QHBoxLayout()
+        tools.setSpacing(T("layout.gutter"))
+        self.open_button = Button("打开组合工作台", variant="primary", size="lg", parent=self)
+        self.open_button.setObjectName("open-component-workbench")
+        self.open_button.clicked.connect(self._launch)
+        tools.addWidget(self.open_button)
+        self.language = SegmentedControl(["中文", "English"], parent=self)
+        self.language.setAccessibleName("工作台语言")
+        self.language.currentChanged.connect(self._language_changed)
+        tools.addWidget(self.language)
+        tools.addStretch()
+        self.theme = ComboBox(parent=self)
+        self.theme.setObjectName("showcase-theme")
+        self.theme.setAccessibleName("全局主题")
+        self.theme.setToolTip("切换手册与工作台的主题")
+        for label, mode in (("亮色", "light"), ("暗色", "dark"), ("跟随系统", "system")):
+            self.theme.addItem(label, mode)
+        self._sync_theme()
+        self.theme.currentIndexChanged.connect(self._theme_changed)
+        ThemeManager.instance().theme_changed.connect(self._sync_theme)
+        tools.addWidget(self.theme)
+        self.layout().addLayout(tools)
+        self.layout().addWidget(hint_label(
+            "按 Ctrl+K 查找命令，输入「恢复默认布局」并回车。也可以直接按 Ctrl+1。",
+        ))
+
+    def _sync_theme(self):
+        with QSignalBlocker(self.theme):
+            self.theme.setCurrentIndex(self.theme.findData(ThemeManager.instance().mode))
+
+    def _theme_changed(self):
+        ThemeManager.instance().set_mode(self.theme.currentData())
+
+    def _language_changed(self):
+        if hasattr(self.page, "article"):
+            self.page.article.sample.set_options(**self._options())
+
+    def _options(self):
+        return {"english": True} if self.language.current() == 1 else {}
+
+    def _launch(self):
+        from ..manual.code import ExampleRunner
+        from ..manual.examples import lessons
+        ExampleRunner.for_window(self.window()).open(
+            "组合工作台", lessons()["showcase_workbench"], **self._options())
+
+
 def create_page() -> QWidget:
-    """创建 Showcase Workbench 页面。"""
-    workbench = ShowcaseWorkbench()
-    # 嵌入手册时与正文共享宽度，独立工作台仍保留原有窗口下限。
-    workbench.setMinimumWidth(0)
-    box = Section(
-        "多标签工作台",
-        description="从左侧导航或上方标签切换视图。保存布局后拖动面板，再点「恢复布局」比较。",
-    )
-    box.layout().addWidget(workbench)
-    return make_page(
+    """创建组合工作台专题，按钮和下方代码示例使用同一个窗口工厂。"""
+    launcher = WorkbenchLauncher()
+    page = make_page(
         "组合工作台",
-        "用 WorkspaceView 和 DockManager 组织数据表、图表、蓝图与代码编辑器。",
-        [box],
+        "在独立窗口里组合组件列表、属性面板、标签页和 Python 用法，体验面板停靠与布局恢复。",
+        [launcher],
     )
+    launcher.page = page
+    return page

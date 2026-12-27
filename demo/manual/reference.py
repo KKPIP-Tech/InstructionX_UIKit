@@ -84,6 +84,8 @@ _SUPPORT = {
         kit.EditorContributionRegistry, kit.EditorContributionHost,
     ),
     "showcase_workbench": (
+        kit.WorkspaceView, kit.DockManager, kit.TabWorkspace, kit.PageContributionHost,
+        kit.CommandPalette, kit.CommandRegistry, kit.ShortcutManager,
         kit.set_screen_adaptation, kit.WorkspaceWindowManager, kit.LayoutPersistence,
         kit.WindowPlacement, kit.WorkspaceWindowLayout,
         kit.PaintContribution, kit.PaintContributionRegistry, kit.PaintContributionHost,
