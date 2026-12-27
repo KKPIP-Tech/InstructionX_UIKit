@@ -6,11 +6,12 @@ from fractions import Fraction
 from math import ceil, floor, isfinite
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
 from ..media.assets import MediaDrop, read_range
 from ..media._lanes import Lanes
+from ..media._rows import ToolRow
 from ..media._ruler import Ruler
 from ..media.edits import identity
 from ..media.effects import EffectTarget, read_effect
@@ -64,8 +65,8 @@ class MediaTimeline(QWidget):
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(T("layout.inline.gap"))
-        self._header = QWidget(self)
-        top = self._row(self._header)
+        top = self._header = ToolRow(self)
+        self._layout.addWidget(top)
         self._title = QLabel(self._header)
         set_font(self._title, "title.sm", "semibold")
         self._rate = QLabel(self._header)
@@ -89,8 +90,8 @@ class MediaTimeline(QWidget):
         self._view.setMinimumHeight(212 if overview else 112)
         bind_text(self._view, "media.ruler", "accessibleName")
         self._layout.addWidget(self._view, 1)
-        self._footer = QWidget(self)
-        row = self._row(self._footer)
+        row = self._footer = ToolRow(self)
+        self._layout.addWidget(row)
         self._fields, self._prompts = [], []
         for key, caption in (("startAt", "windowStart"), ("visibleFrames", "windowLength"),
                              ("headFrame", "headShort")):
@@ -124,13 +125,6 @@ class MediaTimeline(QWidget):
         self._status.setVisible(controls)
         watch(self)
         self._retranslate()
-
-    def _row(self, panel):
-        row = QHBoxLayout(panel)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(T("layout.inline.gap"))
-        self._layout.addWidget(panel)
-        return row
 
     def _retranslate(self):
         self._view.invalidate_layer()
