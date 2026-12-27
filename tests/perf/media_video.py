@@ -53,7 +53,10 @@ class Scroll:
         offset = (index*14) % 960
         if self.nv12:
             a, b = w*offset, w*(offset+h)
-            return NV12(w, h, self.base[a:b], self.chroma[a//2:b//2])
+            # 与 RGBA8 使用相同的只读行窗口。Y 和 UV 在每一帧均发送完整分辨率。
+            y = QImage(memoryview(self.base)[a:b], w, h, w, QImage.Format_Grayscale8)
+            uv = QImage(memoryview(self.chroma)[a//2:b//2], w//2, h//2, w, QImage.Format_Grayscale16)
+            return NV12.from_images(y, uv)
         # 持有只读的连续像素，不复用被宿主改写的缓冲。每帧仍上传完整 3840×2160。
         pixels = self.base.constBits()[offset*w*4:(offset+h)*w*4]
         return QImage(pixels, w, h, w*4, QImage.Format_RGBA8888)

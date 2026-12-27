@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 from io import BytesIO
-from tests.perf.media_decoder import ImagePool, read_frame, validate
+from tests.perf.media_decoder import ImagePool, PlanePool, read_frame, validate
 
 
 class Partial(BytesIO):
@@ -52,6 +52,20 @@ class Decoder(unittest.TestCase):
         with self.assertRaises(EOFError):
             pool.read(stream)
         self.assertEqual(bytes(snapshots[-2].constBits()), frames[-2])
+
+    def test_chroma_pool(self):
+        with self.assertRaises(ValueError):
+            PlanePool(6, 2, 2)
+        pool = PlanePool(8, 4, 2)
+        frames = [bytes([k])*32+bytes([k+50, k+90])*8 for k in range(12)]
+        stream = Partial(b"".join(frames))
+        held = [pool.read(stream) for _ in frames]
+        self.assertEqual(len(pool.slots), 2)
+        for f, original in zip(held, frames):
+            self.assertEqual(bytes(f.y.constBits())+bytes(f.uv.constBits()), original)
+        with self.assertRaises(EOFError):
+            pool.read(Partial(frames[0][:-1]))
+        self.assertEqual(bytes(held[-2].y.constBits()), frames[-2][:32])
 
     def test_planes(self):
         data = Partial(bytes(range(51)))

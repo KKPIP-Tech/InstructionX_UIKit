@@ -95,6 +95,26 @@ class ImagePool:
         return QImage(slot)
 
 
+class PlanePool:
+    """按顺序读取原始 Y、UV 字节。持有旧帧时由 Qt 负责写时分离。"""
+
+    def __init__(self, width, height, count):
+        if width % 4 or height % 2 or min(width, height, count) <= 0:
+            raise ValueError("测试片须使用四字节对齐且无行尾填充的 NV12")
+        self.slots = [(QImage(width, height, QImage.Format_Grayscale8),
+                       QImage(width//2, height//2, QImage.Format_Grayscale16)) for _ in range(count)]
+        if any(p.isNull() or p.bytesPerLine() != width for pair in self.slots for p in pair):
+            raise MemoryError("NV12 平面分配失败")
+        self.cursor = 0
+
+    def read(self, stream):
+        y, uv = self.slots[self.cursor]
+        read_frame(stream, y.bits())
+        read_frame(stream, uv.bits())
+        self.cursor = (self.cursor+1) % len(self.slots)
+        return NV12.from_images(y, uv)
+
+
 class Decoder:
     """解码与界面异步，最多预取三帧。严格按帧到达顺序取出，不丢弃、重复或补帧。"""
 
@@ -122,18 +142,10 @@ class Decoder:
     def run(self):
         w, h = UHD
         try:
-            if self.nv12:
-                y, uv = bytearray(w*h), bytearray(w*h//2)
-            else:
-                pool = ImagePool(w, h, self.frames.maxsize+3)
+            pool = (PlanePool if self.nv12 else ImagePool)(w, h, self.frames.maxsize+3)
             while not self.closing.is_set():
                 begin = now()
-                if self.nv12:
-                    read_frame(self.reader, y)
-                    read_frame(self.reader, uv)
-                    data = NV12(w, h, bytes(y), bytes(uv))
-                else:
-                    data = pool.read(self.reader)
+                data = pool.read(self.reader)
                 ready = now()
                 i = len(self.work)
                 while not self.closing.is_set():
