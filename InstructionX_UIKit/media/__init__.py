@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """媒体组件的公共值类型。导入时不读取素材、创建窗口或启动播放。"""
 
+from .assets import MediaAsset, ThumbnailRequest
 from .edits import MediaEdit
 from .masks import MaskNode, MediaMask, mask_combine, mask_coverage
 from .frames import MediaFrame, MediaHit, MediaMapping, MediaView
@@ -13,6 +14,7 @@ from .source_audio import AudioChange, SourceAudio
 from .timing import FrameClock, MediaCommand, MediaSpan, MediaTime, MediaWindow, TimeSegment
 
 __all__ = [
+    "MediaAsset", "ThumbnailRequest",
     "PeakBlock", "PeakRequest", "SourceRange",
     "AudioChange", "SourceAudio",
     "EditConflict", "EditPolicy", "MediaClip", "MediaMarker", "MediaSequence", "MediaTrack",

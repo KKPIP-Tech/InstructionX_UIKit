@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、202 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、203 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -75,7 +75,7 @@ numpy>=2.0
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 | 体验宣传片中的工作区 | 搜索 `00:33`，或进入「扩展与集成 → 组合工作台」，选择语言后点击「打开组合工作台」。[操作与快捷键](#component-workbench) |
 
-目录有 18 类、280 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 18 类、281 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5987,3 +5987,15 @@ bucket、low_index、high_index 和最后一个有效样本之后的 end。缺�
 `request_cancelled` 通知宿主停止解码。`set_snap_radius(n)` 在参考声道的原始采样上查找过零位置，
 `set_amplitude` 调整显示比例。控件通过 `range_requested(SourceRange)` 返回精确半开区间，
 由宿主决定是否同步到循环或项目，`set_selection` 不会再次发送请求。
+
+### Filmstrip 胶片时间线
+
+`set_source(MediaAsset(...), cuts=..., waveform=...)` 装载源时间范围和可选的镜头边界、波形摘要。
+`set_window(start, end)` 与 `set_selection((start, end))` 都接受源帧号。带时间戳表的素材需传入
+`pts` 和末帧排除端 `end_pts`。内置紧凑、标准、展开三档密度。
+
+订阅 `thumbnail_requested`，按请求中的 `size` 提供物理像素图像。
+`put_thumbnail(request, image, actual_pts=...)` 仅接受当前订阅的结果，图像传 `None` 表示读取失败。
+宿主可订阅 `request_cancelled` 释放工作。`scrubbed(None)` 代表退出掠览，
+`seek_requested` 为精确定位。选段通过 `range_requested` 请求，宿主确认后调用 `set_selection`。
+`insert_requested` 返回带素材版本和声道组的 `SourceRange`，不自动写入时间轴。

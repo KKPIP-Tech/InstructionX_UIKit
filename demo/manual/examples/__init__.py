@@ -81,6 +81,10 @@ class Lesson:
         include_map = import_provider in source
         if include_map:
             source = source.replace(import_provider, "    # 复制完整脚本时一并附上 BayProvider 和湾区局部轮廓。\n")
+        if self.build.__module__ == media.__name__ and "_media_still(" in source:
+            from textwrap import indent
+            helper = indent(getsource(media._media_still), "    ")
+            source = source.replace("    class ", helper+"\n\n    class ", 1)
         if self.build is medical.medical_sources:
             from textwrap import indent
             helper = indent(getsource(medical._local_record), "    ")

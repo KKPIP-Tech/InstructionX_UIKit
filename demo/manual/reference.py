@@ -20,6 +20,7 @@ from .catalog import topics
 
 
 _SUPPORT = {
+    "filmstrip": (components.Filmstrip, media.ThumbnailRequest, media.MediaAsset, media.SourceRange,),
     "audio_waveform": (components.AudioWaveform, media.PeakRequest, media.PeakBlock, media.SourceRange,),
     "media_timeline": (components.MediaTimeline, media.MediaWindow, media.FrameClock, media.TimeSegment,
                        media.MediaClip, media.MediaTrack, media.MediaSequence, media.SequenceIndex,

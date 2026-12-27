@@ -1,0 +1,403 @@
+# -*- coding: utf-8 -*-
+"""胶片源监看、帧级选段及交给宿主的插入请求。"""
+
+from bisect import bisect_left
+from math import ceil, floor
+
+from PySide6.QtCore import QEvent, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QDrag
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+
+from ..i18n import bind_text, tr, watch
+from ..media._surface import Surface, ink
+from ..media.assets import MediaAsset, ThumbnailRequest, Thumbnails, range_mime
+from ..media.timing import MediaWindow
+from ..theme import T, set_font
+from .button import Button
+from .line_edit import LineEdit
+from .media_waveform import _envelope
+from .segmented import SegmentedControl
+
+
+class _Film(Surface):
+    def __init__(self, owner, backend):
+        super().__init__(owner, backend=backend)
+        self.owner = owner
+        self.gesture = self.preview = self.hover = self.cursor_pos = None
+        self.scroll = QTimer(self)
+        self.scroll.setInterval(40)
+        self.scroll.timeout.connect(self._pan)
+        self.probe = QTimer(self)
+        self.probe.setSingleShot(True)
+        self.probe.timeout.connect(self._skim)
+
+    def film(self):
+        return QRectF(16, 52, max(1, self.width()-32), self.owner._height())
+
+    def x(self, frame):
+        r = self.film()
+        return r.left()+float(self.owner._window.x(frame, r.width()))
+
+    def at(self, x):
+        r, v = self.film(), self.owner
+        t = floor(v._window.at(x-r.left(), r.width()))
+        return max(v._source.start, min(v._source.end-1, t))
+
+    def _cells(self, r):
+        v = self.owner
+        w, source = v._window, v._source
+        if v._cuts:
+            points = v._cuts
+            start = max(0, bisect_left(points, w.start)-1)
+            for a, b in zip(points[start:], points[start+1:]):
+                if a >= w.end:
+                    break
+                if b > w.start:
+                    yield max(w.start, a), min(b, w.end), 0
+            return
+        count = max(1, min(ceil(w.duration), round(r.width()/96)))
+        step = w.duration/count
+        for i in range(count):
+            yield w.start+i*step, w.start+(i+1)*step, 0
+        start = w.end if v._forward else w.start-step
+        for i in range(ceil(count/2)):
+            a = start+i*step*(1 if v._forward else -1)
+            if source.start <= a < source.end:
+                yield a, min(source.end, a+step), 1
+
+    def _draw(self, p):
+        v, r = self.owner, self.film()
+        asset = v._source
+        if not asset:
+            p.box(r, "bg.subtle", T("radius.sm"))
+            p.text(r, tr(v, "media.noSource"), "text.secondary", "center")
+            return
+        dpr = self.devicePixelRatioF()
+        requested = []
+        count = max(1, int(r.width()//112))
+        for i in range(count+1):
+            x = r.left()+r.width()*i/count
+            t = floor(v._window.at(i, count))
+            label = asset.clock.timecode(t)
+            px = max(r.left(), min(x-46, r.right()-92))
+            p.text(QRectF(px, 4, 92, 24), label, "text.secondary", "center")
+            p.line(x, 30, x, 46, "border.strong")
+        p.line(r.left(), 46, r.right(), 46, "border.strong")
+        with p.clip(r):
+            for a, b, priority in self._cells(r):
+                frame = min(asset.end-1, floor((a+b)/2))
+                x = self.x(a)
+                rect = QRectF(x, r.y(), max(1, self.x(b)-x), r.height())
+                size = max(1, round(min(256, rect.width())*dpr)), round(r.height()*dpr)
+                req = ThumbnailRequest.for_asset(asset, frame, size, priority)
+                requested.append(req)
+                if priority:
+                    continue
+                image = v._images.get(req)
+                if image is not None:
+                    p.image(rect, image)
+                else:
+                    p.box(rect, "bg.muted")
+                    label = (tr(v, "media.decodeError") if req.key in v._images.failed
+                             else asset.clock.timecode(frame))
+                    p.text(rect.adjusted(4, 0, -4, 0), label, "text.secondary", "center")
+                p.line(x, r.top(), x, r.bottom(), "border")
+            span = self.preview or v._selection
+            if span:
+                a, b = map(self.x, span)
+                for left, right in ((r.left(), min(r.right(), a)), (max(b, r.left()), r.right())):
+                    if right > left:
+                        p.box(QRectF(left, r.top(), right-left, r.height()), ink("bg.canvas", .58))
+                p.box(QRectF(a, r.top()+1, b-a, r.height()-2), None, 3, border="primary", width=2)
+                for edge, dx in ((a, 0), (b, -12)):
+                    px = edge+(dx if b-a >= 24 else -12-dx)
+                    p.box(QRectF(px, r.top(), 12, r.height()), "primary", 3)
+                    p.line(px+6, r.center().y()-10, px+6, r.center().y()+10, "on.primary", 2)
+        v._images.update(requested)
+        if asset.groups:
+            wave = QRectF(r.left(), r.bottom()+8, r.width(), 48)
+            p.box(wave, "bg.subtle", T("radius.sm"))
+            if v._wave:
+                block = v._wave
+                total = asset.at(asset.end)-asset.at(asset.start)
+                low = (asset.at(floor(v._window.start))-asset.at(asset.start))/total
+                high = (asset.at(ceil(v._window.end))-asset.at(asset.start))/total
+                a = floor(block.start+(block.end-block.start)*low)
+                b = ceil(block.start+(block.end-block.start)*high)
+                _envelope(p, wave, block.columns(a, b, int(r.width()*dpr)), dpr, 1., "primary")
+            else:
+                p.text(wave, tr(v, "media.loading"), "text.secondary", "center")
+        if self.hover is not None:
+            x = self.x(self.hover)
+            p.line(x, 34, x, r.bottom()+4, "primary", 2)
+            p.polygon(((x-6, 31), (x+6, 31), (x, 40)), "primary")
+            rect = QRectF(max(0, min(x-55, self.width()-110)), 0, 110, 26)
+            p.box(rect, "primary", T("radius.sm"))
+            p.text(rect, asset.clock.timecode(self.hover), "on.primary", "center")
+
+    def mousePressEvent(self, event):
+        v = self.owner
+        if not v._source or not v._source.editable or event.button() != Qt.LeftButton:
+            return
+        self.setFocus(Qt.MouseFocusReason)
+        x = event.position().x()
+        span = v._selection
+        kind = "new"
+        if span:
+            a, b = map(self.x, span)
+            if min(abs(x-a), abs(x-b)) <= 12:
+                kind = "left" if abs(x-a) <= abs(x-b) else "right"
+            elif a < x < b:
+                kind = "insert"
+        self.gesture = kind, self.at(x), event.position(), span
+
+    def mouseMoveEvent(self, event):
+        if not self.owner._source:
+            return
+        self.cursor_pos = event.position()
+        self.hover = self.at(self.cursor_pos.x())
+        if self.gesture:
+            kind, _, start, span = self.gesture
+            if kind == "insert" and (self.cursor_pos-start).manhattanLength() >= 8:
+                self.gesture = None
+                drag = QDrag(self)
+                drag.setMimeData(range_mime(self.owner._source.source_range(*span)))
+                drag.exec(Qt.CopyAction)
+                drag.deleteLater()
+                return
+            if self.cursor_pos.x() < 16 or self.cursor_pos.x() > self.width()-16:
+                self.scroll.start()
+            else:
+                self.scroll.stop()
+            self._preview()
+        if not self.probe.isActive():
+            self.probe.start(16)
+        self.redraw()
+
+    def _preview(self):
+        if not self.gesture:
+            return
+        kind, anchor, start, span = self.gesture
+        t = self.at(self.cursor_pos.x())
+        if kind == "left":
+            self.preview = min(t, span[1]-1), span[1]
+        elif kind == "right":
+            self.preview = span[0], max(span[0]+1, t+1)
+        elif kind == "new" and (start-self.cursor_pos).manhattanLength() > 2:
+            self.preview = min(anchor, t), max(anchor, t)+1
+        self.owner._refresh()
+
+    def _pan(self):
+        v, r = self.owner, self.film()
+        direction = -1 if self.cursor_pos.x() < r.left() else 1
+        w = v._window.moved(direction*max(1, v._window.duration/40))
+        v.set_window(w.start, w.end)
+        self._preview()
+
+    def mouseReleaseEvent(self, event):
+        if self.gesture:
+            self.cursor_pos = event.position()
+            self._preview()
+            span = self.preview
+            self.gesture = self.preview = None
+            self.scroll.stop()
+            if span is None:
+                self.owner.seek_requested.emit(self.at(event.position().x()))
+            elif span != self.owner._selection:
+                self.owner.request_range(*span)
+            self.owner._refresh()
+            self.redraw()
+
+    def _skim(self):
+        self.owner.scrubbed.emit(self.hover)
+
+    def cancel(self):
+        self.gesture = self.preview = self.hover = None
+        self.scroll.stop()
+        self.probe.stop()
+        self.redraw()
+
+    def leaveEvent(self, event):
+        if not self.gesture:
+            self.cancel()
+            self._skim()
+        super().leaveEvent(event)
+
+    def wheelEvent(self, event):
+        v = self.owner
+        if not v._source or self.gesture:
+            return
+        r = self.film()
+        factor = min(v._window.duration, 1.25 if event.angleDelta().y() > 0 else .8)
+        w = v._window.zoom(factor, event.position().x()-r.left(), r.width())
+        v.set_window(w.start, w.end)
+        event.accept()
+
+    def event(self, event):
+        if event.type() in (QEvent.FocusOut, QEvent.Hide) and getattr(self, "gesture", None):
+            self.cancel()
+            self.owner._refresh()
+        return super().event(event)
+
+
+class Filmstrip(QWidget):
+    """按素材身份和帧时间戳请求缩略图，不依赖文件、工程或播放时钟。"""
+
+    thumbnail_requested = Signal(object)
+    request_cancelled = Signal(object)
+    scrubbed = Signal(object)
+    seek_requested = Signal(object)
+    range_requested = Signal(object)
+    insert_requested = Signal(object)
+
+    def __init__(self, parent=None, *, backend="auto"):
+        super().__init__(parent)
+        self._source = self._selection = self._window = self._wave = None
+        self._cuts = ()
+        self._forward = True
+        self._images = Thumbnails(self)
+        self._images.requested.connect(self.thumbnail_requested)
+        self._images.cancelled.connect(self.request_cancelled)
+        col = QVBoxLayout(self)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(T("layout.inline.gap"))
+        top = QHBoxLayout()
+        top.setSpacing(T("layout.inline.gap"))
+        title = QLabel(self)
+        bind_text(title, "media.filmstrip")
+        set_font(title, "title.sm", "semibold")
+        self._name = QLabel(self)
+        self._name.setTextFormat(Qt.PlainText)
+        self._density = SegmentedControl(parent=self)
+        bind_text(self._density, "media.filmstrip", "accessibleName")
+        top.addWidget(title)
+        top.addWidget(self._name)
+        top.addStretch(1)
+        top.addWidget(self._density)
+        col.addLayout(top)
+        self._view = _Film(self, backend)
+        self._images.ready.connect(self._view.redraw)
+        self._density.currentChanged.connect(self._refresh)
+        bind_text(self._view, "media.filmstrip", "accessibleName")
+        col.addWidget(self._view)
+        row = QHBoxLayout()
+        row.setSpacing(T("layout.inline.gap"))
+        self._fields = []
+        for key in ("startAt", "outFrame"):
+            field = LineEdit(parent=self)
+            bind_text(field, "media."+key, "accessibleName")
+            bind_text(field, "media."+key, "placeholderText")
+            row.addWidget(field, 1)
+            self._fields.append(field)
+        for key, callback in (("apply", self._apply), ("retry", self._images.retry)):
+            btn = Button(parent=self)
+            bind_text(btn, "media."+key)
+            btn.clicked.connect(callback)
+            row.addWidget(btn)
+        self._insert = Button(variant="primary", parent=self)
+        bind_text(self._insert, "media.insert")
+        self._insert.clicked.connect(self._send)
+        row.addWidget(self._insert)
+        col.addLayout(row)
+        self._status = QLabel(self)
+        self._status.setTextFormat(Qt.PlainText)
+        self._status.setWordWrap(True)
+        set_font(self._status, "sm")
+        col.addWidget(self._status)
+        col.addStretch(1)
+        watch(self)
+        self._retranslate()
+
+    def _retranslate(self):
+        i = self._density.current()
+        self._density.set_items([tr(self, "media."+k) for k in ("compact", "normal", "large")], emit=False)
+        self._density.set_current(i if i >= 0 else 1, animate=False, emit=False)
+        self._refresh()
+
+    def _height(self):
+        return (48, 90, 144)[self._density.current()]
+
+    def viewport(self):
+        return self._view
+
+    def set_source(self, asset, *, cuts=(), waveform=None):
+        if asset is not None and not isinstance(asset, MediaAsset):
+            raise TypeError("需要 MediaAsset")
+        if asset and self._source and asset.id == self._source.id and asset.revision < self._source.revision:
+            return False
+        self._view.cancel()
+        self._images.clear(reset=True)
+        self._source, self._selection, self._wave = asset, None, waveform
+        self._cuts = ()
+        if asset:
+            self._window = MediaWindow(asset.start, asset.end)
+            if cuts:
+                self._cuts = tuple(sorted({asset.start, asset.end, *(i for i in cuts if asset.start < i < asset.end)}))
+        self._refresh()
+        return True
+
+    def set_window(self, start, end):
+        if not self._source:
+            return False
+        w = MediaWindow(start, end)
+        if w.duration < 1:
+            raise ValueError("视窗不能短于一帧")
+        self._forward = w.start >= self._window.start
+        self._window = w.bounded(MediaWindow(self._source.start, self._source.end))
+        self._view.redraw()
+        return True
+
+    def set_selection(self, span):
+        if span is not None:
+            if not self._source:
+                raise ValueError("尚未选择素材")
+            self._source.source_range(*span)
+        self._selection = tuple(span) if span else None
+        self._refresh()
+
+    def selection(self):
+        return self._selection
+
+    def request_range(self, start, end):
+        if self._source and self._source.editable and (start, end) != self._selection:
+            self.range_requested.emit(self._source.source_range(start, end))
+
+    def put_thumbnail(self, request, image, *, actual_pts=None):
+        return self._images.put(request, image, actual_pts=actual_pts)
+
+    def _apply(self):
+        try:
+            self.request_range(*(int(f.text()) for f in self._fields))
+        except ValueError:
+            self._status.setText(tr(self, "media.invalid"))
+
+    def _send(self):
+        if self._selection and self._source.editable:
+            self.insert_requested.emit(self._source.source_range(*self._selection))
+
+    def _refresh(self):
+        src = self._source
+        self._view.setFixedHeight(self._height()+(112 if src and src.groups else 56))
+        self._name.setText(src.title if src else "")
+        span = self._view.preview or self._selection
+        for i, edit in enumerate(self._fields):
+            if not edit.hasFocus():
+                edit.setText(str(span[i]) if span else "")
+            edit.setEnabled(bool(src and src.editable))
+        self._insert.setEnabled(bool(src and src.editable and self._selection))
+        notes = []
+        if span:
+            a, b = span
+            duration = float(src.at(b)-src.at(a))
+            notes.append(tr(self, "media.lastSelected", last=b-1, count=b-a, seconds=f"{duration:.3f}"))
+        if src and not src.groups:
+            notes.append(tr(self, "media.noAudio"))
+        if src and not src.editable:
+            notes.append(tr(self, "media.noMapping" if src.proxy else "media.offline"))
+        self._status.setText("  ·  ".join(notes))
+        self._view.redraw()
+
+    def hideEvent(self, event):
+        self._view.cancel()
+        self._images.clear()
+        super().hideEvent(event)
