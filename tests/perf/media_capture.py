@@ -253,5 +253,8 @@ def observe(app, scene, folder, warmup, duration, *, external=True):
                                        "handles", "gdi_objects", "user_objects", "threads")},
                   images=(initial, final), issues=sorted(set(issues)), scene=scene.result(),
                   warmup_ns=warmup, duration_ns=duration, collector_loss=loss)
+    if getattr(scene, "view_timer", None) is not None:
+        save(folder/"interaction.json", scene.view_timer.work)
+        report["interaction"] = measure(events, rows, start, stop, "view")
     save(folder/"report.json", report)
     return report

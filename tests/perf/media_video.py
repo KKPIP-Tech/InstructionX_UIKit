@@ -150,7 +150,20 @@ class Video:
 
     def launch(self, origin, start, stop):
         self.origin = origin
+        self.view_timer = self.gesture = None
         self.timer.start(origin, self.rate)
+        if self.rate < 60:
+            self.view_timer = Pace(self.window, self.pose, self.move)
+            self.view_timer.start(origin, 60)
+
+    @staticmethod
+    def pose(n):
+        """持续平移和缩放，视图与低速视频使用两个独立时钟。"""
+        return 1.18+.08*sin(n*.042), (56*cos(n*.021), 32*sin(n*.042))
+
+    def move(self, n, pose, arrival):
+        self.gesture = (n, arrival, pose)
+        self.viewer.set_view(zoom=pose[0], pan=pose[1])
 
     def advance(self, n, image, arrival):
         self.arrival = arrival
@@ -166,10 +179,21 @@ class Video:
             self.app.submit(self.target, frame.frame_id, arrival=self.arrival,
                             pts_ns=self.origin+int(frame.pts*NS), frame_pts=str(frame.pts))
 
+            if self.gesture is not None:
+                n, target, pose = self.gesture
+                actual = self.viewer._shown.view
+                if (actual.zoom, actual.pan) != pose:
+                    self.app.errors.append("交互版本与绘制映射不一致")
+                self.app.submit("view", n, arrival=target, zoom=actual.zoom, pan=actual.pan)
+
     def conclude(self):
+        if self.view_timer:
+            self.view_timer.stop()
         self.timer.stop()
         self.origin = None
 
     def result(self):
-        return dict(rate=self.rate, source="synthetic", arrivals=len(self.samples), replaced=self.timer.replaced,
+        return dict(rate=self.rate, motion_rate=60 if self.view_timer else None,
+                    motion_replaced=self.view_timer.replaced if self.view_timer else None,
+                    source="synthetic", arrivals=len(self.samples), replaced=self.timer.replaced,
                     stats=self.viewer.render_stats(), device=self.devices())

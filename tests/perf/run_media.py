@@ -56,6 +56,8 @@ def main():
     cli.add_argument("--diagnostic", action="store_true", help="允许短时间，单轮与缺少系统采样的调试")
     cli.add_argument("--no-display-trace", action="store_true")
     args = cli.parse_args()
+    if args.rate != 60 and args.scene not in ("A1", "A2"):
+        cli.error("低帧率视频与 60 Hz 交互仅用于独立检视器")
     if min(args.seconds, args.warmup, args.rounds) <= 0:
         cli.error("轮数、预热和观察区间必须大于 0")
     if not args.diagnostic and (args.rounds < 5 or args.seconds < 60 or args.warmup < 5 or args.no_display_trace):
