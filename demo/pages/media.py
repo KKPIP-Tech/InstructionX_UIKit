@@ -28,6 +28,9 @@ SECTIONS = (
     ("media_assets", "素材与检查器", pages([
         ("clip_inspector", "ClipInspector 片段属性检查器"),
     ])),
+    ("media_time", "时间轴与字幕", pages([
+        ("media_timeline", "MediaTimeline 多轨时间轴"),
+    ])),
 )
 
 CLASSES = {key: label.split()[0] for _, _, entries in SECTIONS for key, label, _ in entries}

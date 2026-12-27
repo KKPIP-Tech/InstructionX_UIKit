@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、200 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、201 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -75,7 +75,7 @@ numpy>=2.0
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 | 体验宣传片中的工作区 | 搜索 `00:33`，或进入「扩展与集成 → 组合工作台」，选择语言后点击「打开组合工作台」。[操作与快捷键](#component-workbench) |
 
-目录有 18 类、278 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 18 类、279 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5871,3 +5871,26 @@ transport.command_requested.connect(handle)
 使用通用信号或对应的单项信号订阅一次。保存收到的 `MediaCommand`，异步完成后在 GUI 线程原样交给
 `acknowledge`，失败时传 `error`。播放回报用 `set_position(frame, pts=..., epoch=...)`。
 `activity_changed` 供宿主暂停隐藏页面的画面订阅，播放本身由宿主决定。
+
+### MediaTimeline 时间标尺与共享视野
+
+```python
+from fractions import Fraction
+from InstructionX_UIKit.components import MediaTimeline
+
+timeline = MediaTimeline()
+timeline.set_timebase(Fraction(30000, 1001), sample_rate=48000)
+timeline.set_bounds(0, 1200)
+timeline.set_window(990, 1020)
+timeline.set_position(30000)
+timeline.display_unit("samples")
+```
+
+`set_bounds` 与 `set_window` 的两个端点都是秒，可以传 `Fraction`。位置、循环端点和数值输入使用帧号。
+`display_unit` 可在 `tc`、`frames` 和 `samples` 之间切换。只改变读数，不移动播放头。
+`window_changed(window, anchor, source, revision)` 传递用户调整的有理时间窗，外部回填不会重复通知。
+
+点击或拖动标尺发出 `seek_requested(cmd)`。宿主用 `set_position(frame, request=cmd, pts=actual_seconds)`
+回报实际帧。循环用 `loop_requested` 与 `set_loop((start, end), request=cmd)` 同步，清除时传 `None`。
+`set_bounds()` 表示没有回看窗口，使用 `live_requested` 订阅回到直播。
+`TimeSegment` 提供线性、倒速、定格段的源时刻映射，定格的反向查询返回完整时间窗。
