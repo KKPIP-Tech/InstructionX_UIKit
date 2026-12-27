@@ -5835,3 +5835,5 @@ app.exec()
 - `source_size` 指完整原片，图像可为全幅代理。源裁剪框 `crop=(x,y,w,h)`、非方像素比 sar、顺时针 rotation、mirror_x 和 mirror_y 依次参与变换。`set_view(fit="contain", zoom=1, pan=(0,0))` 支持 cover 和 native。滚轮以指针为锚，中键或 pan 工具平移。native 按屏幕 DPR 调整倍率。
 - `viewport()` 返回画面子控件。`map_to_source((x,y))` 以该视口的逻辑像素为输入，返回 MediaHit 或 None。黑边、右下排除边界、无效逆矩阵及定位中均不拾取。按下后换帧、失焦或拖动超过阈值取消点击。`map_from_source` 反向投影。只读叠层通过 add_layer 和 remove_layer 管理，回调接收局部 QPainter 与 MediaMapping。
 - `controls=False` 只显示画面。控件文案可使用 set_translations 的 media.* 键替换。set_frame 与 set_view 回填不触发用户点击。frame_drawn 是绘制通知，不能作为实际呈现统计。隐藏时只保留最新待绘帧。Demo 中的 1280 × 720 编号图用于演示 4K 源坐标映射。
+
+视频视口默认由 QRhiWidget 选择平台图形后端，支持 RGBA8 以及 `NV12(width, height, y, uv, y_stride, uv_stride, limited=True, matrix="bt709")`。宽高为正偶数，两个平面按各自的整行字节跨度提供，色度顺序为 UV。矩阵支持 bt601、bt709 和 bt2020 系数，按 full 或 limited 范围转换，未提供 HDR 显示变换。传 `backend="raster"` 可显式使用软件路径。离屏、设备初始化或上传失败可通过 `render_stats()` 查询 backend、reason、uploads、upload_bytes、submitted 等可用字段。帧提交数不能代表实显帧率。着色器使用锁定的 PySide6 工具离线重建，命令为 `python tools/build_line_shaders.py media`。

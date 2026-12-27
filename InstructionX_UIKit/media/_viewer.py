@@ -7,6 +7,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QGridLayout, QLabel, QWidget
 
+from .planes import NV12
 from .._viewport_activity import ViewportActivity
 from ..components.button import Button
 from ..i18n import bind_text, tr
@@ -80,7 +81,8 @@ class RasterFrame(QWidget):
             p.setRenderHint(QPainter.SmoothPixmapTransform)
             p.setTransform(mapping.forward)
             p.setClipRect(mapping.source_rect)
-            p.drawImage(QRectF(0, 0, w, h), f.image)
+            image = f.image.to_image() if isinstance(f.image, NV12) else f.image
+            p.drawImage(QRectF(0, 0, w, h), image)
         p.end()
         owner._painted(mapping)
 
@@ -91,10 +93,35 @@ class Picture(QWidget):
     def __init__(self, owner):
         super().__init__(owner)
         self.owner = owner
-        self.surface = RasterFrame(self)
+        if owner._backend == "rhi":
+            try:
+                from ._video_rhi import VideoSurface
+                self.surface = VideoSurface(self)
+                self.surface.failed.connect(self._fallback, Qt.QueuedConnection)
+            except (ImportError, RuntimeError) as exc:
+                owner._backend = "raster"
+                owner._reason = str(exc)
+                self.surface = RasterFrame(self)
+        else:
+            self.surface = RasterFrame(self)
         self.overlay = Interaction(self)
         self.activity = ViewportActivity(self)
         self.setMinimumSize(T("layout.control.h.md")*3, T("layout.control.h.md")*3)
+
+    def _fallback(self, reason):
+        if isinstance(self.surface, RasterFrame):
+            return
+        old = self.surface
+        self.owner._backend = "raster"
+        self.owner._reason = reason
+        self.surface = RasterFrame(self)
+        self.surface.setGeometry(self.rect())
+        self.surface.stackUnder(self.overlay)
+        self.surface.show()
+        old.hide()
+        old.deleteLater()
+        self.owner._resize_view()
+        self.owner.backend_changed.emit("raster")
 
     def _restore(self):
         self.owner.on_ui_activated()

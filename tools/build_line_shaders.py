@@ -75,14 +75,14 @@ def _compile(tool, source, target, options, fxc):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("name", choices=("line", "echo", "sonar", "medical", "spatial"), default="line", nargs="?")
+    parser.add_argument("name", choices=("line", "echo", "sonar", "medical", "spatial", "media"), default="line", nargs="?")
     parser.add_argument("--fxc", type=Path, help="可选的 Windows SDK fxc.exe 路径，仅在重建医疗三维着色器时使用")
     args = parser.parse_args()
     name = args.name
     fxc = args.fxc.resolve() if args.fxc else None
     if fxc and (name != "medical" or os.name != "nt" or not fxc.is_file() or fxc.name.lower() != "fxc.exe"):
         parser.error("--fxc 需要在 Windows 上为 medical 指定有效的 fxc.exe")
-    folder = {"line": "charts", "medical": "medical", "spatial": "spatial"}.get(name, "_instruments")
+    folder = {"line": "charts", "media": "media", "medical": "medical", "spatial": "spatial"}.get(name, "_instruments")
     directory = Path(__file__).resolve().parents[1] / "InstructionX_UIKit" / folder / "shaders"
     package = Path(PySide6.__file__).resolve().parent
     executable = "qsb.exe" if os.name == "nt" else "qsb"
