@@ -20,6 +20,7 @@ from .catalog import topics
 
 
 _SUPPORT = {
+    "audio_waveform": (components.AudioWaveform, media.PeakRequest, media.PeakBlock, media.SourceRange,),
     "media_timeline": (components.MediaTimeline, media.MediaWindow, media.FrameClock, media.TimeSegment,
                        media.MediaClip, media.MediaTrack, media.MediaSequence, media.SequenceIndex,
                        media.EditPolicy, media.MediaMarker, media.EditConflict, media.plan_edit,

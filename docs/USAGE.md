@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、201 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、202 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -75,7 +75,7 @@ numpy>=2.0
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 | 体验宣传片中的工作区 | 搜索 `00:33`，或进入「扩展与集成 → 组合工作台」，选择语言后点击「打开组合工作台」。[操作与快捷键](#component-workbench) |
 
-目录有 18 类、279 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 18 类、280 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5975,3 +5975,15 @@ def detach(sequence, clip_id, instance_id, audio_track):
 `range` 传入两个相对帧边界，`offset` 传有符号同步样本数。`link` 保留现有偏移，
 `resync` 才重新对齐，`collect` 将分离的载体收回父片段。还可单独调整 gain、mute、route。
 带偏移的切分、源余量不足、锁定和重复实例均整笔拒绝，应用可决定如何保留独立音轨后重试。
+
+### AudioWaveform 音频波形
+
+`set_source(source_id, sample_rate=..., channels=..., length=..., stream_id=..., revision=...)`
+指定单声道计数的源，`set_window(a, b)`、`set_selection((a, b))` 使用半开采样范围。
+原始数据通过 `put_peaks(channel, PeakBlock(first, samples))` 传入。摘要还需提供 maximum、
+bucket、low_index、high_index 和最后一个有效样本之后的 end。缺样传 NaN，静音传零。
+
+按需加载时订阅 `peaks_requested`，在 GUI 线程将原请求以 `request=...` 回传。
+`request_cancelled` 通知宿主停止解码。`set_snap_radius(n)` 在参考声道的原始采样上查找过零位置，
+`set_amplitude` 调整显示比例。控件通过 `range_requested(SourceRange)` 返回精确半开区间，
+由宿主决定是否同步到循环或项目，`set_selection` 不会再次发送请求。

@@ -31,6 +31,9 @@ SECTIONS = (
     ("media_time", "时间轴与字幕", pages([
         ("media_timeline", "MediaTimeline 多轨时间轴"),
     ])),
+    ("media_audio", "音频与声场", pages([
+        ("audio_waveform", "AudioWaveform 音频波形"),
+    ])),
 )
 
 CLASSES = {key: label.split()[0] for _, _, entries in SECTIONS for key, label, _ in entries}
