@@ -5,6 +5,7 @@ from .edits import MediaEdit
 from .masks import MaskNode, MediaMask, mask_combine, mask_coverage
 from .frames import MediaFrame, MediaHit, MediaMapping, MediaView
 from .parameters import ClipParameter
+from .peaks import PeakBlock, PeakRequest, SourceRange
 from .planes import NV12
 from .planning import EditPolicy, plan_edit
 from .sequence import EditConflict, MediaClip, MediaMarker, MediaSequence, MediaTrack, SequenceIndex
@@ -12,6 +13,7 @@ from .source_audio import AudioChange, SourceAudio
 from .timing import FrameClock, MediaCommand, MediaSpan, MediaTime, MediaWindow, TimeSegment
 
 __all__ = [
+    "PeakBlock", "PeakRequest", "SourceRange",
     "AudioChange", "SourceAudio",
     "EditConflict", "EditPolicy", "MediaClip", "MediaMarker", "MediaSequence", "MediaTrack",
     "SequenceIndex", "plan_edit",

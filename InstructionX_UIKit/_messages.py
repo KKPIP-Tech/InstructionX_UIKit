@@ -2,6 +2,21 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "media.waveform": ("音频波形", "Audio waveform"),
+    "media.stack": ("分列", "Stacked"),
+    "media.overlay": ("叠加", "Overlay"),
+    "media.single": ("单声道", "Single"),
+    "media.sampleIn": ("首个采样", "First sample"),
+    "media.sampleOut": ("排除端采样", "Exclusive end"),
+    "media.sampleRange": ("{count} 个采样  ·  {seconds} 秒", "{count} samples  ·  {seconds} s"),
+    "media.zeroCross": ("过零吸附", "Zero crossing"),
+    "media.missingSamples": ("缺失 {count} 个采样", "{count} samples missing"),
+    "media.noSnap": ("无原始样本，过零吸附不可用", "Raw samples unavailable for snapping"),
+    "media.retry": ("重试", "Retry"),
+    "media.noAudio": ("无音频流", "No audio stream"),
+    "media.raw": ("原始采样", "Raw samples"),
+    "media.trackSamples": ("参考声道", "Reference channel"),
+    "media.scale": ("纵向比例", "Vertical scale"),
     "media.review": ("批注列表", "Annotations"),
     "media.searchMarks": ("筛选批注", "Filter annotations"),
     "media.clearFilter": ("清除筛选", "Clear filters"),

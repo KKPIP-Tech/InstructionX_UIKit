@@ -20,6 +20,7 @@ from .primitives import Link, Rule, column, icon, ink, label
 
 _NEW = ("新增", "本轮新增", "新增组件")
 _ALIASES = {
+    "audio_waveform": ("M08", "过零", "波形选区",),
     "media_timeline": ("M13", "M14", "时间标尺", "轨道", "标记",),
     "media_transport": ("M15", "播放", "定位", "逐帧",),
     "clip_inspector": ("M20", "参数", "属性检查器", "混合值", "批量修改",),

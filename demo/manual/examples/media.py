@@ -606,3 +606,36 @@ def media_timeline():
             self.restore(self.future, self.past)
 
     return Editor()
+
+
+def audio_waveform():
+    """以单声道采样编号管理立体声波形的入出点。
+
+    拖动选区中间平移，拖动任一端或直接输入编号调整。滚轮以指针位置缩放。可切换叠加和单声道模式。
+
+    示例用确定性数学信号模拟 48 kHz 波形，采样不送往音频设备。控件也支持按可见范围向宿主请求分块峰谷。"""
+    import numpy as np
+    from InstructionX_UIKit.components import AudioWaveform
+    from InstructionX_UIKit.media import PeakBlock
+
+    class Scope(AudioWaveform):
+        def __init__(self):
+            super().__init__()
+            self.resize(844, 396)
+            count = 48000*16
+            self.set_source("sim", sample_rate=48000, channels=("L", "R"), length=count)
+            x = np.arange(count)/48000
+            for i, key in enumerate(("L", "R")):
+                env = .18+.38*np.sin(x*1.39+i)**2+.18*np.sin(x*19+i)**2
+                data = env*np.sin(2*np.pi*(346+70*i)*x)*np.sin(x*43.2+i)
+                self.put_peaks(key, PeakBlock(0, data))
+            self.set_selection((240000, 480000))
+            self.set_position(384000)
+            self.set_snap_radius(6)
+            self.range_requested.connect(self.accept_range)
+            self.seek_requested.connect(self.set_position)
+
+        def accept_range(self, req):
+            self.set_selection((req.start, req.end))
+
+    return Scope()
