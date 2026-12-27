@@ -43,7 +43,7 @@ class ToolRow(QWidget):
         return QSize(0, self._box.minimumSize().height())
 
     def event(self, event):
-        if event.type() == QEvent.LayoutRequest:
+        if event.type() == QEvent.LayoutRequest and self.isVisible():
             self._flow()
         return super().event(event)
 
@@ -52,7 +52,9 @@ class ToolRow(QWidget):
         super().showEvent(event)
 
     def resizeEvent(self, event):
-        self._flow()
+        # 隐藏页在分配宽度前只有 Qt 的占位尺寸，不能用它撑大整个窗口。
+        if self.isVisible():
+            self._flow()
         super().resizeEvent(event)
 
     @staticmethod
