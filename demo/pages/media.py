@@ -29,6 +29,7 @@ SECTIONS = (
         ("clip_inspector", "ClipInspector 片段属性检查器"),
     ])),
     ("media_time", "时间轴与字幕", pages([
+        ("filmstrip", "Filmstrip 胶片时间线"),
         ("media_timeline", "MediaTimeline 多轨时间轴"),
     ])),
     ("media_audio", "音频与声场", pages([

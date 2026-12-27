@@ -639,3 +639,98 @@ def audio_waveform():
             self.set_selection((req.start, req.end))
 
     return Scope()
+
+
+def _media_still(size, frame, seed=0):
+    """为复制示例生成随帧变化的海岸插画，无外部文件依赖。"""
+    from math import cos, sin
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPolygonF
+    from InstructionX_UIKit import LIGHT
+
+    w, h = size
+    image = QImage(w, h, QImage.Format_RGBA8888)
+    p = QPainter(image)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(Qt.NoPen)
+    p.scale(w/320, h/180)
+    sky = QLinearGradient(0, 0, 0, 180)
+    blue = QColor(LIGHT["color.primary"])
+    gold = QColor(LIGHT["color.warning"])
+    sky.setColorAt(0, blue.darker(140))
+    sky.setColorAt(.48, gold.lighter(160))
+    sky.setColorAt(.50, gold.lighter(122))
+    sky.setColorAt(.66, blue)
+    sky.setColorAt(1., blue.darker(202))
+    p.fillRect(0, 0, 320, 180, sky)
+    p.setBrush(gold.lighter(196))
+    t = frame/160+seed*1.8
+    px, py = 176+68*sin(t*.65), 48+20*cos(t*.8)
+    p.drawEllipse(QPointF(px, py), 18, 18)
+    for layer in range(6):
+        hill = [QPointF(0, 180)]
+        for x in range(0, 322, 2):
+            s = x+layer*8*t
+            y = 86+layer*16+sin(s/57+layer)*24+cos(s/17+layer)*10+sin(s/7)*3
+            hill.append(QPointF(x, y))
+        hill.append(QPointF(320, 180))
+        c = blue.darker(128+layer*20)
+        c.setAlpha(98+30*layer)
+        p.setBrush(c)
+        p.drawPolygon(QPolygonF(hill))
+    p.end()
+    return image
+
+
+def filmstrip():
+    """从一段模拟素材中选择源范围，获取精确到帧的排除端。
+
+    在选框外拖动新建选区，拖动两端精修。滚轮缩放，移动指针进行掠览，点击确认定位。插入按钮把选段发送给示例宿主。
+
+    每个缩略图由示例按请求尺寸绘制。掠览不改变项目播放头，按键绑定和跨面板插入由宿主决定。"""
+    import numpy as np
+    from PySide6.QtWidgets import QWidget, QLabel, QVBoxLayout
+    from InstructionX_UIKit import T
+    from InstructionX_UIKit.components import Filmstrip
+    from InstructionX_UIKit.media import MediaAsset, PeakBlock
+
+    class FilmDemo(QWidget):
+        def __init__(self):
+            super().__init__()
+            self.resize(886, 420)
+            column = QVBoxLayout(self)
+            column.setContentsMargins(0, 0, 0, 0)
+            column.setSpacing(T("layout.inline.gap"))
+            self.strip = Filmstrip(self)
+            self.label = QLabel("模拟海岸镜头  ·  未定位", self)
+            column.addWidget(self.strip)
+            column.addWidget(self.label)
+            self.strip.thumbnail_requested.connect(self.provide)
+            self.strip.range_requested.connect(self.select_range)
+            self.strip.insert_requested.connect(self.insert)
+            self.strip.seek_requested.connect(self.seek)
+            self.strip.scrubbed.connect(self.skim)
+            x = np.arange(48000)/800
+            preview = PeakBlock(0, np.cos(x*55)*(.2+.56*np.sin(x*3.25)**2))
+            self.strip.set_source(MediaAsset("coast", "海岸 / 模拟片段", 960, 60,
+                                  groups=("原声",)), waveform=preview)
+            self.strip.set_selection((180, 720))
+            self.position = 100
+
+        def provide(self, request):
+            self.strip.put_thumbnail(request, _media_still(request.size, request.frame))
+
+        def select_range(self, request):
+            self.strip.set_selection((request.start, request.end))
+
+        def seek(self, frame):
+            self.position = frame
+            self.skim(None)
+
+        def skim(self, frame):
+            self.label.setText(f"定位至第 {self.position} 帧" if frame is None else f"掠览第 {frame} 帧")
+
+        def insert(self, request):
+            self.label.setText(f"宿主收到插入请求，共 {request.end-request.start} 帧")
+
+    return FilmDemo()

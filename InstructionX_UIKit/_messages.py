@@ -2,6 +2,18 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "media.filmstrip": ("胶片时间线", "Filmstrip"),
+    "media.compact": ("紧凑", "Compact"),
+    "media.normal": ("标准", "Standard"),
+    "media.large": ("展开", "Expanded"),
+    "media.noSource": ("从素材库选择片段", "Choose a source clip"),
+    "media.decodeError": ("无法取帧", "Frame unavailable"),
+    "media.lastSelected": ("所选末帧 {last}  ·  {count} 帧  ·  {seconds} 秒", "Last frame {last}  ·  {count} frames  ·  {seconds} s"),
+    "media.outFrame": ("排除端帧号", "Exclusive end frame"),
+    "media.insert": ("插入到播放头", "Insert at playhead"),
+    "media.mediaBin": ("素材库", "Media bin"),
+    "media.proxy": ("代理", "Proxy"),
+    "media.noMapping": ("代理时间映射不可用", "Proxy time mapping unavailable"),
     "media.waveform": ("音频波形", "Audio waveform"),
     "media.stack": ("分列", "Stacked"),
     "media.overlay": ("叠加", "Overlay"),

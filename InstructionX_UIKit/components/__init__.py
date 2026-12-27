@@ -190,6 +190,7 @@ from .media_panels import ClipInspector
 from .media_transport import MediaTransport
 from .media_timeline import MediaTimeline
 from .media_waveform import AudioWaveform
+from .media_filmstrip import Filmstrip
 from .message import Message
 from .nav_menu import NavMenu
 from .notification import Notification
