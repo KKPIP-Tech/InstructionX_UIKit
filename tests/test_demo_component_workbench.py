@@ -13,12 +13,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QStyle, QStyleOptionSlider
+from PySide6.QtWidgets import QApplication, QLabel, QStyle, QStyleOptionSlider
 from shiboken6 import isValid
 
 from InstructionX_UIKit.blueprint import NodeRegistry
 from InstructionX_UIKit.code_editor import CodeEditor
-from InstructionX_UIKit.components import Button, DataGrid, Switch, Tree
+from InstructionX_UIKit.components import Button, CircleProgress, DataGrid, ProgressBar, Slider, Switch, Tree
 from InstructionX_UIKit.theme import ThemeManager
 from demo.main_window import MainWindow
 from demo.manual.examples import lessons
@@ -60,7 +60,15 @@ def check_progress(window):
     assert window.left.isVisible() and window.right.isVisible() and window.code.isVisible()
     assert preview.ring.value() == preview.slider.value() == preview.bar.value() == 47
     assert panel.diameter.value() == 148 and panel.stroke.value() == 12
+    assert preview.findChild(CircleProgress) is preview.ring and preview.ring.width() == 148
+    assert preview.findChild(Slider) is preview.slider and preview.findChild(ProgressBar) is preview.bar
+    assert preview.slider.size_name() == preview.bar.size_name() == "lg"
+    for control in (preview.slider, preview.bar):
+        reference = type(control)(size="lg", parent=window)
+        assert control.styleSheet() == reference.styleSheet()
+        reference.deleteLater()
     assert window.code.toPlainText().count("value=47") == 3
+    assert window.code.toPlainText().count('size="lg"') == 2
     assert preview.circle_card.width() < preview.slider_card.width()
     assert preview.circle_card.height() > preview.slider_card.height() + preview.bar_card.height()
     source = window.code.toPlainText()
@@ -221,6 +229,13 @@ def check_manual():
     english = host._example_runner.preview
     assert english.en and english.isVisible()
     assert english.inspector.value.value() == 47
+    english.resize(860, 540)
+    english.inspector.diameter.setValue(english.inspector.diameter.maximum())
+    settle()
+    progress = english.preview.progress
+    caption = next(label for label in progress.circle_card.findChildren(QLabel)
+                   if label.text().startswith("Update"))
+    assert progress.ring.width() == 196 and progress.ring.geometry().bottom() < caption.y()
     source = lessons()["showcase_workbench"].source(runnable=True, english=True)
     sample.toggle.click()
     settle()
