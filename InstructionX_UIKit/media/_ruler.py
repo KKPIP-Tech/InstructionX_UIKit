@@ -10,6 +10,7 @@ from PySide6.QtCore import QEvent, QRectF, Qt
 from ..i18n import tr
 from ..theme import T
 from ._surface import Surface, ink
+from ._targets import hit_size, edge_radius
 from .timing import MediaWindow, rational
 
 
@@ -96,7 +97,7 @@ class Ruler(Surface):
             return None
         tools = lanes.tools
         return (v._window, v._bounds, v._unit, v._sample_rate, v._clock, v._origin, v._loop, self.preview,
-                self.overview, tools.selected, tools.track, tools.links, lanes.offset,
+                self.overview, tools.selected, tools.track, tools.links, lanes.offset, hit_size(self),
                 frozenset(tools.collapsed), frozenset(lanes.expanded))
 
     def _draw_static(self, p):
@@ -214,7 +215,7 @@ class Ruler(Surface):
             kind = "pan"
         elif self.overview and 24 <= y <= 76 and v._bounds:
             a, b = self.x(v._window.start, v._bounds), self.x(v._window.end, v._bounds)
-            if min(abs(a-x), abs(b-x)) <= 8:
+            if min(abs(a-x), abs(b-x)) <= edge_radius(self, 8):
                 kind = "left" if abs(a-x) < abs(b-x) else "right"
             else:
                 if not a <= x < b:
@@ -224,7 +225,7 @@ class Ruler(Surface):
             kind = "range"
             if v._loop:
                 a, b = (self.x(Fraction(f, v._clock.rate)) for f in v._loop)
-                if min(abs(a-x), abs(b-x)) <= 8:
+                if min(abs(a-x), abs(b-x)) <= edge_radius(self, 8):
                     kind = "in" if abs(a-x) < abs(b-x) else "out"
                 elif a < x < b:
                     kind = "move"

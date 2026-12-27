@@ -9,6 +9,7 @@ from PySide6.QtCore import QRectF, Qt, QTimer
 from ..i18n import tr
 from ..theme import T
 from ._surface import ink
+from ._targets import hit_size
 from .edits import identity
 from .sequence import EditConflict
 
@@ -70,13 +71,15 @@ class Lanes:
         if self.review:
             top = self.review.draw(p, self, a, b, top)
         else:
+            height_mark = hit_size(v)
+            mid = top+height_mark/2
             for mark in idx.markers(a, b):
                 t, _ = seq.marker_at(mark)
                 px = left+(t-origin)*scale
                 fg = "success" if mark.done else "primary"
-                p.polygon(((px-6, top+4), (px+6, top+4), (px, top+14)), fg)
-                self.marks.append((QRectF(px-10, top, 20, 20), mark.id))
-            top += 20
+                p.polygon(((px-6, mid-6), (px+6, mid-6), (px, mid+4)), fg)
+                self.marks.append((QRectF(px-height_mark/2, top, height_mark, height_mark), mark.id))
+            top += height_mark
         if not idx.lanes:
             self.offset = self.maximum = 0
             self.reveal = self.row_top = None
@@ -274,9 +277,11 @@ class Lanes:
         if self.review and self.review.press(event, self):
             self.press_state = ("mark",)
             return True
-        for box, key in self.marks:
-            if box.contains(pos):
-                self.owner.select_marker(key)
+        if self.marks:
+            nearest = min(((abs(box.center().x()-pos.x()), key)
+                           for box, key in self.marks if box.contains(pos)), default=None)
+            if nearest:
+                self.owner.select_marker(nearest[1])
                 return True
         if self.row_top is None or pos.y() < self.row_top:
             return False
