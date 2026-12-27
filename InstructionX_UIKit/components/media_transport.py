@@ -56,7 +56,7 @@ class MediaTransport(QWidget):
     _modes = ("once", "repeat", "section")
     _actions = ("play", "pause", "stop", "step", "seek", "mode", "volume", "speed", "fullscreen")
 
-    def __init__(self, parent=None, *, compact=False):
+    def __init__(self, parent=None, *, compact=False, inline=False):
         super().__init__(parent)
         self._queue = CommandQueue()
         self._clock = FrameClock(1)
@@ -67,11 +67,12 @@ class MediaTransport(QWidget):
         self._status = self._reason = ""
         self._capabilities = set(self._actions)
         self._volume = self._speed = 1
-        self._compact = compact
+        self._inline = bool(inline)
+        self._compact = compact or self._inline
         self._slim = None
         self._icons = {}
         self._speeds = ()
-        self._layout = QVBoxLayout(self)
+        self._layout = QHBoxLayout(self) if self._inline else QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(T("layout.inline.gap"))
         self._title = self._label("title.sm")
@@ -81,9 +82,10 @@ class MediaTransport(QWidget):
         self._modes_view = SegmentedControl(parent=self)
         bind_text(self._modes_view, "media.playMode", "accessibleName")
         self._modes_view.currentChanged.connect(self._mode_requested)
-        self._row(self._title, self._name, None, self._modes_view)
-        self._time = self._label("display", True)
-        self._count = self._label("sm", True)
+        if not self._inline:
+            self._row(self._title, self._name, None, self._modes_view)
+        self._time = self._label("md" if self._inline else "display", True)
+        self._count = self._label("sm", not self._inline)
         self._seek = _SeekSlider(parent=self)
         self._seek.set_tip_enabled(False)
         self._seek.setTracking(False)
@@ -92,10 +94,11 @@ class MediaTransport(QWidget):
         self._seek.sliderMoved.connect(self._scrub)
         self._seek.valueChanged.connect(self._seek_to)
         self._seek.sliderReleased.connect(self._released)
-        self._layout.addWidget(self._seek)
+        self._layout.addWidget(self._seek, int(self._inline))
         self._first = self._label()
         self._duration = self._label()
-        self._row(self._first, None, self._duration)
+        if not self._inline:
+            self._row(self._first, None, self._duration)
         self._volume_view = Slider(parent=self)
         self._volume_view.setMaximumWidth(T("layout.control.h.md")*4)
         self._volume_view.setTracking(False)
@@ -111,13 +114,19 @@ class MediaTransport(QWidget):
             btn.clicked.connect(self._clicked)
             self._icons[key] = btn
         b = self._icons
-        self._row(b["mute"], self._volume_view, None, b["previous"], b["stop"], b["play"],
-                  b["next"], b["repeat"], None, self._speed_view, b["fullscreen"])
         self._note, self._fps = self._label(), self._label()
         self._note.setWordWrap(True)
-        self._row(self._note, None, self._fps)
-        self._layout.insertStretch(1, 1)
-        self._layout.insertStretch(self._layout.count()-1, 1)
+        if self._inline:
+            self._row(b["previous"], b["play"], b["next"], self._duration)
+            for w in (self._title, self._name, self._modes_view, self._count, self._first, self._note, self._fps,
+                      b["mute"], self._volume_view, b["repeat"], b["stop"], self._speed_view, b["fullscreen"]):
+                w.hide()
+        else:
+            self._row(b["mute"], self._volume_view, None, b["previous"], b["stop"], b["play"],
+                      b["next"], b["repeat"], None, self._speed_view, b["fullscreen"])
+            self._row(self._note, None, self._fps)
+            self._layout.insertStretch(1, 1)
+            self._layout.insertStretch(self._layout.count()-1, 1)
         ThemeManager.instance().theme_changed.connect(self._reload_icons)
         watch(self)
         self._retranslate()
@@ -373,6 +382,9 @@ class MediaTransport(QWidget):
         if not self._seek.isSliderDown():
             self._note.setText("  ·  ".join(notes))
         self._fps.setText(tr(self, "media.fps", rate=str(self._clock.rate)) if valid else "")
+        if self._inline:
+            self._seek.setAccessibleDescription(self._note.text())
+            self._seek.setToolTip(self._note.text())
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
