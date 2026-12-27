@@ -1007,7 +1007,7 @@ def caption_editor():
     """
     from math import sin
     from InstructionX_UIKit.components import CaptionEditor
-    from InstructionX_UIKit.media import CaptionCue, CaptionPolicy
+    from InstructionX_UIKit.media import CaptionCue, CaptionPolicy, CaptionSource
 
     class Example(CaptionEditor):
         def __init__(self):
@@ -1029,10 +1029,21 @@ def caption_editor():
             self.set_cues(cues, frame_rate=60, revision=1, reset=True)
             self.set_speech([abs(sin(i*.044)*sin(i*.66))*.85+.09 for i in range(960)], 0, 960,
                             edges=(228, 240, 600, 780, 870), tolerance=4)
+            self.set_caption_sources([CaptionSource("voice", "对白", 1, 1)], kinds=("transcribe",))
+            self.transcription_requested.connect(self._transcribe)
             self.select_cue("02")
             self._seek("02", 480, "initial")
             self.seek_requested.connect(self._seek)
             self.cue_edit_requested.connect(self._accept)
+
+        def _transcribe(self, job):
+            from dataclasses import replace
+
+            # 仅示范候选回执，正式应用按音轨、语言和范围调用自己的服务。
+            lines = {"02": "风从海上吹来。", "E02": "wind comes in from the sea."}
+            proposed = [replace(c, text=lines[c.id]) for c in self.track().cues
+                        if c.language == job.language and c.id in lines and job.start <= c.start < c.end <= job.end]
+            self.set_candidates(job, proposed)
 
         def _seek(self, key, frame, source):
             self.set_playhead(frame)

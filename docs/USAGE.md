@@ -6078,3 +6078,10 @@ meter.push_levels(MeterBlock(1, 0, 2, (1.0, .5), (1., .25), (True, False)))
 `reanchor(operation_id, anchors)` 重新挂接或固定。普通编辑通过 `cue_previewed` 预览，
 由 `cue_edit_requested` 请求提交。确认使用原 operation_id 和新版本再次调用 `set_cues`，
 拒绝使用 `reject_edit`。保存期间本地草稿独立保留，播放回执不会移动插入点。
+
+批量处理按当前语言、筛选范围和勾选行预览替换。锁定行默认阻止整批提交。
+`set_caption_sources([CaptionSource(id, name, generation, mapping_revision)], kinds=...)`
+指定宿主支持的 transcribe 和 translate 能力。收到 `transcription_requested(job)` 后，
+宿主用 `set_candidates(job, cues)` 回填独立候选。失败用 `error` 说明原因。
+取消、音源重连或项目版本更新都会隔离旧回执。候选需要勾选并确认才产生字幕编辑请求。
+调用 `show_batch_review()` 可直接打开校对窗口。

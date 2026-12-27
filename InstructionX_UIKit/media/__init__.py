@@ -2,7 +2,8 @@
 """媒体组件的公共值类型。导入时不读取素材、创建窗口或启动播放。"""
 
 from .assets import MediaAsset, MediaDrop, MediaImport, ThumbnailRequest
-from .captions import CaptionCue, CaptionPolicy, CaptionProblem, CaptionTrack, grapheme_boundaries
+from .captions import (CaptionCue, CaptionPolicy, CaptionProblem, CaptionSource, CaptionTask,
+                       CaptionTrack, grapheme_boundaries)
 from .curves import KeyCurve, Keyframe
 from .edits import MediaEdit
 from .levels import Channel, ChannelLayout, LevelInbox, LevelReading, MeterBlock, PeakReset
@@ -17,7 +18,7 @@ from .source_audio import AudioChange, SourceAudio
 from .timing import FrameClock, MediaCommand, MediaSpan, MediaTime, MediaWindow, TimeSegment
 
 __all__ = [
-    "CaptionCue", "CaptionPolicy", "CaptionProblem", "CaptionTrack", "grapheme_boundaries",
+    "CaptionSource", "CaptionTask", "CaptionCue", "CaptionPolicy", "CaptionProblem", "CaptionTrack", "grapheme_boundaries",
     "KeyCurve", "Keyframe",
     "Channel", "ChannelLayout", "LevelInbox", "LevelReading", "MeterBlock", "PeakReset",
     "MediaAsset", "MediaDrop", "MediaImport", "ThumbnailRequest",
