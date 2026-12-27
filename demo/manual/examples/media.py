@@ -1107,3 +1107,62 @@ def caption_editor():
                 self.select_cue(edit.targets[0])
 
     return Example()
+
+
+def video_scopes():
+    """从宿主收到原始码值桶，以相同的分析版本查看波形、矢量、RGB 和直方图。
+
+    点击选择区域后在上方画面反向或正向框选。冻结后切换画面，读数仍属于冻结帧，解除时追到最新帧。
+
+    示例在宿主侧按原片像素计算桶。接入解码或分析服务时直接回填对应版本的 ScopeFrame。
+    """
+    import numpy as np
+    from PySide6.QtGui import QImage
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+    from InstructionX_UIKit import T
+    from InstructionX_UIKit.components import Button, VideoScopes, VideoViewer
+    from InstructionX_UIKit.media import AnalysisKey, MediaFrame, ScopeFrame, SignalRange
+
+    class Example(QWidget):
+        def __init__(self):
+            super().__init__()
+            col = QVBoxLayout(self)
+            col.setContentsMargins(0, 0, 0, 0)
+            col.setSpacing(T("layout.inline.gap"))
+            self.viewer = VideoViewer(self, controls=False)
+            self.viewer.setMinimumHeight(154)
+            col.addWidget(self.viewer, 2)
+            self.advance = Button("切换画面", parent=self)
+            self.advance.clicked.connect(self.show_frame)
+            col.addWidget(self.advance)
+            self.scopes = VideoScopes(self)
+            self.scopes.setMinimumHeight(318)
+            self.scopes.attach(self.viewer)
+            self.scopes.analysis_requested.connect(self.analyze)
+            col.addWidget(self.scopes, 3)
+            self.number = 696
+            self.show_frame()
+
+        def show_frame(self):
+            self.number += 60
+            img = _media_still((960, 540), self.number, self.number//60)
+            self.image = img.convertToFormat(QImage.Format_RGBA8888)
+            frame = MediaFrame(self.image, "coast", self.number, self.number/60)
+            self.viewer.set_frame(frame)
+            region = self.scopes.analysis_key()
+            r = SignalRange(8, 0, 255, 128, "BT.709", "sRGB")
+            self.scopes.set_target(AnalysisKey.for_frame(
+                frame, r, region=region.region if region else None,
+                region_version=region.region_version if region else 0))
+
+        def analyze(self, key):
+            img = self.image
+            rgb = np.frombuffer(img.constBits(), np.uint8).reshape(img.height(), img.width(), 4)[..., :3]
+            y = rgb[..., 0]*.2126+rgb[..., 1]*.7152+rgb[..., 2]*.0722
+            cb = 128+(rgb[..., 2]-y)/(2*(1-.0722))
+            cr = 128+(rgb[..., 0]-y)/(2*(1-.2126))
+            codes = [np.clip(np.rint(x), 0, 255).astype(np.uint8) for x in (y, cb, cr)]
+            result = ScopeFrame.from_planes(key, codes[0], cb=codes[1], cr=codes[2], rgb=rgb)
+            self.scopes.set_scope_frame(result)
+
+    return Example()
