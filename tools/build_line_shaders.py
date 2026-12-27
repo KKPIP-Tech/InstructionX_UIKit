@@ -97,7 +97,7 @@ def main() -> int:
                               "project.comp", "prefix.comp", "scatter.comp", "order.comp", "merge.comp",
                               "splat.comp", "resolve.vert", "resolve.frag"),
                   "media": ("media.vert", "media.frag", "handles.vert", "handles.frag",
-                            "overlay.vert", "overlay.frag"),
+                            "overlay.vert", "overlay.frag", "scopes.comp"),
                   "sonar": ("sonar.frag",),
                   "medical": ("wave.vert", "wave.frag", "surface.vert", "surface.frag",
                               "sections.vert", "sections.frag",
