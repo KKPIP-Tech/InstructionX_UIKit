@@ -77,25 +77,37 @@ class RowImage:
             y += h
 
 
+class _Rows:
+    """独立于 QWidget 生命周期回收外部纹理，不跨窗口保留画笔句柄。"""
+
+    def __init__(self):
+        self.texture = self.device = self.image = self.key = None
+
+    def discard(self):
+        if self.texture is not None and isValid(self.texture):
+            self.texture.deleteLater()
+        self.texture = self.device = self.image = self.key = None
+
+
 class WaterfallCanvas(_Canvas):
     """在 Qt 打开绘制通道前更新纹理，Canvas 负责其余图元和文字。"""
 
     def __init__(self, parent):
-        self.texture_rows = self.row_image = self._device_rows = self._image_key = None
+        self._rows = _Rows()
         super().__init__(parent)
+        self.destroyed.connect(self._rows.discard)
 
-    def _discard_rows(self):
-        if self.texture_rows is not None and isValid(self.texture_rows):
-            self.texture_rows.deleteLater()
-        self.texture_rows = self.row_image = self._device_rows = self._image_key = None
+    @property
+    def row_image(self):
+        return self._rows.image
 
     def graphicsResourcesInvalidated(self):
-        self._discard_rows()
+        self._rows.discard()
         super().graphicsResourcesInvalidated()
 
     def releaseResources(self):
         super().releaseResources()
-        self._discard_rows()
+        self._rows.discard()
 
     def _sync_rows(self, cb):
         v = self.parentWidget()
@@ -105,13 +117,16 @@ class WaterfallCanvas(_Canvas):
         hist, columns, bounds = params
         device = self.rhi()
         size = QSize(columns.width, hist.capacity)
-        if (self._device_rows is not device or self.texture_rows is None
-                or self.texture_rows.pixelSize() != size):
-            if self.texture_rows is not None and isValid(self.texture_rows):
-                self.texture_rows.deleteLater()
-            self._device_rows = device
-            self.texture_rows = device.newTexture(QRhiTexture.Format.RGBA8, size)
-            if not self.texture_rows.create():
+        rows = self._rows
+        if rows.device is not device or rows.texture is None or rows.texture.pixelSize() != size:
+            if rows.device is not device:
+                rows.discard()
+            elif rows.texture is not None and isValid(rows.texture):
+                rows.texture.deleteLater()
+                rows.key = None
+            rows.device = device
+            rows.texture = device.newTexture(QRhiTexture.Format.RGBA8, size)
+            if not rows.texture.create():
                 raise RuntimeError("media.spectrumTexture")
             v.rows.key = None
         changes = v.rows.sync(hist, columns, bounds)
@@ -123,7 +138,7 @@ class WaterfallCanvas(_Canvas):
             part.setDestinationTopLeft(QPoint(0, start))
             part.setSourceSize(QSize(size.width(), count))
             part.setDataStride(size.width()*4)
-            batch.uploadTexture(self.texture_rows, QRhiTextureUploadDescription(QRhiTextureUploadEntry(0, 0, part)))
+            batch.uploadTexture(rows.texture, QRhiTextureUploadDescription(QRhiTextureUploadEntry(0, 0, part)))
             v.rows.uploaded += count
             v.rows.writes += 1
         cb.resourceUpdate(batch)
@@ -139,8 +154,9 @@ class WaterfallCanvas(_Canvas):
 
     def prePaint(self, painter):
         super().prePaint(painter)
-        if self.texture_rows is not None and self._image_key is not self.texture_rows:
-            if self.row_image is not None:
-                painter.removeImage(self.row_image)
-            self.row_image = painter.addImage(self.texture_rows, QCanvasPainter.ImageFlag.Nearest)
-            self._image_key = self.texture_rows
+        rows = self._rows
+        if rows.texture is not None and rows.key is not rows.texture:
+            if rows.image is not None:
+                painter.removeImage(rows.image)
+            rows.image = painter.addImage(rows.texture, QCanvasPainter.ImageFlag.Nearest)
+            rows.key = rows.texture
