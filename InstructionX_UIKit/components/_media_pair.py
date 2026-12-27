@@ -123,7 +123,8 @@ class PairPanel(QWidget):
                 if isinstance(image, NV12):
                     # 缩略图直接采样亮度平面，不触发整帧 CPU 色彩转换。
                     from PySide6.QtGui import QImage
-                    image = QImage(image.y, image.width, image.height, image.y_stride, QImage.Format_Grayscale8)
+                    image = (image.y if isinstance(image.y, QImage) else
+                             QImage(image.y, image.width, image.height, image.y_stride, QImage.Format_Grayscale8))
                 self.thumbs[i].setPixmap(QPixmap.fromImage(image.scaled(176, 84, Qt.KeepAspectRatio,
                                                                        Qt.FastTransformation)))
                 self.thumb_keys[i] = sample.key

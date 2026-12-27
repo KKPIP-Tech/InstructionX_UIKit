@@ -148,9 +148,10 @@ class ComparisonMapping:
             px, py = hit.uv
             if isinstance(img, NV12):
                 i, j = int(px*img.width), int(py*img.height)
-                luma = img.y[j*img.y_stride+i]
+                y_plane, uv_plane = img._buffers()
+                luma = y_plane[j*img.y_stride+i]
                 uv = (j//2)*img.uv_stride+2*(i//2)
-                u, v = (k-128 for k in img.uv[uv:uv+2])
+                u, v = (k-128 for k in uv_plane[uv:uv+2])
                 if img.limited:
                     luma, u, v = (luma-16)*255/219, u*255/224, v*255/224
                 r, gu, gv, b = img.coefficients()
