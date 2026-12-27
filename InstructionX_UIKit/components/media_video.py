@@ -271,6 +271,8 @@ class VideoViewer(QWidget):
         if state != "ready":
             self._stop_delivery()
         self._state = state
+        if self._crop:
+            self._crop._display()
         if self._frame_layers:
             self.refresh_frame_layers()
         if self._masks.current():
@@ -304,6 +306,8 @@ class VideoViewer(QWidget):
             self._stop_delivery()
         if self.tool == "compare":
             self.set_tool("pick")
+        if self._crop and self._crop.drag and prev is not frame:
+            self._crop.cancel_drag()
         if (prev and (self._masks.tracking or self._masks.proposal or self._masks.draft
                       or self._masks.session.pending or self._masks.session.last_rejected)
                 and (prev.identity != frame.identity or prev.source_size != frame.source_size)):
@@ -326,6 +330,8 @@ class VideoViewer(QWidget):
             self._start_transform()
         was_waiting = self._state != "ready"
         self._state = "ready"
+        if was_waiting and self._crop:
+            self._crop._display()
         if self._active:
             self._picture.refresh_frame()
             # RHI 更新平面不会改变透明交互层。空层重绘会迫使窗口逐帧上传整张光栅背板。
@@ -374,6 +380,7 @@ class VideoViewer(QWidget):
             self._single = self._shown = self._confirmed = None
         if tool == "crop":
             self._start_transform()
+            self._crop._display()
         if old != tool and (old in MaskTool.names or tool in MaskTool.names):
             self._responsive()
             if self._mask_panel:
@@ -448,7 +455,7 @@ class VideoViewer(QWidget):
 
     def _start_transform(self):
         editor = self._crop_panel()
-        if self._frame and editor.base is None:
+        if self._frame and editor.base is None and self.tool != "compare":
             x, y, w, h = self._frame.crop
             try:
                 initial = editor.limits.resolve((x, y, w, h), self._frame.source_size)
@@ -461,6 +468,8 @@ class VideoViewer(QWidget):
         if not isinstance(constraints, CropConstraints):
             raise TypeError("需要 CropConstraints")
         editor = self._crop_panel()
+        if busy or constraints != editor.limits:
+            editor.cancel_drag()
         editor.limits, editor.busy = constraints, bool(busy)
         editor._retranslate()
         if self.tool == "crop":
@@ -492,7 +501,7 @@ class VideoViewer(QWidget):
     def preview_transform(self, value):
         """数值检查器可直接提供裁切、转轴、旋转与镜像的联动草稿。"""
         self._start_transform()
-        if not self._crop.base or self._crop.busy or self._crop.session.pending:
+        if not self._crop.base or not self._crop.can_edit() or self._crop.drag:
             return False
         try:
             self._crop._preview(value)

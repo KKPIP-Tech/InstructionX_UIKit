@@ -151,10 +151,14 @@ class CropPanel(QWidget):
 
     def _typed(self):
         self.dirty = True
-        self.apply.setEnabled(not self.busy and not self.session.pending)
+        self.apply.setEnabled(self.can_edit() and not self.drag)
+
+    def can_edit(self):
+        return bool(self.viewer._frame and self.viewer._state == "ready" and self.viewer.tool != "compare"
+                    and not self.busy and not self.session.pending)
 
     def _display(self):
-        available = bool(self.draft and self.viewer._frame and not self.busy and not self.session.pending)
+        available = bool(self.draft and self.can_edit())
         for field in (*self.fields.values(), self.ratio, self.mx, self.my, self.reset, self.apply):
             field.setEnabled(available and (field is not self.apply or not self.invalid))
         if self.dirty:
@@ -195,7 +199,7 @@ class CropPanel(QWidget):
         self.viewer._foot.setText(self.invalid)
 
     def _validate(self):
-        if not self.draft or self.busy or self.session.pending:
+        if not self.draft or not self.can_edit():
             return False
         try:
             fields = tuple(e.text() for e in self.fields.values())
@@ -242,7 +246,7 @@ class CropPanel(QWidget):
             self.viewer._foot.setText(self.status())
 
     def reset_draft(self):
-        if self.viewer._frame and not self.busy and not self.session.pending:
+        if self.can_edit():
             try:
                 w, h = self.viewer._frame.source_size
                 bounds = self.limits.resolve((0, 0, w, h), (w, h))
@@ -253,9 +257,11 @@ class CropPanel(QWidget):
         return False
 
     def submit(self):
+        if not self.can_edit() or self.drag or not self.draft:
+            return False
         if self.dirty and not self._validate():
             return False
-        if not self.draft or self.busy or self.invalid or self.session.pending:
+        if self.invalid:
             return False
         try:
             self._check(self.draft)
@@ -335,16 +341,24 @@ class CropPanel(QWidget):
             elif key != "pivot":
                 p.drawRect(QRectF(pos.x()-4, pos.y()-4, 8, 8))
 
+    def cancel_drag(self):
+        """映射或采样目标失效时回到本次按下前的位置，不丢失先前的数值草稿。"""
+        if not self.drag:
+            return
+        self.draft = self.drag[1]
+        self.drag = None
+        self.invalid = self.dirty = False
+        self.op = identity()
+        self.session.cancel()
+        self._display()
+        self._repaint()
+
     def handle_input(self, obj, event):
-        if not self.draft or self.busy or self.session.pending:
-            return False
         typ = event.type()
-        if typ in (QEvent.Hide, QEvent.WindowDeactivate, QEvent.FocusOut, QEvent.UngrabMouse) and self.drag:
-            self.draft = self.drag[1]
-            self.drag = None
-            self.session.cancel()
-            self._display()
-            self._repaint()
+        if typ in (QEvent.Hide, QEvent.WindowDeactivate, QEvent.FocusOut, QEvent.UngrabMouse):
+            self.cancel_drag()
+        if not self.draft or not self.can_edit():
+            return False
         if typ == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
             if not self.viewer._ready() or self.invalid or self.dirty:
                 return True
@@ -363,6 +377,8 @@ class CropPanel(QWidget):
         if typ == QEvent.MouseMove and not self.drag:
             return True
         if self.drag and typ in (QEvent.MouseMove, QEvent.MouseButtonRelease):
+            if typ == QEvent.MouseButtonRelease and event.button() != Qt.LeftButton:
+                return True
             key, d, mapping, start = self.drag
             pos = event.position()
             u, v = mapping.source_at(*pos.toTuple())
