@@ -8,7 +8,8 @@ from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr
-from ..media.edits import EditSession, identity
+from ..media.edits import EditSession
+from ..media.source_audio import AudioChange
 from ..media.planning import EditPolicy, plan_edit
 from ..media.sequence import EditConflict, SequenceIndex
 from ..theme import T, set_font
@@ -22,7 +23,9 @@ class TrackTools(QWidget):
     """策略、选区与宿主回执。编辑面板独立于图元和轨道虚拟化。"""
 
     actions = ("split", "backOne", "forthOne", "move", "trimIn", "trimOut", "roll", "slip",
-               "pin", "detach", "pack", "lockTrack", "muteTrack", "soloTrack", "erase")
+               "pin", "detach", "pack", "lockTrack", "muteTrack", "soloTrack", "erase",
+               "expandAudio", "audioIn", "audioOut", "audioDetach", "audioLink", "audioSync",
+               "audioCollect", "audioGain", "audioOffset", "audioMute")
 
     def __init__(self, owner):
         super().__init__(owner)
@@ -69,9 +72,12 @@ class TrackTools(QWidget):
         self._value.setMaximumWidth(T("layout.control.h.md")*4)
         self._tracks = ComboBox(parent=self)
         self._tracks.setMaximumWidth(T("layout.control.h.md")*6)
+        self._group = ComboBox(parent=self)
+        self._group.setMaximumWidth(T("layout.control.h.md")*5)
         self._apply = Button(parent=self)
         self._cancel = Button(parent=self)
-        for child, key in ((self._action, "edit"), (self._value, "framesDelta"), (self._tracks, "target")):
+        for child, key in ((self._action, "edit"), (self._value, "framesDelta"), (self._tracks, "target"),
+                           (self._group, "audioGroup")):
             row.addWidget(child, 1)
             bind_text(child, "media."+key, "accessibleName")
             bind_text(child, "media."+key, "toolTip")
@@ -130,9 +136,20 @@ class TrackTools(QWidget):
         if reset or self.track not in sequence.track_map:
             self.track = sequence.tracks[0].id if sequence.tracks else None
         self._tracks.setCurrentIndex(self._tracks.findData(self.track))
+        self._groups()
         self.collapsed.intersection_update(sequence.track_map)
         self.describe()
         return True
+
+    def _groups(self):
+        previous = self._group.currentData()
+        self._group.clear()
+        c = self.sequence.clip_map.get(self.selected)
+        if c:
+            for part in c.audio:
+                self._group.addItem(" + ".join(map(str, part.channels)), part.id)
+        self._group.setCurrentIndex(max(0, self._group.findData(previous)))
+        self._group.setVisible(self._group.count() > 1)
 
     def select(self, key, track=None):
         if key is not None and key not in self.sequence.clip_map:
@@ -145,6 +162,7 @@ class TrackTools(QWidget):
         self._tracks.setCurrentIndex(self._tracks.findData(self.track))
         self.describe()
         self.owner.viewport().redraw()
+        self._groups()
         self.owner.selection_changed.emit(key)
         return True
 
@@ -179,7 +197,7 @@ class TrackTools(QWidget):
         if code == "source":
             code = "sourceLimit"
         if code not in ("sourceLimit", "locked", "overlap", "anchor", "span", "missing", "cut",
-                        "edge", "duration", "bounds", "cycle", "readonly"):
+                        "edge", "duration", "bounds", "cycle", "readonly", "sync"):
             code = "invalid"
         c = self.sequence.clip_map.get(error.target)
         name = c.title or c.id if c else (error.target or "—")
@@ -228,6 +246,10 @@ class TrackTools(QWidget):
             self.invoke("pack", self.track)
         elif not c:
             self.conflict(EditConflict("missing"))
+        elif k == "expandAudio":
+            self.owner.set_audio_expanded(c.track_id, c.track_id not in self.owner.viewport().lanes.expanded)
+        elif k.startswith("audio"):
+            self._audio_action(c, k)
         elif k == "split":
             self.invoke("split", c.id, frame=frame)
         elif k in ("backOne", "forthOne"):
@@ -254,3 +276,28 @@ class TrackTools(QWidget):
                             policy=replace(self.policy, snap=False))
             else:
                 self.invoke({"trimIn": "trim_in", "trimOut": "trim_out"}.get(k, k), c.id, delta=n)
+
+    def _audio_action(self, c, key):
+        part = next((x for x in c.audio if x.id == self._group.currentData()), None)
+        if not part:
+            self.conflict(EditConflict("missing", c.id))
+            return
+        try:
+            if key == "audioDetach":
+                change = AudioChange("detach", part.id, track_id=self._tracks.currentData())
+            elif key == "audioLink":
+                change = AudioChange("link", part.id, not part.linked)
+            elif key == "audioMute":
+                change = AudioChange("mute", part.id, not part.muted)
+            elif key in ("audioCollect", "audioSync"):
+                change = AudioChange("collect" if key == "audioCollect" else "resync", part.id)
+            elif key in ("audioGain", "audioOffset"):
+                change = AudioChange("gain", part.id, float(self._value.text())) if key == "audioGain" else (
+                    AudioChange("offset", part.id, int(self._value.text())))
+            else:
+                delta = int(self._value.text())
+                bounds = (part.lo+delta, part.hi) if key == "audioIn" else (part.lo, part.hi+delta)
+                change = AudioChange("range", part.id, bounds)
+            self.invoke("audio", c.id, value=change)
+        except ValueError:
+            self.conflict(EditConflict("invalid", c.id))

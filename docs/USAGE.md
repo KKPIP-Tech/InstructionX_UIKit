@@ -6012,3 +6012,11 @@ bucket、low_index、high_index 和最后一个有效样本之后的 end。缺�
 缩略图与 Filmstrip 使用相同的回填协议。插入按钮只发出 `insert_requested(SourceRange)`，
 拖入多轨视图后由 `MediaTimeline.insert_requested(MediaDrop)` 提供目标帧、轨与版本。
 可用 `set_drop_filter` 限制媒体类型，实际创建剪辑实例前仍需由宿主核对源版本与轨锁。
+
+#### 多轨内嵌的胶片与原声
+
+`MediaTimeline.set_sources(assets, waves=...)` 复用素材身份和缩略图协议。waves 是按源 ID 或
+`(source_id, stream_id, channel)` 索引的 PeakBlock 映射。按 `thumbnail_requested` 订阅可见帧，
+用 `put_thumbnail` 回填。调用 `set_audio_expanded(track_id, True)` 展开各声道。
+拖动波形两端可独立调整原声范围。工具栏中的分离操作需要先选择音频目标轨。
+偏移按样本输入，入出点按帧差输入，增益按 dB 输入。操作仍由宿主统一确认和撤销。

@@ -15,6 +15,7 @@ from ..media._ruler import Ruler
 from ..media.edits import identity
 from ..media.sequence import EditConflict, MediaSequence
 from ._media_review import Review
+from ._media_strips import TrackContent
 from ._media_tracks import TrackTools
 from ..media.timing import CommandQueue, FrameClock, MediaWindow, rational
 from ..theme import T, set_font, set_property
@@ -41,6 +42,8 @@ class MediaTimeline(QWidget):
     marker_activated = Signal(str, str)
     jump_requested = Signal(str, object, int)
     insert_requested = Signal(object)
+    thumbnail_requested = Signal(object)
+    request_cancelled = Signal(object)
     _units = ("tc", "frames", "samples")
 
     def __init__(self, parent=None, *, backend="auto", overview=True, controls=True):
@@ -74,6 +77,7 @@ class MediaTimeline(QWidget):
         top.addStretch(1)
         top.addWidget(self._units_view)
         self._review = None
+        self._content = None
         self._accept_drop = None
         self.setAcceptDrops(True)
         self._tools = None
@@ -400,6 +404,7 @@ class MediaTimeline(QWidget):
             return False
         if self._view.lanes is None:
             self._view.lanes = Lanes(self._view, tools)
+            self._view.lanes.content = self._content
             self._view.setMinimumHeight(self._view.top()+T("layout.control.h.md")*6)
         if reset or not old or old.frame_rate != sequence.frame_rate:
             self.set_timebase(sequence.frame_rate, sample_rate=self._sample_rate, offset=self._origin)
@@ -607,3 +612,29 @@ class MediaTimeline(QWidget):
         else:
             event.ignore()
         self._refresh()
+
+    def set_sources(self, assets, *, waves=()):
+        """传入时间轴的素材元数据和可选 PeakBlock 映射。缩略图由信号按需请求。"""
+        if self._content is None:
+            self._content = TrackContent(self._view)
+        self._content.set_sources(assets, waves)
+        if self._view.lanes:
+            self._view.lanes.content = self._content
+
+    def put_thumbnail(self, request, image, *, actual_pts=None):
+        return bool(self._content and self._content.images.put(request, image, actual_pts=actual_pts))
+
+    def set_audio_expanded(self, track_id, expanded=True):
+        """仅改变声道显示，不移动或复制原声实例。"""
+        if not self.sequence() or track_id not in self.sequence().track_map:
+            return False
+        keys = self.viewport().lanes.expanded
+        (keys.add if expanded else keys.discard)(track_id)
+        self._view.redraw()
+        return True
+
+    def hideEvent(self, event):
+        self.cancel_gesture()
+        if self._content:
+            self._content.images.clear()
+        super().hideEvent(event)
