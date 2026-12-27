@@ -58,7 +58,10 @@ class Workbench(unittest.TestCase):
         self.assertEqual(p.state.frame, 480)
         self.assertEqual(v.video.displayed_frame.source_size, (3840, 2160))
         self.assertEqual(v.bin.selection(), ("C2",))
+        # 视频和统计独立提交。等到首个真实结果，再核对凭证，避免把第一帧当作已完成回读。
+        until(lambda: v.scopes.scope_frame() is not None, 10)
         self.assertEqual(v.scopes.scope_frame().key.identity, v.video.displayed_frame.identity)
+        self.assertEqual(v.scopes.scope_frame().count, 240*135)
         self.assertTrue(any(c.id == "C2" for rect, c in v.timeline.viewport().lanes.hits))
         v.tools.setCurrentIndex(0)
         hit = []
