@@ -59,6 +59,8 @@ class Lesson:
     def source(self, *, runnable: bool = False, **options) -> str:
         """展示核心逻辑，或在复制完整脚本时补上主题和窗口入口。"""
         source = dedent(getsource(self.build))
+        if self.build is media.media_workbench and runnable:
+            source = source.replace("    from demo.media_workbench import MediaWorkbench\n", "")
         if self.build is desktop.showcase_workbench:
             # 可复制脚本在下方附带整个窗口的定义，核心代码与实际构造参数一致。
             source = source.replace("    from demo.workbench.window import ComponentWorkbench\n\n", "")
@@ -99,6 +101,14 @@ class Lesson:
             return dedent("".join(lines[first.lineno - 1:last.lineno - 1])).rstrip()
         code = "".join(lines[:doc.lineno - 1] + lines[first.lineno - 1:]).rstrip()
         imports = "from PySide6.QtWidgets import QApplication\nfrom InstructionX_UIKit.theme import ThemeManager\n"
+        if self.build is media.media_workbench:
+            from ... import media_project, media_workbench
+            # 同一份宿主源码同时用于示例和复制，外部应用只需 UIKit 与约定依赖。
+            helpers = "\n\n".join(getsource(fn) for fn in (media._coastal_project, media._media_still))
+            project = getsource(media_project).replace("from demo.manual.examples.media import _coastal_project", helpers)
+            ui = getsource(media_workbench).replace("from demo.manual.examples.media import _media_still", "")
+            ui = ui.replace("from demo.media_project import _LIGHTHOUSE, _Project, _Shot", "")
+            code += "\n\n\n" + project + "\n\n" + ui
         if self.build is desktop.showcase_workbench:
             from ...workbench.standalone import definitions
             headers, components = definitions()

@@ -3,6 +3,7 @@
 
 from functools import partial
 
+from InstructionX_UIKit.components import Button
 from ..manual.examples import lessons
 from .common import Card, make_page
 
@@ -20,7 +21,25 @@ def pages(items):
     return [(key, title, partial(_example, key, title)) for key, title in items]
 
 
+class _Launcher(Card):
+    def __init__(self):
+        super().__init__("海岸短片", description=lessons()["media_workbench"].action)
+        self.open_button = Button("打开媒体组合工作台", variant="primary", size="lg", parent=self)
+        self.open_button.setObjectName("open-media-workbench")
+        self.open_button.clicked.connect(self._launch)
+        self.layout().addWidget(self.open_button)
+
+    def _launch(self):
+        from ..manual.code import ExampleRunner
+        ExampleRunner.for_window(self.window()).open("媒体组合工作台", lessons()["media_workbench"])
+
+
+def _workbench():
+    return make_page("媒体组合工作台", lessons()["media_workbench"].summary, [_Launcher()])
+
+
 SECTIONS = (
+    ("media_project", "组合示例", [("media_workbench", "媒体组合工作台", _workbench)]),
     ("media_picture", "画面与播放", pages([
         ("color_inspector", "ColorInspector 调色面板"),
         ("video_scopes", "VideoScopes 视频示波器"),
@@ -51,4 +70,5 @@ SECTIONS = (
     ])),
 )
 
-CLASSES = {key: label.split()[0] for _, _, entries in SECTIONS for key, label, _ in entries}
+CLASSES = {key: label.split()[0] for group, _, entries in SECTIONS if group != "media_project"
+           for key, label, _ in entries}

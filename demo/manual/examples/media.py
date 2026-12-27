@@ -1669,3 +1669,16 @@ def export_panel():
             super().hideEvent(event)
 
     return Example()
+
+
+def media_workbench():
+    """把检视器、素材库、多轨时间线和播放控制放在同一个海岸短片工程里。
+
+    拖动灯塔轮廓上的点，切分镜头后点击「向后一位」。查看原声和关联片段如何跟随，再到「字幕校对」修改文字，返回剪辑页面撤销。
+
+    4K 工程使用 960 × 540 的预览代理。素材由窗口绘制，波形不播放声音，输出页仅模拟队列，不写入文件。复制完整代码即可独立运行。
+    """
+    from demo.media_workbench import MediaWorkbench
+
+    window = MediaWorkbench()
+    return window
