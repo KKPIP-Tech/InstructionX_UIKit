@@ -64,10 +64,15 @@ class AnalysisKey:
     signal_range: SignalRange
     step: int = 1
     bypass: bool = False
+    color_version: int = 0
+    draft_id: str = ""
+    draft_version: int = 0
 
     def __post_init__(self):
         if (len(self.identity) != 5 or len(self.size) != 2 or any(type(v) is not int or v < 1 for v in self.size)
-                or any(type(v) is not int or v < 0 for v in (self.grade_version, self.region_version))
+                or any(type(v) is not int or v < 0 for v in
+                       (self.grade_version, self.region_version, self.color_version, self.draft_version))
+                or not isinstance(self.draft_id, str) or bool(self.draft_version) != bool(self.draft_id)
                 or type(self.step) is not int or self.step < 1 or not isinstance(self.signal_range, SignalRange)):
             raise ValueError("无效分析配置")
         object.__setattr__(self, "identity", tuple(self.identity))
@@ -76,8 +81,9 @@ class AnalysisKey:
 
     @classmethod
     def for_frame(cls, frame: MediaFrame, signal_range, *, grade_version=0, region=None, region_version=0,
-                  step=1, bypass=False):
-        return cls(frame.identity, frame.source_size, grade_version, region_version, region, signal_range, step, bypass)
+                  step=1, bypass=False, color_version=0, draft_id="", draft_version=0):
+        return cls(frame.identity, frame.source_size, grade_version, region_version, region, signal_range,
+                   step, bypass, color_version, draft_id, draft_version)
 
     @property
     def frame_id(self):

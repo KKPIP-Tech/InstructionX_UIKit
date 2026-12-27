@@ -11,6 +11,7 @@ from ..i18n import bind_text, tr, watch
 from ..media._surface import ink
 from ..media.edits import EditSession, MediaEdit, identity
 from ..media.grading import ColorContext, ColorLut, ColorWheel, GradeLayer, GradePreview, GradeStack, LutRequest, TonePoint
+from ..media.scopes import AnalysisKey, ScopeFrame
 from ..media.sequence import EditConflict
 from ..theme import T, set_font
 from ._media_wheels import ToneCurve, Wheels
@@ -206,7 +207,6 @@ class ColorInspector(QWidget):
         if not isinstance(context, ColorContext):
             raise TypeError("需要 ColorContext")
         self._context, self._lut_request = context, None
-        self._scope = self._key = None
         self.cancel_edit()
 
     def set_grade(self, grade, *, operation_id=None, reset=False):
@@ -223,10 +223,6 @@ class ColorInspector(QWidget):
             self._picker.addItem(g.label or g.id, g.id)
         index = self._picker.findData(current.id) if current and not reset else -1
         self._picker.setCurrentIndex(max(0, index))
-        if self._key and self._key.grade_version != grade.version:
-            self._key = replace(self._key, grade_version=grade.version)
-            self._scope = None
-            self.scope_requested.emit(self._key)
         self._refresh()
         return True
 
@@ -318,11 +314,16 @@ class ColorInspector(QWidget):
         self._coords[1].setEnabled(self._editable())
         self._curve.redraw()
 
-    def _display(self, *, notify=False):
+    def grade_preview(self):
+        """返回当前画面的不可变参数快照，包括拖动草稿、显示转换和临时旁路。"""
         stack = self._draft.after if self._draft else self._stack
-        preview = GradePreview(stack, self._context, self._held or self._mode == 0, .5 if self._mode == 2 else 0)
+        return GradePreview(stack, self._context, self._held or self._mode == 0, .5 if self._mode == 2 else 0)
+
+    def _display(self, *, notify=False):
+        preview = self.grade_preview()
         self._viewer.set_grade_preview(preview)
         self._viewer.viewport().update()
+        self._sync_scope()
         self._status_text()
         if notify:
             self.preview_changed.emit(preview)
@@ -366,18 +367,15 @@ class ColorInspector(QWidget):
     def _set_mode(self, mode):
         self._mode = mode
         self._display(notify=True)
-        self._sync_scope()
 
     def _press(self):
         self._held = True
         self._display(notify=True)
-        self._sync_scope()
 
     def _release(self):
         if self._held:
             self._held = False
             self._display(notify=True)
-            self._sync_scope()
 
     def eventFilter(self, obj, event):
         if event.type() in (QEvent.Hide, QEvent.FocusOut, QEvent.UngrabMouse, QEvent.WindowDeactivate):
@@ -552,23 +550,34 @@ class ColorInspector(QWidget):
         return self._publish(replace(self.active_layer(), lut=lut, lut_id=lut.preset.id), "lut")
 
     def _sync_scope(self):
-        if self._key:
-            self._key = replace(self._key, bypass=self._held or self._mode == 0)
-            self._scope = None
-            self.scope_requested.emit(self._key)
-            self._status_text()
+        if self._key is not None:
+            self.set_scope_target(self._key)
+
+    def scope_target(self):
+        """获得与当前预览一致的分析请求。对比模式分析处理侧的整幅画面。"""
+        return self._key
 
     def set_scope_target(self, key):
-        """指定需核对的帧、区域、量程和采样方式。处理版本取已确认的校正栈。"""
-        if key and self._frame and self._frame.identity != key.identity:
-            return False
-        self._scope = None
-        self._key = replace(key, grade_version=self._stack.version, bypass=self._held or self._mode == 0) if key else None
-        self._status_text()
+        """关联采样区域和量程。帧、草稿序号、处理版本、颜色上下文与旁路共同决定结果身份。"""
+        if key is not None:
+            if not isinstance(key, AnalysisKey):
+                raise TypeError("需要 AnalysisKey")
+            if not self._frame or self._frame.identity != key.identity or self._frame.source_size != key.size:
+                return False
+            bypass = self._held or self._mode == 0
+            draft = None if bypass else self._draft
+            key = replace(key, grade_version=self._stack.version, bypass=bypass,
+                          color_version=self._context.version, draft_id=draft.operation_id if draft else "",
+                          draft_version=draft.context["draft"] if draft else 0)
+        if self._key != key:
+            self._key, self._scope = key, None
+            self._status_text()
+            if key is not None:
+                self.scope_requested.emit(key)
         return True
 
     def set_scope_data(self, frame):
-        if not self._key or frame.key != self._key:
+        if not self._key or not isinstance(frame, ScopeFrame) or frame.key != self._key:
             return False
         self._scope = frame
         self._status_text()

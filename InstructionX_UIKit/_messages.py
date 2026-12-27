@@ -2,6 +2,7 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "media.scopeDraft": ("草稿 {number}", "Draft {number}"),
     "media.fieldGroup": ("属性分组", "Property groups"),
     "media.otherFields": ("其他", "Other"),
     "media.keyOptions": ("关键帧操作", "Keyframe actions"),
