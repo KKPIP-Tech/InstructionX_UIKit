@@ -8,7 +8,7 @@ from PySide6.QtGui import QPen
 from PySide6.QtWidgets import QBoxLayout, QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
-from ..media._rows import ToolRow
+from ..media._rows import ToolRow, responsive_body
 from ..media._surface import ink
 from ..media.edits import EditSession, MediaEdit, identity
 from ..media.grading import ColorContext, ColorLut, ColorWheel, GradeLayer, GradePreview, GradeStack, LutRequest, TonePoint
@@ -84,9 +84,7 @@ class ColorInspector(QWidget):
         toolbar.addWidget(self._picker, 1)
         for widget in (self._on, self._hold, self._modes):
             toolbar.addWidget(widget)
-        self._body = QHBoxLayout()
-        self._body.setSpacing(T("layout.gutter"))
-        column.addLayout(self._body, 1)
+        self._body = responsive_body(column)
         left, right = QVBoxLayout(), QVBoxLayout()
         for block in (left, right):
             block.setSpacing(T("layout.inline.gap"))
@@ -196,7 +194,10 @@ class ColorInspector(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self._body.setDirection(QBoxLayout.TopToBottom if self.width() < 748 else QBoxLayout.LeftToRight)
+        direction = QBoxLayout.TopToBottom if self.width() < 748 else QBoxLayout.LeftToRight
+        if self._body.direction() != direction:
+            self._body.setDirection(direction)
+            self._body.parentWidget().updateGeometry()
 
     def viewer(self):
         return self._viewer

@@ -7,10 +7,10 @@ from math import ceil, floor, isfinite
 
 from PySide6.QtCore import QEvent, QRectF, QSignalBlocker, Qt, QTimer, Signal
 from PySide6.QtGui import QDrag
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
-from ..media._rows import ToolRow
+from ..media._rows import ToolRow, responsive_body
 from ..media._surface import Surface, ink
 from ..media.assets import ThumbnailRequest, Thumbnails
 from ..media.edits import EditSession
@@ -208,9 +208,7 @@ class EffectBrowser(QWidget):
         self._details.setCheckable(True)
         self._details.toggled.connect(self._responsive)
         self._layout.addWidget(self._details)
-        self._body = QHBoxLayout()
-        self._body.setSpacing(T("layout.gutter"))
-        self._layout.addLayout(self._body, 1)
+        self._body = responsive_body(self._layout)
         self._list = QWidget(self)
         self._body.addWidget(self._list)
         left = QVBoxLayout(self._list)
