@@ -195,6 +195,7 @@ from .media_bin import MediaBin
 from .media_meter import AudioLevelMeter
 from .media_curve import KeyframeEditor
 from .media_caption import CaptionEditor
+from .media_scopes import VideoScopes
 from .message import Message
 from .nav_menu import NavMenu
 from .notification import Notification

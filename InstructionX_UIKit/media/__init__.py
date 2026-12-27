@@ -15,12 +15,14 @@ from .parameters import ClipParameter
 from .peaks import PeakBlock, PeakRequest, SourceRange
 from .planes import NV12
 from .planning import EditPolicy, plan_edit
+from .scopes import AnalysisKey, ScopeFrame, SignalRange, scope_region
 from .sequence import EditConflict, MediaClip, MediaMarker, MediaSequence, MediaTrack, SequenceIndex
 from .source_audio import AudioChange, SourceAudio
 from .timing import FrameClock, MediaCommand, MediaSpan, MediaTime, MediaWindow, TimeSegment
 
 __all__ = [
     "CaptionSource", "CaptionTask", "CaptionCue", "CaptionPolicy", "CaptionProblem", "CaptionTrack", "grapheme_boundaries",
+    "AnalysisKey", "ScopeFrame", "SignalRange", "scope_region",
     "ComparisonFrame", "ComparisonMapping", "linear_difference", "linear_rgb",
     "CropConstraints", "MediaTransform",
     "KeyCurve", "Keyframe",

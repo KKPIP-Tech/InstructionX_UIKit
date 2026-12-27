@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、207 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、208 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -75,7 +75,7 @@ numpy>=2.0
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 | 体验宣传片中的工作区 | 搜索 `00:33`，或进入「扩展与集成 → 组合工作台」，选择语言后点击「打开组合工作台」。[操作与快捷键](#component-workbench) |
 
-目录有 18 类、285 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 18 类、286 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -6111,3 +6111,17 @@ meter.push_levels(MeterBlock(1, 0, 2, (1.0, .5), (1., .25), (True, False)))
 `pin_reference()` 保持 A，解锁发出 `reference_requested(request_id, b, previous_a)`，
 宿主在 `set_pair` 带回 request_id 后更新。失败用 `reference_failed` 反馈。
 `comparison()` 给出已绘制的映射。返回单帧模式用 `set_tool("pick")`。
+
+### VideoScopes 视频示波器
+
+`AnalysisKey.for_frame(frame, SignalRange(bits, black, white, center, space, transfer), grade_version=...)`
+记录帧标识、信号范围、区域、采样步长和调色版本。调用 `set_target(key)` 后监听
+`analysis_requested(key)`，只回填属于该键的 `set_scope_frame(ScopeFrame(...))`。
+整幅整数平面可用 `ScopeFrame.from_planes` 分块生成参考统计。已有分析服务可直接提供
+逐码直方图、亮度矩阵、方形色度密度图与三分量矩阵。矩阵第 0 行对应最低码值。
+数量不匹配、旧区域或过期版本都无法冒充当前测量。
+
+`attach(viewer)` 让检视器支持源区域框选，`set_region((x,y,w,h))` 使用原片像素。
+`set_mode` 支持 dual、luma、rgb、vector 和 histogram，`set_hold(True)` 冻结读数，
+保留独立播放时钟。原片复查由 `original_requested` 交给宿主，采样区间和桶计数通过
+`probe_changed` 读取。未知信号范围下只显示原始码值。
