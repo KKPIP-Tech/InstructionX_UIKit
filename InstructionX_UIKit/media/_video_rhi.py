@@ -17,6 +17,7 @@ from shiboken6 import isValid
 
 from ..components.dialog import overlay_color
 from ..theme import T
+from ._mask_handles import Handles
 from ._mask_pixels import Coverage
 from .planes import NV12
 from ._grade_rhi import GradeAtlas, PARAM_BYTES
@@ -43,6 +44,7 @@ class _TextureSet:
     def __init__(self):
         self.device = self.key = self.uploaded = None
         self.objects = {}
+        self.handles = Handles()
         self.coverage = Coverage()
         self.atlas_key = None
         self.uploaded_b = None
@@ -52,6 +54,7 @@ class _TextureSet:
             if isValid(item):
                 item.deleteLater()
         self.objects.clear()
+        self.handles = Handles()
         self.coverage = Coverage()
         self.atlas_key = None
         self.uploaded_b = None
@@ -248,7 +251,6 @@ class VideoSurface(QRhiWidget):
             paths = (owner._masks.current() if owner._masks.gpu(mapping) and owner._state == "ready" else ())
             mask_size = mapping.frame.source_size if any(m.closed for m in paths) else None
             created = state.prepare(device, target, image, second, atlas, mask_size)
-            self.stats["resources"] = len(state.objects)
             self.stats["format"] = "NV12" if isinstance(image, NV12) else "RGBA8"
         elif mapping is None:
             state.clear()
@@ -262,6 +264,8 @@ class VideoSurface(QRhiWidget):
                 size = state.upload(batch, image)
                 other_size = state.upload(batch, second, "B") if second is not None else 0
                 table_bytes = atlas.upload(state, batch)
+                handle_bytes = state.handles.update(state, target, batch, mapping, owner._masks, paths)
+                self.stats["resources"] = len(state.objects)
                 mask_bytes = state.upload_mask(batch, paths, mask_size) if mask_size else 0
                 tone = overlay_color().getRgbF() if mask_size else (0, 0, 0, 0)
                 constants = _constants(mapping, device, bg)+atlas.constants+pack("=4f", *tone)
@@ -278,7 +282,9 @@ class VideoSurface(QRhiWidget):
                 cb.setShaderResources(resources["bindings"])
                 cb.setVertexInput(0, [(resources["vertex"], 0)])
                 cb.draw(3)
-                self.stats["upload_bytes"] += size+other_size+table_bytes+mask_bytes
+                state.handles.draw(resources, cb)
+                self.stats["upload_bytes"] += size+other_size+table_bytes+mask_bytes+handle_bytes
+                self.stats["handle_bytes"] = self.stats.get("handle_bytes", 0)+handle_bytes
                 self.stats["mask_bytes"] = self.stats.get("mask_bytes", 0)+mask_bytes
                 self.stats["atlas_uploads"] = self.stats.get("atlas_uploads", 0)+int(table_bytes > 0)
                 self.stats["uploads"] += int(size > 0)+int(other_size > 0)

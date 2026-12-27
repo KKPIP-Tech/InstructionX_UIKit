@@ -33,10 +33,12 @@ class MaskTool(QObject):
     def refresh(self):
         if self.viewer._backend == "rhi":
             self.viewer._picture.surface.update()
+            if self.viewer._shown and self.gpu(self.viewer._shown):
+                return
         self.viewer.viewport().update()
 
     def gpu(self, mapping):
-        if self.viewer._backend != "rhi" or not self.visible or hasattr(mapping, "pair"):
+        if self.viewer._backend != "rhi" or hasattr(mapping, "pair"):
             return False
         # 超大代理画布仍按屏幕分辨率走软件叠层，避免按宿主声明的虚拟分辨率分配纹理。
         w, h = mapping.frame.source_size
@@ -236,7 +238,7 @@ class MaskTool(QObject):
             self.edit(updated)
 
     def paint(self, p, mapping):
-        if not self.visible or not mapping.valid:
+        if not self.visible or not mapping.valid or self.gpu(mapping):
             return
         paths = self.current()
         if not paths:
@@ -248,7 +250,7 @@ class MaskTool(QObject):
         p.setClipPath(mapping.forward.map(source_clip))
         ink = QColor(T("color.primary"))
         light = QColor(T("color.bg.base"))
-        if not self.gpu(mapping) and any(s.closed for s in paths):
+        if any(s.closed for s in paths):
             w, h = mapping.viewport
             dpr = self.viewer.viewport().devicePixelRatioF()
             key = tuple(paths), mapping.revision, mapping.crop, mapping.frame.source_size, dpr
