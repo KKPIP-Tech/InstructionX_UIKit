@@ -1240,6 +1240,21 @@ def caption_editor():
     return Example()
 
 
+def _scope_values(img, key):
+    """按 RGB 码值所在的 BT.709 原色和示例的全量程约定生成三个统计面。"""
+    import numpy as np
+    from PySide6.QtGui import QImage
+    from InstructionX_UIKit.media import ScopeFrame
+
+    rgba = img.convertToFormat(QImage.Format_RGBA8888)
+    rgb = np.frombuffer(rgba.constBits(), np.uint8).reshape(rgba.height(), rgba.width(), 4)[..., :3]
+    y = rgb[..., 0]*.2126+rgb[..., 1]*.7152+rgb[..., 2]*.0722
+    cb = 128+(rgb[..., 2]-y)/(2*(1-.0722))
+    cr = 128+(rgb[..., 0]-y)/(2*(1-.2126))
+    codes = [np.clip(np.rint(x), 0, 255).astype(np.uint8) for x in (y, cb, cr)]
+    return ScopeFrame.from_planes(key, codes[0], cb=codes[1], cr=codes[2], rgb=rgb)
+
+
 def video_scopes():
     """从宿主收到原始码值桶，以相同的分析版本查看波形、矢量、RGB 和直方图。
 
@@ -1247,12 +1262,10 @@ def video_scopes():
 
     示例在宿主侧按原片像素计算桶。接入解码或分析服务时直接回填对应版本的 ScopeFrame。
     """
-    import numpy as np
-    from PySide6.QtGui import QImage
     from PySide6.QtWidgets import QVBoxLayout, QWidget
     from InstructionX_UIKit import T
     from InstructionX_UIKit.components import Button, VideoScopes, VideoViewer
-    from InstructionX_UIKit.media import AnalysisKey, MediaFrame, ScopeFrame, SignalRange
+    from InstructionX_UIKit.media import AnalysisKey, MediaFrame, SignalRange
 
     class Example(QWidget):
         def __init__(self):
@@ -1276,8 +1289,7 @@ def video_scopes():
 
         def show_frame(self):
             self.number += 60
-            img = _media_still((960, 540), self.number, self.number//60)
-            self.image = img.convertToFormat(QImage.Format_RGBA8888)
+            self.image = _media_still((960, 540), self.number, self.number//60)
             frame = MediaFrame(self.image, "coast", self.number, self.number/60)
             self.viewer.set_frame(frame)
             region = self.scopes.analysis_key()
@@ -1287,14 +1299,7 @@ def video_scopes():
                 region_version=region.region_version if region else 0))
 
         def analyze(self, key):
-            img = self.image
-            rgb = np.frombuffer(img.constBits(), np.uint8).reshape(img.height(), img.width(), 4)[..., :3]
-            y = rgb[..., 0]*.2126+rgb[..., 1]*.7152+rgb[..., 2]*.0722
-            cb = 128+(rgb[..., 2]-y)/(2*(1-.0722))
-            cr = 128+(rgb[..., 0]-y)/(2*(1-.2126))
-            codes = [np.clip(np.rint(x), 0, 255).astype(np.uint8) for x in (y, cb, cr)]
-            result = ScopeFrame.from_planes(key, codes[0], cb=codes[1], cr=codes[2], rgb=rgb)
-            self.scopes.set_scope_frame(result)
+            self.scopes.set_scope_frame(_scope_values(self.image, key))
 
     return Example()
 
@@ -1302,20 +1307,48 @@ def video_scopes():
 def color_inspector():
     """在检视器中预览曝光、三段色轮、亮度曲线与查找表。
 
-    拖动色轮或亮度曲线，按住原片按钮查看输入。切到对比模式，可在同一画面核对校正前后的差异。
+    拖动色轮或亮度曲线，观察下方示波器。对比时左侧为原片，右侧为处理结果，示波器分析处理后的整幅画面。按住原片按钮可临时旁路。
 
-    示例使用同原色的 sRGB 输入和显示转换。项目级调色版本、校准声明和查找表数据均由宿主提供。
+    示例使用同原色的 sRGB 输入和显示转换。拖动中用代理画面预览统计，确认后再分析全幅。调色版本、校准状态和查找表由宿主提供。
     """
     from dataclasses import replace
     import numpy as np
-    from InstructionX_UIKit.components import ColorInspector
-    from InstructionX_UIKit.media import (ColorContext, ColorWheel, GradeLayer, GradeStack,
-                                         LutPreset, MediaFrame, TonePoint)
+    from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal, Qt
+    from InstructionX_UIKit.components import ColorInspector, VideoScopes
+    from InstructionX_UIKit.media import (AnalysisKey, ColorContext, ColorWheel, GradeLayer, GradeStack,
+                                         LutPreset, MediaFrame, SignalRange, TonePoint)
+
+    class Mail(QObject):
+        ready = Signal(object)
+
+    class Analyze(QRunnable):
+        def __init__(self, mail, image, key, preview):
+            super().__init__()
+            self.mail, self.image, self.key, self.preview = mail, image, key, preview
+
+        def run(self):
+            result = None
+            try:
+                # 整幅图只应用一个处理阶段，不分析原片与处理结果的拼接缝。
+                image = self.image.scaledToWidth(320) if self.key.draft_id else self.image
+                corrected = replace(self.preview, split=0).raster(image)
+                result = _scope_values(corrected, self.key)
+            finally:
+                self.mail.ready.emit(result)
 
     class Example(ColorInspector):
         def __init__(self):
             super().__init__()
-            self.setMinimumHeight(484)
+            self.setMinimumHeight(760)
+            self.scopes = VideoScopes(self, compact=True)
+            self.scopes.set_mode("luma")
+            self.layout().addWidget(self.scopes)
+            self.mail = Mail()
+            self.mail.ready.connect(self.done, Qt.QueuedConnection)
+            self.busy = False
+            self.pending = None
+            self.scope_requested.connect(self.scopes.set_target)
+            self.scopes.analysis_requested.connect(self.schedule)
             self.set_color_context(ColorContext("sRGB", "sRGB", "sRGB", "srgb", "srgb", "全量程", 1))
             self.set_grade(GradeStack((
                 GradeLayer("base", "基础校正", exposure_ev=.35, contrast=1.08, saturation=1.08, mix=.62,
@@ -1325,11 +1358,39 @@ def color_inspector():
                                    TonePoint("d", .75, .86), TonePoint("e", 1, 1))),
                 GradeLayer("trim", "局部微调", mix=.5),
             ), 16))
-            self.set_frame(MediaFrame(_media_still((1280, 720), 756), "coast", 756))
+            self.image = _media_still((1280, 720), 756)
+            frame = MediaFrame(self.image, "coast", 756, 756/60)
+            self.set_frame(frame)
+            self.set_view_mode("compare")
+            self.set_scope_target(AnalysisKey.for_frame(frame, SignalRange(8, 0, 255, 128, "BT.709", "sRGB")))
             self.set_lut_presets((LutPreset("warm", "暖调", "sRGB", "sRGB", 17),
                                   LutPreset("cool", "冷调", "sRGB", "sRGB", 17)))
             self.lut_requested.connect(self.load)
             self.grade_requested.connect(self.apply)
+
+        def schedule(self, key):
+            self.pending = key
+            if self.busy or key != self.scope_target():
+                return
+            self.busy, self.pending = True, None
+            QThreadPool.globalInstance().start(Analyze(self.mail, self.image, key, self.grade_preview()))
+
+        def done(self, result):
+            self.busy = False
+            if result is not None and self.scopes.set_scope_frame(result):
+                self.set_scope_data(result)
+            if self.pending and self.isVisible():
+                self.schedule(self.pending)
+
+        def hideEvent(self, event):
+            self.scopes.on_ui_deactivated()
+            super().hideEvent(event)
+
+        def showEvent(self, event):
+            super().showEvent(event)
+            self.scopes.on_ui_activated()
+            if not self.busy and self.pending:
+                self.schedule(self.pending)
 
         def apply(self, edit):
             self.set_grade(replace(edit.after, version=edit.base_revision+1), operation_id=edit.operation_id)
