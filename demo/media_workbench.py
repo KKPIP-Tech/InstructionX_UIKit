@@ -314,6 +314,8 @@ class MediaWorkbench(QWidget):
         self.inspector.parameter_requested.connect(self.parameter)
         for bar in (self.transport, self.caption_clock):
             bar.command_requested.connect(self.command)
+        t.edit_previewed.connect(self.preview_edit)
+        t.edit_cancelled.connect(self.cancel_preview)
         t.edit_requested.connect(self.edit)
         t.edit_rejected.connect(self.rejected)
         t.selection_changed.connect(self.select)
@@ -325,6 +327,7 @@ class MediaWorkbench(QWidget):
         t.set_drop_filter(self.project.can_insert)
         self.magnet.currentChanged.connect(self.magnetic)
         self.follow.toggled.connect(t.set_follow_connections)
+        self.follow.toggled.connect(self.follow_changed)
         self.snap.toggled.connect(t.set_snap_policy)
         self.links.toggled.connect(t.set_connections_visible)
         self.captions.cue_edit_requested.connect(self.change_cue)
@@ -789,6 +792,28 @@ class MediaWorkbench(QWidget):
             item = self.project.insertion(command, self.timeline.edit_policy().magnetic)
             self.timeline.request_edit("insert", value=item)
 
+    def follow_changed(self, enabled):
+        if not self._syncing:
+            self.notice.setText("开启跟随，已断开的连接需手动恢复。" if enabled
+                                else "移动主片段时，关联项将留在原位并断开连接。")
+
+    def edit_summary(self, edit, preview):
+        fixed = edit.context["fixed"]
+        reassigned = edit.context["reattached"]
+        if fixed:
+            status = "将留在原位并断开连接" if preview else "已留在原位并断开连接"
+            return f"{len(fixed)} 项{status}。"
+        if reassigned:
+            status = "将更改锚点" if preview else "已更改锚点"
+            return f"{len(reassigned)} 项{status}。"
+        return f"将调整 {len(edit.targets)} 项，松开后应用。" if preview else "已应用修改，可撤销。"
+
+    def preview_edit(self, edit):
+        self.notice.setText(self.edit_summary(edit, True))
+
+    def cancel_preview(self, edit):
+        self.notice.setText("预览已取消，项目保持不变。")
+
     def edit(self, edit):
         self.accept("timeline", edit)
 
@@ -829,7 +854,7 @@ class MediaWorkbench(QWidget):
             self.notice.setText("原选择已失效，本次更改未应用。")
             return
         self.refresh(origin, edit.operation_id)
-        self.notice.setText("已应用修改，可撤销。")
+        self.notice.setText(self.edit_summary(edit, False) if origin == "timeline" else "已应用修改，可撤销。")
 
     def rejected(self, edit, reason):
         self.notice.setText(str(reason))
