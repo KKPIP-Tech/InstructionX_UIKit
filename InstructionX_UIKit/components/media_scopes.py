@@ -424,6 +424,12 @@ class VideoScopes(QWidget):
         r = k.signal_range
         parts = [tr(self, "media.scopeFrame", id=k.frame_id), f"{k.region}", f"{r.bits} bit",
                  r.space, r.transfer, tr(self, "media.scopeCount", count=f.count)]
+        if k.grade_version or k.color_version or k.draft_id:
+            parts.append(tr(self, "media.gradeVersion", version=k.grade_version))
+        if k.draft_id:
+            parts.append(tr(self, "media.scopeDraft", number=k.draft_version))
+        if k.bypass:
+            parts.append(tr(self, "media.gradeBypass"))
         if r.black is None:
             parts.append(tr(self, "media.scopeRaw"))
         if f.proxy_size:
@@ -439,7 +445,8 @@ class VideoScopes(QWidget):
         if self._hold.isChecked():
             parts.insert(0, tr(self, "media.scopeHold"))
         elif self._key and self._key != k:
-            parts.insert(0, tr(self, "media.scopeOld", lag=self._key.frame_id-k.frame_id))
+            lag = self._key.frame_id-k.frame_id
+            parts.insert(0, tr(self, "media.scopeOld", lag=lag) if lag else tr(self, "media.gradeStale"))
             brief.insert(0, parts[0])
         status = "  ·  ".join(filter(None, parts))
         self._info.setText("  ·  ".join(brief) if self._compact else status)

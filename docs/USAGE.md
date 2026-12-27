@@ -6170,7 +6170,11 @@ meter.push_levels(MeterBlock(1, 0, 2, (1.0, .5), (1., .25), (True, False)))
 `set_lut_presets` 提供可选表元数据。响应 `lut_requested` 时，向
 `set_lut(request, values)` 传入原请求及整张表。维度、域、版本或请求不匹配时保留原表。
 用 `set_scope_target(key)` 关联示波来源，监听 `scope_requested`，通过 `set_scope_data`
-回填该帧、区域、旁路状态和处理版本对应的统计。
+回填该帧、区域、旁路状态和处理版本对应的统计。首次设置分析目标也会发出请求。
+通过 `scope_target()` 读取完整的 `AnalysisKey`，用 `grade_preview()` 取得当前参数快照。
+调色和色彩上下文修改时分别递增 `GradeStack.version` 与 `ColorContext.version`。拖动草稿另有
+`draft_id` 和 `draft_version`，取消后重回已确认版本。对比模式分析完整的处理侧，请勿把左右拼合图当作输入。
+外部计算任务合并到最新请求即可，返回时须保留原始请求键。
 
 ### EffectBrowser 特效与转场浏览器
 
