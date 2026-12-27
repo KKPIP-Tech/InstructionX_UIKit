@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
-"""从开发手册实际打开组合工作台，覆盖宣传片中的组件联动、停靠、布局和独立脚本。"""
+"""从手册打开工作台，覆盖预览、布局与复制脚本。--desktop 单独检查真实屏幕与 QRhi。"""
 
 import ast
 import os
 from pathlib import Path
 import sys
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if "--desktop" not in sys.argv:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 if sys.platform == "win32":
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -24,8 +25,8 @@ from demo.main_window import MainWindow
 from demo.manual.examples import lessons
 from demo.pages.showcase_workbench import ShowcaseWorkbench, WorkbenchLauncher
 from demo.workbench.window import ComponentWorkbench
-from tests.perf.qt_window_check import checked_callbacks
-from tests.perf.qt_workspace import dispose, send_mouse
+from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
+from tests.perf.qt_workspace import dispose, passive, send_mouse
 
 
 def settle():
@@ -257,10 +258,70 @@ def check_manual():
     print("[通过] 专题替换、两处入口复用、中英文、独立脚本、浮窗与节点回收")
 
 
+def check_desktop(app):
+    """校验每块屏上的第一帧和拖出属性面板后的实际视口，不切换系统前台。"""
+    from PySide6.QtCanvasPainter import QCanvasPainterWidget
+
+    from tests.perf.qt_frame_probe import device_info
+    from tests.perf.run_dock_interaction import drag, title
+
+    assert app.platformName() not in ("offscreen", "minimal", "minimalegl")
+    # PySide6 可能随上一个顶层窗口释放屏幕包装对象，每轮重新获取。
+    for index in range(len(app.screens())):
+        screen = app.screens()[index]
+        area = screen.availableGeometry()
+        window = ComponentWorkbench(english=bool(index % 2))
+        passive(window)
+        window.right.setAttribute(Qt.WA_ShowWithoutActivating)
+        if screen is not app.primaryScreen():
+            window.place_on_screen(screen)
+        try:
+            window.show()
+            assert QTest.qWaitForWindowExposed(window, 5000)
+            QTest.qWait(180)
+            assert app.screenAt(window.frameGeometry().center()) is screen
+            frame = window.frameSize() - window.size()
+            for actual, desired, available, border, minimum in (
+                (window.width(), 1240, area.width(), frame.width(), window.minimumWidth()),
+                (window.height(), 659, area.height(), frame.height(), window.minimumHeight()),
+            ):
+                assert abs(actual - max(minimum, min(desired, available - border))) <= 2
+            assert window.code.horizontalScrollBar().maximum() == 0
+            handle = window.winId()
+            drag_slider(window.inspector.value, 77)
+            value = window.inspector.value.value()
+            assert abs(value - 77) <= 1
+            panel = window.right
+            end = window.mapToGlobal(QPoint(window.width() + 140, window.bar.height()))
+            positions = drag(panel, title(panel), end, lambda: panel.mapToGlobal(QPoint()).toTuple())
+            assert panel.isFloating() and len(set(positions)) > 2
+            for tab in ("charts", "blueprint"):
+                window.select(tab)
+                views = (window.contributions.widget(tab).charts if tab == "charts"
+                         else [window.graph_page.canvas])
+                for item in views:
+                    viewport = item._viewport
+                    assert isinstance(viewport, QCanvasPainterWidget)
+                    wait_for_scene(lambda: viewport.isVisible() and viewport.paint_times, tab)
+                    info = device_info(viewport)
+                    assert min(info["target_pixels"]) > 0
+                assert window.winId() == handle
+            window.restore_default()
+            settle()
+            assert not panel.isFloating() and window.preview.progress.ring.value() == value
+            print(f"[通过] {screen.name()}，{window.size().toTuple()}，"
+                  f"缩放 {window.devicePixelRatioF()}，图表与蓝图 {info['api']}")
+        finally:
+            dispose(window)
+
+
 if __name__ == "__main__":
     app = QApplication.instance() or QApplication([])
     app.setQuitOnLastWindowClosed(False)
     ThemeManager.instance().apply(app)
     ThemeManager.instance().set_mode("light")
     with checked_callbacks():
-        check_manual()
+        if "--desktop" in sys.argv:
+            check_desktop(app)
+        else:
+            check_manual()
