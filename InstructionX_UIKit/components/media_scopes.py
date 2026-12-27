@@ -5,7 +5,7 @@ from dataclasses import replace
 from math import ceil, isfinite
 
 import numpy as np
-from PySide6.QtCore import QEvent, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QRectF, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QImage, QPainterPath, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 from shiboken6 import isValid
@@ -16,6 +16,7 @@ from ..media.scopes import AnalysisKey, ScopeFrame, scope_region
 from ..theme import T, ThemeManager, set_font
 from .button import Button
 from .checkbox import CheckBox
+from .combo_box import ComboBox
 from .segmented import SegmentedControl
 
 
@@ -59,7 +60,7 @@ class _ScopePlot(Surface):
         self.plots = []
         w, h = self.width(), self.height()
         mode = self.v._mode
-        if mode == "scopeDual" and w >= 640:
+        if mode == "scopeDual" and w >= 640 and not self.v._compact:
             cut = max(w*.56, w-h-16)
             self._panel(p, QRectF(0, 0, cut-6, h), "scopeLuma")
             self._panel(p, QRectF(cut+6, 0, w-cut-6, h), "scopeVector")
@@ -217,8 +218,9 @@ class VideoScopes(QWidget):
     _modes = ("scopeDual", "scopeLuma", "scopeRGB", "scopeVector", "scopeHist")
     _keys = ("dual", "luma", "rgb", "vector", "histogram")
 
-    def __init__(self, parent=None, *, backend="auto"):
+    def __init__(self, parent=None, *, backend="auto", compact=False):
         super().__init__(parent)
+        self._compact = bool(compact)
         self._frame = self._key = self._viewer = self._drag = None
         self._mode, self._target = self._modes[0], .75
         self._paused = self._queued = False
@@ -238,7 +240,10 @@ class VideoScopes(QWidget):
         bind_text(self._full, "media.scopeRange")
         self._hold.clicked.connect(self._freeze)
         self._full.toggled.connect(self._range)
-        for widget in (self._title, self._tabs, self._hold, self._full):
+        self._menu = ComboBox(parent=self)
+        bind_text(self._menu, "media.scopeTitle", "accessibleName")
+        self._menu.activated.connect(self._select_single)
+        for widget in (self._title, self._tabs, self._menu, self._hold, self._full):
             row.addWidget(widget)
         row.insertStretch(1)
         column.addLayout(row)
@@ -262,17 +267,40 @@ class VideoScopes(QWidget):
         self._reset.clicked.connect(self._clear)
         self._original.clicked.connect(self._request_original)
         column.addLayout(footer)
+        self.set_compact(compact)
         watch(self)
         self._retranslate()
 
     def viewport(self):
         return self._plot
 
+    def set_compact(self, compact):
+        """窄栏显示模式、冻结和结果摘要。区域与原片请求仍可由宿主控制。"""
+        self._compact = bool(compact)
+        self._title.setVisible(not compact and self.width() >= 684)
+        self._menu.setVisible(compact)
+        self._tabs.setVisible(not compact)
+        self._full.setVisible(not compact)
+        self._reset.setVisible(not compact)
+        self._region.setVisible(not compact and self._viewer is not None)
+        if compact:
+            self._region.setChecked(False)
+        self._plot.setMinimumHeight(T("layout.control.h.md")*5 if compact else 212)
+        self._status()
+
     def _retranslate(self):
-        self._tabs.set_items([tr(self, "media."+k) for k in self._modes], emit=False)
+        names = [tr(self, "media."+k) for k in self._modes]
+        self._tabs.set_items(names, emit=False)
+        with QSignalBlocker(self._menu):
+            self._menu.clear()
+            self._menu.addItems(names[1:])
+            self._menu.setCurrentIndex(max(0, self._modes.index(self._mode)-1))
         self._tabs.set_current(self._modes.index(self._mode), animate=False, emit=False)
         self._plot.redraw()
         self._status()
+
+    def _select_single(self, index):
+        self._change(index+1)
 
     def _change(self, index):
         self.set_mode(self._keys[index])
@@ -283,6 +311,7 @@ class VideoScopes(QWidget):
         index = self._keys.index(mode)
         self._target, self._mode = target, self._modes[index]
         self._tabs.set_current(index, animate=False, emit=False)
+        self._menu.setCurrentIndex(max(0, index-1))
         self._plot._probe(None)
         self._plot.redraw()
 
@@ -353,7 +382,7 @@ class VideoScopes(QWidget):
             self._request()
 
     def resizeEvent(self, event):
-        self._title.setVisible(self.width() >= 684)
+        self._title.setVisible(not self._compact and self.width() >= 684)
         super().resizeEvent(event)
 
     def set_hold(self, held):
@@ -382,12 +411,14 @@ class VideoScopes(QWidget):
 
     def _status(self):
         f = self._frame
-        self._original.setVisible(bool(f and (f.proxy_size or f.key.step > 1)))
+        self._original.setVisible(not self._compact and bool(f and (f.proxy_size or f.key.step > 1)))
         enabled = bool(self._key and not self._hold.isChecked())
         self._region.setEnabled(enabled)
         self._reset.setEnabled(enabled and self._key.region != (0, 0, *self._key.size))
         if not f:
             self._info.setText(self._waiting())
+            self._info.setToolTip("")
+            self._info.setAccessibleDescription("")
             return
         k = f.key
         r = k.signal_range
@@ -404,12 +435,15 @@ class VideoScopes(QWidget):
             parts.append(tr(self, "media.scopeClipped"))
         elif outside and any(outside):
             parts.append(tr(self, "media.scopeEdge", low=outside[0], high=outside[1]))
+        brief = [parts[0], *parts[6:]]
         if self._hold.isChecked():
             parts.insert(0, tr(self, "media.scopeHold"))
         elif self._key and self._key != k:
             parts.insert(0, tr(self, "media.scopeOld", lag=self._key.frame_id-k.frame_id))
+            brief.insert(0, parts[0])
         status = "  ·  ".join(filter(None, parts))
-        self._info.setText(status)
+        self._info.setText("  ·  ".join(brief) if self._compact else status)
+        self._info.setAccessibleDescription(status)
         self._info.setToolTip(status)
 
     def _request_original(self):
@@ -441,7 +475,7 @@ class VideoScopes(QWidget):
             self._viewer.destroyed.disconnect(self._on_detach)
         self._viewer = viewer
         self._drag = None
-        self._region.setVisible(viewer is not None)
+        self._region.setVisible(viewer is not None and not self._compact)
         if viewer is not None:
             viewer.viewport().installEventFilter(self)
             viewer.add_layer(self._paint_region)
