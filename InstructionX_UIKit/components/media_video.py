@@ -347,11 +347,14 @@ class VideoViewer(QWidget):
         self._apply_view(replace(self.view, fit=self._fits[index], pan=(0, 0), zoom=1), user=True)
 
     def set_tool(self, tool):
-        """选用 pick 或 pan，无内置快捷键。鼠标中键始终可平移。"""
+        """切换画面工具。返回 False 表示有待决定的蒙版草稿，原工具和路径保留。"""
         if tool == "compare" and (not self._compare or not self._compare.enabled):
             raise ValueError("请先指定对比帧")
         if tool not in ("pick", "pan", "crop", "compare", *MaskTool.names):
             raise ValueError("未知工具")
+        if self.mask_draft() is not None:
+            # 仅切换输入工具不能视为同意放弃草稿。由宿主选择继续、提交或取消。
+            return tool == self.tool
         self.viewport().cancel()
         self._masks.cancel()
         old, self._tool = self.tool, tool
@@ -372,6 +375,7 @@ class VideoViewer(QWidget):
         if old != tool and self._masks.current():
             self._masks.refresh()
         self._show_probe(None)
+        return True
 
     def _pair_panel(self):
         if self._compare is None:
@@ -381,6 +385,8 @@ class VideoViewer(QWidget):
 
     def set_pair(self, a, b, *, request_id=None):
         """进入对比模式。两侧为 ComparisonFrame 或 MediaFrame，缺少一侧可传 None。"""
+        if self.mask_draft() is not None:
+            return False
         return self._pair_panel().set_pair(a, b, request_id)
 
     def set_mode(self, mode):
