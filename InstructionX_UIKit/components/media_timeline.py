@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """媒体时间轴。每条轨道使用同一个有理时间窗和已呈现的播放头。"""
 
+from dataclasses import replace
 from fractions import Fraction
 from math import ceil, floor, isfinite
 
@@ -8,7 +9,11 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
+from ..media._lanes import Lanes
 from ..media._ruler import Ruler
+from ..media.edits import identity
+from ..media.sequence import EditConflict, MediaSequence
+from ._media_tracks import TrackTools
 from ..media.timing import CommandQueue, FrameClock, MediaWindow, rational
 from ..theme import T, set_font, set_property
 from .button import Button
@@ -24,6 +29,15 @@ class MediaTimeline(QWidget):
     seek_requested = Signal(object)
     loop_requested = Signal(object)
     live_requested = Signal()
+    edit_previewed = Signal(object)
+    edit_requested = Signal(object)
+    edit_rejected = Signal(object, str)
+    edit_cancelled = Signal(object)
+    selection_changed = Signal(object)
+    policy_changed = Signal(object)
+    marker_edit_requested = Signal(object)
+    marker_activated = Signal(str, str)
+    jump_requested = Signal(str, object, int)
     _units = ("tc", "frames", "samples")
 
     def __init__(self, parent=None, *, backend="auto", overview=True, controls=True):
@@ -56,6 +70,8 @@ class MediaTimeline(QWidget):
         top.addWidget(self._rate)
         top.addStretch(1)
         top.addWidget(self._units_view)
+        self._tools = None
+        self._controls = controls
         self._view = Ruler(self, backend)
         self._view.overview = bool(overview)
         self._view.setMinimumHeight(212 if overview else 112)
@@ -105,6 +121,8 @@ class MediaTimeline(QWidget):
         return row
 
     def _retranslate(self):
+        if self._tools:
+            self._tools.retranslate()
         self._title.setText(tr(self, "media.timeline" if self._view.lanes else "media.ruler"))
         self._units_view.set_items([tr(self, "media."+n) for n in self._units], emit=False)
         self._units_view.set_current(self._units.index(self._unit), animate=False, emit=False)
@@ -354,3 +372,118 @@ class MediaTimeline(QWidget):
         self._title.setVisible(self.width() >= T("layout.control.h.md")*14)
         for label in self._prompts:
             label.setVisible(wide)
+
+    def _ensure_tools(self):
+        if self._tools is None:
+            self._tools = TrackTools(self)
+            self._layout.insertWidget(1, self._tools)
+            self._tools.hide()
+        return self._tools
+
+    def set_sequence(self, sequence, *, operation_id=None, reset=False, readonly=False):
+        """回填完整序列。只在更换项目时 reset，让跨项目回执失效。"""
+        if not isinstance(sequence, MediaSequence):
+            raise TypeError("须传入 MediaSequence")
+        tools = self._ensure_tools()
+        old = tools.sequence
+        if old is not None and not reset and old.revision == sequence.revision and old != sequence:
+            return False
+        if not tools.load(sequence, operation_id, reset, readonly):
+            return False
+        if self._view.lanes is None:
+            self._view.lanes = Lanes(self._view, tools)
+            self._view.setMinimumHeight(self._view.top()+T("layout.control.h.md")*6)
+        if reset or not old or old.frame_rate != sequence.frame_rate:
+            self.set_timebase(sequence.frame_rate, sample_rate=self._sample_rate, offset=self._origin)
+        start = sequence.start/sequence.frame_rate
+        end = max(sequence.start+1, sequence.visible_end)/sequence.frame_rate
+        self.set_bounds(start, end)
+        if reset or old is None:
+            self.set_window(start, end)
+            self._view.lanes.offset = 0
+            self.set_position(sequence.start)
+        tools.setVisible(self._controls)
+        self._retranslate()
+        return True
+
+    def sequence(self):
+        return self._tools.sequence if self._tools else None
+
+    def edit_policy(self):
+        return self._ensure_tools().policy
+
+    def _policy(self, **fields):
+        tools = self._ensure_tools()
+        self.cancel_gesture()
+        tools.policy = replace(tools.policy, **fields)
+        tools.sync_policy()
+        self.policy_changed.emit(tools.policy)
+
+    def set_magnetic_enabled(self, enabled):
+        self._policy(magnetic=bool(enabled))
+
+    def set_follow_connections(self, enabled):
+        self._policy(follow=bool(enabled))
+
+    def set_snap_policy(self, enabled, *, pixels=6, targets=("edge", "marker", "start")):
+        if pixels < 0 or not isfinite(pixels):
+            raise ValueError("吸附距离无效")
+        self._ensure_tools().tolerance = rational(pixels)
+        self._policy(snap=bool(enabled), snap_targets=tuple(targets))
+
+    def set_conflict_policy(self, *, anchor="reject", remove="keep"):
+        self._policy(anchor=anchor, remove=remove)
+
+    def set_connections_visible(self, visible):
+        tools = self._ensure_tools()
+        tools.links = bool(visible)
+        tools.sync_policy()
+        self._view.redraw()
+
+    def set_track_collapsed(self, key, collapsed):
+        tools = self._ensure_tools()
+        if not self.sequence() or key not in self.sequence().track_map:
+            return False
+        (tools.collapsed.add if collapsed else tools.collapsed.discard)(key)
+        self._view.redraw()
+        return True
+
+    def select_clip(self, key):
+        return self._tools.select(key) if self.sequence() else False
+
+    def selected_clip(self):
+        return self._tools.selected if self._tools else None
+
+    def request_edit(self, action, target=None, **kwargs):
+        """按当前策略发送受控事务。宿主用 set_sequence 或 reject_edit 回填。"""
+        if not self.sequence():
+            return None
+        return self._tools.invoke(action, target, **kwargs)
+
+    def reject_edit(self, operation_id, reason):
+        if not self._tools or not self._tools.session.reject(operation_id, reason):
+            return False
+        self._tools.describe()
+        self._tools._info.setText(str(reason))
+        self._view.redraw()
+        return True
+
+    def add_marker(self, title="", *, key=None, frame=None, owner=None, **fields):
+        """在实际呈现的帧落标。一个时刻允许多个不同 ID。"""
+        if not self.sequence():
+            return None
+        try:
+            mark = self.sequence().marker_for(key or identity(), self.position() if frame is None else frame,
+                                             title=title, owner=owner, **fields)
+        except EditConflict as error:
+            self._tools.conflict(error)
+            return None
+        return self.request_edit("marker", value=mark)
+
+    def jump_to_marker(self, key):
+        if not self.sequence() or key not in self.sequence().marker_map:
+            return False
+        frame, visible = self.sequence().marker_at(key)
+        if visible:
+            self.jump_requested.emit(key, frame, self.sequence().revision)
+        return visible
