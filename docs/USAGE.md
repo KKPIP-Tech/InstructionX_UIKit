@@ -6018,6 +6018,7 @@ bucket、low_index、high_index 和最后一个有效样本之后的 end。缺�
 `MediaTimeline.set_sources(assets, waves=...)` 复用素材身份和缩略图协议。waves 是按源 ID 或
 `(source_id, stream_id, channel)` 索引的 PeakBlock 映射。按 `thumbnail_requested` 订阅可见帧，
 用 `put_thumbnail` 回填。调用 `set_audio_expanded(track_id, True)` 展开各声道。
+`reveal_clip(clip_id)` 在绘制时让目标行进入视野，保持选区和播放头不变。设 `horizontal=False` 可锁定当前时间窗。隐藏轨和已折叠的子行返回 `False`。
 拖动波形两端可独立调整原声范围。工具栏中的分离操作需要先选择音频目标轨。
 偏移按样本输入，入出点按帧差输入，增益按 dB 输入。操作仍由宿主统一确认和撤销。
 

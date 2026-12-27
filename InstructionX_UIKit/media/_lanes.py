@@ -19,6 +19,8 @@ class Lanes:
         self.view, self.tools = view, tools
         self.owner = view.owner
         self.offset = self.maximum = 0
+        self.reveal = None
+        self.row_top = None
         self.hits, self.rows, self.handles, self.marks = [], [], [], []
         self.press_state = self.ghost = self.error = self.last = None
         self.timer = QTimer(view)
@@ -71,6 +73,8 @@ class Lanes:
                 self.marks.append((QRectF(px-10, top, 20, 20), mark.id))
             top += 20
         if not idx.lanes:
+            self.offset = self.maximum = 0
+            self.reveal = self.row_top = None
             p.text(QRectF(left, top, width, height-top), tr(v, "media.emptySequence"),
                    "text.secondary", "center")
             return
@@ -78,7 +82,19 @@ class Lanes:
             self.content.begin()
         rows = [(lane, self._row_height(seq.track_map[lane[0]])) for lane in idx.lanes
                 if not seq.track_map[lane[0]].hidden and (not lane[1] or lane[0] not in self.tools.collapsed)]
-        self.maximum = max(0, sum(h for _, h in rows) - max(1, height-top))
+        self.row_top = top
+        available = max(1, height-top)
+        self.maximum = max(0, sum(h for _, h in rows)-available)
+        if self.reveal:
+            lane = idx.row_for.get(self.reveal)
+            self.reveal = None
+            before = 0
+            for current, span in rows:
+                if current == lane:
+                    if before < self.offset or before+span > self.offset+available:
+                        self.offset = before-max(0, available-span)//2
+                    break
+                before += span
         self.offset = min(self.maximum, max(0, self.offset))
         y = top-self.offset
         row_y = {}
@@ -195,6 +211,8 @@ class Lanes:
             p.line(x, 0, x, self.view.height(), "success", 2)
 
     def _row_at(self, pos):
+        if self.row_top is None or pos.y() < self.row_top:
+            return None
         return next((lane for rect, lane in self.rows if rect.contains(pos)), None)
 
     def press(self, event):
@@ -209,6 +227,8 @@ class Lanes:
             if box.contains(pos):
                 self.owner.select_marker(key)
                 return True
+        if self.row_top is None or pos.y() < self.row_top:
+            return False
         if pos.x() < self.view.left():
             lane = self._row_at(pos)
             if lane:
@@ -318,7 +338,7 @@ class Lanes:
     def hover(self, event):
         pos = event.position()
         for r, clip in reversed(self.hits):
-            if r.contains(pos):
+            if self.row_top is not None and pos.y() >= self.row_top and r.contains(pos):
                 edges = min(abs(pos.x()-r.left()), abs(pos.x()-r.right()))
                 self.view.setCursor(Qt.SizeHorCursor if edges < 7 else Qt.OpenHandCursor)
                 self.view.setToolTip(clip.title or clip.id)
