@@ -2,6 +2,7 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "media.keyBounds": ("输入 {value}{unit}，允许范围 {lo} 至 {hi}{unit}", "Entered {value}{unit}, allowed range {lo} to {hi}{unit}"),
     "media.exportTitle": ("导出设置与任务", "Export and jobs"),
     "media.exportFile": ("文件名", "File name"),
     "media.exportDirectory": ("保存到", "Directory"),

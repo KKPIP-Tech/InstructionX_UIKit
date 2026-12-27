@@ -6062,6 +6062,8 @@ meter.push_levels(MeterBlock(1, 0, 2, (1.0, .5), (1., .25), (True, False)))
 
 ### KeyframeEditor 关键帧曲线
 
+用 `select_curve(object_id, path)` 和 `select_keys(ids)` 静默同步检查器的选择，`selected_keys()` 可读取当前 ID。用户切换参数会发出 `curve_changed(object_id, path)`。点击点位浮签后可直接输入时刻和值，`keys_previewed` 发布临时结果。`cancel_edit()` 撤销草稿并通过 `cancelled` 通知宿主恢复画面。
+
 用 `KeyCurve(object_id, parameter, keys, time_domain="clip", origin=...)` 将关键点绑定到
 `ClipParameter` 和对象 ID。project、clip 和 source 三种域分别对应项目帧、片段局部帧和源帧。
 源域按 `source_in`、`speed` 和指定分段定位。`project_at` 与 `local_at` 支持双向换算。
