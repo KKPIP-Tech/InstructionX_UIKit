@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 """从不可变序列生成整笔候选编辑。此模块只推导几何与归属，不保存项目或历史。"""
 
+from bisect import bisect_left
 from dataclasses import dataclass, replace
+from operator import attrgetter
 
 from .edits import MediaEdit, identity
 from .sequence import EditConflict, MediaClip, MediaMarker, MediaSequence, MediaTrack
@@ -156,13 +158,84 @@ def _project(base, clips, policy, excluded):
             clips[child.id] = _pin(moved, parent, pin, policy.anchor)
 
 
+def _magnetic(row, index, delta, nudge):
+    """跨过相邻片段的中心才换位。间隙跟随位置，只修改跨过的区间。"""
+    to, clip = index, row[index]
+    if nudge:
+        to = min(len(row)-1, max(0, index+(delta > 0)-(delta < 0)))
+    else:
+        mid = 2*(clip.start+delta)+clip.duration
+        while to > 0 and mid < 2*row[to-1].start+row[to-1].duration:
+            to -= 1
+        while to+1 < len(row) and mid > 2*row[to+1].start+row[to+1].duration:
+            to += 1
+    if to == index:
+        return index, ()
+    lo, hi = sorted((index, to))
+    part = list(row[lo:hi+1])
+    part.insert(to-lo, part.pop(index-lo))
+    start, changed = row[lo].start, []
+    for i, item in enumerate(part, lo):
+        changed.append(replace(item, start=start))
+        if i < hi:
+            start += item.duration+row[i+1].start-row[i].end
+    return lo, tuple(changed)
+
+
+def _local_move(base, action, c, policy, delta, track_id, operation_id):
+    """不改变行分配、项目终点或关联数据的移动可以局部求解。否则交给完整规划器。"""
+    track = base.track_map[c.track_id]
+    if track_id not in (None, track.id) or track.dynamic or track.overlap:
+        return NotImplemented
+    row = base.ordered[track.id]
+    index = bisect_left(row, c.start, key=attrgetter("start"))
+    if policy.magnetic and track.story:
+        lo, changes = _magnetic(row, index, delta, action == "nudge")
+    elif policy.snap:
+        return NotImplemented
+    elif not delta:
+        return None
+    else:
+        if c.owner is not None or c.audio or c.id in base._dependencies:
+            return NotImplemented
+        if track.locked or c.locked:
+            raise EditConflict("locked", c.id)
+        start = c.start+delta
+        if start < base.start:
+            raise EditConflict("bounds", c.id)
+        if ((index and start < row[index-1].end)
+                or (index+1 < len(row) and start+c.duration > row[index+1].start)
+                or start+c.duration > base.visible_end or c.end == base.visible_end):
+            return NotImplemented
+        lo, changes = index, (replace(c, start=start),)
+    if not changes:
+        return None
+    if any(item.owner is not None or item.audio or item.id in base._dependencies for item in changes):
+        return NotImplemented
+    positions = base._pages.positions
+    changed = sorted(changes, key=lambda item: positions[item.id])
+    shifts = []
+    for item in changed:
+        if track.locked or item.locked:
+            raise EditConflict("locked", item.id)
+        shifts.append((item.id, item.start-base.clip_map[item.id].start))
+    result = base._replace_span(track.id, lo, changes)
+    details = dict(selected=c.id, fixed=(), reattached=(), shifts=tuple(shifts))
+    return MediaEdit(action, base.revision, tuple(item.id for item in changed), base, result,
+                     operation_id or identity(), details)
+
+
 def plan_edit(base, action, target=None, *, policy=EditPolicy(), delta=0, frame=None, value=None,
               new_id=None, track_id=None, owner=None, pin=None, playhead=None, operation_id=None,
               ripple=None):
     """计算可撤销编辑候选。无可见改动返回 None，冲突抛出 EditConflict，原序列永远不变。"""
     if type(delta) is not int or any(x is not None and type(x) is not int for x in (frame, pin, playhead)):
         raise EditConflict("frame", target)
-    clips, tracks, marks = dict(base.clip_map), dict(base.track_map), dict(base.marker_map)
+    if action in ("move", "nudge") and (c := base.clip_map.get(target)):
+        edit = _local_move(base, action, c, policy, delta, track_id, operation_id)
+        if edit is not NotImplemented:
+            return edit
+    clips, tracks, marks = base.clip_map.copy(), dict(base.track_map), dict(base.marker_map)
     selected, details = target, {}
     excluded = set()
     c = clips.get(target)
@@ -258,22 +331,8 @@ def plan_edit(base, action, target=None, *, policy=EditPolicy(), delta=0, frame=
                                        duration=t+m.duration-frame, offset=0)
     elif action in ("move", "nudge"):
         if policy.magnetic and track.story and track_id in (None, track.id):
-            to = index
-            if action == "nudge":
-                to = min(len(row)-1, max(0, index+(delta > 0)-(delta < 0)))
-            else:
-                mid = 2*(c.start+delta)+c.duration
-                while to > 0 and mid < 2*row[to-1].start+row[to-1].duration:
-                    to -= 1
-                while to+1 < len(row) and mid > 2*row[to+1].start+row[to+1].duration:
-                    to += 1
-            if to != index:
-                gaps = [b.start-a.end for a, b in zip(row, row[1:])]
-                x = row[0].start
-                row.insert(to, row.pop(index))
-                for i, item in enumerate(row):
-                    clips[item.id] = replace(item, start=x)
-                    x += item.duration+(gaps[i] if i < len(gaps) else 0)
+            _, changed = _magnetic(row, index, delta, action == "nudge")
+            clips.update((item.id, item) for item in changed)
         else:
             if track_id is not None:
                 if track_id not in tracks:

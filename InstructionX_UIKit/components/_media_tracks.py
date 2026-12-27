@@ -126,11 +126,12 @@ class TrackTools(QWidget):
         if not self.session.sync(sequence.revision, operation_id=operation_id, reset=reset):
             return False
         self.owner.viewport().cancel()
-        self.sequence, self.index = sequence, SequenceIndex(sequence)
+        if reset or self.sequence is None or sequence.tracks is not self.sequence.tracks:
+            self._tracks.clear()
+            for t in sequence.tracks:
+                self._tracks.addItem(t.title or t.id, t.id)
+        self.sequence, self.index = sequence, SequenceIndex(sequence, previous=None if reset else self.index)
         self.readonly = bool(readonly)
-        self._tracks.clear()
-        for t in sequence.tracks:
-            self._tracks.addItem(t.title or t.id, t.id)
         if reset or self.selected not in sequence.clip_map:
             self.selected = None
         if reset or self.track not in sequence.track_map:
@@ -173,7 +174,7 @@ class TrackTools(QWidget):
         editing = not self.readonly and not self.session.pending
         self._mark.setEnabled(editing)
         self._apply.setEnabled(editing)
-        notes = [tr(v, "media.trackInfo", rows=len(self.index.lanes), items=len(self.sequence.clips))]
+        notes = [tr(v, "media.trackInfo", rows=len(self.index.lanes), items=len(self.sequence.clip_map))]
         if self.selected:
             c = self.sequence.clip_map[self.selected]
             notes.append(tr(v, "media.selection", name=c.title or c.id))
