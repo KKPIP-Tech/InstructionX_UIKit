@@ -90,7 +90,16 @@ class Ruler(Surface):
             self._peaks_key, self._peaks_path = key, path
         p.path(self._peaks_path, border="text.secondary")
 
-    def _draw(self, p):
+    def _static_key(self):
+        lanes, v = self.lanes, self.owner
+        if lanes is None or lanes.review or lanes.curves:
+            return None
+        tools = lanes.tools
+        return (v._window, v._bounds, v._unit, v._sample_rate, v._clock, v._origin, v._loop, self.preview,
+                self.overview, tools.selected, tools.track, tools.links, lanes.offset,
+                frozenset(tools.collapsed), frozenset(lanes.expanded))
+
+    def _draw_static(self, p):
         v = self.owner
         w, bounds, clock = v._window, v._bounds, v._clock
         x, width, y = self.left(), self.span(), self.band()
@@ -108,9 +117,6 @@ class Ruler(Surface):
                       T("radius.sm"), border="primary")
                 for edge in (a, b):
                     p.box(QRectF(edge-3, 28, 6, 44), "primary", 2)
-                now = self.x(v._pts, bounds)
-                if x <= now <= x+width:
-                    p.line(now, 28, now, 72, "primary", 2)
             p.text(QRectF(x, 78, width*.32, 24), tr(v, "media.workRange"), "text.secondary")
             p.text(QRectF(x+width*.32, 78, width*.68, 24),
                    v._format(w.start)+"  –  "+v._format(w.end), align="right")
@@ -132,6 +138,17 @@ class Ruler(Surface):
         p.line(x, y+64, x+width, y+64, "border.strong")
         if self.lanes:
             self.lanes.draw(p, self, self.top(), h)
+
+    def _draw(self, p):
+        p.static_layer()
+        v, h = self.owner, self.height()
+        x, width, y = self.left(), self.span(), self.band()
+        if self.overview and v._bounds:
+            now = self.x(v._pts, v._bounds)
+            if x <= now <= x+width:
+                p.line(now, 28, now, 72, "primary", 2)
+        if self.lanes:
+            self.lanes.draw_feedback(p, h)
         px = self.x(v._pts)
         visible = x <= px < x+width
         if visible:
@@ -149,7 +166,7 @@ class Ruler(Surface):
         target = v._queue.pending.get("position")
         frame = self.skim if self.skim is not None else (target.value if target else None)
         if frame is not None:
-            px = self.x(Fraction(frame, clock.rate))
+            px = self.x(Fraction(frame, v._clock.rate))
             if x <= px <= x+width:
                 p.lines(((px, i, px, i+4) for i in range(y, h, 8)), "warning", 1.5)
         if self.hasFocus():

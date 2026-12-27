@@ -133,6 +133,7 @@ class MediaTimeline(QWidget):
         return row
 
     def _retranslate(self):
+        self._view.invalidate_layer()
         if self._tools:
             self._tools.retranslate()
         if self._review:
@@ -184,7 +185,7 @@ class MediaTimeline(QWidget):
         if any(not isfinite(v) or not 0 <= v <= 1 for v in values):
             raise ValueError("概览幅值须位于 0 至 1")
         self._overview = values
-        self._view.redraw()
+        self._view.invalidate_layer()
 
     def set_window(self, start, end, *, revision=None):
         """外部同步视野，不再次发出 window_changed。"""
@@ -354,6 +355,9 @@ class MediaTimeline(QWidget):
         clock, w = self._clock, self._window
         enabled = self._valid and self._bounds is not None
         self._view.setEnabled(self._valid)
+        if not self._controls:
+            self._view.redraw()
+            return
         self._units_view.setEnabled(self._valid)
         self._units_view.set_item_enabled(2, self._sample_rate is not None)
         self._clear.setEnabled(enabled and self._loop is not None)
@@ -484,7 +488,7 @@ class MediaTimeline(QWidget):
             if b <= self._window.start or a >= self._window.end:
                 self._center((a+b)/2)
         self._view.lanes.reveal = key
-        self._view.redraw()
+        self._view.invalidate_layer()
         return True
 
     def selected_clip(self):
@@ -726,4 +730,5 @@ class MediaTimeline(QWidget):
         self.cancel_gesture()
         if self._content:
             self._content.images.clear()
+            self._view.invalidate_layer()
         super().hideEvent(event)
