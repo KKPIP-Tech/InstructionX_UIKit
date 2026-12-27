@@ -9,6 +9,7 @@ from PySide6.QtGui import QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
+from ..media._targets import edge_radius
 from ..media._surface import ink
 from ..media.composition import CropConstraints, MediaTransform
 from ..media.edits import EditSession, MediaEdit, identity
@@ -351,7 +352,9 @@ class CropPanel(QWidget):
             point = event.position()
             mapping = self.viewer._shown
             handles = self._handles(mapping, self.draft)
-            hit = next((k for k, pos in handles.items() if hypot(*(point-pos).toTuple()) < 10), None)
+            radius = edge_radius(obj, 10)
+            dist, name = min((hypot(*(point-pos).toTuple()), k) for k, pos in handles.items())
+            hit = name if dist <= radius else None
             x, y, w, h = self.draft.bounds
             a, b = mapping.source_at(*point.toTuple())
             if hit or (x <= a < x+w and y <= b < y+h):

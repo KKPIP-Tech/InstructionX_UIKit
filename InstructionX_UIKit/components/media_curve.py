@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
 """关键帧曲线编辑。曲线上的时间为参数时域，横轴和播放头为项目时域。"""
 
-from math import floor, isfinite
+from math import floor, hypot, isfinite
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPainterPath
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
+from ..media._targets import edge_radius
 from ..media._surface import Surface, ink
 from ..media.curves import KeyCurve
 from ..media.edits import EditSession, MediaEdit, identity
@@ -134,8 +135,9 @@ class _Plot(Surface):
             return
         self.setFocus(Qt.MouseFocusReason)
         pos = event.position()
-        for point, key, side in sorted(self.targets, key=lambda e: (e[2] == "point", (pos-e[0]).manhattanLength())):
-            if (point-pos).manhattanLength() < 13:
+        radius = edge_radius(self, 13)
+        for point, key, side in sorted(self.targets, key=lambda e: (hypot(*(pos-e[0]).toTuple()), e[2] == "point")):
+            if hypot(*(point-pos).toTuple()) <= radius:
                 if key.id not in v._selected:
                     v.select_keys((key.id,), notify=True)
                 if not v.curve().parameter.read_only and not v._session.pending:

@@ -9,6 +9,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import QBoxLayout, QGridLayout, QHBoxLayout, QLabel, QMenu, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
+from ..media._targets import hit_size
 from ..media._surface import Surface, ink
 from ..media.edits import EditSession, MediaEdit
 from ..media.levels import ChannelLayout
@@ -164,8 +165,9 @@ class _Room(Surface):
         self._index(self.owner.display_objects())
         x, y = pos.x(), pos.y()
         i, j = int(x//32), int(y//32)
+        radius = hit_size(self)/2
         return tuple(sorted(k for a in range(i-1, i+2) for b in range(j-1, j+2)
-                            for u, v, k in self._hits.get((a, b), ()) if hypot(x-u, y-v) <= 16))
+                            for u, v, k in self._hits.get((a, b), ()) if hypot(x-u, y-v) <= radius))
 
     def _pick_one(self, action):
         self.owner.select((action.data(),))
