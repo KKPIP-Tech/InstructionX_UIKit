@@ -90,7 +90,7 @@ class VideoViewer(QWidget):
         row.addWidget(self._info, 1)
         row.addWidget(self._mode)
         layout.addWidget(self._bar)
-        self._crop = self._compare = self._single = None
+        self._crop = self._compare = self._single = self._mask_panel = None
         body = self._body = QHBoxLayout()
         body.setSpacing(T("layout.gutter"))
         self._masks = MaskTool(self)
@@ -140,7 +140,18 @@ class VideoViewer(QWidget):
         self._responsive()
 
     def _responsive(self):
-        self._probe.setVisible(self._controls and self._inspector and self.tool not in ("crop", "compare") and self.width() >= 640
+        editing_mask = self.tool in MaskTool.names
+        if editing_mask and self._controls and self._inspector and self._mask_panel is None:
+            from ._media_mask import MaskPanel
+            self._mask_panel = MaskPanel(self)
+            self._body.addWidget(self._mask_panel)
+        if self._mask_panel:
+            show = self._controls and self._inspector and editing_mask and self._masks.visible
+            self._mask_panel.setVisible(show)
+            if show:
+                self._mask_panel.refresh()
+        self._probe.setVisible(self._controls and self._inspector and not editing_mask
+                               and self.tool not in ("crop", "compare") and self.width() >= 640
                                and self.height() >= T("layout.control.h.md")*12)
         pair = self.tool == "compare"
         if self._compare:
@@ -247,6 +258,9 @@ class VideoViewer(QWidget):
             self._masks.refresh()
         self._confirmed = None
         self.viewport().cancel()
+        if state != "ready":
+            self._masks.cancel()
+        self._sync_mask_panel(reset=True)
         self._show_probe(None)
 
     def set_frame(self, frame, **metadata):
@@ -331,6 +345,10 @@ class VideoViewer(QWidget):
             self._single = self._shown = self._confirmed = None
         if tool == "crop":
             self._start_transform()
+        if old != tool and (old in MaskTool.names or tool in MaskTool.names):
+            self._responsive()
+            if self._mask_panel:
+                self._mask_panel.refresh(reset=True)
         if old != tool and {"crop", "compare"}.intersection((old, tool)):
             self._responsive()
             self._revision += 1
@@ -469,6 +487,9 @@ class VideoViewer(QWidget):
         self._masks.cancel()
         self._masks.visible, self._masks.read_only = bool(visible), bool(read_only)
         self._masks.refresh()
+        if self._mask_panel:
+            self._responsive()
+            self._mask_panel.refresh(reset=True)
 
     def select_node(self, mask_id, node_id):
         """允许宿主列表选择重叠节点。"""
@@ -493,6 +514,11 @@ class VideoViewer(QWidget):
             self._crop.cancel()
         self._masks.cancel()
         self.viewport().cancel()
+        self._sync_mask_panel(reset=True)
+
+    def _sync_mask_panel(self, *, reset=False):
+        if self._mask_panel and self.tool in MaskTool.names:
+            self._mask_panel.refresh(reset=reset)
 
     def reject_edit(self, operation_id, reason):
         if self._crop and self._crop.session.reject(operation_id, reason):
@@ -583,8 +609,11 @@ class VideoViewer(QWidget):
             return
         last = self._shown
         self._confirmed = None
-        self._masks.cancel()
+        changed_frame = not last or last.frame is not mapping.frame
+        if changed_frame or self._masks.gesture:
+            self._masks.cancel()
         self._shown = mapping
+        self._sync_mask_panel(reset=changed_frame)
         self._show_probe(None, refresh=self._overlay_needed() or not last or not last.valid
                          or self._masks.current() and not self._masks.gpu(last))
         self.frame_drawn.emit(mapping.frame)
