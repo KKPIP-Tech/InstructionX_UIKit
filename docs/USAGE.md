@@ -6083,6 +6083,13 @@ meter.push_levels(MeterBlock(1, 0, 2, (1.0, .5), (1., .25), (True, False)))
 `inbox()` 调用 `push(block, monotonic_seconds)`。两个固定缓冲区按峰值取最大、平方和及样本数累加、
 削波位置取最后有效序号。避免从音频回调直接进入 Python 或操作 QWidget。
 
+独立窗口默认自动刷新。需要与视频共用一个时钟时，调用 `meter.set_auto_refresh(False)`。
+生产线程在宿主同一把短锁内发布音频汇总和对应的视频帧。在 GUI 线程持有该锁选取最新帧时，
+对当前输入口调用 `inbox.seal()`，释放锁后再更新画面并调用 `meter.refresh()`。
+这样耗时绘制期间到达的块会留给下一次读取，两个缓冲区继续累加短峰。只有消费线程能划定边界，
+上一次尚未取走时 `seal()` 返回 False。不要把绘制、Qt 信号或解码放在锁内。暂停时停止划分批次，
+断流时仍须定期调用 `refresh()` 检测超时。调用 `set_auto_refresh(True)` 可改回独立刷新。
+
 `set_scale(low, high, warn_db=..., hot_db=...)` 配置显示范围。`set_mode("rms")` 只改变条体，
 `reading(channel_id)` 包含峰值、均方根、峰帽与过载位置。`peak_reset_requested` 发出
 `PeakReset` 后，宿主调用 `reset_through(request, accepted=True)`，只清除截止样本以内的记录。

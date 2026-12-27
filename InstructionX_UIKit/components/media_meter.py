@@ -180,6 +180,7 @@ class AudioLevelMeter(QWidget):
         self._state = "waiting"
         self._selected = None
         self._readings, self._over = {}, ()
+        self._auto_refresh = True
         self._timer = QTimer(self)
         self._timer.setTimerType(Qt.PreciseTimer)
         self._timer.setInterval(16)
@@ -262,6 +263,15 @@ class AudioLevelMeter(QWidget):
 
     def reading(self, channel):
         return self._readings.get(channel)
+
+    def set_auto_refresh(self, enabled):
+        """默认自动刷新。关闭后，宿主在 GUI 线程按媒体时钟调用 refresh()。"""
+        if self._auto_refresh != bool(enabled):
+            self._auto_refresh = bool(enabled)
+            self._restore()
+
+    def auto_refresh(self):
+        return self._auto_refresh
 
     def refresh(self):
         m, now = self._monitor, self._clock()
@@ -347,7 +357,8 @@ class AudioLevelMeter(QWidget):
         self._timer.stop()
 
     def _restore(self):
-        if self.isVisible() and not self.window().isMinimized() and self._monitor.layout.channels and self._state != "paused":
+        if (self._auto_refresh and self.isVisible() and not self.window().isMinimized()
+                and self._monitor.layout.channels and self._state != "paused"):
             self._timer.start()
         else:
             self._timer.stop()
