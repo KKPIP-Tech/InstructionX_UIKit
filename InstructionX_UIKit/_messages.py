@@ -2,6 +2,23 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "media.chooseClip": ("请选择要编辑的对象", "Select an item to edit"),
+    "media.mixed": ("混合值", "Mixed"),
+    "media.delta": ("相对调整", "Adjust by"),
+    "media.value": ("精确输入", "Set value"),
+    "media.key": ("添加关键帧", "Add keyframe"),
+    "media.keyRemove": ("删除关键帧", "Remove keyframe"),
+    "media.apply": ("应用", "Apply"),
+    "media.pending": ("等待确认", "Awaiting confirmation"),
+    "media.range": ("值超出允许范围", "Value outside allowed range"),
+    "media.conflict": ("有锁定项或约束冲突", "Locked item or conflicting constraints"),
+    "media.parameter": ("属性", "Parameter"),
+    "media.inspector": ("属性检查器", "Inspector"),
+    "media.editMode": ("编辑方式", "Edit mode"),
+    "media.unknown": ("未提供", "Not supplied"),
+    "media.step": ("步长", "Step"),
+    "media.invalid": ("输入无效", "Invalid input"),
+    "media.default": ("恢复默认", "Restore default"),
     "media.viewer": ("实时预览", "Video viewer"),
     "media.contain": ("适应", "Fit"),
     "media.cover": ("填充", "Fill"),

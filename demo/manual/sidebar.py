@@ -20,6 +20,7 @@ from .primitives import Link, Rule, column, icon, ink, label
 
 _NEW = ("新增", "本轮新增", "新增组件")
 _ALIASES = {
+    "clip_inspector": ("M20", "参数", "属性检查器", "混合值", "批量修改",),
     "video_viewer": ("M01", "M02", "蒙版", "钢笔", "MaskEditor", "实时视频预览", "VideoPreview", "取点", "像素", "媒体组件"),
     **INSTRUMENT_ALIASES,
     "showcase_workbench": ("宣传片", "00:33", "组件预览", "Workspace", "ComponentWorkbench"),
