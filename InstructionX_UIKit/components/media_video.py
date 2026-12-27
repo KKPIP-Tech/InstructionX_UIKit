@@ -788,6 +788,7 @@ class VideoViewer(QWidget):
         previous = self._hit
         self._hit = hit
         shown = self._shown
+        self.viewport().describe(self._confirmed if self.tool == "pick" and self._ready() else None)
         if self._controls:
             self._probe.present(hit or self._confirmed, shown)
             info = ""
@@ -800,6 +801,9 @@ class VideoViewer(QWidget):
             text = self._message() or tr(self, "media.live" if hit else "media.outside")
             if hit:
                 text += f"   {hit.pixel[0]} × {hit.pixel[1]}    UV {hit.uv[0]:.4f}, {hit.uv[1]:.4f}"
+            elif self._confirmed and self.tool == "pick" and self._ready():
+                point = self._confirmed
+                text = self.viewport()._detail + f"    UV {point.uv[0]:.4f}, {point.uv[1]:.4f}"
             if shown:
                 text += f"    {float(shown.frame.pts):.3f} s"
             if self.tool == "compare" and (not self._missing_textures or shown):

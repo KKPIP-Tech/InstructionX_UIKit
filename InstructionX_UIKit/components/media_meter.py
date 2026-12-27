@@ -6,10 +6,11 @@ from time import monotonic
 
 from PySide6.QtCanvasPainter import QCanvasPath
 from PySide6.QtCore import QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent, QTransform
+from PySide6.QtGui import QTransform
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from .._viewport_activity import ViewportActivity
+from ..accessibility import _announce
 from ..i18n import bind_text, tr, watch
 from ..media._rows import ToolRow
 from ..media._surface import Surface, ink
@@ -308,8 +309,8 @@ class AudioLevelMeter(QWidget):
         if over != self._over:
             self._over = over
             self.overload_changed.emit(over, m.layout.version)
-            if over and self.isVisible() and QAccessible.isActive():
-                QAccessible.updateAccessibility(QAccessibleAnnouncementEvent(self, self._warning()))
+            if over:
+                _announce(self, self._warning())
         if changed:
             self.stream_state_changed.emit(state, m.last)
         if changed or new:

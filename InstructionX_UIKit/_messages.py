@@ -312,6 +312,7 @@ MESSAGES = {
     "media.scopeStep": ("步长 {n}", "Stride {n}"),
     "media.scopeOld": ("旧结果  ·  相差 {lag} 帧", "Previous result  ·  {lag} frames behind"),
     "media.scopeProbe": ("{domain}  ·  样本 {count}", "{domain}  ·  {count} samples"),
+    "media.scopeHeldFrame": ("已冻结第 {id} 帧", "Held on frame {id}"),
     "media.scopeFrame": ("分析帧 {id}", "Analysis frame {id}"),
     "media.scopeNone": ("未连接分析数据", "No analysis connected"),
     "media.scopeROI": ("源区域", "Source ROI"),
