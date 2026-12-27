@@ -85,7 +85,7 @@ class Lesson:
             source = source.replace(import_provider, "    # 复制完整脚本时一并附上 BayProvider 和湾区局部轮廓。\n")
         if self.build.__module__ == media.__name__:
             from textwrap import indent
-            for helper in (media._media_still, media._coastal_project, media._scope_values):
+            for helper in (media._media_still, media._coastal_project, media._scope_values, media._scope_planes):
                 if helper.__name__ + "(" in source:
                     code = indent(getsource(helper), "    ")
                     source = source.replace("    class ", code+"\n\n    class ", 1)

@@ -5,14 +5,15 @@ from dataclasses import replace
 from math import ceil, isfinite
 
 import numpy as np
-from PySide6.QtCore import QEvent, QRectF, QSignalBlocker, Qt, Signal
-from PySide6.QtGui import QImage, QPainterPath, QPen
+from PySide6.QtCore import QEvent, QRectF, QSignalBlocker, Qt, QTimer, Signal
+from PySide6.QtGui import QImage, QPainterPath, QPen, QRhiCommandBuffer
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 from shiboken6 import isValid
 
 from ..i18n import bind_text, tr, watch
-from ..media._surface import Surface, ink
-from ..media.scopes import AnalysisKey, ScopeFrame, scope_region
+from ..media._scope_compute import ScopeCompute, _Job
+from ..media._surface import Surface, _Canvas, ink
+from ..media.scopes import AnalysisKey, ScopeFrame, _Samples, scope_region
 from ..theme import T, ThemeManager, set_font
 from .button import Button
 from .checkbox import CheckBox
@@ -20,7 +21,59 @@ from .combo_box import ComboBox
 from .segmented import SegmentedControl
 
 
+class _ScopeCanvas(_Canvas):
+    """先在同一个 QRhi 上分桶，再让 Canvas 绘制上一帧已核验的读数。"""
+
+    def __init__(self, parent):
+        self.compute = ScopeCompute()
+        self._running = None
+        super().__init__(parent)
+        self.destroyed.connect(self.compute.release)
+        self.frameSubmitted.connect(self._collect)
+
+    def _discard(self):
+        self._running = None
+        self.compute.release()
+
+    def graphicsResourcesInvalidated(self):
+        self._discard()
+        super().graphicsResourcesInvalidated()
+
+    def releaseResources(self):
+        self._discard()
+        super().releaseResources()
+
+    def render(self, cb, *args):
+        if isinstance(cb, QRhiCommandBuffer) and self._running is None:
+            plot = self.parentWidget()
+            owner = plot.v
+            job = owner._pending
+            if job is not None and owner._ready is None and plot._canvas is self:
+                try:
+                    if self.compute.submit(self.rhi(), cb, job):
+                        self._running = job
+                    else:
+                        owner._defer(None, "unsupported")
+                except (OSError, RuntimeError, TypeError, ValueError) as exc:
+                    owner._defer(None, type(exc).__name__)
+        super().render(cb, *args)
+
+    def _collect(self):
+        job, self._running = self._running, None
+        if not job:
+            return
+        try:
+            frame = self.compute.take(job)
+        except (RuntimeError, TypeError, ValueError):
+            frame = None
+        plot = self.parentWidget()
+        if plot and plot._canvas is self and plot.v._pending is job:
+            plot.v._defer(frame, "" if frame else "readback")
+
+
 class _ScopePlot(Surface):
+    canvas_class = _ScopeCanvas
+
     def __init__(self, owner, backend):
         super().__init__(owner, backend=backend)
         self.v = owner
@@ -212,6 +265,7 @@ class VideoScopes(QWidget):
 
     region_requested = Signal(object)
     analysis_requested = Signal(object)
+    scope_frame_changed = Signal(object)
     original_requested = Signal(object)
     hold_changed = Signal(bool)
     probe_changed = Signal(object)
@@ -225,6 +279,11 @@ class VideoScopes(QWidget):
         self._mode, self._target = self._modes[0], .75
         self._paused = self._queued = False
         self._version = 0
+        self._pending = self._ready = None
+        self._stats = dict(path="", reason="", cpu=0, compute=0, host=0, cancelled=0)
+        self._delivery = QTimer(self)
+        self._delivery.setSingleShot(True)
+        self._delivery.timeout.connect(self._deliver)
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(T("layout.inline.gap"))
@@ -248,6 +307,7 @@ class VideoScopes(QWidget):
         row.insertStretch(1)
         column.addLayout(row)
         self._plot = _ScopePlot(self, backend)
+        self._plot.backend_changed.connect(self._raster)
         bind_text(self._plot, "media.scopeTitle", "accessibleName")
         column.addWidget(self._plot, 1)
         self._info = QLabel(self)
@@ -321,6 +381,7 @@ class VideoScopes(QWidget):
             raise TypeError("需要 AnalysisKey")
         if key == self._key:
             return False
+        self._cancel()
         self._key = key
         if key is None:
             self._frame = None
@@ -342,17 +403,75 @@ class VideoScopes(QWidget):
         return self._frame
 
     def set_scope_frame(self, frame):
+        """回填由宿主生成的统计，取代同版本尚未提交的原始平面。"""
         if not isinstance(frame, ScopeFrame):
             raise TypeError("需要 ScopeFrame")
         if self._hold.isChecked() or (self._key is not None and self._key != frame.key):
             return False
+        self._cancel()
+        return self._accept(frame, "host")
+
+    def _accept(self, frame, path, reason=""):
         self._frame = frame
         self._key = frame.key
         self._version = max(self._version, frame.key.region_version)
         self._queued = False
+        self._stats.update(path=path, reason=reason)
+        self._stats[path] += 1
         self._plot.invalidate()
         self._status()
+        self.scope_frame_changed.emit(frame)
         return True
+
+    def set_planes(self, key, luma, *, cb=None, cr=None, rgb=None, columns=448, bins=256):
+        """按当前请求接收整幅整数平面。返回是否接收，统计就绪后发出 scope_frame_changed。"""
+        if not isinstance(key, AnalysisKey):
+            raise TypeError("需要 AnalysisKey")
+        if key != self._key or self._hold.isChecked() or self._paused or not self.isVisible():
+            return False
+        samples = _Samples.select(key, luma, cb=cb, cr=cr, rgb=rgb, columns=columns, bins=bins)
+        canvas = self._plot._canvas
+        job = _Job.prepare(samples) if canvas else None
+        self._cancel()
+        if job is None:
+            return self._accept(samples.counts(), "cpu", "capacity" if canvas else "raster")
+        self._queued = False
+        self._pending = job
+        self._plot.redraw()
+        return True
+
+    def analysis_stats(self):
+        """实际接收的统计来源、回退原因、排队状态与设备分配次数。"""
+        canvas = self._plot._canvas
+        return dict(self._stats, pending=self._pending is not None,
+                    allocations=canvas.compute.allocations if canvas else 0)
+
+    def _cancel(self):
+        if self._pending is not None:
+            self._stats["cancelled"] += 1
+            self._ready = self._pending = None
+            self._delivery.stop()
+            self._queued = self._key is not None
+
+    def _defer(self, frame, reason):
+        # 交给宿主时 Qt 已结束绘制，槽中可安全更新布局或切换素材。
+        self._ready = (frame, reason)
+        self._delivery.start(0)
+
+    def _raster(self):
+        if self._pending is not None and self._ready is None:
+            self._defer(None, "raster")
+
+    def _deliver(self):
+        if self._pending is None or self._ready is None:
+            return
+        frame, reason = self._ready
+        samples = self._pending.samples
+        self._pending = self._ready = None
+        if frame is not None:
+            self._accept(frame, "compute")
+        else:
+            self._accept(samples.counts(), "cpu", reason)
 
     def _request(self):
         self._queued = self._key is not None
@@ -366,12 +485,14 @@ class VideoScopes(QWidget):
             self._request()
 
     def hideEvent(self, event):
+        self._cancel()
         self._drag = None
         self._plot.images.clear()
         self._overlay()
         super().hideEvent(event)
 
     def on_ui_deactivated(self):
+        self._cancel()
         self._paused = True
         self._drag = None
         self._overlay()
@@ -395,7 +516,9 @@ class VideoScopes(QWidget):
         self.hold_changed.emit(held)
 
     def _sync_hold(self):
-        if not self._hold.isChecked():
+        if self._hold.isChecked():
+            self._cancel()
+        else:
             self._request()
         self._drag = None
         self._status()
