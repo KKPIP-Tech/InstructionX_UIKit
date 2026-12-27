@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from functools import partial
 
 from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QActionGroup, QColor, QKeySequence, QPainter, QShortcut
+from PySide6.QtGui import QActionGroup, QColor, QGuiApplication, QKeySequence, QPainter, QShortcut
 from PySide6.QtWidgets import QMainWindow, QMenu, QToolButton, QWidget
 
 from InstructionX_UIKit import set_language, set_screen_adaptation
@@ -58,7 +58,6 @@ class ComponentWorkbench(QMainWindow):
         self.en = english
         set_language("en_US" if english else "zh_CN", root=self)
         self.setWindowTitle("InstructionX UIKit · " + ("Components" if english else "组件预览"))
-        self.resize(1240, 659)
         self.setMinimumSize(860, 540)
         self.setDockNestingEnabled(True)
         set_screen_adaptation(self)
@@ -110,6 +109,17 @@ class ComponentWorkbench(QMainWindow):
         self._show_code()
         self._layout_ready = QTimer(self, singleShot=True)
         self._layout_ready.timeout.connect(self._initial_layout)
+        self.place_on_screen(QGuiApplication.primaryScreen())
+
+    def place_on_screen(self, screen):
+        """首显前先确定屏幕再设置逻辑尺寸，避免跨屏鼠标位置改变首帧倍率。"""
+        size = QSize(1240, 659)
+        if screen is not None and QGuiApplication.platformName() not in ("offscreen", "minimal"):
+            self.setScreen(screen)
+            area = screen.availableGeometry()
+            self.move(area.left() + max(0, (area.width() - size.width()) // 2),
+                      area.top() + max(0, (area.height() - size.height()) // 2))
+        self.resize(size)
 
     def _colors(self):
         for key, symbol in (("preview", "view-grid"), ("charts", "graph-up"),
