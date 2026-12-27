@@ -6,7 +6,7 @@ from math import isfinite
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QImage
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
 from ..media import CropConstraints, MediaTransform, NV12, MediaFrame, MediaMapping, MediaView
@@ -90,7 +90,7 @@ class VideoViewer(QWidget):
         self._info.setTextFormat(Qt.PlainText)
         set_font(self._info, "sm")
         set_property(self._info, "role", "secondary")
-        self._info.setMinimumWidth(0)
+        self._info.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self._mode = SegmentedControl(parent=self._bar)
         bind_text(self._mode, "media.viewMode", "accessibleName")
         self._mode.currentChanged.connect(self._select_fit)
@@ -171,14 +171,16 @@ class VideoViewer(QWidget):
                                and self.tool not in ("crop", "compare") and self.width() >= 640
                                and self.height() >= T("layout.control.h.md")*12)
         pair = self.tool == "compare"
-        if self._compare:
-            self._compare.setVisible(pair and self._controls and self.width() >= 680 and self.height() >= 442)
-            self._compare.tab.setVisible(pair)
+        # 先移除旧模式，再显示新模式。Qt 可能在 show() 中同步扩大顶层最小宽度。
+        if self._compare and not pair:
+            self._compare.place(False)
         self._mode.setVisible(not pair)
         if self._crop:
             self._crop.setVisible(self.tool == "crop" and self._controls)
-        self._title.setVisible(self.width() >= 400)
-        self._info.setVisible(self.width() >= 520)
+        self._title.setVisible(self.width() >= (580 if pair else 400))
+        self._info.setVisible(self.width() >= (680 if pair else 520))
+        if self._compare and pair:
+            self._compare.place(self._controls)
 
     def resizeEvent(self, event):
         self._responsive()
@@ -808,6 +810,7 @@ class VideoViewer(QWidget):
                 text += f"    {float(shown.frame.pts):.3f} s"
             if self.tool == "compare" and (not self._missing_textures or shown):
                 text = self._compare.status(shown)
+                self._compare.describe(shown, text)
             self._foot.setText(self._crop.status() if self.tool == "crop" and self._crop else text)
         if refresh or hit is not None or previous is not None:
             self.viewport().update()

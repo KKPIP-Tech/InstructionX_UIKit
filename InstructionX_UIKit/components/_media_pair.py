@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
 from ..media._targets import hit_size
+from ..media._rows import ToolRow
 from ..media._surface import ink
 from ..media.comparison import ComparisonFrame, ComparisonMapping
 from ..media.edits import identity
@@ -94,6 +95,26 @@ class PairPanel(QWidget):
         bind_text(self.slider, "media.splitRatio", "accessibleName")
         column.addWidget(self.slider)
         column.addStretch()
+        self.compact = ToolRow(viewer)
+        self.compact.hide()
+        viewer.layout().insertWidget(viewer.layout().count()-1, self.compact)
+        self.only_a = Button(parent=self.compact)
+        self.only_b = Button(parent=self.compact)
+        self.mid = Button(parent=self.compact)
+        self.exact = LineEdit(parent=self.compact)
+        self.exact.setMinimumWidth(T("layout.control.h.md")*3)
+        self.caption = QLabel(self.compact)
+        self.caption.setBuddy(self.exact)
+        for widget, key in ((self.only_a, "pairOnlyA"), (self.only_b, "pairOnlyB"),
+                            (self.mid, "pairCenter"), (self.caption, "splitRatio")):
+            bind_text(widget, "media."+key)
+        bind_text(self.exact, "media.splitRatio", "accessibleName")
+        for widget in (self.only_a, self.only_b, self.mid, self.caption, self.exact):
+            self.compact.addWidget(widget, int(widget is self.exact))
+        self.only_a.clicked.connect(self._show_a)
+        self.only_b.clicked.connect(self._show_b)
+        self.mid.clicked.connect(self._center)
+        self.exact.editingFinished.connect(self._enter)
         self.center.clicked.connect(self._center)
         self.number.editingFinished.connect(self._enter)
         self.slider.valueChanged.connect(self._slide)
@@ -101,6 +122,21 @@ class PairPanel(QWidget):
         self._controls()
         watch(self)
         self._retranslate()
+
+    def place(self, active):
+        wide = self.v.width() >= 680 and self.v.height() >= 442
+        if not active or not wide:
+            self.hide()
+        self.compact.setVisible(active and not wide and self.mode == "wipe")
+        self.tab.setVisible(active)
+        if active and wide:
+            self.show()
+
+    def _show_a(self):
+        self.set_split(1, notify=True, final=True)
+
+    def _show_b(self):
+        self.set_split(0, notify=True, final=True)
 
     def _retranslate(self):
         self.tab.set_items([tr(self, "media."+key) for key in self.modes], emit=False)
@@ -136,8 +172,18 @@ class PairPanel(QWidget):
     def _controls(self):
         with QSignalBlocker(self.slider):
             self.slider.setValue(round(self.split*10000))
-        self.number.setText(f"{self.split*100:.4f}".rstrip("0").rstrip("."))
-        self.slider.setAccessibleDescription(tr(self, "media.pairMix", percent=round(self.split*100, 2)))
+        value = f"{self.split*100:.4f}".rstrip("0").rstrip(".")
+        for field in (self.number, self.exact):
+            field.setText(value)
+        mapping = self.v.comparison()
+        self.describe(mapping, self.status(mapping))
+
+    def describe(self, mapping, text):
+        if self.mode == "wipe" and mapping and hasattr(mapping, "pair"):
+            text = tr(self, "media.pairMix", percent=round(mapping.split*100, 4))+"    "+text
+        for item in (self.slider, self.number, self.exact, self.tab):
+            if item.accessibleDescription() != text:
+                item.setAccessibleDescription(text)
 
     def _mode(self, index):
         self.set_mode(self.modes[index])
@@ -146,7 +192,10 @@ class PairPanel(QWidget):
     def set_mode(self, mode):
         if mode not in self.modes:
             raise ValueError("未知对比模式")
+        if mode != self.mode:
+            self.drag = None
         self.mode = mode
+        self.place(self.enabled and self.v._controls)
         self.tab.set_current(self.modes.index(mode), animate=False, emit=False)
         for w in (self.center, self.number, self.slider, self.split_label):
             w.setEnabled(mode == "wipe")
@@ -215,8 +264,7 @@ class PairPanel(QWidget):
         self.pair = (None, None)
         self.pinned = self.offline = False
         self._labels()
-        self.tab.hide()
-        self.hide()
+        self.place(False)
 
     def mapping(self, viewport):
         if not any(self.pair):
@@ -253,10 +301,12 @@ class PairPanel(QWidget):
         self.set_split(index/10000, notify=True)
 
     def _enter(self):
+        field = self.exact if self.sender() is self.exact else self.number
         try:
-            self.set_split(float(self.number.text())/100, notify=True, final=True)
+            self.set_split(float(field.text())/100, notify=True, final=True)
         except ValueError:
-            self._controls()
+            pass
+        self._controls()
 
     def set_split(self, ratio, *, notify=False, final=False):
         if not isfinite(ratio):
@@ -308,6 +358,8 @@ class PairPanel(QWidget):
                     p.drawText(QRectF(left, 0, right-left, h),
                                Qt.AlignCenter | Qt.TextWordWrap, status)
                 continue
+            if m.mode == "wipe" and m.split == i:
+                continue
             text = p.fontMetrics().elidedText("AB"[i]+"  "+sample.name, Qt.ElideRight, max(0, w//2-56))
             width = p.fontMetrics().horizontalAdvance(text)+22
             rect = QRectF(w-width-12 if i else 12, 12, width, 26)
@@ -322,7 +374,7 @@ class PairPanel(QWidget):
             p.drawLine(QPointF(x, m.bounds.top()), QPointF(x, m.bounds.bottom()))
             center = QPointF(min(w-16, max(16, x)), y)
             p.setBrush(ink("bg.base"))
-            p.drawEllipse(center, 14, 14)
+            p.drawEllipse(center, 15, 15)
             p.setPen(ink("text.primary"))
             p.drawText(QRectF(center.x()-14, y-14, 28, 28), Qt.AlignCenter, "↔")
 
@@ -372,6 +424,8 @@ class PairPanel(QWidget):
             final = typ == QEvent.MouseButtonRelease
             kind, start, i, old, before = self.drag
             if final:
+                if event.button() != (Qt.MiddleButton if kind == "pan" else Qt.LeftButton):
+                    return True
                 self.drag = None
             if kind == "split" and before.bounds.width() > 0:
                 self.set_split((x-before.bounds.left())/before.bounds.width(), notify=True, final=final)

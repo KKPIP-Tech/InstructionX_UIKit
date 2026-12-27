@@ -332,6 +332,8 @@ MESSAGES = {
     "media.splitRatio": ("分隔位置（%）", "Split (%)"),
     "media.timeLock": ("锁定时间", "Lock time"),
     "media.viewLock": ("同步视野", "Link views"),
+    "media.pairOnlyA": ("仅 A", "A only"),
+    "media.pairOnlyB": ("仅 B", "B only"),
     "media.pairCenter": ("居中", "Center"),
     "media.pairMix": ("A 侧 {percent}%", "A {percent}%"),
     "media.pairReference": ("参考画面", "Reference frame"),
