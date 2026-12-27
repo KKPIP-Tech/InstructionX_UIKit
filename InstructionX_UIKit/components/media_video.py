@@ -9,7 +9,7 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
-from ..media import MediaFrame, MediaMapping, MediaView
+from ..media import NV12, MediaFrame, MediaMapping, MediaView
 from ..media._viewer import Picture, Probe
 from ..theme import T, ThemeManager, set_font, set_property
 from .segmented import SegmentedControl
@@ -30,8 +30,8 @@ class VideoViewer(QWidget):
 
     def __init__(self, parent=None, *, controls=True, inspector=True, backend="auto"):
         super().__init__(parent)
-        if backend not in ("auto", "raster"):
-            raise ValueError("backend 须为 auto 或 raster")
+        if backend not in ("auto", "rhi", "raster"):
+            raise ValueError("backend 须为 auto、rhi 或 raster")
         self._frame = self._shown = self._hit = None
         self._revision = 0
         self._state = "loading"
@@ -41,7 +41,10 @@ class VideoViewer(QWidget):
         self._layers = []
         self._tool = "pick"
         self._view = MediaView()
-        self._backend = "raster"
+        platform = QApplication.platformName()
+        software = backend == "raster" or platform in ("minimal", "offscreen")
+        self._backend = "raster" if software else "rhi"
+        self._reason = ("raster" if backend == "raster" else platform) if software else ""
         self._draws = self._discarded = 0
         self._source = None
         self._controls, self._inspector = bool(controls), bool(inspector)
@@ -177,10 +180,10 @@ class VideoViewer(QWidget):
         if frame is None:
             self.clear()
             return True
-        if isinstance(frame, QImage):
+        if isinstance(frame, (QImage, NV12)):
             frame = MediaFrame(frame, **metadata)
         elif not isinstance(frame, MediaFrame) or metadata:
-            raise TypeError("请传入 MediaFrame 或 QImage")
+            raise TypeError("请传入 MediaFrame、NV12 或 QImage")
         prev = self._frame
         if ((self._source is not None and self._source != (frame.source_id, frame.epoch))
                 or (prev and prev.source_id == frame.source_id and frame.epoch < prev.epoch)):
@@ -338,5 +341,7 @@ class VideoViewer(QWidget):
             self.activity_changed.emit(False)
 
     def render_stats(self):
-        return dict(backend=self._backend, draws=self._draws, discarded=self._discarded,
+        extra = getattr(self._picture.surface, "stats", {})
+        return dict(**extra, backend=self._backend, reason=self._reason,
+                    draws=self._draws, discarded=self._discarded,
                     active=self._active, pending=int(self._frame is not self.displayed_frame))

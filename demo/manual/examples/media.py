@@ -28,7 +28,7 @@ def video_viewer():
             self.timer.setInterval(17)
             self.timer.timeout.connect(self.next_frame)
             self.viewer = VideoViewer(self)
-            self.viewer.setMinimumHeight(T("layout.control.h.md") * 13)
+            self.viewer.setMinimumHeight(T("layout.control.h.md") * 17)
             self.viewer.pointer_clicked.connect(self.inspect)
             self.viewer.activity_changed.connect(self.activity)
             self.viewer.set_source_label("远山 · 编号测试源")
