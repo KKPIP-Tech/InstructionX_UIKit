@@ -6,9 +6,13 @@ from .masks import MaskNode, MediaMask, mask_combine, mask_coverage
 from .frames import MediaFrame, MediaHit, MediaMapping, MediaView
 from .parameters import ClipParameter
 from .planes import NV12
+from .planning import EditPolicy, plan_edit
+from .sequence import EditConflict, MediaClip, MediaMarker, MediaSequence, MediaTrack, SequenceIndex
 from .timing import FrameClock, MediaCommand, MediaSpan, MediaTime, MediaWindow, TimeSegment
 
 __all__ = [
+    "EditConflict", "EditPolicy", "MediaClip", "MediaMarker", "MediaSequence", "MediaTrack",
+    "SequenceIndex", "plan_edit",
     "FrameClock", "MediaCommand", "MediaWindow", "TimeSegment",
     "ClipParameter", "MediaEdit", "MaskNode", "MediaMask", "mask_combine", "mask_coverage",
     "NV12", "MediaFrame", "MediaHit", "MediaMapping", "MediaView", "MediaSpan", "MediaTime",

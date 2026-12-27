@@ -5894,3 +5894,35 @@ timeline.display_unit("samples")
 回报实际帧。循环用 `loop_requested` 与 `set_loop((start, end), request=cmd)` 同步，清除时传 `None`。
 `set_bounds()` 表示没有回看窗口，使用 `live_requested` 订阅回到直播。
 `TimeSegment` 提供线性、倒速、定格段的源时刻映射，定格的反向查询返回完整时间窗。
+
+#### 剪辑候选与工程版本
+
+```python
+from InstructionX_UIKit.media import (
+    MediaClip, MediaSequence, MediaTrack, MediaMarker, EditPolicy, plan_edit
+)
+
+project = MediaSequence(60, (MediaTrack("main", story=True),),
+                        (MediaClip("shot", "main", 0, 600, source_in=120),))
+policy = EditPolicy(magnetic=True, follow=True, snap=True, tolerance=6)
+cut = plan_edit(project, "split", "shot", frame=420, new_id="tail", policy=policy)
+project = cut.after
+```
+
+`plan_edit` 返回含完整前后快照的 `MediaEdit`，没有变化时返回 `None`。发生 `EditConflict` 时读取
+`code`、`target`，原快照保持原样。宿主按 `operation_id` 去重，确认 `base_revision` 后
+整体提交。撤销时可使用 `edit.before.restored(current.revision + 1)` 恢复数据并提升版本号。
+固定轨保留空行，动态轨 `dynamic=True` 通过 `SequenceIndex` 复用最先空闲的行。
+素材区间、剪辑点、原声、批注及工程编号都由应用持有。
+
+| 操作 | 参数和行为 |
+| --- | --- |
+| `move / nudge` | `delta` 是帧差。磁性主线上的 nudge 按相邻位置换序。可传 `track_id` 选择目标轨 |
+| `split / roll / slip / trim_in / trim_out` | 切分使用 `frame`，其余使用有符号 `delta`。跨切点区间标记需显式 `value="split"` |
+| `insert / update / delete` | 前两项通过 `value` 传入 MediaClip。移除策略选 keep、cascade 或 gap。删除时可指定改挂的 owner |
+| `connect / pack` | 传 `owner`、`pin` 重新连接，不指定父项即解除。pack 的目标为需要收拢的轨道 ID |
+| `marker / marker_remove` | 传入 MediaMarker 或待删 ID。新增可用 `project.marker_for(key, frame, owner=...)` 将项目位置绑定到源帧 |
+| `track / track_order / track_remove` | 传入 MediaTrack、按序排列的 ID 或空轨标识。静音、独奏、隐藏和锁分别保存 |
+
+`EditPolicy()` 默认关闭磁性、跟随和吸附。跟随关闭时，受移动影响的外接项保位并断开连接。
+超出父段的锚点采用 reject、nearest 或 fix。精确调用的容差单位为帧，手势使用逻辑像素换算。
