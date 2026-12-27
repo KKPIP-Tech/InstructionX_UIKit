@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..i18n import bind_text, set_language, tr, watch
+from ..media._rows import ToolRow
 from ..media.captions import CaptionCue, CaptionPolicy, CaptionTrack, grapheme_boundaries
 from ..media.edits import EditSession, identity
 from ..media.sequence import EditConflict
@@ -84,8 +85,13 @@ class CaptionEditor(QWidget):
         bind_text(self._pair, "media.cuePair")
         bind_text(self._link, "media.cueLink")
         bind_text(self._switch, "media.editMode", "accessibleName")
-        _line(self._layout, title, self._locale, self._pair, self._link, None,
-              self._button("cueBatch", self.show_batch_review), self._switch)
+        toolbar = ToolRow(self)
+        self._layout.addWidget(toolbar)
+        for item in (title, self._locale, self._pair, self._link):
+            toolbar.addWidget(item)
+        toolbar.addStretch()
+        toolbar.addWidget(self._button("cueBatch", self.show_batch_review))
+        toolbar.addWidget(self._switch)
         self._body_layout = QHBoxLayout()
         self._body_layout.setSpacing(T("layout.gutter"))
         self._layout.addLayout(self._body_layout, 1)
@@ -169,8 +175,10 @@ class CaptionEditor(QWidget):
             w.textEdited.connect(self._edited)
         arrow = QLabel("→", self)
         _line(self._form, self._start, arrow, self._end, self._button("cueAlign", self._align))
-        self._actions = _line(self._form, self._button("cueAdd", self._new),
-                             self._button("split", self._split), self._button("cueJoin", self._join))
+        self._actions = ToolRow(self)
+        self._form.addWidget(self._actions)
+        for key, callback in (("cueAdd", self._new), ("split", self._split), ("cueJoin", self._join)):
+            self._actions.addWidget(self._button(key, callback))
         self._confirm = _line(self._form, self._button("remove", self._remove),
                               self._button("cueReload", self.reload), None,
                               self._button("cueSave", self._save, True))

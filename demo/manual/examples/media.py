@@ -1192,7 +1192,6 @@ def caption_editor():
     class Example(CaptionEditor):
         def __init__(self):
             super().__init__()
-            self.setMinimumHeight(474)
             self.set_policy(CaptionPolicy(min_frames=30, max_lines=2, max_per_second=18))
             cues = []
             for i, (a, b, zh, en) in enumerate((
@@ -1336,7 +1335,7 @@ def color_inspector():
     class Example(ColorInspector):
         def __init__(self):
             super().__init__()
-            self.setMinimumHeight(760)
+            self.viewer().setMinimumHeight(186)
             self.scopes = VideoScopes(self, compact=True)
             self.scopes.set_mode("luma")
             self.layout().addWidget(self.scopes)

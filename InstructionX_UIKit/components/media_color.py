@@ -8,6 +8,7 @@ from PySide6.QtGui import QPen
 from PySide6.QtWidgets import QBoxLayout, QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
+from ..media._rows import ToolRow
 from ..media._surface import ink
 from ..media.edits import EditSession, MediaEdit, identity
 from ..media.grading import ColorContext, ColorLut, ColorWheel, GradeLayer, GradePreview, GradeStack, LutRequest, TonePoint
@@ -77,7 +78,12 @@ class ColorInspector(QWidget):
         self._hold.pressed.connect(self._press)
         self._hold.released.connect(self._release)
         self._hold.installEventFilter(self)
-        _row(column, title, self._picker, self._on, self._hold, self._modes).setStretch(1, 1)
+        toolbar = ToolRow(self)
+        column.addWidget(toolbar)
+        toolbar.addWidget(title)
+        toolbar.addWidget(self._picker, 1)
+        for widget in (self._on, self._hold, self._modes):
+            toolbar.addWidget(widget)
         self._body = QHBoxLayout()
         self._body.setSpacing(T("layout.gutter"))
         column.addLayout(self._body, 1)
