@@ -1166,3 +1166,47 @@ def video_scopes():
             self.scopes.set_scope_frame(result)
 
     return Example()
+
+
+def color_inspector():
+    """在检视器中预览曝光、三段色轮、亮度曲线与查找表。
+
+    拖动色轮或亮度曲线，按住原片按钮查看输入。切到对比模式，可在同一画面核对校正前后的差异。
+
+    示例使用同原色的 sRGB 输入和显示转换。项目级调色版本、校准声明和查找表数据均由宿主提供。
+    """
+    from dataclasses import replace
+    import numpy as np
+    from InstructionX_UIKit.components import ColorInspector
+    from InstructionX_UIKit.media import (ColorContext, ColorWheel, GradeLayer, GradeStack,
+                                         LutPreset, MediaFrame, TonePoint)
+
+    class Example(ColorInspector):
+        def __init__(self):
+            super().__init__()
+            self.setMinimumHeight(484)
+            self.set_color_context(ColorContext("sRGB", "sRGB", "sRGB", "srgb", "srgb", "全量程", 1))
+            self.set_grade(GradeStack((
+                GradeLayer("base", "基础校正", exposure_ev=.35, contrast=1.08, saturation=1.08, mix=.62,
+                           wheels=(ColorWheel(-.04, -.03, -.004), ColorWheel(-.08, -.03, .02),
+                                   ColorWheel(.08, -.09, .08)),
+                           points=(TonePoint("a", 0, 0), TonePoint("b", .23, .18), TonePoint("c", .5, .56),
+                                   TonePoint("d", .75, .86), TonePoint("e", 1, 1))),
+                GradeLayer("trim", "局部微调", mix=.5),
+            ), 16))
+            self.set_frame(MediaFrame(_media_still((1280, 720), 756), "coast", 756))
+            self.set_lut_presets((LutPreset("warm", "暖调", "sRGB", "sRGB", 17),
+                                  LutPreset("cool", "冷调", "sRGB", "sRGB", 17)))
+            self.lut_requested.connect(self.load)
+            self.grade_requested.connect(self.apply)
+
+        def apply(self, edit):
+            self.set_grade(replace(edit.after, version=edit.base_revision+1), operation_id=edit.operation_id)
+
+        def load(self, request):
+            axis = np.linspace(0., 1., request.preset.size)
+            b, g, r = np.meshgrid(axis, axis, axis, indexing="ij")
+            tint = (1.1, 1., .84) if request.preset.id == "warm" else (.84, 1., 1.1)
+            self.set_lut(request, np.stack((r, g, b), -1)*tint)
+
+    return Example()

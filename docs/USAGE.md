@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、208 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、209 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -75,7 +75,7 @@ numpy>=2.0
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 | 体验宣传片中的工作区 | 搜索 `00:33`，或进入「扩展与集成 → 组合工作台」，选择语言后点击「打开组合工作台」。[操作与快捷键](#component-workbench) |
 
-目录有 18 类、286 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 18 类、287 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -6134,3 +6134,16 @@ meter.push_levels(MeterBlock(1, 0, 2, (1.0, .5), (1., .25), (True, False)))
 `VideoViewer.set_grade_preview(GradePreview(stack, context))` 启用单帧模式下的构图预览。
 内置转换支持同原色空间的 linear、srgb 和 bt709，其他域由应用转换。GPU 单通道容纳 16 个生效层，
 曲线和 LUT 图集最多 64 MiB，超出时走软件参考。实际显示可通过 `render_stats()` 核对。
+
+### ColorInspector 调色面板
+
+`set_color_context(ColorContext(...))` 指定原色、工作域、传递函数、信号范围与校准状态。
+用 `set_grade(GradeStack(...))` 载入有序层，`set_frame(MediaFrame(...))` 载入画面。
+`grade_previewed` 包含同一操作及逐次草稿编号，释放后 `grade_requested` 发送最终候选。
+宿主调用 `set_grade` 带新版本和原 operation_id 确认，拒绝用 `reject_edit`。
+原片、旁路、对比只影响预览。可用 `preview_changed` 同步独立的检视器。
+
+`set_lut_presets` 提供可选表元数据。响应 `lut_requested` 时，向
+`set_lut(request, values)` 传入原请求及整张表。维度、域、版本或请求不匹配时保留原表。
+用 `set_scope_target(key)` 关联示波来源，监听 `scope_requested`，通过 `set_scope_data`
+回填该帧、区域、旁路状态和处理版本对应的统计。

@@ -20,6 +20,7 @@ from .primitives import Link, Rule, column, icon, ink, label
 
 _NEW = ("新增", "本轮新增", "新增组件")
 _ALIASES = {
+    "color_inspector": ("M23", "色轮", "LUT", "亮度曲线", "曝光",),
     "video_scopes": ("M05", "亮度波形", "矢量示波", "直方图", "RGB",),
     "caption_editor": ("M18", "M22", "字幕", "双语校对", "转写",),
     "keyframe_editor": ("M16", "曲线", "贝塞尔", "关键帧",),
