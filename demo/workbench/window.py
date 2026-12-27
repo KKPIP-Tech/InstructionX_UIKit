@@ -17,7 +17,6 @@ from InstructionX_UIKit.desktop import (
 from InstructionX_UIKit.icons import get_icon
 from InstructionX_UIKit.theme import T, ThemeManager
 
-from ..surface import _prepare_rhi_surface
 from .chrome import ComponentList, WorkbenchBar
 from .code import UsageView
 from .progress import ProgressInspector
@@ -62,7 +61,6 @@ class ComponentWorkbench(QMainWindow):
         self.resize(1240, 659)
         self.setMinimumSize(860, 540)
         self.setDockNestingEnabled(True)
-        _prepare_rhi_surface(self)
         set_screen_adaptation(self)
         self._default = self._saved = None
         self._open_docks = ()

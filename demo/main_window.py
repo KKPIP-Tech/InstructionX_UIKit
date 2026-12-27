@@ -2,7 +2,8 @@
 """InstructionX UIKit 开发手册。按需创建原生示例，保留页面状态与导航历史。"""
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut, QSurface
+from PySide6.QtQuick import QQuickWindow, QSGRendererInterface
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QMainWindow, QSizePolicy, QVBoxLayout, QWidget
 
 from InstructionX_UIKit import __version__, set_screen_adaptation
@@ -19,7 +20,6 @@ from .manual.primitives import Link, label
 from .manual.sidebar import Sidebar
 from .manual.start import GettingStarted
 from .pages import NAV
-from .surface import _prepare_rhi_surface
 
 
 class _Path(QFrame):
@@ -66,6 +66,32 @@ class _Path(QFrame):
         self.title.setText(title)
         self.title.setToolTip(title)
         return title
+
+
+def _prepare_rhi_surface(window):
+    app = QGuiApplication.instance()
+    if app is None or app.platformName() in ("offscreen", "minimal", "minimalegl"):
+        return
+    # Qt 6.11/macOS 把 QWidget 顶层强制设为 MetalSurface 后，QRhiWidget 与
+    # WebEngine 离屏帧会在 beginOffscreenFrame 崩溃；Cocoa 顶层交给 Qt 自管理。
+    # Wayland 上提前创建原生句柄后再替换表面，首次挂载 QRhiWidget 时可能阻塞。
+    # 由 Qt 按平台和实际子视口初始化，避免在组合器接管前改变表面类型。
+    if app.platformName() == "cocoa" or app.platformName().startswith("wayland"):
+        return
+    api = QQuickWindow.graphicsApi()
+    surface = {
+        QSGRendererInterface.GraphicsApi.Direct3D11: QSurface.Direct3DSurface,
+        QSGRendererInterface.GraphicsApi.Vulkan: QSurface.VulkanSurface,
+        QSGRendererInterface.GraphicsApi.Metal: QSurface.MetalSurface,
+        QSGRendererInterface.GraphicsApi.OpenGL: QSurface.OpenGLSurface,
+    }.get(api)
+    if surface is None:
+        return
+    window.winId()
+    handle = window.windowHandle()
+    if handle is not None and handle.surfaceType() != surface:
+        # 首次嵌入 RHI 子控件时再切换会销毁重建可见顶层窗口。
+        handle.setSurfaceType(surface)
 
 
 class MainWindow(QMainWindow):

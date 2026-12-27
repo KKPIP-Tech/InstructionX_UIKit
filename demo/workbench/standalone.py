@@ -9,12 +9,11 @@ from inspect import getsource
 @lru_cache(maxsize=1)
 def definitions():
     """保留声明与注释，统一放置标准库、PySide6 和 UIKit 导入。"""
-    from .. import surface
     from . import chrome, code, progress, samples, views, window
 
     groups = {}
     blocks = []
-    for module in (surface, progress, chrome, code, samples, views, window):
+    for module in (progress, chrome, code, samples, views, window):
         source = getsource(module)
         tree = parse(source)
         lines = source.splitlines(keepends=True)

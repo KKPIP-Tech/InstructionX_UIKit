@@ -84,7 +84,7 @@ class ChartCard(QFrame):
 
 
 class ChartsPage(QWidget):
-    """由 PageContributionHost 挂载。首次切到标签时才创建四个原生视口。"""
+    """由 PageContributionHost 挂载。首次切到标签时才填入数据并播放动效。"""
 
     def __init__(self, parent, en=False):
         super().__init__(parent)
@@ -97,6 +97,12 @@ class ChartsPage(QWidget):
         x, y = T("space.3") + T("space.05"), T("space.3")
         self.grid.setContentsMargins(x, y, x, y)
         self.grid.setSpacing(T("layout.gutter"))
+        # 先让 Qt 根据真实子控件选择顶层 RHI 表面。提前调用 winId() 或首显后
+        # 再挂载全部画布，部分平台会保留光栅后备缓冲，令每个视口降级。
+        for index, title in enumerate(self.titles):
+            cell = ChartCard(self, title)
+            self.grid.addWidget(cell, *divmod(index, 2))
+            self.charts.append(cell.chart)
         self._dirty = True
         self._entrance = QVariantAnimation(self)
         self._entrance.setStartValue(0.)
@@ -124,12 +130,8 @@ class ChartsPage(QWidget):
             self._populate()
 
     def _populate(self):
-        if not self.charts:
-            for index, title in enumerate(self.titles):
-                cell = ChartCard(self, title)
-                self.grid.addWidget(cell, *divmod(index, 2))
-                self.charts.append(cell.chart)
         if self._dirty:
+            self._entrance.stop()
             for chart, option in zip(self.charts, chart_options()):
                 chart.set_option(option)
             self._dirty = False
