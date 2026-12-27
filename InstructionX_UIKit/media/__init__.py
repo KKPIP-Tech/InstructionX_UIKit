@@ -22,6 +22,7 @@ from .planning import EditPolicy, plan_edit
 from .scopes import AnalysisKey, ScopeFrame, SignalRange, scope_region
 from .sequence import EditConflict, MediaClip, MediaMarker, MediaSequence, MediaTrack, SequenceIndex
 from .source_audio import AudioChange, SourceAudio
+from .spatial_audio import SoundObject, SoundProjection, move_sound_objects
 from .timing import FrameClock, MediaCommand, MediaSpan, MediaTime, MediaWindow, TimeSegment
 
 __all__ = [
@@ -40,6 +41,7 @@ __all__ = [
     "AudioChange", "SourceAudio",
     "EditConflict", "EditPolicy", "MediaClip", "MediaMarker", "MediaSequence", "MediaTrack",
     "SequenceIndex", "plan_edit",
+    "SoundObject", "SoundProjection", "move_sound_objects",
     "FrameClock", "MediaCommand", "MediaWindow", "TimeSegment",
     "ClipParameter", "MediaEdit", "MaskNode", "MediaMask", "mask_combine", "mask_coverage",
     "NV12", "MediaFrame", "MediaHit", "MediaMapping", "MediaView", "MediaSpan", "MediaTime",

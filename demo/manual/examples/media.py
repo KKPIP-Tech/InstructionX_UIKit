@@ -1357,3 +1357,46 @@ def effect_browser():
             self.confirm_effect(event.operation_id, self.seq, t, instance_ids=ids, choices=choices)
 
     return Example()
+
+
+def spatial_audio_panner():
+    """在模拟 7.1.4 布局中调整声对象，低频效果通道独立路由。
+
+    拖动海风或右侧高度轴，切到正视确认纵深保持不变。在多选状态用下拉框添加对象，也可在透视中指定操作平面。
+
+    位置落在第 180 帧。示例将结果写到本地轨迹供查看，真实的自动化、监听和扬声器路由交给宿主。
+    """
+    from dataclasses import replace
+    from InstructionX_UIKit.components import SpatialAudioPanner
+    from InstructionX_UIKit.media import ChannelLayout, Channel, SoundObject
+
+    class Example(SpatialAudioPanner):
+        def __init__(self):
+            super().__init__()
+            self.setMinimumHeight(392)
+            speakers = (("L", -.65, .75, 0), ("C", 0, .94, 0), ("R", .65, .75, 0),
+                        ("Ls", -1, -.14, 0), ("Rs", 1, -.14, 0),
+                        ("Lrs", -.68, -.73, 0), ("Rrs", .68, -.73, 0),
+                        ("Ltf", -.85, .44, 1), ("Rtf", .85, .44, 1),
+                        ("Ltr", -.85, -.44, 1), ("Rtr", .85, -.44, 1))
+            channels = [Channel(i, name, name, (x, y, z)) for i, (name, x, y, z) in enumerate(speakers)]
+            self.set_layout(ChannelLayout(1, (*channels, Channel(11, "LFE", "LFE")), "7.1.4"))
+            self.set_objects((SoundObject("01", (-.46, .29, .52), "浪花"),
+                              SoundObject("02", (.28, -.42, .14), "人声"),
+                              SoundObject("03", (.60, .44, .36), "海风", spread=.24, gain_db=-3,
+                                          trajectory=((0, (-.42, .63, .14)), (120, (.14, .55, .21)),
+                                                      (180, (.60, .44, .36))))), 1)
+            self.select(("03",))
+            self.set_automation(180, write=True, window=(0, 360))
+            self.position_requested.connect(self.commit)
+
+        def commit(self, event):
+            objects = {o.id: o for o in self.objects()}
+            for obj in event.after:
+                keys = dict(obj.trajectory)
+                if event.context["write"]:
+                    keys[event.context["frame"]] = obj.xyz
+                objects[obj.id] = replace(obj, version=obj.version+1, trajectory=tuple(sorted(keys.items())))
+            self.set_objects(objects.values(), event.base_revision+1, operation_id=event.operation_id)
+
+    return Example()

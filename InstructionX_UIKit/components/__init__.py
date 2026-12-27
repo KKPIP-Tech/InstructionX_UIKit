@@ -198,6 +198,7 @@ from .media_caption import CaptionEditor
 from .media_scopes import VideoScopes
 from .media_color import ColorInspector
 from .media_effects import EffectBrowser
+from .media_panner import SpatialAudioPanner
 from .message import Message
 from .nav_menu import NavMenu
 from .notification import Notification
