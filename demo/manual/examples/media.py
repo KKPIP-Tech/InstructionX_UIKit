@@ -493,22 +493,116 @@ def media_transport():
 
 
 def media_timeline():
-    """用时间轴控制全局视野、播放头和独立循环范围。
+    """用可交互的多轨序列演示独立的磁性主线、连接跟随和边缘吸附。
 
-    拖动上方窗口平移或拉伸，滚轮围绕指针缩放。拖动入出点之间的带状区域设置循环，拖动刻度定位。可在输入框填写帧号并按回车确认。
+    默认选择逆光镜头前的主片段。先在第 420 帧切分，再向后移动所选右段，观察字幕、标记和补充镜头的归属。拖动片段、边缘或连接点也可编辑。撤销和重做由示例窗口处理。
 
-    这段模拟序列由示例宿主提供幅度概览和时钟回执。项目从第 0 帧开始，循环右端不参与播放。"""
+    轨道和时钟由示例宿主提供。上方三个策略开关相互独立，连接线只影响显示。点击轨头左边缘可折叠该轨，滚动轨道可浏览下方内容。"""
     from math import sin
-    from InstructionX_UIKit.components import MediaTimeline
+    from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout
+    from InstructionX_UIKit import T
+    from InstructionX_UIKit.components import MediaTimeline, Button
+    from InstructionX_UIKit.media import MediaTrack, MediaClip, MediaMarker, MediaSequence
 
-    timeline = MediaTimeline()
-    timeline.resize(864, 380)
-    timeline.set_timebase(60, sample_rate=48000)
-    timeline.set_bounds(0, 32)
-    timeline.set_window(8, 24)
-    timeline.set_position(960)
-    timeline.set_loop((720, 1200))
-    timeline.set_overview(abs(sin(i*.48)*.52+sin(i*.14)*.34) for i in range(420))
-    timeline.seek_requested.connect(lambda cmd: timeline.set_position(cmd.value, request=cmd))
-    timeline.loop_requested.connect(lambda cmd: timeline.set_loop(cmd.value, request=cmd))
-    return timeline
+    class Editor(QWidget):
+        def __init__(self):
+            super().__init__()
+            self.resize(1080, 816)
+            self.past, self.future = [], []
+            self.timeline = v = MediaTimeline(self, overview=False)
+            layout = QVBoxLayout(self)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(T("layout.inline.gap"))
+            row = QHBoxLayout()
+            row.setSpacing(T("layout.inline.gap"))
+            layout.addLayout(row)
+            for title, callback in (("切分", self.split), ("向后一位", self.later),
+                                    ("撤销", self.undo), ("重做", self.redo), ("还原示例", self.reset)):
+                button = Button(title, parent=self)
+                button.clicked.connect(callback)
+                row.addWidget(button)
+            row.addStretch(1)
+            layout.addWidget(v, 1)
+            v.set_magnetic_enabled(True)
+            v.set_follow_connections(True)
+            v.set_snap_policy(True)
+            v.set_conflict_policy(anchor="nearest")
+            v.edit_requested.connect(self.commit)
+            v.seek_requested.connect(self.seek)
+            v.loop_requested.connect(self.loop)
+            v.jump_requested.connect(self.jump)
+            self.reset()
+
+        def reset(self):
+            self.past.clear()
+            self.future.clear()
+            tracks = tuple(MediaTrack(k, name, dynamic=k != "v", story=k == "v", kind=kind)
+                           for k, name, kind in (("cc", "字幕", "caption"), ("title", "标题", "title"),
+                              ("b", "补充镜头", "video"), ("v", "主故事线", "video"),
+                              ("voice", "对白", "audio"), ("fx", "音效", "audio"),
+                              ("amb", "环境声", "audio"), ("mix", "固定配乐", "audio")))
+            clips = [MediaClip(key, "v", a, n, name, key, src, length)
+                     for key, a, n, name, src, length in (
+                         ("C1", 0, 240, "01  远景", 72, 480), ("C2", 240, 360, "02  近岸", 120, 660),
+                         ("C3", 600, 180, "03  逆光", 90, 450), ("C4", 780, 180, "04  灯塔", 90, 420))]
+            parts = (
+                ("cc", 45, 154, "天还没亮。", 1), ("cc", 300, 242, "风从海面吹来。", 2),
+                ("cc", 616, 128, "沿着崖边走。", 3), ("cc", 804, 126, "灯塔亮了。", 4),
+                ("title", 12, 160, "向海而行", 1), ("title", 264, 210, "海岸线", 2),
+                ("title", 796, 144, "尾声", 4), ("b", 45, 149, "礁石", 1),
+                ("b", 338, 158, "远处的灯塔", 2), ("b", 421, 141, "肩后特写", 2),
+                ("b", 844, 105, "天际线", 4), ("voice", 30, 151, "旁白", 1),
+                ("voice", 274, 246, "对白", 2), ("voice", 620, 134, "旁白", 3),
+                ("fx", 377, 119, "脚步", 2), ("fx", 639, 105, "衣料", 3),
+                ("fx", 828, 111, "钟声", 4), ("amb", 2, 215, "远浪", 1),
+                ("amb", 242, 335, "崖顶海风", 2), ("amb", 610, 145, "风声", 3),
+                ("amb", 788, 155, "海鸟", 4))
+            for i, (role, start, n, title, parent) in enumerate(parts):
+                clips.append(MediaClip(str(i), role, start, n, title, owner="C"+str(parent), pin=start+10))
+            clips.append(MediaClip("music", "mix", 0, 960, "固定配乐"))
+            marks = (MediaMarker("begin", 120, "开场"), MediaMarker("wind", 300, "海风进入", "C2"),
+                     MediaMarker("review", 735, "审片"))
+            self.timeline.set_sequence(MediaSequence(60, tracks, clips, marks), reset=True)
+            self.timeline.set_position(420)
+            self.timeline.select_clip("C2")
+
+        def seek(self, cmd):
+            self.timeline.set_position(cmd.value, request=cmd)
+
+        def loop(self, cmd):
+            self.timeline.set_loop(cmd.value, request=cmd)
+
+        def jump(self, key, frame, revision):
+            if revision == self.timeline.sequence().revision:
+                self.timeline.set_position(frame)
+                self.timeline.locate_head()
+
+        def split(self):
+            self.timeline.request_edit("split", self.timeline.selected_clip(), frame=self.timeline.position())
+
+        def later(self):
+            self.timeline.request_edit("nudge", self.timeline.selected_clip(), delta=1)
+
+        def commit(self, edit):
+            if self.timeline.set_sequence(edit.after, operation_id=edit.operation_id):
+                self.past.append((edit.before, self.timeline.selected_clip()))
+                self.past = self.past[-64:]
+                self.future.clear()
+                if edit.context["selected"] in edit.after.clip_map:
+                    self.timeline.select_clip(edit.context["selected"])
+
+        def restore(self, source, target):
+            if source:
+                state, selection = source.pop()
+                current = self.timeline.sequence()
+                target.append((current, self.timeline.selected_clip()))
+                self.timeline.set_sequence(state.restored(current.revision+1))
+                self.timeline.select_clip(selection)
+
+        def undo(self):
+            self.restore(self.past, self.future)
+
+        def redo(self):
+            self.restore(self.future, self.past)
+
+    return Editor()

@@ -5926,3 +5926,25 @@ project = cut.after
 
 `EditPolicy()` 默认关闭磁性、跟随和吸附。跟随关闭时，受移动影响的外接项保位并断开连接。
 超出父段的锚点采用 reject、nearest 或 fix。精确调用的容差单位为帧，手势使用逻辑像素换算。
+
+#### 原生多轨编辑
+
+```python
+from InstructionX_UIKit.components import MediaTimeline
+from InstructionX_UIKit.media import MediaTrack, MediaClip, MediaSequence
+
+view = MediaTimeline(overview=False)
+view.set_magnetic_enabled(True)
+view.set_follow_connections(True)
+view.set_snap_policy(True, pixels=6, targets=("edge", "marker", "head", "start"))
+view.set_conflict_policy(anchor="nearest", remove="keep")
+view.set_sequence(MediaSequence(60, (MediaTrack("v", story=True),), (MediaClip("a", "v", 0, 240),)))
+view.edit_requested.connect(lambda edit: view.set_sequence(edit.after, operation_id=edit.operation_id))
+view.select_clip("a")
+```
+
+拖动片段中部移动，边缘修剪，连接点改挂。工具栏可逐帧修剪、向前向后换序、切分、删除、锁轨和设置目标轨。
+`edit_previewed` 的草稿不进历史。`edit_requested` 只提交一次，宿主可用 `reject_edit(id, reason)` 拒绝。
+`request_edit` 允许用相同的语义动作接入应用自己的菜单。项目切换用 `reset=True`，只读挂载使用
+`readonly=True`。取消手势调用 `cancel_gesture()`。连接线和折叠由
+`set_connections_visible` 和 `set_track_collapsed` 控制，二者不修改片段或音频路由。
