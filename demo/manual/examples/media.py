@@ -1606,7 +1606,7 @@ def spectrum_analyzer():
     class Example(SpectrumAnalyzer):
         def __init__(self):
             super().__init__(history_rows=192)
-            self.setMinimumHeight(402)
+            self.viewport().setMinimumHeight(264)
             self.set_format(SpectrumFormat(1, 48000, 4096, "Hann", 1024, reference=1., corrected=True))
             self.set_axis(20, 20000)
             self.set_probe(1019.53125, pinned=False)
@@ -1655,7 +1655,7 @@ def loudness_history():
     class Example(LoudnessHistory):
         def __init__(self):
             super().__init__()
-            self.setMinimumHeight(402)
+            self.viewport().setMinimumHeight(204)
             self.set_targets((("项目 A  ·  −23 LUFS", -23), ("项目 B  ·  −16 LUFS", -16)))
             self.set_target(-23)
             self.begin(7)
@@ -1711,7 +1711,7 @@ def channel_matrix():
     class Example(ChannelMatrix):
         def __init__(self):
             super().__init__()
-            self.setMinimumHeight(448)
+            self.viewport().setMinimumHeight(202)
             roles = ("L", "R", "C", "LFE", "Ls", "Rs", "Lrs", "Rrs")
             inputs = tuple(Channel(i, name, name) for i, name in enumerate(roles))
             outputs = tuple(Channel(j+100, name, name) for j, name in enumerate(roles[:6]))

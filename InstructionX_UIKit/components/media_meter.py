@@ -7,10 +7,11 @@ from time import monotonic
 from PySide6.QtCanvasPainter import QCanvasPath
 from PySide6.QtCore import QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent, QTransform
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from .._viewport_activity import ViewportActivity
 from ..i18n import bind_text, tr, watch
+from ..media._rows import ToolRow
 from ..media._surface import Surface, ink
 from ..media.levels import ChannelLayout, LevelMonitor
 from ..theme import T, set_font
@@ -189,8 +190,7 @@ class AudioLevelMeter(QWidget):
         col = QVBoxLayout(self)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(T("layout.inline.gap"))
-        row = QHBoxLayout()
-        row.setSpacing(T("layout.inline.gap"))
+        row = ToolRow(self)
         self._title, self._source = QLabel(self), QLabel(self)
         set_font(self._title, "title.sm", "semibold")
         set_font(self._source, "sm")
@@ -206,7 +206,7 @@ class AudioLevelMeter(QWidget):
         row.addStretch(1)
         row.addWidget(self._mode)
         row.addWidget(self._reset)
-        col.addLayout(row)
+        col.addWidget(row)
         self._view = _Bars(self, backend)
         self._mode.currentChanged.connect(self._view.redraw)
         bind_text(self._view, "media.meter", "accessibleName")

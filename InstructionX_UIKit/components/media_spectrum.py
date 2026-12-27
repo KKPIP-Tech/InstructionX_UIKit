@@ -6,9 +6,10 @@ from math import isfinite
 import numpy as np
 from PySide6.QtCore import QEvent, QRectF, Qt, QSignalBlocker, QTimer, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
+from ..media._rows import ToolRow
 from ..media._surface import Surface, ink
 from ..media._waterfall import RowImage, WaterfallCanvas, palette
 from ..media.spectrum import FrequencyColumns, SpectrumAxis, SpectrumFormat, SpectrumHistory
@@ -233,7 +234,7 @@ class SpectrumAnalyzer(QWidget):
         root = QVBoxLayout(self)
         root.setSpacing(T("layout.inline.gap"))
         root.setContentsMargins(0, 0, 0, 0)
-        top = QHBoxLayout()
+        top = ToolRow(self)
         self._title, self._summary = QLabel(self), QLabel(self)
         self._summary.setTextFormat(Qt.PlainText)
         set_font(self._title, "title.sm", "semibold")
@@ -244,12 +245,12 @@ class SpectrumAnalyzer(QWidget):
         bind_text(self._tabs, "media.spectrum", "accessibleName")
         self._tabs.currentChanged.connect(self._tab)
         top.addWidget(self._tabs)
-        root.addLayout(top)
+        root.addWidget(top)
         self._view = _Spectrum(self, backend)
         self._view.drawn.connect(self._probe_ready, Qt.QueuedConnection)
         bind_text(self._view, "media.spectrum", "accessibleName")
         root.addWidget(self._view, 1)
-        bar = QHBoxLayout()
+        bar = ToolRow(self)
         self._axis = ComboBox(parent=self)
         self._axis.activated.connect(self._scale)
         bind_text(self._axis, "media.spectralScale", "accessibleName")
@@ -271,7 +272,7 @@ class SpectrumAnalyzer(QWidget):
         bar.addWidget(self._pin)
         bar.addWidget(self._hold)
         bar.addWidget(self._bus)
-        root.addLayout(bar)
+        root.addWidget(bar)
         self._note = QLabel(self)
         self._note.setTextFormat(Qt.PlainText)
         self._note.setWordWrap(True)

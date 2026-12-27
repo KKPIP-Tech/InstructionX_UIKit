@@ -4,9 +4,10 @@
 from math import isfinite
 
 from PySide6.QtCore import QEvent, QRectF, QSignalBlocker, Qt, QTimer, Signal
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QGridLayout, QLabel, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
+from ..media._rows import ToolRow
 from ..media._surface import Surface, ink
 from ..media.loudness import LoudnessMetrics, LoudnessRequest, LoudnessSeries, LoudnessSession
 from ..media.timing import MediaWindow, rational
@@ -164,7 +165,7 @@ class LoudnessHistory(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(T("layout.inline.gap"))
-        head = QHBoxLayout()
+        head = ToolRow(self)
         self._title = QLabel(self)
         bind_text(self._title, "media.loudness")
         set_font(self._title, "title.sm", "semibold")
@@ -180,7 +181,7 @@ class LoudnessHistory(QWidget):
         bind_text(self._reset, "media.loudReset")
         self._reset.clicked.connect(self._ask_reset)
         head.addWidget(self._reset)
-        root.addLayout(head)
+        root.addWidget(head)
         self._grid = QGridLayout()
         self._grid.setSpacing(T("layout.inline.gap"))
         root.addLayout(self._grid)
@@ -211,7 +212,7 @@ class LoudnessHistory(QWidget):
             w.setWordWrap(True)
             w.setTextFormat(Qt.PlainText)
             root.addWidget(w)
-        controls = QHBoxLayout()
+        controls = ToolRow(self)
         self._at = DoubleSpinBox(-1e8, 1e8, decimals=3, suffix=" s", parent=self)
         self._at.setKeyboardTracking(False)
         self._at.valueChanged.connect(self._type_probe)
@@ -225,7 +226,7 @@ class LoudnessHistory(QWidget):
         controls.addWidget(self._at)
         controls.addWidget(self._pin)
         controls.addWidget(self._probe_text, 1)
-        root.addLayout(controls)
+        root.addWidget(controls)
         watch(self)
         self._retranslate()
 

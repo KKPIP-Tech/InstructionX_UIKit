@@ -8,6 +8,7 @@ from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent
 from PySide6.QtWidgets import QBoxLayout, QGridLayout, QHBoxLayout, QLabel, QScrollBar, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
+from ..media._rows import ToolRow
 from ..media._surface import Surface, ink
 from ..media.edits import EditSession, MediaEdit
 from ..media.routing import RouteMap
@@ -176,7 +177,7 @@ class ChannelMatrix(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(T("layout.gutter"))
-        title = QHBoxLayout()
+        title = ToolRow(self)
         self._title = QLabel(self)
         bind_text(self._title, "media.routes")
         set_font(self._title, "title.sm", "semibold")
@@ -190,7 +191,7 @@ class ChannelMatrix(QWidget):
         self._device.clicked.connect(self.device_requested)
         self._undo.clicked.connect(self.revert)
         self._apply.clicked.connect(self.apply_routes)
-        root.addLayout(title)
+        root.addWidget(title)
         self._body = QHBoxLayout()
         self._body.setSpacing(T("layout.gutter"))
         root.addLayout(self._body, 1)
@@ -236,7 +237,7 @@ class ChannelMatrix(QWidget):
         self._slider.set_tip_enabled(False)
         self._slider.valueChanged.connect(self._slide)
         tools.addWidget(self._slider)
-        row = QHBoxLayout()
+        row = ToolRow(self._panel)
         self._connect, self._disconnect, self._set = (Button(parent=self._panel) for _ in range(3))
         for w, key in ((self._connect, "routeConnect"), (self._disconnect, "routeDisconnect"), (self._set, "routeSet")):
             bind_text(w, "media."+key)
@@ -244,7 +245,7 @@ class ChannelMatrix(QWidget):
         self._connect.clicked.connect(self._connect_selected)
         self._disconnect.clicked.connect(self._disconnect_selected)
         self._set.clicked.connect(self._typed)
-        tools.addLayout(row)
+        tools.addWidget(row)
         self._conflicts = ComboBox(parent=self._panel)
         bind_text(self._conflicts, "media.routeResolve", "accessibleName")
         tools.addWidget(self._conflicts)
