@@ -20,6 +20,7 @@ from .catalog import topics
 
 
 _SUPPORT = {
+    "color_inspector": (components.ColorInspector, media.ColorContext, media.GradeStack, media.GradeLayer, media.ColorWheel, media.TonePoint, media.LutPreset, media.ColorLut,),
     "video_scopes": (components.VideoScopes, media.AnalysisKey, media.SignalRange, media.ScopeFrame,),
     "caption_editor": (components.CaptionEditor, media.CaptionCue, media.CaptionTrack, media.CaptionPolicy, media.CaptionSource, media.CaptionTask,),
     "keyframe_editor": (components.KeyframeEditor, media.Keyframe, media.KeyCurve, media.ClipParameter,),

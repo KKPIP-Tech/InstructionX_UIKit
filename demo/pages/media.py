@@ -22,6 +22,7 @@ def pages(items):
 
 SECTIONS = (
     ("media_picture", "画面与播放", pages([
+        ("color_inspector", "ColorInspector 调色面板"),
         ("video_scopes", "VideoScopes 视频示波器"),
         ("media_transport", "MediaTransport 播放控制条"),
         ("video_viewer", "VideoViewer 视频检视器"),
