@@ -2,10 +2,11 @@
 
 ## 尚未发布
 
-以下改动截至 2026-12-26，开发预览版仍为 `alpha v1.0.5`。从旧环境升级时，请在仓库根目录执行 `uv sync --locked --no-install-project`，再运行 `uv run --no-sync python tools/check_qt_lock.py`。[安装说明](docs/USAGE.md#1-安装)
+以下改动截至 2026-12-27，开发预览版仍为 `alpha v1.0.5`。从旧环境升级时，请在仓库根目录执行 `uv sync --locked --no-install-project`，再运行 `uv run --no-sync python tools/check_qt_lock.py`。[安装说明](docs/USAGE.md#1-安装)
 
 ### 新增实验功能
 
+- **[媒体组件（EXP）](docs/MEDIA.md)** 提供 18 个可独立使用的原生控件。检视器支持原片拾取、蒙版、裁切与双帧对比。时间线可分别开启磁性换序、关联跟随和吸附。另有关键帧、字幕、调色、音频监看、声场与输出面板。手册中的组合工作台演示了选片、剪辑、校对、撤销与输出请求。素材和示例工程由 Demo 生成，快捷键、解码、播放与编码均由接入应用决定。
 - **[飞行与航行仪表（EXP）](docs/USAGE.md#44-飞行与航行仪表)** 从首批 19 页扩展到 126 个独立条目和 18 个附属图层或变体，合计 144 项。分类页可切换飞行、航行、雷达与声呐，129 个示例支持动态演示。可暂停、调整回放速度、逐步跳转或模拟断流。[仪表清单与实测范围](docs/superpowers/plans/2026-12-24-instruments.md)
 - **[医疗数据可视化与HIS系统（EXP）](docs/USAGE.md#medical-demo)** 通过 `InstructionX_UIKit.medical` 提供 39 个组件，涵盖波形与心电、二维阅片、多平面重建、三维体绘制、口腔、HIS 与交换消息。另设一个数据来源页。30 组格式的 129 个分项已关联测试入口，设备互操作和实时显示验证范围见[开发记录](docs/superpowers/plans/medical-progress.md)。
 - **[SpatialView 空间视图（EXP）](docs/SpatialView.md)** 位于「高级组件 → 图形与节点」。支持点云与轨迹回放、分块加载、三维拾取和测距、机器人关节与传感器展示、三维高斯单件浏览和多件展墙。[实显结果与适用范围](docs/superpowers/reports/2026-12-26-spatial-delivery.md)

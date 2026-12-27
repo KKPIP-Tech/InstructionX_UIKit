@@ -26,6 +26,7 @@
 - [9. 蓝图模式（InstructionX_UIKit.blueprint 节点图）](#9-蓝图模式instructionx_uikitblueprint-节点图)
 - [10. 代码编辑器（InstructionX_UIKit.code_editor，仿 VS Code）](#10-代码编辑器instructionx_uikitcode_editor仿-vs-code)
 - [11. 常见问题](#11-常见问题)
+- [媒体组件（EXP）](#媒体组件exp) · [中文入门](MEDIA.md) · [English guide](MEDIA.en.md)
 
 ## 1. 安装
 
@@ -5808,6 +5809,12 @@ SDK 读取要求 `acquisition` 第 1 版、隔离注册与 `IsolatedReader`，�
 医疗分组的「帧导航」可打开本地单视频轨 MP4、支持的 DICOM 视频和四维 NIfTI。原生解码器按源时间轴请求画面，未对齐的帧不会显示。未提供所需的解码器时页面给出提示。原始视频可以直接打开，逐帧索引为可选项。视频浏览不启用定量探针和空间测量。
 
 ## 媒体组件（EXP）
+
+[中文入门与组件选型](MEDIA.md) · [English guide](MEDIA.en.md)
+
+以下 18 个控件可独立嵌入，也可由应用通过帧标识、样本号和编辑回执组合使用。
+控件从 `InstructionX_UIKit.components` 导入，数据与请求类型从 `InstructionX_UIKit.media` 导入。
+示例中的播放时钟、解码、分析数据、历史记录与任务状态均由宿主负责。
 
 ### 媒体组合工作台
 
