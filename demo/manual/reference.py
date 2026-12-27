@@ -20,6 +20,7 @@ from .catalog import topics
 
 
 _SUPPORT = {
+    "spectrum_analyzer": (components.SpectrumAnalyzer, media.SpectrumFormat, media.SpectrumHistory, media.SpectrumBand, media.SpectrumProbe,),
     "spatial_audio_panner": (components.SpatialAudioPanner, media.SoundObject, media.SoundProjection, media.ChannelLayout, media.Channel, media.move_sound_objects,),
     "effect_browser": (components.EffectBrowser, media.EffectPreset, media.EffectCapabilities, media.EffectTarget, media.EffectInstance, media.EffectPreview,),
     "color_inspector": (components.ColorInspector, media.ColorContext, media.GradeStack, media.GradeLayer, media.ColorWheel, media.TonePoint, media.LutPreset, media.ColorLut,),

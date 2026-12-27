@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、211 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、212 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -75,7 +75,7 @@ numpy>=2.0
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 | 体验宣传片中的工作区 | 搜索 `00:33`，或进入「扩展与集成 → 组合工作台」，选择语言后点击「打开组合工作台」。[操作与快捷键](#component-workbench) |
 
-目录有 18 类、289 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 18 类、290 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -6179,3 +6179,20 @@ panner.set_automation(180, write=True, window=(0, 360))
 ```
 
 俯视 `xy`、正视 `xz` 只更新可见轴。透视中的操作平面为通过主对象的 `xy`、`xz` 或 `yz`。多选后整组使用同一钳制位移。`position_previewed` 用于试听；宿主在 `position_requested` 时根据按下时的布局、版本和时间执行一次操作。应用后通过 `set_objects(..., operation_id=...)` 回填，拒绝时调用 `reject_edit`。未内置音频播放或空间混音。
+
+### SpectrumAnalyzer 频谱与瀑布图
+
+```python
+from InstructionX_UIKit.components import SpectrumAnalyzer
+from InstructionX_UIKit.media import SpectrumFormat
+
+spectrum = SpectrumAnalyzer(history_rows=512)
+spectrum.set_format(SpectrumFormat(1, 48000, 4096, "Hann", 1024, reference=1., corrected=True))
+spectrum.set_axis(20, 20000, "log")
+spectrum.set_mode("waterfall")
+spectrum.push_bins(bins, version=1, serial=0, sample=0)
+```
+
+由宿主给出 N/2+1 个非负频谱值，`quantity` 为 `amplitude` 或 `power`。明确参考值和窗增益修正后才显示绝对 dBFS。按起始样本和步长 H 留出历史缺行。改变格式时递增版本，旧包不会恢复过期图像。历史和冻结各最多占用 64 MiB 的频谱值，`freeze(False)` 直接回到最新一行。后台结果通过排队信号交至 GUI 线程。
+
+`set_probe(hz, row=0)` 和 `probe_changed` 使用频点中心与采集时间。横轴切换保留 Hz。对数轴单列直流。拖选或 `set_band(low, high, closed=False, request=True)` 发出非空的 `band_requested`，默认取左闭右开频带。`set_mode` 还支持 `spectrum` 和 `overlay`。
