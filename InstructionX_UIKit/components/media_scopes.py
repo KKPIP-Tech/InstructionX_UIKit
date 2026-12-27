@@ -12,6 +12,7 @@ from shiboken6 import isValid
 
 from ..accessibility import _announce
 from ..i18n import bind_text, tr, watch
+from ..media._rows import ToolRow
 from ..media._scope_compute import ScopeCompute, _Job
 from ..media._surface import Surface, _Canvas, ink
 from ..media.scopes import AnalysisKey, ScopeFrame, _Samples, scope_region
@@ -288,7 +289,7 @@ class VideoScopes(QWidget):
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(T("layout.inline.gap"))
-        row = QHBoxLayout()
+        row = ToolRow(self)
         self._title = QLabel(self)
         set_font(self._title, "title.sm", "semibold")
         bind_text(self._title, "media.scopeTitle")
@@ -303,10 +304,11 @@ class VideoScopes(QWidget):
         self._menu = ComboBox(parent=self)
         bind_text(self._menu, "media.scopeTitle", "accessibleName")
         self._menu.activated.connect(self._select_single)
-        for widget in (self._title, self._tabs, self._menu, self._hold, self._full):
+        row.addWidget(self._title)
+        row.addStretch()
+        for widget in (self._tabs, self._menu, self._hold, self._full):
             row.addWidget(widget)
-        row.insertStretch(1)
-        column.addLayout(row)
+        column.addWidget(row)
         self._plot = _ScopePlot(self, backend)
         self._plot.backend_changed.connect(self._raster)
         bind_text(self._plot, "media.scopeTitle", "accessibleName")
@@ -338,9 +340,7 @@ class VideoScopes(QWidget):
     def set_compact(self, compact):
         """窄栏显示模式、冻结和结果摘要。区域与原片请求仍可由宿主控制。"""
         self._compact = bool(compact)
-        self._title.setVisible(not compact and self.width() >= 684)
-        self._menu.setVisible(compact)
-        self._tabs.setVisible(not compact)
+        self._sync_modes()
         self._full.setVisible(not compact)
         self._reset.setVisible(not compact)
         self._region.setVisible(not compact and self._viewer is not None)
@@ -349,30 +349,46 @@ class VideoScopes(QWidget):
         self._plot.setMinimumHeight(T("layout.control.h.md")*5 if compact else 212)
         self._status()
 
+    def _sync_modes(self, *, translate=False):
+        # 宿主的双窗偏好在窄栏暂时投影为亮度页。只有用户选了其他页才覆盖偏好。
+        single = self._compact or self.width() < 640
+        self._title.setVisible(not self._compact and self.width() >= 684)
+        if translate or getattr(self, "_single", None) != single:
+            self._single = single
+            names = [tr(self, "media."+key) for key in self._modes]
+            self._tabs.set_items(names[int(single):], emit=False)
+            with QSignalBlocker(self._menu):
+                self._menu.clear()
+                self._menu.addItems(names[1:])
+            self._sync_selection()
+            self._plot._probe(None)
+            self._plot.redraw()
+        self._menu.setVisible(self._compact)
+        self._tabs.setVisible(not self._compact)
+
+    def _sync_selection(self):
+        index = self._modes.index(self._mode)
+        self._tabs.set_current(max(0, index-int(self._single)), animate=False, emit=False)
+        self._menu.setCurrentIndex(max(0, index-1))
+
     def _retranslate(self):
-        names = [tr(self, "media."+k) for k in self._modes]
-        self._tabs.set_items(names, emit=False)
-        with QSignalBlocker(self._menu):
-            self._menu.clear()
-            self._menu.addItems(names[1:])
-            self._menu.setCurrentIndex(max(0, self._modes.index(self._mode)-1))
-        self._tabs.set_current(self._modes.index(self._mode), animate=False, emit=False)
-        self._plot.redraw()
+        self._sync_modes(translate=True)
         self._status()
 
     def _select_single(self, index):
-        self._change(index+1)
+        if 0 <= index < len(self._keys)-1:
+            self.set_mode(self._keys[index+1], target=self._target)
 
     def _change(self, index):
-        self.set_mode(self._keys[index])
+        if 0 <= index < self._tabs.count():
+            self.set_mode(self._keys[index+int(self._single)], target=self._target)
 
     def set_mode(self, mode, *, target=.75):
         if mode not in self._keys or not isfinite(target) or not 0 < target <= 1:
             raise ValueError("分析模式或色靶幅度无效")
         index = self._keys.index(mode)
         self._target, self._mode = target, self._modes[index]
-        self._tabs.set_current(index, animate=False, emit=False)
-        self._menu.setCurrentIndex(max(0, index-1))
+        self._sync_selection()
         self._plot._probe(None)
         self._plot.redraw()
 
@@ -504,7 +520,7 @@ class VideoScopes(QWidget):
             self._request()
 
     def resizeEvent(self, event):
-        self._title.setVisible(not self._compact and self.width() >= 684)
+        self._sync_modes()
         super().resizeEvent(event)
 
     def set_hold(self, held):
