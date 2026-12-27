@@ -221,3 +221,24 @@ def read_range(data):
         return SourceRange(*fields)
     except (ValueError, TypeError, RecursionError):
         return None
+
+
+@dataclass(frozen=True, slots=True)
+class MediaImport:
+    """一批路由到同一分箱的用户文件。只由宿主打开。"""
+
+    paths: tuple
+    folder: str
+    batch_id: str = field(default_factory=identity)
+
+
+@dataclass(frozen=True, slots=True)
+class MediaDrop:
+    """插入请求携带源区间和目标版本，由宿主验证和建立新实例。"""
+
+    span: SourceRange
+    frame: int
+    track_id: str
+    revision: int
+    target: str = "insert"
+    owner: str | None = None

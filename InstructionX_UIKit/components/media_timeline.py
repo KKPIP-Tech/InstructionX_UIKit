@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
+from ..media.assets import MediaDrop, read_range
 from ..media._lanes import Lanes
 from ..media._ruler import Ruler
 from ..media.edits import identity
@@ -39,6 +40,7 @@ class MediaTimeline(QWidget):
     marker_edit_requested = Signal(object)
     marker_activated = Signal(str, str)
     jump_requested = Signal(str, object, int)
+    insert_requested = Signal(object)
     _units = ("tc", "frames", "samples")
 
     def __init__(self, parent=None, *, backend="auto", overview=True, controls=True):
@@ -72,6 +74,8 @@ class MediaTimeline(QWidget):
         top.addStretch(1)
         top.addWidget(self._units_view)
         self._review = None
+        self._accept_drop = None
+        self.setAcceptDrops(True)
         self._tools = None
         self._controls = controls
         self._view = Ruler(self, backend)
@@ -545,3 +549,61 @@ class MediaTimeline(QWidget):
             return False
         return self.set_sequence(replace(self.sequence(), markers=tuple(markers), revision=revision),
                                  operation_id=operation_id, readonly=self._tools.readonly)
+
+    def set_drop_filter(self, callback):
+        """可选的目标兼容性判定。最终插入命令始终交给宿主。"""
+        self._accept_drop = callback
+
+    def drop_target(self, span, frame, track_id, *, target="insert", owner=None):
+        seq = self.sequence()
+        if not seq or self._tools.readonly or self._tools.session.pending:
+            return None
+        track = seq.track_map.get(track_id)
+        if (not track or track.locked or track.hidden or frame < seq.start or
+                (owner is not None and (owner not in seq.clip_map or seq.clip_map[owner].locked))):
+            return None
+        cmd = MediaDrop(span, frame, track_id, seq.revision, target, owner)
+        if self._accept_drop is not None and not self._accept_drop(cmd):
+            return None
+        return cmd
+
+    def _drop_at(self, event):
+        span = read_range(event.mimeData())
+        if span is None or not self._view.lanes:
+            return None
+        pos = self._view.mapFrom(self, event.position())
+        if not self._view.rect().contains(pos.toPoint()) or pos.x() < self._view.left():
+            return None
+        lane = self._view.lanes._row_at(pos)
+        if not lane:
+            return None
+        return self.drop_target(span, self._view.frame_at(pos.x(), endpoint=True), lane[0])
+
+    def dragEnterEvent(self, event):
+        if self.sequence() and read_range(event.mimeData()):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event):
+        cmd = self._drop_at(event)
+        if cmd:
+            event.acceptProposedAction()
+            self._status.setText(tr(self, "media.dropPreview", count=cmd.span.end-cmd.span.start,
+                                    time=self._clock.timecode(cmd.frame), groups=len(cmd.span.channels)))
+        else:
+            self._status.setText(tr(self, "media.blockedDrop"))
+            event.ignore()
+
+    def dragLeaveEvent(self, event):
+        self._refresh()
+        super().dragLeaveEvent(event)
+
+    def dropEvent(self, event):
+        cmd = self._drop_at(event)
+        if cmd:
+            self.insert_requested.emit(cmd)
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+        self._refresh()

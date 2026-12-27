@@ -20,6 +20,7 @@ from .primitives import Link, Rule, column, icon, ink, label
 
 _NEW = ("新增", "本轮新增", "新增组件")
 _ALIASES = {
+    "media_bin": ("M19", "素材", "分箱", "取段", "导入", "代理",),
     "filmstrip": ("M12", "取段", "缩略图", "胶片",),
     "audio_waveform": ("M08", "过零", "波形选区",),
     "media_timeline": ("M13", "M14", "时间标尺", "轨道", "标记",),
