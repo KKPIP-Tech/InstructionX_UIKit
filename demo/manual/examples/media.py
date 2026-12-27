@@ -413,3 +413,80 @@ def clip_inspector():
                               f"        局部帧 240    已写入 {len(self.keys)} 个关键帧")
 
     return Example()
+
+
+def media_transport():
+    """用宿主的模拟时钟控制逐帧播放、定位和区间循环。
+
+    选择区间后播放，观察 12 至 20 秒的循环。拖动滑杆预览位置，松开后由宿主确认。切换播放速度可观察读数变化。
+
+    示例没有解码器和声音输出，关闭了音量和全屏。项目时钟、播放行为和快捷键均由使用者提供。"""
+    from time import perf_counter
+    from fractions import Fraction
+    from PySide6.QtCore import Qt, QTimer
+    from InstructionX_UIKit.components import MediaTransport
+
+    class ClockDemo(MediaTransport):
+        def __init__(self):
+            super().__init__()
+            self.resize(824, 312)
+            self.timer = QTimer(self)
+            self.timer.setTimerType(Qt.PreciseTimer)
+            self.timer.setInterval(16)
+            self.timer.timeout.connect(self.tick)
+            self.speed = Fraction(1)
+            self.set_capabilities(("play", "pause", "stop", "seek", "step", "mode", "speed"))
+            self.set_state(length=1920, frame_rate=60, position=756, mode="repeat",
+                           loop_span=(720, 1200), name="序列 01  /  模拟时钟")
+            self.command_requested.connect(self.confirm)
+            self.activity_changed.connect(self.subscribe)
+            self.reset_clock()
+
+        def reset_clock(self):
+            self.anchor = self.position()
+            self.started = perf_counter()
+
+        def subscribe(self, active):
+            if active and self.is_playing():
+                self.tick()
+                if self.is_playing():
+                    self.timer.start()
+            else:
+                self.timer.stop()
+
+        def tick(self):
+            delta = int((perf_counter()-self.started)*60*self.speed)
+            frame = self.anchor + delta
+            if self.mode() == "section":
+                a, b = self.loop_span()
+                frame = a + (frame-a) % (b-a)
+            elif self.mode() == "repeat":
+                frame %= 1920
+            elif frame >= 1920:
+                self.timer.stop()
+                self.set_position(1919, playing=False, status="ended")
+                return
+            self.set_position(frame)
+
+        def confirm(self, cmd):
+            frame, playing = self.position(), self.is_playing()
+            if cmd.kind == "speed":
+                self.speed = cmd.value
+            elif cmd.kind == "play":
+                playing = True
+                if self.mode() == "section" and not 720 <= frame < 1200:
+                    frame = 720
+                elif frame == 1919:
+                    frame = 0
+            elif cmd.kind in ("pause", "stop"):
+                playing = False
+                if cmd.kind == "stop":
+                    frame = 0
+            elif cmd.kind in ("seek", "step"):
+                frame = cmd.value if cmd.kind == "seek" else frame+cmd.value
+                playing = False
+            self.acknowledge(cmd, frame=frame, playing=playing)
+            self.reset_clock()
+            self.subscribe(self.isVisible())
+
+    return ClockDemo()

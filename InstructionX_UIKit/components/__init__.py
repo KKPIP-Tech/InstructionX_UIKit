@@ -187,6 +187,7 @@ from .log_viewer import LogViewer
 from .markdown_view import MarkdownView
 from .media_video import VideoViewer
 from .media_panels import ClipInspector
+from .media_transport import MediaTransport
 from .message import Message
 from .nav_menu import NavMenu
 from .notification import Notification

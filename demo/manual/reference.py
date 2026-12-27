@@ -20,6 +20,7 @@ from .catalog import topics
 
 
 _SUPPORT = {
+    "media_transport": (components.MediaTransport, media.FrameClock, media.MediaCommand,),
     "clip_inspector": (components.ClipInspector, media.ClipParameter, media.MediaEdit,),
     "video_viewer": (components.VideoViewer, media.MediaFrame, media.MediaView, media.MediaHit,
                      media.MediaMapping, media.MediaTime, media.MediaSpan, media.NV12,

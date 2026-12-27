@@ -1,0 +1,406 @@
+# -*- coding: utf-8 -*-
+"""受宿主时钟驱动的播放控制条。拖动只扫读，松手才请求定位。"""
+
+from PySide6.QtCore import Qt, QSignalBlocker, Signal
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+
+from ..i18n import bind_text, tr, watch
+from ..icons import get_icon
+from ..media.timing import CommandQueue, FrameClock, rational
+from ..theme import T, ThemeManager, set_font, set_property
+from .combo_box import ComboBox
+from .icon_button import IconButton
+from .segmented import SegmentedControl
+from .slider import Slider
+
+
+class _SeekSlider(Slider):
+    """鼠标和触控共用按下点到两端的映射，原地松手不损失帧精度。"""
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.setSliderDown(True)
+            self._touch_position(event.position().toPoint(), begin=True)
+            event.accept()
+        else:
+            super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self.isSliderDown():
+            self._touch_position(event.position().toPoint())
+            event.accept()
+        else:
+            super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton and self.isSliderDown():
+            self._touch_position(event.position().toPoint())
+            self._touch_anchor = None
+            self.setSliderDown(False)
+            event.accept()
+        else:
+            super().mouseReleaseEvent(event)
+
+
+class MediaTransport(QWidget):
+    """控制条没有播放定时器。宿主接收命令并回填实际命中的位置与状态。"""
+
+    command_requested = Signal(object)
+    play_requested = Signal(object)
+    pause_requested = Signal(object)
+    step_requested = Signal(object)
+    seek_requested = Signal(object)
+    scrubbed = Signal(object)
+    activity_changed = Signal(bool)
+
+    _modes = ("once", "repeat", "section")
+    _actions = ("play", "pause", "stop", "step", "seek", "mode", "volume", "speed", "fullscreen")
+
+    def __init__(self, parent=None, *, compact=False):
+        super().__init__(parent)
+        self._queue = CommandQueue()
+        self._clock = FrameClock(1)
+        self._frame = self._length = 0
+        self._pts = None
+        self._playing = self._live = self._active = False
+        self._mode, self._loop = "once", None
+        self._status = self._reason = ""
+        self._capabilities = set(self._actions)
+        self._volume = self._speed = 1
+        self._compact = compact
+        self._slim = None
+        self._icons = {}
+        self._speeds = ()
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.setSpacing(T("layout.inline.gap"))
+        self._title = self._label("title.sm")
+        self._name = self._label()
+        set_property(self._name, "role", "secondary")
+        bind_text(self._title, "media.transport")
+        self._modes_view = SegmentedControl(parent=self)
+        bind_text(self._modes_view, "media.playMode", "accessibleName")
+        self._modes_view.currentChanged.connect(self._mode_requested)
+        self._row(self._title, self._name, None, self._modes_view)
+        self._time = self._label("display", True)
+        self._count = self._label("sm", True)
+        self._seek = _SeekSlider(parent=self)
+        self._seek.set_tip_enabled(False)
+        self._seek.setTracking(False)
+        self._seek.setLayoutDirection(Qt.LeftToRight)
+        bind_text(self._seek, "media.seek", "accessibleName")
+        self._seek.sliderMoved.connect(self._scrub)
+        self._seek.valueChanged.connect(self._seek_to)
+        self._seek.sliderReleased.connect(self._released)
+        self._layout.addWidget(self._seek)
+        self._first = self._label()
+        self._duration = self._label()
+        self._row(self._first, None, self._duration)
+        self._volume_view = Slider(parent=self)
+        self._volume_view.setMaximumWidth(T("layout.control.h.md")*4)
+        self._volume_view.setTracking(False)
+        self._volume_view.valueChanged.connect(self._volume_requested)
+        bind_text(self._volume_view, "media.volume", "accessibleName")
+        self._speed_view = ComboBox(parent=self)
+        bind_text(self._speed_view, "media.speed", "accessibleName")
+        self._speed_view.activated.connect(self._speed_requested)
+        self.set_speeds((0.25, 0.5, 1, 1.5, 2))
+        for key in ("mute", "previous", "stop", "play", "next", "repeat", "fullscreen"):
+            btn = IconButton(variant="primary" if key == "play" else "default",
+                             size="lg" if key == "play" else "md", shape="circle", parent=self)
+            btn.clicked.connect(self._clicked)
+            self._icons[key] = btn
+        b = self._icons
+        self._row(b["mute"], self._volume_view, None, b["previous"], b["stop"], b["play"],
+                  b["next"], b["repeat"], None, self._speed_view, b["fullscreen"])
+        self._note, self._fps = self._label(), self._label()
+        self._note.setWordWrap(True)
+        self._row(self._note, None, self._fps)
+        self._layout.insertStretch(1, 1)
+        self._layout.insertStretch(self._layout.count()-1, 1)
+        ThemeManager.instance().theme_changed.connect(self._reload_icons)
+        watch(self)
+        self._retranslate()
+
+    def _label(self, scale="sm", center=False):
+        out = QLabel(self)
+        out.setTextFormat(Qt.PlainText)
+        set_font(out, scale, "medium" if scale != "sm" else "regular")
+        if center:
+            out.setAlignment(Qt.AlignCenter)
+            self._layout.addWidget(out)
+        return out
+
+    def _row(self, *children):
+        row = QHBoxLayout()
+        row.setSpacing(T("layout.inline.gap"))
+        for child in children:
+            if child is None:
+                row.addStretch(1)
+            else:
+                row.addWidget(child)
+        self._layout.addLayout(row)
+
+    def _retranslate(self):
+        self._modes_view.set_items([tr(self, "media."+k) for k in self._modes], emit=False)
+        self._reload_icons()
+        self._refresh()
+
+    def _reload_icons(self):
+        for key, button in self._icons.items():
+            action = key
+            icon = {"previous": "skip-prev", "next": "skip-next",
+                    "fullscreen": "expand", "stop": "square"}.get(key, key)
+            if key == "play" and self._playing:
+                action = icon = "pause"
+            if key == "mute":
+                icon = "sound-high" if self._volume else "sound-off"
+                action = "mute" if self._volume else "unmute"
+            color = T("color.on.primary" if key == "play" else "color.text.primary")
+            button.set_icon(get_icon(icon, color=color))
+            label = tr(self, "media."+action)
+            button.setAccessibleName(label)
+            button.setToolTip(label)
+
+    def set_capabilities(self, capabilities, *, reason=""):
+        """只启用明确允许的动作。可独立禁用定位、逐帧、变速、音量等能力。"""
+        self._capabilities = set(capabilities)
+        self._reason = str(reason)
+        self._refresh()
+
+    def set_speeds(self, values):
+        speeds = tuple(map(rational, values))
+        if any(v == 0 for v in speeds):
+            raise ValueError("倍速不能为零")
+        self._speeds = speeds
+        self._speed_view.set_items([f"{float(v):g} ×" for v in speeds])
+        self._speed_view.setCurrentIndex(speeds.index(self._speed) if self._speed in speeds else -1)
+
+    def set_state(self, *, length, frame_rate, position=0, epoch=None, playing=False,
+                  live=False, status="", loop_span=None, mode="once", name="", pts=()):
+        """载入完整时钟快照。长度用帧数，循环用左闭右开帧号，直播可不传总帧数。"""
+        clock = FrameClock(frame_rate, pts)
+        if ((length is not None and (type(length) is not int or length < 0))
+                or (clock.pts and length != len(clock.pts)) or type(position) is not int
+                or position < 0 or (length is not None and position >= max(1, length))):
+            raise ValueError("帧数与位置无效")
+        if status not in ("", "buffering", "ended", "offline", "seeking"):
+            raise ValueError("播放状态无效")
+        if mode not in self._modes or (mode == "section" and not loop_span):
+            raise ValueError("循环模式无效")
+        if loop_span is not None:
+            a, b = loop_span
+            if not (type(a) is int and type(b) is int and 0 <= a < b and (length is None or b <= length)):
+                raise ValueError("循环范围无效")
+        if epoch is None:
+            epoch = self._queue.epoch + 1
+        elif epoch < self._queue.epoch:
+            return False
+        self._queue.reset(epoch)
+        with QSignalBlocker(self._seek):
+            self._seek.setSliderDown(False)
+            self._seek.setRange(0, max(0, min((length or 0) - 1, 2**30)))
+        self._clock, self._length, self._frame = clock, length, position
+        self._pts = clock.at(position) if length != 0 else None
+        self._playing, self._live, self._status = playing, live, status
+        self._mode, self._loop = mode, tuple(loop_span) if loop_span else None
+        self._name.setText(str(name))
+        self._reload_icons()
+        self._refresh()
+        return True
+
+    def set_position(self, frame, *, epoch=None, pts=None, playing=None, status=None):
+        """来自宿主的实际呈现帧。异步请求回执应使用 acknowledge。"""
+        if epoch is not None and epoch != self._queue.epoch:
+            return False
+        if type(frame) is not int or frame < 0 or (self._length is not None and frame >= self._length):
+            return False
+        self._pts = self._clock.at(frame) if pts is None else rational(pts)
+        changed = self._frame != frame
+        self._frame = frame
+        if playing is not None and playing != self._playing:
+            self._playing = playing
+            self._reload_icons()
+            changed = True
+        if status is not None and status != self._status:
+            self._status = status
+            changed = True
+        if changed:
+            self._refresh()
+        return True
+
+    def position(self):
+        return self._frame
+
+    def presented_pts(self):
+        return self._pts
+
+    def is_playing(self):
+        return self._playing
+
+    def loop_span(self):
+        return self._loop
+
+    def mode(self):
+        return self._mode
+
+    def request(self, kind, value=None):
+        """无键位的动作入口。返回请求对象，无法执行时返回 None。"""
+        if kind not in self._capabilities or kind not in self._actions or self._length == 0:
+            return None
+        domain = kind
+        if kind in ("step", "seek"):
+            if not self._length or type(value) is not int:
+                return None
+            if kind == "step" and (not value or not 0 <= self._frame + value < self._length):
+                return None
+            if kind == "seek":
+                value = min(self._length - 1, max(0, value))
+            domain = "position"
+        elif kind in ("play", "pause", "stop"):
+            domain = "transport"
+        elif kind == "mode" and (value not in self._modes or (value == "section" and not self._loop)):
+            return None
+        elif kind == "volume" and not 0 <= value <= 1:
+            return None
+        elif kind == "speed" and value not in self._speeds:
+            return None
+        cmd = self._queue.request(kind, value, domain=domain)
+        self._refresh()
+        self.command_requested.emit(cmd)
+        if kind in ("play", "pause", "seek", "step"):
+            getattr(self, kind + "_requested").emit(cmd)
+        return cmd
+
+    def acknowledge(self, command, *, frame=None, playing=None, pts=None, error="", status=""):
+        """仅消费对应域最后一次请求。拒绝时传入原因，保留原确认态。"""
+        if frame is not None and (type(frame) is not int or frame < 0 or
+                                  (self._length is not None and frame >= self._length)):
+            return False
+        if not self._queue.accept(command):
+            return False
+        if not error:
+            if command.kind in ("mode", "speed", "volume"):
+                setattr(self, "_" + command.kind, command.value)
+            if command.domain in ("position", "transport"):
+                self.set_position(self._frame if frame is None else frame,
+                                  playing=playing, pts=pts, status=status)
+        self._reload_icons()
+        self._refresh()
+        if error:
+            self._note.setText(str(error))
+        return True
+
+    def _clicked(self):
+        key = next(k for k, btn in self._icons.items() if btn == self.sender())
+        if key == "play":
+            pending = self._queue.pending.get("transport")
+            playing = (pending.kind == "play") if pending else self._playing
+            self.request("pause" if playing else "play")
+        elif key in ("next", "previous"):
+            self.request("step", 1 if key == "next" else -1)
+        elif key == "repeat":
+            self.request("mode", "repeat" if self._mode == "once" else "once")
+        elif key == "mute":
+            self.request("volume", 0 if self._volume else 1)
+        else:
+            self.request(key)
+
+    def _mode_requested(self, index):
+        if not self.request("mode", self._modes[index]):
+            self._refresh()
+
+    def _speed_requested(self, index):
+        self.request("speed", self._speeds[index])
+
+    def _volume_requested(self, value):
+        self.request("volume", value / 100)
+
+    def _frame_for_slider(self, value):
+        return round(rational(value) * ((self._length or 1)-1) / max(1, self._seek.maximum()))
+
+    def _scrub(self, value):
+        frame = self._frame_for_slider(value)
+        self._note.setText(tr(self, "media.previewAt", time=self._clock.timecode(frame)))
+        self.scrubbed.emit(frame)
+
+    def _released(self):
+        if self._seek.sliderPosition() == self._seek.value():
+            self._refresh()
+
+    def _seek_to(self, value):
+        self.request("seek", self._frame_for_slider(value))
+
+    def _refresh(self):
+        pending = self._queue.pending
+        valid = self._length != 0
+        known = bool(self._length)
+        caps = self._capabilities
+        self._modes_view.set_current(self._modes.index(self._mode), animate=False, emit=False)
+        self._modes_view.setEnabled(known and "mode" in caps)
+        self._modes_view.set_item_enabled(2, self._loop is not None)
+        self._time.setText(self._clock.timecode(self._frame) if valid else "—")
+        self._count.setText(tr(self, "media.frameCount", index=self._frame, count=self._length)
+                            if known else tr(self, "media.live" if self._live else "media.unknown"))
+        self._first.setText(self._clock.timecode(0) if known else "")
+        self._duration.setText(self._clock.timecode(self._length) if known else "")
+        self._seek.setEnabled(known and "seek" in caps)
+        if not self._seek.isSliderDown() and known:
+            with QSignalBlocker(self._seek):
+                self._seek.setValue(round(self._frame * self._seek.maximum()/max(1, self._length-1)))
+        if not self._volume_view.isSliderDown():
+            with QSignalBlocker(self._volume_view):
+                self._volume_view.setValue(round(100*self._volume))
+        self._speed_view.setCurrentIndex(self._speeds.index(self._speed) if self._speed in self._speeds else -1)
+        self._speed_view.setEnabled(valid and "speed" in caps and bool(self._speeds))
+        self._volume_view.setEnabled(valid and "volume" in caps)
+        for key, enabled in {
+            "previous": known and "step" in caps and self._frame > 0,
+            "next": known and "step" in caps and self._frame+1 < self._length,
+            "repeat": known and "mode" in caps, "stop": "stop" in caps,
+            "mute": "volume" in caps, "fullscreen": "fullscreen" in caps,
+            "play": ("pause" if self._playing else "play") in caps,
+        }.items():
+            self._icons[key].setEnabled(valid and enabled)
+        state = self._status or ("playing" if self._playing else "paused")
+        if not valid:
+            state = "noMedia"
+        elif pending:
+            state = "seeking" if "position" in pending else "clockWait"
+        notes = [tr(self, "media."+state)]
+        if valid and (not known or "seek" not in caps):
+            notes.append(self._reason or tr(self, "media.noSeek"))
+        if not self._seek.isSliderDown():
+            self._note.setText("  ·  ".join(notes))
+        self._fps.setText(tr(self, "media.fps", rate=str(self._clock.rate)) if valid else "")
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        for widget in (self._name, self._volume_view, self._icons["mute"], self._icons["fullscreen"],
+                       self._speed_view, self._fps, self._icons["repeat"]):
+            widget.setVisible(not self._compact and self.width() >= T("layout.control.h.md")*20)
+        slim = self._compact or self.width() < T("layout.control.h.md")*20
+        if self._slim != slim:
+            self._slim = slim
+            margin = 0 if slim else T("layout.gutter")
+            self._layout.setContentsMargins(margin, 0, margin, 0)
+        self._title.setVisible(not self._compact and self.width() >= T("layout.control.h.md")*14)
+        self._modes_view.setVisible(not self._compact and self.width() >= T("layout.control.h.md")*10)
+
+    def on_ui_deactivated(self):
+        if self._active:
+            self._active = False
+            self.activity_changed.emit(False)
+
+    def on_ui_activated(self):
+        if not self._active and self.isVisible():
+            self._active = True
+            self.activity_changed.emit(True)
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self.on_ui_deactivated()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.on_ui_activated()
