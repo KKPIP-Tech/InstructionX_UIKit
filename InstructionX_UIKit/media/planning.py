@@ -45,11 +45,10 @@ def _pin(clip, parent, frame, policy):
     return replace(clip, owner=parent.id, pin=frame)
 
 
-def _nearest(base, c, target, policy, playhead):
-    if not policy.snap:
-        return target
+def _snap_positions(base, c, target, policy, playhead):
+    """按目标优先级去重。位置是片段新起点，引导线是实际对齐的边。"""
     track = base.track_map[c.track_id]
-    candidates = []
+    candidates = {}
     priorities = {k: i for i, k in enumerate(policy.snap_targets)}
 
     def offer(kind, edge, key=""):
@@ -58,7 +57,9 @@ def _nearest(base, c, target, policy, playhead):
         for pos in (edge, edge-c.duration):
             distance = abs(pos-target)
             if distance <= policy.tolerance and pos >= base.start:
-                candidates.append((distance, priorities[kind], key, pos))
+                score = distance, priorities[kind], key, pos, edge
+                if pos not in candidates or score < candidates[pos]:
+                    candidates[pos] = score
 
     offer("start", base.start)
     if playhead is not None:
@@ -73,12 +74,19 @@ def _nearest(base, c, target, policy, playhead):
             if other.id != c.id and other.owner != c.id:
                 offer("edge", other.start, other.id)
                 offer("edge", other.end, other.id)
-    for _, _, _, pos in sorted(candidates):
-        if (track.dynamic or track.overlap or
-                all(o.id == c.id or o.end <= pos or o.start >= pos+c.duration
-                    for o in base.ordered[track.id])):
-            return pos
-    return target
+    row = base.ordered[track.id]
+    for _, _, _, pos, edge in sorted(candidates.values()):
+        if not track.dynamic and not track.overlap:
+            # 目标轨不允许重叠，去掉当前片段后只需检查插入点两侧。
+            i = bisect_left(row, pos, key=attrgetter("start"))
+            left = i-1
+            if left >= 0 and row[left].id == c.id:
+                left -= 1
+            if i < len(row) and row[i].id == c.id:
+                i += 1
+            if (left >= 0 and row[left].end > pos) or (i < len(row) and row[i].start < pos+c.duration):
+                continue
+        yield pos, edge
 
 
 def _diff(before, after):
@@ -232,6 +240,27 @@ def plan_edit(base, action, target=None, *, policy=EditPolicy(), delta=0, frame=
     if type(delta) is not int or any(x is not None and type(x) is not int for x in (frame, pin, playhead)):
         raise EditConflict("frame", target)
     if action in ("move", "nudge") and (c := base.clip_map.get(target)):
+        track = base.track_map[c.track_id]
+        magnetic = policy.magnetic and track.story and track_id in (None, track.id)
+        if policy.snap and delta and not magnetic:
+            if track_id is not None and track_id not in base.track_map:
+                raise EditConflict("track", track_id)
+            moved = c if track_id is None else replace(c, track_id=track_id)
+            free = replace(policy, snap=False)
+            for pos, edge in _snap_positions(base, moved, c.start+delta, policy, playhead):
+                try:
+                    # 目标轨合法仍可能令子项越界、断开锁定连接或改变原声归属。
+                    event = plan_edit(base, action, target, policy=free, delta=pos-c.start,
+                                      track_id=track_id, operation_id=operation_id)
+                except EditConflict:
+                    continue
+                if event is None:
+                    return None
+                details = dict(event.context, snap_edge=edge)
+                if pos != c.start+delta:
+                    details["snapped"] = pos
+                return replace(event, context=details)
+            policy = free
         edit = _local_move(base, action, c, policy, delta, track_id, operation_id)
         if edit is not NotImplemented:
             return edit
@@ -338,10 +367,7 @@ def plan_edit(base, action, target=None, *, policy=EditPolicy(), delta=0, frame=
                 if track_id not in tracks:
                     raise EditConflict("track", track_id)
                 c = replace(c, track_id=track_id)
-            target_start = c.start+delta
-            pos = _nearest(base, c, target_start, policy, playhead) if delta else c.start
-            if pos != target_start:
-                details["snapped"] = pos
+            pos = c.start+delta
             moved = replace(c, start=pos)
             if c.owner:
                 moved = _pin(moved, clips[c.owner], c.pin+pos-c.start, policy.anchor)

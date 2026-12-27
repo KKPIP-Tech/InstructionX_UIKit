@@ -260,8 +260,8 @@ class Lanes:
                 x = self.x(a)
                 p.box(QRectF(x, y-12, max(1, self.x(b)-x), 24),
                       ink("primary", .25), T("radius.sm"), border="primary", width=2)
-        if "snapped" in self.ghost.context:
-            x = self.x(self.ghost.context["snapped"])
+        if "snap_edge" in self.ghost.context:
+            x = self.x(self.ghost.context["snap_edge"])
             p.line(x, 0, x, self.view.height(), "success", 2)
 
     def _row_at(self, pos):
