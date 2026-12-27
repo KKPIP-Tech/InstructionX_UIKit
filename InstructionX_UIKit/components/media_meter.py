@@ -4,8 +4,9 @@
 from math import ceil, floor, isfinite
 from time import monotonic
 
+from PySide6.QtCanvasPainter import QCanvasPath
 from PySide6.QtCore import QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent
+from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent, QTransform
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from .._viewport_activity import ViewportActivity
@@ -27,7 +28,45 @@ class _Bars(Surface):
         self.owner = owner
         self.offset = self.maximum = 0
         self.hits = []
+        self._segments = self._geometry_key = None
         self.setMinimumHeight(T("layout.control.h.md")*8)
+
+    def _paint_bars(self, p, spans, bottom, top, half, warn, hot):
+        # 所有分段的几何相同。原生 Canvas 在同一条矢量路径上截取连续的亮灭区间。
+        n = len(range(bottom-2, top-1, -4))
+        warm = max(0, min(n, ceil((bottom-2-warn)/4)))
+        red = max(0, min(n, ceil((bottom-2-hot)/4)))
+        buckets = {k: [] for k in ("success", "warning", "danger", "border.strong")}
+        if p.gpu:
+            geometry = bottom, top, half
+            if self._geometry_key != geometry:
+                path = QCanvasPath(2*n)
+                for pos in range(bottom-2, top-1, -4):
+                    path.moveTo(-half, pos)
+                    path.lineTo(half, pos)
+                self._segments, self._geometry_key = path, geometry
+        for x, body in spans:
+            active = max(0, min(n, floor((bottom-2-body)/4)+1))
+            # pos <= 阈值的首段属于较热的一档。
+            a, b = min(warm, active), min(red, active)
+            for group, begin, end in (("success", 0, a), ("warning", a, b),
+                                      ("danger", b, active), ("border.strong", active, n)):
+                if end > begin:
+                    buckets[group].append((x, begin, end))
+        for key, runs in buckets.items():
+            if not runs:
+                continue
+            if p.gpu:
+                ctx = p.p
+                ctx.beginPath()
+                for x, first, end in runs:
+                    ctx.addPath(self._segments, first*2, (end-first)*2, QTransform.fromTranslate(x, 0))
+                ctx.setStrokeStyle(ink(key))
+                ctx.setLineWidth(2)
+                ctx.stroke()
+            else:
+                p.lines(((x-half, bottom-2-j*4, x+half, bottom-2-j*4)
+                         for x, first, end in runs for j in range(first, end)), key, 2)
 
     def _draw(self, p):
         v = self.owner
@@ -58,8 +97,8 @@ class _Bars(Surface):
             p.text(QRectF(0, h-10, 56, 20), f"{value:.3g}", "text.secondary", "right", "xs")
         index = max(0, int(self.offset/step))
         end = min(len(channels), index+ceil(available/step)+1)
-        colors = ("success", "warning", "danger")
-        segmented = {k: [] for k in (*colors, "border.strong")}
+        spans = []
+        half = min(14, step*.27)
         with p.clip(QRectF(62, 0, self.width()-62, self.height())):
             for i in range(index, end):
                 c = channels[i]
@@ -69,13 +108,9 @@ class _Bars(Surface):
                 level = -float("inf") if reading is None else (
                     reading.rms_db if v._mode.current() else reading.peak_db)
                 body = y(level)
-                half = min(14, step*.27)
                 if v._selected == c.id:
                     p.box(r.adjusted(1, 2, -1, -6), ink("primary.subtle", .75), T("radius.sm"))
-                for pos in range(bottom-2, top-1, -4):
-                    key = ("border.strong" if pos < body else
-                           "danger" if pos <= y(hot) else "warning" if pos <= y(warn) else "success")
-                    segmented[key].append((x-half, pos, x+half, pos))
+                spans.append((x, body))
                 clipped = bool(reading and reading.last_clip is not None)
                 fg = "danger" if clipped else "text.primary"
                 if reading:
@@ -91,13 +126,10 @@ class _Bars(Surface):
                 p.text(QRectF(r.x()+1, bottom+4, step-2, 22), c.name, "text.primary", "center", bold=True)
                 value = _fmt(reading.held_db) if reading else "—"
                 p.text(QRectF(r.x(), bottom+26, step, 22), value, fg, "center")
-            for key, rows in segmented.items():
-                if rows:
-                    p.lines(rows, key, 2)
+            self._paint_bars(p, spans, bottom, top, half, y(warn), y(hot))
             for rect, key, peak in self.hits:
                 reading = v._readings.get(key)
                 if reading and isfinite(reading.held_db):
-                    half = min(14, step*.27)
                     p.box(QRectF(rect.center().x()-half-2, peak-1.5, 2*half+4, 3),
                           "danger" if reading.last_clip is not None else "text.primary", 1)
         if self.maximum:
