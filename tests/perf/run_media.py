@@ -24,6 +24,9 @@ from tests.perf.spatial_capture import hardware
 
 
 def make(app, args):
+    if args.clip:
+        from tests.perf.media_decoder import Decoded
+        return Decoded(app, args)
     if args.scene == "E":
         from tests.perf.media_workbench import Workbench
         return Workbench(app)
@@ -48,6 +51,8 @@ def main():
     cli.add_argument("--warmup", type=float, default=5)
     cli.add_argument("--seconds", type=float, default=60)
     cli.add_argument("--output", type=Path)
+    cli.add_argument("--clip", type=Path, help="本地恒定帧率测试文件。默认使用实时生成的动态帧")
+    cli.add_argument("--ffmpeg", type=Path, help="本地解码程序，与 ffprobe 同目录，仅用于显式解码测试")
     cli.add_argument("--diagnostic", action="store_true", help="允许短时间，单轮与缺少系统采样的调试")
     cli.add_argument("--no-display-trace", action="store_true")
     args = cli.parse_args()
@@ -71,6 +76,9 @@ def main():
                 pid=os.getpid(), screen=screen.name(), hz=screen.refreshRate(), dpr=screen.devicePixelRatio(),
                 physical=(screen.size()*screen.devicePixelRatio()).toTuple(), theme=args.theme, command=sys.argv,
                 window="passive-bottom", diagnostic=args.diagnostic)
+    if args.clip or args.ffmpeg:
+        from tests.perf.media_decoder import verify_clip
+        meta["clip"] = verify_clip(args)
     results = []
     for i in range(args.rounds):
         scene = make(app, args)
@@ -86,11 +94,15 @@ def main():
                 raise RuntimeError("设备或物理尺寸发生变化")
             record = observe(app, scene, root/f"round-{i+1:02d}", int(args.warmup*NS), int(args.seconds*NS),
                              external=not args.no_display_trace)
+            if args.clip:
+                save(root/f"round-{i+1:02d}"/"decoder.json", scene.source.work)
             results.append(record)
             save(root/"report.json", results)
             print(args.scene, i+1, *(record[k] for k in ("displayed_fps", "new_fps", "display_interval_ns",
                                                         "max_task_ns", "issues")), flush=True)
         finally:
+            if args.clip:
+                scene.source.close()
             scene.window.close()
             scene.window.deleteLater()
             app.sendPostedEvents(None, QEvent.DeferredDelete)
