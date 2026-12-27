@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、203 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、204 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -75,7 +75,7 @@ numpy>=2.0
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 | 体验宣传片中的工作区 | 搜索 `00:33`，或进入「扩展与集成 → 组合工作台」，选择语言后点击「打开组合工作台」。[操作与快捷键](#component-workbench) |
 
-目录有 18 类、281 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 18 类、282 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -5999,3 +5999,16 @@ bucket、low_index、high_index 和最后一个有效样本之后的 end。缺�
 宿主可订阅 `request_cancelled` 释放工作。`scrubbed(None)` 代表退出掠览，
 `seek_requested` 为精确定位。选段通过 `range_requested` 请求，宿主确认后调用 `set_selection`。
 `insert_requested` 返回带素材版本和声道组的 `SourceRange`，不自动写入时间轴。
+
+### MediaBin 素材库
+
+通过 `set_assets(assets, revision=..., folders=...)` 装入 MediaAsset 列表。素材 ID 独立于名称和文件路径。
+`set_selection(ids, primary=...)` 指定有序选区。`set_asset_range(key, first, last)` 接收首帧和最后一帧，
+`asset_range(key)` 返回半开源范围。`set_proxy_state` 指定代理与原片时间映射的可用状态。
+`check_relink` 列出源时基、范围和声道组差异，不修改当前引用。
+
+宿主订阅 `browse_requested` 打开自己的文件选择器，或接收用户拖入的路径。`request_import` 发出
+`import_requested(MediaImport)`，`report_import(batch_id, {path: error})` 合并进度，成功项传空错误。
+缩略图与 Filmstrip 使用相同的回填协议。插入按钮只发出 `insert_requested(SourceRange)`，
+拖入多轨视图后由 `MediaTimeline.insert_requested(MediaDrop)` 提供目标帧、轨与版本。
+可用 `set_drop_filter` 限制媒体类型，实际创建剪辑实例前仍需由宿主核对源版本与轨锁。

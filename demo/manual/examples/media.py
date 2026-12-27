@@ -734,3 +734,135 @@ def filmstrip():
             self.label.setText(f"宿主收到插入请求，共 {request.end-request.start} 帧")
 
     return FilmDemo()
+
+
+def media_bin():
+    """管理分箱、代理与项目中复用的源范围。
+
+    拖入本地图片或点击导入。选中一项后输入首帧和最后可见帧，再点插入。左栏可筛选分箱。移除只改动此示例的列表，重连保留原有标识。
+
+    示例自行提供模拟镜头和本地图片读取逻辑。真实视频的扫描、解码、原声组映射与插入目标由接入应用处理。"""
+    from dataclasses import replace
+    from pathlib import Path
+    from uuid import uuid4
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+    from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget, QFileDialog
+    from InstructionX_UIKit import T
+    from InstructionX_UIKit.components import MediaBin
+    from InstructionX_UIKit.media import MediaAsset
+
+    class Library(QWidget):
+        def __init__(self):
+            super().__init__()
+            self.resize(980, 486)
+            self.assets = [MediaAsset(str(i), text, length, 60, folder="镜头",
+                                      dimensions=(3840, 2160), groups=("L", "R"),
+                                      proxy="HD" if i == 0 else "", proxy_mapped=True)
+                           for i, (text, length) in enumerate((("远景_01.mov", 480), ("崖顶_02.mov", 720),
+                                                            ("逆光_03.mov", 180), ("灯塔_04.mov", 180)))]
+            self.assets.extend([MediaAsset("sea", "海浪.wav", 960, 60, folder="录音", kind="audio",
+                                           groups=("L", "R")), MediaAsset("cc", "向海而行.srt", 960,
+                                           60, folder="字幕", kind="caption")])
+            self.images = {}
+            self.revision = 0
+            from InstructionX_UIKit import ThemeManager
+            self.panel = MediaBin(self)
+            ThemeManager.instance().theme_changed.connect(self.theme_changed)
+            self.panel.set_import_filter(lambda p: Path(p).suffix.lower() in {".jpg", ".jpeg", ".png", ".bmp"})
+            self.panel.thumbnail_requested.connect(self.preview)
+            self.panel.browse_requested.connect(self.browse)
+            self.panel.import_requested.connect(self.receive)
+            self.panel.remove_requested.connect(self.remove)
+            self.panel.relink_requested.connect(self.relink)
+            self.panel.insert_requested.connect(self.insert)
+            layout = QVBoxLayout(self)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(T("layout.inline.gap"))
+            layout.addWidget(self.panel, 1)
+            self.info = QLabel("模拟素材  ·  可导入本地图片", self)
+            layout.addWidget(self.info)
+            self.refresh()
+            self.panel.set_selection(("1",))
+            self.panel.set_asset_range("1", 120, 299)
+
+        def refresh(self):
+            self.revision += 1
+            self.panel.set_assets(self.assets, revision=self.revision)
+
+        def theme_changed(self):
+            self.assets = [replace(a, color_version=a.color_version+1) if a.kind in ("audio", "caption")
+                           else a for a in self.assets]
+            self.refresh()
+
+        def preview(self, request):
+            key = request.source_id
+            if key in self.images:
+                image = self.images[key].scaled(*request.size, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+            elif key in ("cc", "sea"):
+                from math import sin
+                from PySide6.QtGui import QColor, QPainter
+                w, h = request.size
+                image = QImage(w, h, QImage.Format_RGBA8888)
+                image.fill(QColor(T("color.success.subtle" if key == "sea" else "color.primary.subtle")))
+                p = QPainter(image)
+                p.setPen(QColor(T("color.success" if key == "sea" else "color.primary")))
+                if key == "cc":
+                    p.drawText(image.rect(), Qt.AlignCenter, "向海而行")
+                else:
+                    for x in range(0, w, 2):
+                        d = int(h*(.1+.34*sin(x*1.21)**2)*(.6+.3*sin(x/13)))
+                        p.drawLine(x, h//2-d, x, h//2+d)
+                p.end()
+            else:
+                image = _media_still(request.size, request.frame, int(key))
+            self.panel.put_thumbnail(request, image)
+
+        def browse(self, folder):
+            paths, _ = QFileDialog.getOpenFileNames(self, "导入图片", "", "图片 (*.jpg *.jpeg *.png *.bmp)")
+            self.panel.request_import(paths, folder)
+
+        def receive(self, batch):
+            results = {}
+            for path in batch.paths:
+                image = QImage(path)
+                if image.isNull():
+                    results[path] = "图片读取失败"
+                    continue
+                key = uuid4().hex
+                self.images[key] = image
+                self.assets.append(MediaAsset(key, Path(path).name, 1, 60,
+                                              dimensions=image.size().toTuple(), folder=batch.folder or "图片"))
+                results[path] = ""
+            self.refresh()
+            self.panel.report_import(batch.batch_id, results)
+
+        def remove(self, key, count):
+            if count:
+                self.info.setText(f"此素材已有 {count} 处引用，示例保留原引用。")
+                return
+            self.assets = [a for a in self.assets if a.id != key]
+            self.images.pop(key, None)
+            self.refresh()
+
+        def relink(self, key):
+            old = next(a for a in self.assets if a.id == key)
+            if old.length != 1:
+                self.info.setText("模拟镜头保留原始时基。可对导入的单帧图片使用重连。")
+                return
+            path, _ = QFileDialog.getOpenFileName(self, "重连图片", "", "图片 (*.jpg *.jpeg *.png *.bmp)")
+            if not path:
+                return
+            image = QImage(path)
+            if image.isNull():
+                return
+            source = replace(old, title=Path(path).name, revision=old.revision+1, dimensions=image.size().toTuple())
+            if not self.panel.check_relink(key, source):
+                self.images[key] = image
+                self.assets[self.assets.index(old)] = source
+                self.refresh()
+
+        def insert(self, span):
+            self.info.setText(f"宿主收到源范围 [{span.start}, {span.end})，共 {span.end-span.start} 帧。")
+
+    return Library()

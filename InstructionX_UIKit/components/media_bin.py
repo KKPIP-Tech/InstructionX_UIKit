@@ -1,0 +1,501 @@
+# -*- coding: utf-8 -*-
+"""分箱与多选素材浏览。扫描、解析、重链和磁盘操作只由宿主执行。"""
+
+from dataclasses import replace
+from math import ceil, floor
+
+from PySide6.QtCore import QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QDrag
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+
+from ..i18n import bind_text, tr, watch
+from ..media._surface import Surface, ink
+from ..media.assets import MediaAsset, MediaImport, ThumbnailRequest, Thumbnails, range_mime
+from ..theme import T, set_font
+from .button import Button
+from .line_edit import LineEdit
+from .segmented import SegmentedControl
+from .tree import Tree
+
+
+class _Shelf(Surface):
+    def __init__(self, owner, backend):
+        super().__init__(owner, backend=backend)
+        self.owner = owner
+        self.offset = self.maximum = 0
+        self.hits = []
+        self.down = self.hover = self._last = None
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.timeout.connect(self._sample)
+        self.setMinimumHeight(206)
+
+    def grid(self):
+        gap = T("layout.gutter")
+        n = max(1, int((self.width()+gap)/(188+gap)))
+        return n, (self.width()-(n-1)*gap)/n, 148 if n > 1 else 82, gap
+
+    def _draw(self, p):
+        v = self.owner
+        items = v._shown
+        columns, w, h, gap = self.grid()
+        step = h+gap
+        self.maximum = max(0, ceil(len(items)/columns)*step-gap-self.height())
+        self.offset = min(self.maximum, self.offset)
+        self.hits = []
+        requested = []
+        if not items:
+            p.text(QRectF(self.rect()), tr(v, "media.nothingFound" if v._assets else "media.emptyBin"),
+                   "text.secondary", "center")
+        row0 = max(0, self.offset//step-1)
+        end = min(len(items), columns*(ceil((self.height()+self.offset)/step)+1))
+        for i in range(row0*columns, end):
+            key = items[i]
+            a = v._assets[key]
+            y = (i//columns)*step-self.offset
+            x = (i % columns)*(w+gap)
+            r = QRectF(x+1, y+1, max(1, w-2), h-2)
+            visible = r.intersects(QRectF(self.rect()))
+            selected = key in v._selected
+            hero = QRectF(x+6, y+6, max(1, w-12) if columns > 1 else min(124, w*.4), 94 if columns > 1 else 70)
+            frame = self.hover[1] if self.hover and self.hover[0] == key else a.start+(a.length-1)//2
+            dpr = self.devicePixelRatioF()
+            size = max(1, round(hero.width()*dpr)), max(1, round(hero.height()*dpr))
+            can_show = a.online or a.proxy
+            req = ThumbnailRequest.for_asset(a, frame, size, int(not visible))
+            if can_show:
+                requested.append(req)
+            if not visible:
+                continue
+            self.hits.append((r, hero, key))
+            p.box(r, "primary.subtle" if selected else "bg.subtle", T("radius.md"),
+                  border="primary" if selected else "border.subtle", width=2 if selected else 1)
+            image = v._images.get(req)
+            if image:
+                p.image(hero, image)
+            else:
+                p.box(hero, "bg.muted", T("radius.sm"))
+                msg = "offline" if not can_show else "decodeError" if req.key in v._images.failed else "loading"
+                p.text(hero, tr(v, "media."+msg), "text.secondary", "center")
+            if a.proxy:
+                tag = QRectF(hero.x()+4, hero.y()+4, min(124, hero.width()-8), 20)
+                p.box(tag, ink("bg.base", .9), 4)
+                p.text(tag, tr(v, "media.proxy" if a.online else "media.offlineProxy"), "primary", "center")
+            seconds = float(a.at(a.end)-a.at(a.start))
+            time = a.clock.timecode(frame) if self.hover and self.hover[0] == key else f"{seconds:.2f} s"
+            badge = QRectF(hero.right()-90, hero.bottom()-24, 86, 20)
+            p.box(badge, ink("bg.base", .94), 4)
+            p.text(badge, time, "text.primary", "center", "xs")
+            ox, oy = (x+8, y+102) if columns > 1 else (hero.right()+gap, y+18)
+            tw = max(0, x+w-ox-8)
+            p.text(QRectF(ox, oy, tw, 20), a.title, "primary" if selected else "text.primary", bold=True)
+            meta = [" × ".join(map(str, a.dimensions))] if a.dimensions else []
+            if a.kind == "video":
+                meta.append(f"{float(a.frame_rate):g} fps")
+            meta.append(" + ".join(a.groups) or tr(v, "media.noAudio"))
+            p.text(QRectF(ox, oy+20, tw, 20), "  ·  ".join(meta), "text.secondary", scale="xs")
+        v._images.update(requested)
+        if self.maximum:
+            size = max(16, self.height()**2/(self.height()+self.maximum))
+            p.box(QRectF(self.width()-5, self.offset*(self.height()-size)/self.maximum, 4, size),
+                  ink("text.secondary", .64), 2)
+
+    def _at(self, pos):
+        return next(((key, hero) for rect, hero, key in self.hits if rect.contains(pos)), (None, None))
+
+    def mousePressEvent(self, event):
+        key, _ = self._at(event.position())
+        if event.button() == Qt.LeftButton and key:
+            v = self.owner
+            keys = list(v._selected) if event.modifiers() & Qt.ControlModifier else []
+            if key in keys:
+                keys.remove(key)
+            else:
+                keys.append(key)
+            v.set_selection(keys, primary=key if key in keys else None)
+            v.selection_changed.emit(v._selected, v._primary)
+            self.down = key, event.position()
+
+    def mouseReleaseEvent(self, event):
+        self.down = None
+
+    def mouseDoubleClickEvent(self, event):
+        key, _ = self._at(event.position())
+        if key:
+            self.owner.asset_activated.emit(key)
+
+    def mouseMoveEvent(self, event):
+        if self.down and event.buttons() & Qt.LeftButton:
+            key, start = self.down
+            if (event.position()-start).manhattanLength() >= 8:
+                self.down = None
+                a = self.owner._assets.get(key)
+                if a and a.editable:
+                    drag = QDrag(self)
+                    drag.setMimeData(range_mime(self.owner.asset_range(key)))
+                    drag.exec(Qt.CopyAction)
+                    drag.deleteLater()
+            return
+        key, hero = self._at(event.position())
+        if key and hero.contains(event.position()):
+            a = self.owner._assets[key]
+            t = min(1, max(0, (event.position().x()-hero.x())/hero.width()))
+            frame = a.start+min(a.length-1, floor(t*a.length))
+            self._last = key, frame
+            self.setToolTip(a.title)
+        else:
+            self._last = None
+        if not self.timer.isActive():
+            self.timer.start(16)
+
+    def _sample(self):
+        if self.hover != self._last:
+            self.hover = self._last
+            self.owner.preview_requested.emit(self.hover)
+            self.redraw()
+
+    def leaveEvent(self, event):
+        self._last = None
+        self.timer.stop()
+        self._sample()
+        super().leaveEvent(event)
+
+    def wheelEvent(self, event):
+        delta = event.pixelDelta().y() or event.angleDelta().y()
+        pos = max(0, min(self.maximum, self.offset-delta))
+        if pos != self.offset:
+            self.offset = pos
+            self.hover = self._last = None
+            self.redraw()
+            event.accept()
+        else:
+            event.ignore()
+
+
+class MediaBin(QWidget):
+    """分箱、缩略图和源取段。导入和重链均由宿主授权并回填。"""
+
+    thumbnail_requested = Signal(object)
+    request_cancelled = Signal(object)
+    selection_changed = Signal(object, object)
+    preview_requested = Signal(object)
+    insert_requested = Signal(object)
+    asset_activated = Signal(str)
+    relink_requested = Signal(str)
+    remove_requested = Signal(str, int)
+    browse_requested = Signal(str)
+    import_requested = Signal(object)
+    _kinds = ("allMedia", "video", "audio", "caption")
+
+    def __init__(self, parent=None, *, backend="auto"):
+        super().__init__(parent)
+        self._assets, self._ranges = {}, {}
+        self._folder = ""
+        self._revision = -1
+        self._selected = self._shown = ()
+        self._primary = self._batch = None
+        self._results = {}
+        self._accept = None
+        self._folders = ()
+        self._images = Thumbnails(self)
+        self._images.requested.connect(self.thumbnail_requested)
+        self._images.cancelled.connect(self.request_cancelled)
+        col = QVBoxLayout(self)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(T("layout.inline.gap"))
+        row = QHBoxLayout()
+        row.setSpacing(T("layout.inline.gap"))
+        title = QLabel(self)
+        set_font(title, "title.sm", "semibold")
+        bind_text(title, "media.mediaBin")
+        row.addWidget(title)
+        row.addStretch(1)
+        self._filter = SegmentedControl(parent=self)
+        bind_text(self._filter, "media.mediaBin", "accessibleName")
+        row.addWidget(self._filter)
+        self._browse = Button(variant="primary", parent=self)
+        bind_text(self._browse, "media.addFiles")
+        row.addWidget(self._browse)
+        col.addLayout(row)
+        body = QHBoxLayout()
+        body.setSpacing(T("layout.gutter"))
+        panel = QWidget(self)
+        panel.setMaximumWidth(164)
+        left = QVBoxLayout(panel)
+        left.setContentsMargins(0, 0, 0, 0)
+        left.setSpacing(T("layout.inline.gap"))
+        self._query = LineEdit(parent=panel)
+        bind_text(self._query, "media.assetSearch", "placeholderText")
+        bind_text(self._query, "media.assetSearch", "accessibleName")
+        self._tree = Tree(parent=panel)
+        bind_text(self._tree, "media.bins", "accessibleName")
+        self._hint = QLabel(panel)
+        bind_text(self._hint, "media.dropFiles")
+        self._hint.setWordWrap(True)
+        set_font(self._hint, "sm")
+        left.addWidget(self._query)
+        left.addWidget(self._tree, 1)
+        left.addWidget(self._hint)
+        self._view = _Shelf(self, backend)
+        self._images.ready.connect(self._view.redraw)
+        bind_text(self._view, "media.mediaBin", "accessibleName")
+        body.addWidget(panel)
+        body.addWidget(self._view, 1)
+        col.addLayout(body, 1)
+        row = QHBoxLayout()
+        row.setSpacing(T("layout.inline.gap"))
+        self._fields = []
+        for key in ("firstFrame", "lastFrame"):
+            edit = LineEdit(parent=self)
+            bind_text(edit, "media."+key, "accessibleName")
+            bind_text(edit, "media."+key, "placeholderText")
+            bind_text(edit, "media."+key, "toolTip")
+            row.addWidget(edit, 1)
+            self._fields.append(edit)
+        self._buttons = {}
+        for key, callback in (("insert", self._send), ("relink", self._relink),
+                              ("remove", self._remove), ("retry", self.retry_failed)):
+            button = Button(parent=self)
+            bind_text(button, "media."+key)
+            button.clicked.connect(callback)
+            self._buttons[key] = button
+            row.addWidget(button)
+        col.addLayout(row)
+        self._summary = QLabel(self)
+        self._summary.setTextFormat(Qt.PlainText)
+        self._summary.setWordWrap(True)
+        set_font(self._summary, "sm")
+        col.addWidget(self._summary)
+        self._query.textChanged.connect(self._filter_items)
+        self._filter.currentChanged.connect(self._filter_items)
+        self._tree.currentItemChanged.connect(self._choose_folder)
+        self._browse.clicked.connect(self._import)
+        self.setAcceptDrops(True)
+        watch(self)
+        self._retranslate()
+
+    def _retranslate(self):
+        i = self._filter.current()
+        self._filter.set_items([tr(self, "media."+k) for k in ("all", *self._kinds[1:])], emit=False)
+        self._filter.set_current(max(0, i), animate=False, emit=False)
+        self._rebuild_tree()
+        self._filter_items()
+
+    def _rebuild_tree(self):
+        self._tree.blockSignals(True)
+        self._tree.clear()
+        root = self._tree.add_item(tr(self, "media.allMedia"))
+        root.setData(0, Qt.UserRole, "")
+        self._tree.setCurrentItem(root)
+        for folder in self._folders:
+            item = self._tree.add_item(folder, parent=root)
+            item.setData(0, Qt.UserRole, folder)
+            if folder == self._folder:
+                self._tree.setCurrentItem(item)
+        root.setExpanded(True)
+        self._tree.blockSignals(False)
+
+    def _choose_folder(self, item, previous):
+        if item:
+            self._folder = item.data(0, Qt.UserRole)
+            self._filter_items()
+
+    def _filter_items(self):
+        kind = self._kinds[self._filter.current()]
+        q = self._query.text().casefold()
+        self._shown = tuple(a.id for a in self._assets.values() if
+                            (not self._folder or a.folder == self._folder) and
+                            (kind == "allMedia" or a.kind == kind) and q in a.title.casefold())
+        self._view.offset = 0
+        self._view.hover = self._view._last = self._view.down = None
+        self._images.clear()
+        self._refresh()
+        self._view.redraw()
+
+    def set_assets(self, assets, *, revision, folders=()):
+        """接收完整快照并恢复仍然存在的选择、源范围与可见锚点。"""
+        if revision < self._revision:
+            return False
+        assets = tuple(assets)
+        index = {a.id: a for a in assets}
+        if len(assets) != len(index):
+            raise ValueError("素材 ID 重复")
+        if any(k in self._assets and self._assets[k].revision > v.revision for k, v in index.items()):
+            return False
+        hits = self._view.hits
+        anchor = hits[0][2] if hits else None
+        self._assets, self._revision = index, revision
+        self._folders = tuple(dict.fromkeys((*folders, *(a.folder for a in assets if a.folder))))
+        if self._folder not in self._folders:
+            self._folder = ""
+        self._ranges = {key: pair for key, pair in self._ranges.items() if key in index
+                        and index[key].start <= pair[0] < pair[1] <= index[key].end}
+        self._rebuild_tree()
+        self.set_selection([k for k in self._selected if k in index],
+                           primary=self._primary if self._primary in index else None)
+        self._filter_items()
+        if anchor in self._shown:
+            n, _, h, gap = self._view.grid()
+            self._view.offset = (self._shown.index(anchor)//n)*(h+gap)
+        return True
+
+    def set_selection(self, ids, *, primary=None):
+        ids = tuple(dict.fromkeys(ids))
+        if any(k not in self._assets for k in ids) or (primary is not None and primary not in ids):
+            raise ValueError("选区含未知素材")
+        self._selected = ids
+        self._primary = primary if primary else (ids[-1] if ids else None)
+        self._refresh()
+        self._view.redraw()
+
+    def selection(self):
+        return self._selected
+
+    def viewport(self):
+        return self._view
+
+    def set_proxy_state(self, key, proxy, *, mapped=False, online=None, revision):
+        asset = self._assets[key]
+        if revision <= asset.revision:
+            return False
+        updated = replace(asset, proxy=proxy, proxy_mapped=mapped, revision=revision,
+                          online=asset.online if online is None else online)
+        self._assets[key] = updated
+        self._images.clear(reset=True)
+        self._refresh()
+        self._view.redraw()
+        return True
+
+    def set_asset_range(self, key, first, last):
+        """输入包含两端的可见帧，内部与对外的源范围均为左闭右开。"""
+        asset = self._assets[key]
+        if not asset.editable:
+            return False
+        r = asset.source_range(first, last+1)
+        self._ranges[key] = r.start, r.end
+        self._refresh()
+        return True
+
+    def asset_range(self, key):
+        return self._assets[key].source_range(*self._ranges.get(key, ()))
+
+    def put_thumbnail(self, request, image, *, actual_pts=None):
+        return self._images.put(request, image, actual_pts=actual_pts)
+
+    def _refresh(self):
+        asset = self._assets.get(self._primary)
+        self._buttons["insert"].setEnabled(bool(asset and asset.editable))
+        for k in ("relink", "remove"):
+            self._buttons[k].setEnabled(bool(asset))
+        desc = [tr(self, "media.sourceSummary", shown=len(self._shown), selected=len(self._selected))]
+        for field in self._fields:
+            field.setEnabled(bool(asset and asset.editable))
+            field.clear()
+        if asset:
+            span = self.asset_range(asset.id)
+            self._fields[0].setText(str(span.start))
+            self._fields[1].setText(str(span.end-1))
+            desc.append(asset.title)
+            desc.append(f"{float(asset.at(span.end)-asset.at(span.start)):.3f} s")
+            desc.append(tr(self, "media.references", count=asset.references))
+            if not asset.editable:
+                desc.append(tr(self, "media.noMapping" if asset.proxy else "media.offline"))
+        self._summary.setText("  ·  ".join(desc))
+        self._view.setAccessibleDescription(self._summary.text())
+
+    def _send(self):
+        try:
+            if self.set_asset_range(self._primary, *(int(f.text()) for f in self._fields)):
+                self.insert_requested.emit(self.asset_range(self._primary))
+        except ValueError:
+            self._summary.setText(tr(self, "media.invalidRange"))
+
+    def _import(self):
+        self.browse_requested.emit(self._folder)
+
+    def _relink(self):
+        if self._primary:
+            self.relink_requested.emit(self._primary)
+
+    def check_relink(self, key, replacement, mapping=None):
+        """仅列出差异。宿主明确确认后才能通过 set_assets 发布新版。"""
+        issues = self._assets[key].relink_issues(replacement, mapping)
+        if issues:
+            self._summary.setText(tr(self, "media.unmappedGroups")+"  ·  "+
+                                  " / ".join(f"{k} {v}" for k, v in issues))
+        return issues
+
+    def _remove(self):
+        if self._primary:
+            asset = self._assets[self._primary]
+            self.remove_requested.emit(asset.id, asset.references)
+
+    def set_import_filter(self, accept):
+        """传入路径判定函数。路径读取和目录扫描由宿主处理。"""
+        self._accept = accept
+
+    def _paths(self, event):
+        paths = tuple(dict.fromkeys(u.toLocalFile() for u in event.mimeData().urls() if u.isLocalFile()))
+        accepted = tuple(p for p in paths if not self._accept or self._accept(p))
+        self._summary.setText(tr(self, "media.importPreview", accepted=len(accepted),
+                                 rejected=len(paths)-len(accepted)))
+        return accepted
+
+    def dragEnterEvent(self, event):
+        if self._paths(event):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event):
+        if self._paths(event):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragLeaveEvent(self, event):
+        self._refresh()
+        super().dragLeaveEvent(event)
+
+    def dropEvent(self, event):
+        paths = self._paths(event)
+        if paths:
+            pos = self._tree.viewport().mapFrom(self, event.position().toPoint())
+            item = self._tree.itemAt(pos)
+            folder = item.data(0, Qt.UserRole) if item else self._folder
+            self.request_import(paths, folder)
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def request_import(self, paths, folder=None):
+        paths = tuple(dict.fromkeys(p for p in paths if not self._accept or self._accept(p)))
+        if not paths:
+            return None
+        batch = self._batch = MediaImport(paths, self._folder if folder is None else folder)
+        self._results.clear()
+        self.import_requested.emit(batch)
+        return batch
+
+    def report_import(self, batch_id, results):
+        """以路径合并宿主反馈。空错误文本表示单项成功，过期批次不会回写。"""
+        if not self._batch or self._batch.batch_id != batch_id:
+            return False
+        for path, error in results.items():
+            if path in self._batch.paths:
+                self._results[path] = error
+        self._summary.setText(tr(self, "media.importStatus", completed=len(self._results),
+                                 total=len(self._batch.paths), failed=sum(map(bool, self._results.values()))))
+        return True
+
+    def retry_failed(self):
+        self._images.retry()
+        paths = tuple(p for p, error in self._results.items() if error)
+        if paths and self._batch:
+            return self.request_import(paths, self._batch.folder)
+        return None
+
+    def hideEvent(self, event):
+        self._view.timer.stop()
+        self._images.clear()
+        super().hideEvent(event)
