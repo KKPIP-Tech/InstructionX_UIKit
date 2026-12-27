@@ -2,6 +2,13 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "media.fieldGroup": ("属性分组", "Property groups"),
+    "media.otherFields": ("其他", "Other"),
+    "media.keyOptions": ("关键帧操作", "Keyframe actions"),
+    "media.keyUpdate": ("更新当前关键帧", "Update keyframe"),
+    "media.keyAmbiguous": ("请选择明确的变速段再写入关键帧", "Select a retiming segment to write a keyframe"),
+    "media.lockedItems": ("已锁定的对象  {ids}", "Locked items  {ids}"),
+    "media.rangeItems": ("超出允许范围的对象  {ids}", "Items outside their limits  {ids}"),
     "media.keyBounds": ("输入 {value}{unit}，允许范围 {lo} 至 {hi}{unit}", "Entered {value}{unit}, allowed range {lo} to {hi}{unit}"),
     "media.exportTitle": ("导出设置与任务", "Export and jobs"),
     "media.exportFile": ("文件名", "File name"),

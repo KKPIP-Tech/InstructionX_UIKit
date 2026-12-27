@@ -3,8 +3,8 @@
 
 from math import isfinite
 
-from PySide6.QtCore import QEvent, Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtCore import QEvent, QPoint, QSignalBlocker, Qt, Signal
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
 from ..media.edits import EditSession, MediaEdit, identity
@@ -20,6 +20,7 @@ from .spin_box import DoubleSpinBox
 class ClipInspector(QWidget):
     """由字段定义驱动的检查器。绝对赋值与相对增量都只提交当前属性。"""
 
+    parameter_selected = Signal(str)
     parameter_previewed = Signal(object)
     parameter_requested = Signal(object)
     key_requested = Signal(object)
@@ -32,6 +33,7 @@ class ClipInspector(QWidget):
         self._selection = self._locked = ()
         self._primary = self._selection_id = self._drag = None
         self._context = {}
+        self._groups = ()
         self._session = EditSession(self)
         self._session.previewed.connect(self.parameter_previewed)
         self._session.cancelled.connect(self.cancelled)
@@ -42,6 +44,11 @@ class ClipInspector(QWidget):
         layout.setSpacing(T("layout.inline.gap"))
         self._field = ComboBox(parent=self)
         bind_text(self._field, "media.parameter", "accessibleName")
+        self._groups_view = SegmentedControl(parent=self)
+        self._groups_view.hide()
+        bind_text(self._groups_view, "media.fieldGroup", "accessibleName")
+        self._groups_view.currentChanged.connect(self._change_group)
+        layout.addWidget(self._groups_view)
         self._grid = PropertyGrid(parent=self)
         self._grid.setMinimumHeight(T("layout.control.h.md")*4)
         self._grid.horizontalHeader().resizeSection(1, T("layout.control.h.lg")*4)
@@ -57,6 +64,10 @@ class ClipInspector(QWidget):
         self._apply = Button(variant="primary", parent=self)
         self._reset = Button(parent=self)
         self._key = Button(parent=self)
+        self._menu = QMenu(self)
+        self._update_key = self._menu.addAction("")
+        self._remove_key = self._menu.addAction("")
+        self._menu.triggered.connect(self._key_menu)
         bind_text(self._apply, "media.apply")
         bind_text(self._reset, "media.default")
         self._status = QLabel(self)
@@ -74,6 +85,7 @@ class ClipInspector(QWidget):
             layout.addLayout(line)
         layout.addWidget(self._status)
         self._field.currentIndexChanged.connect(self._refresh)
+        self._field.activated.connect(self._selected)
         self._mode.currentChanged.connect(self._refresh)
         self._apply.clicked.connect(self._confirm)
         self._reset.clicked.connect(self._restore)
@@ -85,6 +97,9 @@ class ClipInspector(QWidget):
         index = self._mode.current()
         self._mode.set_items([tr(self, "media.value"), tr(self, "media.delta")], emit=False)
         self._mode.set_current(max(index, 0), animate=False, emit=False)
+        self._update_key.setText(tr(self, "media.keyUpdate"))
+        self._remove_key.setText(tr(self, "media.keyRemove"))
+        self._set_groups()
         self._rebuild()
 
     def set_schema(self, fields):
@@ -94,12 +109,62 @@ class ClipInspector(QWidget):
             raise ValueError("字段标识冲突")
         self.cancel_edit()
         self._schema = {f.path: f for f in fields}
-        self._field.blockSignals(True)
-        self._field.clear()
-        for f in fields:
-            self._field.addItem(f.label, f.path)
-        self._field.blockSignals(False)
+        self._groups = tuple(dict.fromkeys(f.group for f in fields))
+        self._groups_view.setVisible(len(self._groups) > 1)
+        self._context = {}
+        self._set_groups()
         self._rebuild()
+
+    def _set_groups(self):
+        current = self._schema.get(self._field.currentData())
+        self._groups_view.set_items([g or tr(self, "media.otherFields") for g in self._groups], emit=False)
+        if current:
+            self._groups_view.set_current(self._groups.index(current.group), animate=False, emit=False)
+        self._fill_fields()
+
+    def _fields(self):
+        if self._groups:
+            group = self._groups[self._groups_view.current()]
+            return tuple(f for f in self._schema.values() if f.group == group)
+        return ()
+
+    def _fill_fields(self):
+        path = self._field.currentData()
+        with QSignalBlocker(self._field):
+            self._field.clear()
+            for field in self._fields():
+                self._field.addItem(field.label, field.path)
+            if path in self._schema and self._field.findData(path) >= 0:
+                self._field.setCurrentIndex(self._field.findData(path))
+
+    def _change_group(self):
+        self.cancel_edit()
+        self._fill_fields()
+        self._rebuild()
+        self._selected()
+
+    def parameter(self):
+        """当前属性路径。未配置字段时返回 None。"""
+        return self._field.currentData()
+
+    def select_parameter(self, path, *, notify=False):
+        """按路径切换当前分组和属性。程序选择默认不发用户信号。"""
+        if path not in self._schema:
+            return False
+        index = self._groups.index(self._schema[path].group)
+        if self._groups_view.current() != index:
+            self.cancel_edit()
+            self._groups_view.set_current(index, animate=False, emit=False)
+            self._fill_fields()
+            self._rebuild()
+        self._field.setCurrentIndex(self._field.findData(path))
+        if notify:
+            self._selected()
+        return True
+
+    def _selected(self):
+        if self.parameter() is not None:
+            self.parameter_selected.emit(self.parameter())
 
     def set_selection(self, ids, *, primary=None, selection_id=None):
         ids = tuple(dict.fromkeys(ids))
@@ -125,6 +190,7 @@ class ClipInspector(QWidget):
         return True
 
     def set_key_context(self, *, time, domain="local", segment_id=None, keys=None, ambiguous=False):
+        self._menu.close()
         self._context = dict(time=time, domain=domain, segment_id=segment_id,
                              keys=dict(keys or {}), ambiguous=ambiguous)
         self._refresh()
@@ -146,7 +212,7 @@ class ClipInspector(QWidget):
 
     def _rebuild(self):
         entries = []
-        for f in self._schema.values() if self._selection else ():
+        for f in self._fields() if self._selection else ():
             values = self.values_for(f.path)
             value = values[0]
             mixed = any(other != value for other in values)
@@ -156,7 +222,8 @@ class ClipInspector(QWidget):
             spec = PropertyEditorSpec(f.kind, dict(minimum=lo, maximum=hi, choices=f.choices, single_step=f.step))
             label = f.label + (f"  ({f.unit})" if f.unit else "")
             editable = self._editable(f) and lo <= hi and not (mixed and f.kind in ("number", "integer"))
-            entries.append(PropertyEntry(f.path, label, value, f.group, bool(editable), spec))
+            group = f.group if len(self._groups) == 1 else ""
+            entries.append(PropertyEntry(f.path, label, value, group, bool(editable), spec))
         self._grid.set_entries(entries)
         self._grid.set_empty_text(tr(self, "media.chooseClip"))
         self._refresh()
@@ -170,7 +237,14 @@ class ClipInspector(QWidget):
         self._key.setEnabled(bool(active and field.animatable and self._context
                                   and not self._context["ambiguous"]))
         has_key = path in self._context.get("keys", {})
-        self._key.setText(("◆  " if has_key else "◇  ")+tr(self, "media.keyRemove" if has_key else "media.key"))
+        action = tr(self, "media.keyOptions" if has_key else "media.key")
+        self._key.setText(("◆  " if has_key else "◇  ")+action)
+        self._key.setAccessibleName(action)
+        self._key.setVisible(any(f.animatable for f in self._fields()))
+        for i, f in enumerate(self._fields()):
+            has = f.path in self._context.get("keys", {})
+            prefix = ("◆  " if has else "◇  ") if f.animatable else ""
+            self._field.setItemText(i, prefix+f.label)
         self._mode.setEnabled(active and numeric)
         self._field.setEnabled(bool(self._selection and field))
         self._value.setEnabled(active and numeric)
@@ -181,7 +255,10 @@ class ClipInspector(QWidget):
         elif not self._selection:
             self._status.setText(tr(self, "media.chooseClip"))
         elif field and not active:
-            self._status.setText(tr(self, "media.readonly"))
+            locked = ", ".join(str(k) for k in self._selection if k in self._locked)
+            self._status.setText(tr(self, "media.lockedItems", ids=locked) if locked else tr(self, "media.readonly"))
+        elif field and field.animatable and self._context.get("ambiguous"):
+            self._status.setText(tr(self, "media.keyAmbiguous"))
         if field and numeric and self._selection:
             values = self.values_for(path)
             lo, hi = self._bounds(field)
@@ -190,10 +267,16 @@ class ClipInspector(QWidget):
                 self._status.setText(tr(self, "media.conflict"))
             self._value.setSuffix(field.unit)
             self._value.setSingleStep(field.step)
-            self._value.setValue(0 if self._mode.current() or values[0] is None else values[0])
+            initial = values[self._selection.index(self._primary)]
+            self._value.setValue(0 if self._mode.current() or initial is None else initial)
+        else:
+            self._value.setSuffix("")
+            self._value.clear()
 
     def _pick(self, index):
-        self._field.setCurrentIndex(index.row())
+        if 0 <= index.row() < self._field.count():
+            self._field.setCurrentIndex(index.row())
+            self._selected()
 
     def _focus_value(self, index):
         self._pick(index)
@@ -215,7 +298,14 @@ class ClipInspector(QWidget):
 
     def _animate(self):
         path = self._field.currentData()
-        self.request_key(path, action="remove" if path in self._context.get("keys", {}) else "add")
+        if path in self._context.get("keys", {}):
+            self._menu.popup(self._key.mapToGlobal(QPoint(0, self._key.height())))
+        else:
+            self.request_key(path)
+
+    def _key_menu(self, action):
+        if self._key.isEnabled():
+            self.request_key(self.parameter(), action="remove" if action == self._remove_key else "update")
 
     def _publish(self, edit):
         self._refresh()
@@ -230,7 +320,7 @@ class ClipInspector(QWidget):
         if mode not in ("absolute", "delta") or not self._editable(f):
             return False
         before = self.values_for(path)
-        after = []
+        after, failed = [], []
         for target, previous in zip(self._selection, before):
             if mode == "delta":
                 if not isinstance(previous, (int, float)) or not isinstance(value, (int, float)):
@@ -240,10 +330,13 @@ class ClipInspector(QWidget):
                 result = value
             limit = self._limits.get(target, {}).get(path)
             if not f.validate(result) or (limit and not limit[0] <= result <= limit[1]):
-                self._status.setText(tr(self, "media.range"))
-                self._session.cancel()
-                return False
+                failed.append(str(target))
+                continue
             after.append(int(result) if f.kind == "integer" else result)
+        if failed:
+            self._session.cancel()
+            self._status.setText(tr(self, "media.rangeItems", ids=", ".join(failed)))
+            return False
         draft = self._session.draft
         edit = MediaEdit("parameter", self._session.revision, self._selection, before, tuple(after),
                          draft.operation_id if draft else identity(),
@@ -262,6 +355,7 @@ class ClipInspector(QWidget):
         return self._session.submit(edit)
 
     def cancel_edit(self):
+        self._menu.close()
         self._drag = None
         self._session.cancel()
 
