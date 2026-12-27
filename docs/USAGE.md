@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、210 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、211 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -75,7 +75,7 @@ numpy>=2.0
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 | 体验宣传片中的工作区 | 搜索 `00:33`，或进入「扩展与集成 → 组合工作台」，选择语言后点击「打开组合工作台」。[操作与快捷键](#component-workbench) |
 
-目录有 18 类、288 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 18 类、289 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -6162,3 +6162,20 @@ browser.set_timing(24, "center")
 ```
 
 宿主收到 `effect_requested` 或 `transition_requested` 后复核版本、目标和余量。成功时调用 `confirm_effect(operation_id, sequence, target, instance_ids=...)` 返回新快照和实例 ID，检查器可订阅 `instances_created`。失败调用 `reject_edit` 保留旧效果。
+
+### SpatialAudioPanner 空间音频点位
+
+`set_layout(ChannelLayout(...))` 的扬声器按整数 ID 和位置展示，角色 `LFE` 单独列出。`set_objects(objects, revision)` 使用稳定的声对象 ID，并保留名称、版本、锁定、扩散、增益及可选的按帧排序轨迹。坐标向右、向前、向上为正，X 和 Y 为 −1 到 1，Z 为 0 到 1。无扬声器配置时仍可使用坐标编辑。
+
+```python
+from InstructionX_UIKit.components import SpatialAudioPanner
+from InstructionX_UIKit.media import SoundObject
+
+panner = SpatialAudioPanner()
+panner.set_objects([SoundObject("A", (.6, .44, .36), spread=.24, gain_db=-3)], 1)
+panner.select(["A"])
+panner.set_projection("perspective", plane="xy")
+panner.set_automation(180, write=True, window=(0, 360))
+```
+
+俯视 `xy`、正视 `xz` 只更新可见轴。透视中的操作平面为通过主对象的 `xy`、`xz` 或 `yz`。多选后整组使用同一钳制位移。`position_previewed` 用于试听；宿主在 `position_requested` 时根据按下时的布局、版本和时间执行一次操作。应用后通过 `set_objects(..., operation_id=...)` 回填，拒绝时调用 `reject_edit`。未内置音频播放或空间混音。

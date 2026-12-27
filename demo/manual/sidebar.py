@@ -20,6 +20,7 @@ from .primitives import Link, Rule, column, icon, ink, label
 
 _NEW = ("新增", "本轮新增", "新增组件")
 _ALIASES = {
+    "spatial_audio_panner": ("M07", "7.1.4", "空间点位", "扬声器", "声对象",),
     "effect_browser": ("M21", "转场", "特效",),
     "color_inspector": ("M23", "色轮", "LUT", "亮度曲线", "曝光",),
     "video_scopes": ("M05", "亮度波形", "矢量示波", "直方图", "RGB",),
