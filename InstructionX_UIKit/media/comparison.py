@@ -92,6 +92,9 @@ class ComparisonMapping:
         self.bounds = self.first.bounds.intersected(QRectF(0, 0, w, h))
         self.divider = self.bounds.x()+self.bounds.width()*self.split
         self.cut = w/2 if side else self.divider
+        if mode == "wipe" and self.split in (0., 1.):
+            # 两侧宽高比或视图可不同，隐藏的一侧不能从有效画面的留白处透出。
+            self.cut = w*self.split
         self.reason = self._problem(time_lock)
         self.valid = all(m.valid for m in self.maps if m) and (not self.reason or mode != "difference")
 

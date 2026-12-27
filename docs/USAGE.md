@@ -6227,6 +6227,8 @@ meter.push_levels(MeterBlock(1, 0, 2, (1.0, .5), (1., .25), (True, False)))
 `set_mode("wipe")` 使用划像，`set_split(.44)` 控制左侧比例。另有 `side_by_side` 和
 `difference`。差值仅对同一时刻、共同原色空间、受支持传递函数且具有有效交集的区域生效。
 可选 linear、srgb、bt709，其他域请宿主先转换。使用 `linear_difference` 可在显示量化前核对浮点差值。
+划像收窄后可直接切换「仅 A」「仅 B」和「居中」，也可以输入百分比。比例到 0 或 1 时，
+隐藏侧不会透过另一侧的留白，取点也不会命中它。分隔位置的读屏说明给出比例及两侧时间。
 
 `set_locks(time=True, view=True)` 控制时刻校验和视野联动，主动取样发出 `sample_requested(side,hits)`。
 `pin_reference()` 保持 A，解锁发出 `reference_requested(request_id, b, previous_a)`，
