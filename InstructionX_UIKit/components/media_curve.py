@@ -27,6 +27,7 @@ class _Plot(Surface):
         self.owner = owner
         self.drag = self.band = self.preview = None
         self.targets = []
+        self.hint = None
         self.setMinimumHeight(220)
 
     def area(self):
@@ -48,6 +49,7 @@ class _Plot(Surface):
     def _draw(self, p):
         v, rect = self.owner, self.area()
         self.targets = []
+        self.hint = None
         curve = self.preview or v.curve()
         if not curve:
             p.text(rect, tr(v, "media.empty"), "text.secondary", "center")
@@ -120,6 +122,7 @@ class _Plot(Surface):
                 value = f"{k.frame}  /  {k.value:.5g}{curve.parameter.unit}"
                 label = QRectF(x+12 if x+128 < rect.right() else x-126,
                                y+12 if y+38 < rect.bottom() else y-36, 114, 24)
+                self.hint = label
                 p.box(label, "bg.base", 4, border="border")
                 p.text(label, value, "primary", "center", "sm", True)
         if self.band:
@@ -138,6 +141,10 @@ class _Plot(Surface):
                 if not v.curve().parameter.read_only and not v._session.pending:
                     self.drag = side, pos, key, identity()
                 return
+        if self.hint and self.hint.contains(pos) and v._time.isEnabled():
+            v._time.setFocus(Qt.MouseFocusReason)
+            v._time.selectAll()
+            return
         self.drag = "select", pos, None, identity()
 
     def _draft(self, pos):
@@ -186,6 +193,11 @@ class _Plot(Surface):
     def mouseDoubleClickEvent(self, event):
         if self.owner.curve() and event.button() == Qt.LeftButton:
             self.cancel()
+            if not self.area().contains(event.position()):
+                return
+            if self.hint and self.hint.contains(event.position()):
+                self.owner._time.setFocus(Qt.MouseFocusReason)
+                return
             self.owner.insert_key(round(self.at(event.position())[0]))
 
     def cancel(self):
@@ -203,7 +215,7 @@ class _Plot(Surface):
         self.redraw()
 
     def event(self, event):
-        if event.type() in (QEvent.Hide, QEvent.FocusOut) and getattr(self, "drag", None):
+        if event.type() in (QEvent.Hide, QEvent.FocusOut, QEvent.WindowDeactivate, QEvent.UngrabMouse) and getattr(self, "drag", None):
             self.cancel()
         return super().event(event)
 
@@ -212,6 +224,8 @@ class KeyframeEditor(QWidget):
     """关键帧曲线、精确编辑和框选。宿主统一确认检查器与曲线的版本。"""
 
     active_key_changed = Signal(object, str, str)
+    curve_changed = Signal(str, str)
+    cancelled = Signal(object)
     keys_previewed = Signal(object)
     keys_requested = Signal(object)
     edit_rejected = Signal(object, str)
@@ -222,6 +236,7 @@ class KeyframeEditor(QWidget):
         super().__init__(parent)
         self._session = EditSession(self)
         self._session.previewed.connect(self.keys_previewed)
+        self._session.cancelled.connect(self.cancelled)
         self._session.requested.connect(self._refresh)
         self._session.requested.connect(self.keys_requested)
         self._session.rejected.connect(self.edit_rejected)
@@ -253,7 +268,7 @@ class KeyframeEditor(QWidget):
         bind_text(self._linked, "media.linkTangents")
         self._buttons = {}
         for key, slot in (("apply", self._apply), ("addHead", self._add),
-                          ("remove", self._delete), ("fitValues", self.fit_values)):
+                          ("remove", self._delete), ("fitValues", self.fit_values), ("cancel", self.cancel_edit)):
             btn = Button(parent=self)
             btn.clicked.connect(slot)
             bind_text(btn, "media."+key)
@@ -273,6 +288,9 @@ class KeyframeEditor(QWidget):
         set_font(self._status, "sm")
         col.addWidget(self._status)
         self._primary.activated.connect(self._select)
+        self._time.textEdited.connect(self._preview_fields)
+        self._value.textEdited.connect(self._preview_fields)
+        self._linked.clicked.connect(self._preview_fields)
         self._picker.activated.connect(self._switch)
         self._mode.currentChanged.connect(self._interpolate)
         watch(self)
@@ -302,7 +320,9 @@ class KeyframeEditor(QWidget):
         index = next((i for i, c in enumerate(curves) if old and (c.object_id, c.parameter.path)
                       == (old.object_id, old.parameter.path)), 0)
         self._picker.setCurrentIndex(index)
-        if old is None or reset:
+        current = self.curve()
+        if (not old or not current or reset or
+                (old.object_id, old.parameter.path) != (current.object_id, current.parameter.path)):
             self._selected = ()
             self.fit_values()
         self._refresh()
@@ -331,22 +351,39 @@ class KeyframeEditor(QWidget):
             pad = max(curve.parameter.step, (b-a)*.1)
             self.set_domain(a-pad, b+pad)
 
+    def select_curve(self, object_id, path, *, notify=False):
+        """按宿主身份和参数路径定位。程序同步不发出用户切换信号。"""
+        for index, curve in enumerate(self._curves):
+            if (object_id, path) == (curve.object_id, curve.parameter.path):
+                if self._picker.currentIndex() != index:
+                    self._picker.setCurrentIndex(index)
+                    self._switch(notify=notify)
+                return True
+        return False
+
+    def selected_keys(self):
+        return self._selected
+
     def select_keys(self, ids, *, notify=False):
         curve = self.curve()
         selected = tuple(dict.fromkeys(ids))
         if not curve or set(selected)-{k.id for k in curve.keys}:
             return False
+        if self._selected != selected:
+            self._plot.cancel()
         self._selected = selected
         self._refresh()
         if notify:
             self.active_key_changed.emit(selected, curve.parameter.path, curve.object_id)
         return True
 
-    def _switch(self):
+    def _switch(self, *, notify=True):
         self._plot.cancel()
         self._selected = ()
         self.fit_values()
         self._refresh()
+        if notify and (current := self.curve()):
+            self.curve_changed.emit(current.object_id, current.parameter.path)
 
     def _select(self, index):
         self.select_keys((self._primary.itemData(index),), notify=True)
@@ -364,6 +401,7 @@ class KeyframeEditor(QWidget):
     def insert_key(self, frame):
         if not self.curve():
             return False
+        self._plot.cancel()
         try:
             candidate, key = self.curve().insert(frame)
             if candidate is self.curve():
@@ -376,17 +414,52 @@ class KeyframeEditor(QWidget):
     def _add(self):
         self.insert_key(round(self.curve().local_at(self._position)))
 
-    def _apply(self):
+    def cancel_edit(self):
+        """撤回尚未提交的精确输入或拖动草稿。"""
+        self._plot.cancel()
+        self._refresh()
+
+    def _field_edit(self):
+        c = self.curve()
+        if not c or not self._selected or self._session.pending or c.parameter.read_only:
+            return None
         try:
-            c = self.curve().update(self._selected[-1], frame=int(self._time.text()),
-                                    value=float(self._value.text()), linked=self._linked.isChecked())
-            self._session.submit(self._edit("update", c))
+            value = float(self._value.text())
+            if not c.parameter.validate(value):
+                raise EditConflict("bounds")
+            candidate = c.update(self._selected[-1], frame=int(self._time.text()),
+                                 value=value, linked=self._linked.isChecked())
         except ValueError as exc:
-            self._message(exc)
+            self._plot.cancel()
+            if getattr(exc, "code", None) == "bounds":
+                field = c.parameter
+                lo = "−∞" if field.minimum is None else f"{field.minimum:g}"
+                hi = "∞" if field.maximum is None else f"{field.maximum:g}"
+                self._status.setText(tr(self, "media.keyBounds", value=self._value.text(), lo=lo, hi=hi,
+                                        unit=field.unit))
+            else:
+                self._message(exc)
+            return None
+        draft = self._session.draft
+        return self._edit("update", candidate, draft.operation_id if draft else None)
+
+    def _preview_fields(self):
+        if edit := self._field_edit():
+            self._plot.preview = edit.after
+            self._plot.redraw()
+            self._session.preview(edit)
+            self._update_status()
+
+    def _apply(self):
+        if edit := self._field_edit():
+            self._plot.preview = None
+            if not self._session.submit(edit):
+                self._refresh()
 
     def _interpolate(self, index):
         if not self._selected:
             return
+        self._plot.cancel()
         c = self.curve()
         try:
             for k in self._selected:
@@ -397,7 +470,13 @@ class KeyframeEditor(QWidget):
         self._refresh()
 
     def _delete(self):
+        self._plot.cancel()
         self._session.submit(self._edit("delete", self.curve().remove(self._selected)))
+
+    def hideEvent(self, event):
+        if self._session.draft:
+            self.cancel_edit()
+        super().hideEvent(event)
 
     def reject_edit(self, operation_id, reason):
         if self._session.reject(operation_id, reason):
@@ -412,10 +491,13 @@ class KeyframeEditor(QWidget):
         keys = {k.id: k for k in curve.keys} if curve else {}
         self._selected = tuple(k for k in self._selected if k in keys)
         for k in keys.values():
-            self._primary.addItem(f"{k.frame}  /  {k.value:.5g}{curve.parameter.unit}", k.id)
+            mode = tr(self, "media."+k.interpolation)
+            link = "  ·  "+tr(self, "media.linkTangents") if k.linked else ""
+            self._primary.addItem(f"{k.frame}  /  {k.value:.5g}{curve.parameter.unit}  ·  {mode}{link}", k.id)
         point = keys.get(self._selected[-1]) if self._selected else None
         enabled = bool(curve and not curve.parameter.read_only and not self._session.pending)
-        for w in (self._value, self._time, self._mode, self._linked, self._buttons["apply"], self._buttons["remove"]):
+        for w in (self._value, self._time, self._mode, self._linked, self._buttons["apply"],
+                  self._buttons["remove"], self._buttons["cancel"]):
             w.setEnabled(enabled and bool(point))
         self._buttons["addHead"].setEnabled(enabled)
         self._primary.setCurrentIndex(self._primary.findData(point.id) if point else -1)
@@ -428,7 +510,7 @@ class KeyframeEditor(QWidget):
         self._plot.redraw()
 
     def _update_status(self):
-        curve = self.curve()
+        curve = self._plot.preview or self.curve()
         label = tr(self, "media.keyInfo", frame=self._position,
                    value=f"{curve.sample(curve.local_at(self._position)):.5g}",
                    unit=curve.parameter.unit) if curve else tr(self, "media.empty")
