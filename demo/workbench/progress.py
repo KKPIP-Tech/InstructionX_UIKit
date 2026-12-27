@@ -4,9 +4,8 @@
 from PySide6.QtCore import QEvent, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
-    QAbstractButton, QButtonGroup, QFrame, QGraphicsScene, QGraphicsView,
-    QGraphicsProxyWidget, QGridLayout, QHBoxLayout, QLabel, QScrollArea, QSizePolicy,
-    QVBoxLayout, QWidget,
+    QAbstractButton, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel,
+    QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from InstructionX_UIKit.components import CircleProgress, ProgressBar, Slider, Switch
@@ -186,56 +185,6 @@ class ProgressInspector(QScrollArea):
         return ("normal", "success", "warning", "error")[self.colors.checkedId()]
 
 
-class Magnifier(QGraphicsView):
-    """按预览倍率直接绘制控件，保持构造尺寸、字阶和线宽的比例。"""
-
-    def __init__(self, parent, factor):
-        super().__init__(parent)
-        self.factor = factor
-        self.setScene(QGraphicsScene(self))
-        self.setFrameShape(QFrame.NoFrame)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.setFocusPolicy(Qt.NoFocus)
-        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
-        self.proxy = QGraphicsProxyWidget()
-        self.scene().addItem(self.proxy)
-        self.setRenderHint(QPainter.Antialiasing)
-
-    def display(self, control):
-        previous = self.proxy.widget()
-        self.proxy.setWidget(control)
-        if previous is not None:
-            previous.hide()
-            previous.deleteLater()
-        self.proxy.setVisible(self.isVisible())
-        self._fit()
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        self.proxy.show()
-        self._fit()
-
-    def hideEvent(self, event):
-        self.proxy.hide()
-        super().hideEvent(event)
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._fit()
-
-    def _fit(self):
-        if not self.proxy.widget():
-            return
-        bounds = self.proxy.boundingRect()
-        self.setSceneRect(bounds)
-        self.resetTransform()
-        factor = min(self.factor, self.viewport().width() / max(1, bounds.width()),
-                     self.viewport().height() / max(1, bounds.height()))
-        if factor > 0:
-            self.scale(factor, factor)
-
-
 class SampleCard(QFrame):
     """标题固定在左上，右侧显示数值或单位。"""
 
@@ -278,16 +227,19 @@ class ProgressPreview(QWidget):
 
         self.circle_card = SampleCard(self, "CircleProgress",
                                       "Preview" if self.en else "预览", accent=True)
-        self.ring_view = Magnifier(self.circle_card, 177 / 148)
-        self.circle_card.body.addSpacing(T("space.4"))
-        self.circle_card.body.addWidget(self.ring_view, 1)
+        self.ring = None
+        self.circle_card.body.addSpacing(T("space.1"))
+        self.ring_layout = QVBoxLayout()
+        self.ring_layout.setContentsMargins(0, 0, 0, T("space.1"))
+        self.circle_card.body.addLayout(self.ring_layout, 1)
         note = caption(self.circle_card,
                        "Update all three controls with one value." if self.en else "一个数值，三个控件同步更新。",
                        "sm", "regular", "secondary")
         note.setWordWrap(True)
+        # 英文提示在窄卡片中折为两行，确保分隔条收紧时仍给圆环留足空间。
+        note.setMinimumHeight(2 * note.fontMetrics().lineSpacing())
         note.setAlignment(Qt.AlignCenter)
         self.circle_card.body.addWidget(note)
-        self.circle_card.body.addSpacing(T("space.3"))
         layout.addWidget(self.circle_card, 0, 0, 2, 1)
 
         self.slider_card = SampleCard(self, "Slider")
@@ -295,7 +247,6 @@ class ProgressPreview(QWidget):
         self.slider.setAccessibleName("Progress" if self.en else "进度")
         self.slider.setMaximumWidth(318)
         self.slider.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.slider.set_tip_enabled(False)
         self.slider.installEventFilter(self)
         self.slider_card.body.addStretch()
         control = QHBoxLayout()
@@ -309,12 +260,17 @@ class ProgressPreview(QWidget):
         layout.addWidget(self.slider_card, 0, 1)
 
         self.bar_card = SampleCard(self, "ProgressBar", "0 – 100")
-        self.bar_view = Magnifier(self.bar_card, 352 / 219)
-        self.bar = ProgressBar(value=inspector.value.value(), size="lg")
-        self.bar.setStyleSheet(self.bar.styleSheet() + "QProgressBar { background: transparent; }")
-        self.bar.setFixedWidth(219)
-        self.bar_view.display(self.bar)
-        self.bar_card.body.addWidget(self.bar_view, 1)
+        self.bar = ProgressBar(value=inspector.value.value(), size="lg", parent=self.bar_card)
+        self.bar.setMaximumWidth(352)
+        self.bar.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.bar_card.body.addStretch()
+        track = QHBoxLayout()
+        track.setSpacing(0)
+        track.addStretch(1)
+        track.addWidget(self.bar, 22)
+        track.addStretch(1)
+        self.bar_card.body.addLayout(track)
+        self.bar_card.body.addStretch()
         self.bar_card.body.addSpacing(T("space.1"))
         layout.addWidget(self.bar_card, 1, 1)
         self._shape = None
@@ -328,28 +284,21 @@ class ProgressPreview(QWidget):
         self.setStyleSheet(
             f'QFrame[accent="true"] {{ border-color: {T("color.primary")}; }}'
             f'QLabel[accent="true"] {{ color: {T("color.primary")}; }}')
-        # 与圆环一样放大预览。滑杆留在原生部件树，鼠标、触摸和键盘仍由它处理。
-        groove = T("space.2") + T("space.05")
-        edge = T("layout.control.h.md")
-        radius = groove // 2
-        self.slider.setStyleSheet(
-            f"QSlider::groove:horizontal {{ height: {groove}px; border-radius: {radius}px; }}"
-            f"QSlider::sub-page:horizontal, QSlider::add-page:horizontal {{ border-radius: {radius}px; }}"
-            f"QSlider::handle:horizontal {{ width: {edge - 6}px; margin: -9px 0; "
-            f"border-width: 3px; border-radius: {T('radius.md') + T('space.05')}px; }}")
-        for view in (self.ring_view, self.bar_view):
-            view.setBackgroundBrush(QColor(T("color.bg.base")))
-            view.viewport().update()
 
     def refresh(self):
         panel = self.inspector
         value = panel.value.value()
         shape = (panel.diameter.value(), panel.stroke.value())
         if self._shape != shape:
-            # 直径与线宽是构造参数。替换代理的内容，保留卡片、焦点和布局。
+            # 直径与线宽是构造参数。只替换圆环，保留卡片、焦点和布局。
             self._shape = shape
-            self.ring = CircleProgress(value=value, width=shape[0], stroke=shape[1])
-            self.ring_view.display(self.ring)
+            if self.ring is not None:
+                self.ring_layout.removeWidget(self.ring)
+                self.ring.hide()
+                self.ring.deleteLater()
+            self.ring = CircleProgress(value=value, width=shape[0], stroke=shape[1],
+                                       parent=self.circle_card)
+            self.ring_layout.addWidget(self.ring, 0, Qt.AlignCenter)
         self.slider_card.detail.setText(str(value))
         self.slider.setValue(value)
         self.ring.set_value(value)
@@ -357,8 +306,6 @@ class ProgressPreview(QWidget):
         self.ring.set_status(panel.status)
         self.bar.set_status(panel.status)
         self.setEnabled(panel.enabled.isChecked())
-        self.ring.setEnabled(self.isEnabled())
-        self.bar.setEnabled(self.isEnabled())
         locked = panel.readonly.isChecked()
         self.slider.setFocusPolicy(Qt.NoFocus if locked else Qt.StrongFocus)
         if locked:
@@ -378,8 +325,8 @@ class ProgressPreview(QWidget):
         return "\n".join((
             "from InstructionX_UIKit.components import CircleProgress, Slider, ProgressBar",
             f"ring = CircleProgress(value={value}, width={self._shape[0]}, stroke={self._shape[1]}{status})",
-            f"slider = Slider(value={value})",
-            f"bar = ProgressBar(value={value}{status})",
+            f'slider = Slider(value={value}, size="lg")',
+            f'bar = ProgressBar(value={value}, size="lg"{status})',
             "slider.valueChanged.connect(ring.set_value)",
             "slider.valueChanged.connect(bar.setValue)",
         ))
