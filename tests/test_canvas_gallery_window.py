@@ -27,6 +27,7 @@ from InstructionX_UIKit.charts.canvas_viewport import CanvasLineViewport  # noqa
 from InstructionX_UIKit.theme import ThemeManager  # noqa: E402
 from demo.pages.charts import ChartDemoCard, MassiveDataDemo, MultiChartWallDemo  # noqa: E402
 from tests.perf.native_screen import read_window_client  # noqa: E402
+from tests.perf.qt_frame_probe import position_window  # noqa: E402
 from tests.perf.qt_window_check import checked_callbacks, wait_for_scene, wait_for_worker  # noqa: E402
 from tests.perf.qt_workspace import dispose, passive  # noqa: E402
 
@@ -305,7 +306,7 @@ def exercise(window):
 
 
 def run_entry():
-    """仅给入口创建的窗口加被动标记和测试回调，保留实际启动流程。"""
+    """在能容纳默认客户区的屏幕上验证实际入口，保留原始窗口尺寸。"""
     create = demo_entry.MainWindow
     window = None
     finished = False
@@ -322,6 +323,11 @@ def run_entry():
         nonlocal window
         window = create()
         passive(window)
+        # 光标若在窄竖屏，窗口会先被限制到该屏宽度，无法检查双列到单列的切换。
+        target = max(QApplication.screens(), key=lambda screen: min(
+            screen.availableGeometry().width() / window.width(),
+            screen.availableGeometry().height() / window.height()))
+        position_window(window, target, window.width(), window.height())
         QTimer.singleShot(0, window, drive)
         return window
 
