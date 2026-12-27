@@ -44,7 +44,7 @@ _SUPPORT = {
     "media_transport": (components.MediaTransport, media.FrameClock, media.MediaCommand,),
     "clip_inspector": (components.ClipInspector, media.ClipParameter, media.MediaEdit,),
     "video_viewer": (components.VideoViewer, media.ComparisonFrame, media.ComparisonMapping, media.MediaTransform, media.CropConstraints, media.MediaFrame, media.MediaView, media.MediaHit,
-                     media.MediaMapping, media.MediaTime, media.MediaSpan, media.NV12,
+                     media.MediaMapping, media.MediaTime, media.MediaSpan, media.NV12, media.VideoInbox,
                      media.MediaEdit, media.MediaMask, media.MaskNode, media.mask_coverage, media.mask_combine,
                      media.linear_difference, media.linear_rgb),
     "tokens": (ThemeManager, T, TokenState, set_font, set_property, kit.Breakpoint,

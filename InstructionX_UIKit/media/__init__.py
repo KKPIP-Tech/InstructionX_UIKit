@@ -17,6 +17,7 @@ from .effects import (EffectCapabilities, EffectInstance, EffectPlan, EffectPres
                       effect_mime, plan_effect)
 from .exporting import (ExportAudio, ExportCapability, ExportJob, ExportPreset, ExportPreview, ExportProject,
                         ExportQueue, ExportRequest, ExportSource, ExportSpec, ExportVideo)
+from .inbox import VideoInbox
 from .frames import MediaFrame, MediaHit, MediaMapping, MediaView
 from .parameters import ClipParameter
 from .peaks import PeakBlock, PeakRequest, SourceRange
@@ -54,5 +55,5 @@ __all__ = [
     "SpectrumFormat", "SpectrumHistory", "SpectrumBand", "SpectrumAxis", "SpectrumProbe", "SpectrumFrame",
     "FrameClock", "MediaCommand", "MediaWindow", "TimeSegment",
     "ClipParameter", "MediaEdit", "MaskNode", "MediaMask", "mask_combine", "mask_coverage",
-    "NV12", "MediaFrame", "MediaHit", "MediaMapping", "MediaView", "MediaSpan", "MediaTime",
+    "NV12", "VideoInbox", "MediaFrame", "MediaHit", "MediaMapping", "MediaView", "MediaSpan", "MediaTime",
 ]

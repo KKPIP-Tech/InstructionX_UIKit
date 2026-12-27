@@ -4,13 +4,14 @@
 from dataclasses import replace
 from math import isfinite
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, Signal, Slot
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
 from ..media import CropConstraints, MediaTransform, NV12, MediaFrame, MediaMapping, MediaView
 from ..media._mask_tool import MaskTool
+from ..media.inbox import FrameRelay
 from ..media._viewer import Picture, Probe
 from ..theme import T, ThemeManager, set_font, set_property
 from ._media_crop import CropPanel
@@ -64,7 +65,7 @@ class VideoViewer(QWidget):
         self._backend = "raster" if software else "rhi"
         self._reason = ("raster" if backend == "raster" else platform) if software else ""
         self._draws = self._discarded = 0
-        self._source = None
+        self._source = self._relay = None
         self._controls, self._inspector = bool(controls), bool(inspector)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -191,8 +192,39 @@ class VideoViewer(QWidget):
         self._source = (source_id, epoch)
         self.clear()
 
+    def open_inbox(self, source_id, epoch=0):
+        """在 GUI 线程为一次播放创建单帧入口。仅将返回值传给工作线程。
+
+        新入口取代旧入口并锁定来源。相同素材和世代保留停帧，换源时清空画面。
+        """
+        if type(epoch) is not int or epoch < 0:
+            raise ValueError("世代无效")
+        source = (source_id, epoch)
+        if self.tool == "compare":
+            self.set_tool("pick")
+        if self._frame and (self._frame.source_id, self._frame.epoch) == source:
+            self._source = source
+        else:
+            self.set_source(*source)
+        if self._relay is None:
+            self._relay = FrameRelay(self._active)
+            self._relay.wake.ready.connect(self._receive_frame, Qt.QueuedConnection)
+            self.destroyed.connect(self._relay.shutdown)
+        return self._relay.open(source)
+
+    @Slot()
+    def _receive_frame(self):
+        frame = self._relay.take()
+        if frame is not None:
+            self._accept(frame, playback=True)
+
+    def _stop_delivery(self):
+        if self._relay is not None:
+            self._relay.close()
+
     def clear(self):
         """清除画面与手势，保留显式的来源约束。"""
+        self._stop_delivery()
         if self.tool == "compare":
             self.set_tool("pick")
         self._masks.sync((), 0, None, True)
@@ -206,6 +238,8 @@ class VideoViewer(QWidget):
         """loading、seeking、offline 暂停精确拾取，ready 恢复。"""
         if state not in ("loading", "seeking", "offline", "ready"):
             raise ValueError("未知状态")
+        if state != "ready":
+            self._stop_delivery()
         self._state = state
         if self._frame_layers:
             self.refresh_frame_layers()
@@ -224,12 +258,17 @@ class VideoViewer(QWidget):
             frame = MediaFrame(frame, **metadata)
         elif not isinstance(frame, MediaFrame) or metadata:
             raise TypeError("请传入 MediaFrame、NV12 或 QImage")
+        return self._accept(frame, playback=False)
+
+    def _accept(self, frame, *, playback):
         # 对比模式中 _frame 暂指向比较侧。迟到的播放结果不能先退出对比再判断世代。
         prev = self._single[0] if self.tool == "compare" else self._frame
         if ((self._source is not None and self._source != (frame.source_id, frame.epoch))
                 or (prev and prev.source_id == frame.source_id and frame.epoch < prev.epoch)):
             self._discarded += 1
             return False
+        if not playback:
+            self._stop_delivery()
         if self.tool == "compare":
             self.set_tool("pick")
         if prev and (prev.source_id, prev.epoch, prev.clip_id) != (
@@ -623,12 +662,16 @@ class VideoViewer(QWidget):
     def on_ui_activated(self):
         if not self._active:
             self._active = True
+            if self._relay is not None:
+                self._relay.activate(True)
             self._refresh()
             self.activity_changed.emit(True)
 
     def on_ui_deactivated(self):
         if self._active:
             self._active = False
+            if self._relay is not None:
+                self._relay.activate(False)
             self.viewport().cancel()
             self.activity_changed.emit(False)
 
