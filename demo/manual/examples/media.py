@@ -333,7 +333,7 @@ def clip_inspector():
     from dataclasses import replace
     from PySide6.QtCore import Qt, QSignalBlocker
     from PySide6.QtGui import QColor, QImage, QPainter, QTransform
-    from PySide6.QtWidgets import QBoxLayout, QWidget, QLabel, QVBoxLayout, QHBoxLayout
+    from PySide6.QtWidgets import QBoxLayout, QWidget, QLabel, QVBoxLayout, QHBoxLayout, QSizePolicy
     from InstructionX_UIKit import T, LIGHT, set_font
     from InstructionX_UIKit.components import Button, ClipInspector, KeyframeEditor, SegmentedControl, Slider, VideoViewer
     from InstructionX_UIKit.media import ClipParameter, KeyCurve, Keyframe, MediaFrame
@@ -361,7 +361,11 @@ def clip_inspector():
             layout = QVBoxLayout(self)
             layout.setContentsMargins(0, 0, 0, 0)
             layout.setSpacing(T("layout.inline.gap"))
-            bar = QHBoxLayout()
+            toolbar = QWidget(self)
+            toolbar.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+            bar = self.bar = QHBoxLayout(toolbar)
+            bar.setContentsMargins(0, 0, 0, 0)
+            bar.setSpacing(T("layout.inline.gap"))
             self.selected = SegmentedControl(["镜头 A", "镜头 B", "两个镜头"], current=2, parent=self)
             self.selected.setAccessibleName("选中镜头")
             self.selected.currentChanged.connect(self.select)
@@ -373,10 +377,13 @@ def clip_inspector():
             self.toggle.setCheckable(True)
             self.toggle.toggled.connect(self.expand)
             bar.addWidget(self.selected)
-            bar.addStretch()
+            actions = QHBoxLayout()
+            actions.setSpacing(T("layout.inline.gap"))
+            actions.addStretch(1)
             for b in (self.move, self.toggle, self.back):
-                bar.addWidget(b)
-            layout.addLayout(bar)
+                actions.addWidget(b)
+            bar.addLayout(actions, 1)
+            layout.addWidget(toolbar)
             body = self.body = QHBoxLayout()
             body.setSpacing(T("layout.gutter"))
             self.video = VideoViewer(controls=False, parent=self)
@@ -413,7 +420,9 @@ def clip_inspector():
             self.select()
 
         def resizeEvent(self, event):
-            self.body.setDirection(QBoxLayout.TopToBottom if self.width() < 660 else QBoxLayout.LeftToRight)
+            direction = QBoxLayout.TopToBottom if self.width() < 660 else QBoxLayout.LeftToRight
+            self.bar.setDirection(direction)
+            self.body.setDirection(direction)
             super().resizeEvent(event)
 
         def expand(self, on):
