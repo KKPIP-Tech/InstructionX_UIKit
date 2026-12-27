@@ -118,7 +118,7 @@ MESSAGES = {
     "media.exportPreviewLabel": ("预览第 {n} 帧", "Preview frame {n}"),
     "media.exportLanguage": ("字幕语言", "Language"),
     "media.exportUnsupported": ("{name}  ·  不可用", "{name}  ·  Unavailable"),
-    "media.exportAudioInfo": ("{codec}  /  {rate} kHz  /  {bitrate}  /  {bus}  ·  {role}  ·  {layout} [{order}]", "{codec}  /  {rate} kHz  /  {bitrate}  /  {bus}  ·  {role}  ·  {layout} [{order}]"),
+    "media.exportAudioInfo": ("{codec} / {rate} kHz / {bitrate} / {bus} · {role} · {layout} [{order}]", "{codec} / {rate} kHz / {bitrate} / {bus} · {role} · {layout} [{order}]"),
     "media.routes": ("声道路由矩阵", "Channel matrix"),
     "media.routeReset": ("还原", "Revert"),
     "media.routeApply": ("应用路由", "Apply routes"),

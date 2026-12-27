@@ -1441,7 +1441,7 @@ def effect_browser():
     class Example(EffectBrowser):
         def __init__(self):
             super().__init__()
-            self.setMinimumHeight(408)
+            self.viewport().setMinimumHeight(288)
             self.seq = MediaSequence(60, (MediaTrack("V", story=True), MediaTrack("A", kind="audio")), (
                 MediaClip("a", "V", 0, 240, source_length=252),
                 MediaClip("b", "V", 240, 240, source_in=12, source_length=252),
@@ -1584,7 +1584,7 @@ def spatial_audio_panner():
     class Example(SpatialAudioPanner):
         def __init__(self):
             super().__init__()
-            self.setMinimumHeight(392)
+            self.viewport().setMinimumHeight(304)
             speakers = (("L", -.65, .75, 0), ("C", 0, .94, 0), ("R", .65, .75, 0),
                         ("Ls", -1, -.14, 0), ("Rs", 1, -.14, 0),
                         ("Lrs", -.68, -.73, 0), ("Rrs", .68, -.73, 0),
@@ -1779,7 +1779,6 @@ def export_panel():
             root.addWidget(self.info)
             v = self.panel = ExportPanel(self)
             root.addWidget(v, 1)
-            self.setMinimumHeight(564)
             self.project = ExportProject("海岸", 12, 60, (0, 960), (ExportSource("云层", 1, (0, 960)),),
                                          marked=(120, 480), selection=(120, 300), languages=("中文", "English"))
             self.counter = 8

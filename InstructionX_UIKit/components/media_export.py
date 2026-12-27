@@ -8,6 +8,7 @@ from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent
 from PySide6.QtWidgets import QBoxLayout, QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
+from ..media._rows import ToolRow
 from ..media.exporting import ExportCapability, ExportPreview, ExportProject, ExportQueue, ExportSpec
 from ..media.sequence import EditConflict
 from ..theme import T, set_font
@@ -65,7 +66,7 @@ class _Jobs(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(T("layout.inline.gap"))
-        bar = QHBoxLayout()
+        bar = ToolRow(self)
         self.picker = _box(self, "exportJobs")
         self.picker.activated.connect(self._select)
         self.state = _label(self)
@@ -87,7 +88,7 @@ class _Jobs(QWidget):
         bar.addWidget(self.eta)
         for w in (self.cancel, self.retry, self.locate, self.log):
             bar.addWidget(w)
-        root.addLayout(bar)
+        root.addWidget(bar)
         self.detail = _label(self)
         self.detail.setWordWrap(True)
         root.addWidget(self.detail)
@@ -200,7 +201,7 @@ class ExportPanel(QWidget):
         root = QVBoxLayout(self)
         root.setSpacing(T("layout.gutter"))
         root.setContentsMargins(0, 0, 0, 0)
-        top = QHBoxLayout()
+        top = ToolRow(self)
         self._title = _label(self, "exportTitle")
         set_font(self._title, "title.sm", "semibold")
         self._version = _label(self)
@@ -210,7 +211,7 @@ class ExportPanel(QWidget):
         top.addWidget(self._title)
         top.addWidget(self._version, 1)
         top.addWidget(self._ranges_bar)
-        root.addLayout(top)
+        root.addWidget(top)
         self._body = QHBoxLayout()
         self._body.setSpacing(T("layout.gutter"))
         root.addLayout(self._body, 1)

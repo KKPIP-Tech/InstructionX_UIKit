@@ -9,6 +9,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import QBoxLayout, QGridLayout, QHBoxLayout, QLabel, QMenu, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
+from ..media._rows import ToolRow
 from ..media._targets import hit_size
 from ..media._surface import Surface, ink
 from ..media.edits import EditSession, MediaEdit
@@ -276,7 +277,7 @@ class SpatialAudioPanner(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(T("layout.gutter"))
-        top = QHBoxLayout()
+        top = ToolRow(self)
         self._title = QLabel(self)
         set_font(self._title, "title.sm", "semibold")
         bind_text(self._title, "media.spatialAudio")
@@ -292,7 +293,7 @@ class SpatialAudioPanner(QWidget):
         self._views.currentChanged.connect(self._set_view)
         bind_text(self._views, "media.panFocus", "accessibleName")
         top.addWidget(self._views)
-        root.addLayout(top)
+        root.addWidget(top)
         self._body = QHBoxLayout()
         self._body.setSpacing(T("layout.gutter"))
         root.addLayout(self._body, 1)
