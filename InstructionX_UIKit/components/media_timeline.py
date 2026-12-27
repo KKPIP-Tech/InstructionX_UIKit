@@ -13,6 +13,7 @@ from ..media._lanes import Lanes
 from ..media._ruler import Ruler
 from ..media.edits import identity
 from ..media.sequence import EditConflict, MediaSequence
+from ._media_review import Review
 from ._media_tracks import TrackTools
 from ..media.timing import CommandQueue, FrameClock, MediaWindow, rational
 from ..theme import T, set_font, set_property
@@ -70,6 +71,7 @@ class MediaTimeline(QWidget):
         top.addWidget(self._rate)
         top.addStretch(1)
         top.addWidget(self._units_view)
+        self._review = None
         self._tools = None
         self._controls = controls
         self._view = Ruler(self, backend)
@@ -123,6 +125,8 @@ class MediaTimeline(QWidget):
     def _retranslate(self):
         if self._tools:
             self._tools.retranslate()
+        if self._review:
+            self._review.retranslate()
         self._title.setText(tr(self, "media.timeline" if self._view.lanes else "media.ruler"))
         self._units_view.set_items([tr(self, "media."+n) for n in self._units], emit=False)
         self._units_view.set_current(self._units.index(self._unit), animate=False, emit=False)
@@ -402,6 +406,8 @@ class MediaTimeline(QWidget):
             self.set_window(start, end)
             self._view.lanes.offset = 0
             self.set_position(sequence.start)
+        if self._review and reset:
+            self._review.cluster = self._review.current = None
         tools.setVisible(self._controls)
         self._retranslate()
         return True
@@ -487,3 +493,55 @@ class MediaTimeline(QWidget):
         if visible:
             self.jump_requested.emit(key, frame, self.sequence().revision)
         return visible
+
+    def set_review_visible(self, visible=True):
+        """显示或收起批注列表。筛选和标记内容分别保留。"""
+        if not self.sequence():
+            return False
+        if not self._review:
+            self._review = Review(self)
+            self._layout.addWidget(self._review)
+        self._review.setVisible(visible)
+        self._view.lanes.review = self._review if visible else None
+        self._view.redraw()
+        return True
+
+    def review_visible(self):
+        return bool(self._review and not self._review.isHidden())
+
+    def set_marker_filter(self, **criteria):
+        """按 kind、owner、done 和 text 的交集筛选。无参数时清除筛选。"""
+        if set(criteria)-{"kind", "owner", "done", "text"}:
+            raise ValueError("未知标记筛选条件")
+        if not self.set_review_visible():
+            return ()
+        review = self._review
+        if not criteria:
+            review.clear_filter()
+        else:
+            review.filters = dict(criteria)
+            review._filter()
+        return self.visible_markers()
+
+    def visible_markers(self):
+        if not self.sequence():
+            return ()
+        if self.review_visible():
+            return tuple(row[2].id for row in self._review.model.rows)
+        return tuple(m.id for m in self.sequence().markers)
+
+    def select_marker(self, key):
+        if not self.sequence() or key not in self.sequence().marker_map:
+            return False
+        self.set_review_visible()
+        self._review.current = key
+        self._review.cluster = None
+        self._review.reload()
+        return self._review.current == key
+
+    def set_markers(self, markers, *, revision, operation_id=None):
+        """宿主仅更新标记时，保留当前时间轴其余数据与视野。"""
+        if not self.sequence():
+            return False
+        return self.set_sequence(replace(self.sequence(), markers=tuple(markers), revision=revision),
+                                 operation_id=operation_id, readonly=self._tools.readonly)

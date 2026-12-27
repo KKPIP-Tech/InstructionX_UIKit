@@ -5948,3 +5948,11 @@ view.select_clip("a")
 `request_edit` 允许用相同的语义动作接入应用自己的菜单。项目切换用 `reset=True`，只读挂载使用
 `readonly=True`。取消手势调用 `cancel_gesture()`。连接线和折叠由
 `set_connections_visible` 和 `set_track_collapsed` 控制，二者不修改片段或音频路由。
+
+#### 标记审阅
+
+`set_review_visible(True)` 打开虚拟化批注列表。通过 `add_marker(title, owner=clip_id)` 在当前帧
+添加源标记，不传 owner 则属于项目。传 `duration` 可以添加区间，也可以在标记带的空白处直接拖出区间。
+`set_marker_filter(done=False, text="...")` 返回筛选后的标识，空参数清除筛选。修改标题、备注、类型、
+完成状态和归属都会触发一次事务。`marker_edit_requested` 是通用 `edit_requested` 的细分通知，
+两者选择其一作为宿主写入口。选中批注仅改变选区，显式调用 `jump_to_marker` 才发出跳转请求。

@@ -191,7 +191,7 @@ class Lanes:
             return True
         for box, key in self.marks:
             if box.contains(pos):
-                self.owner.marker_activated.emit(key, "ruler")
+                self.owner.select_marker(key)
                 return True
         if pos.x() < self.view.left():
             lane = self._row_at(pos)
