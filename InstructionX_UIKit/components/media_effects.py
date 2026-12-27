@@ -10,6 +10,7 @@ from PySide6.QtGui import QDrag
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
+from ..media._rows import ToolRow
 from ..media._surface import Surface, ink
 from ..media.assets import ThumbnailRequest, Thumbnails
 from ..media.edits import EditSession
@@ -183,7 +184,7 @@ class EffectBrowser(QWidget):
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(T("layout.gutter"))
-        header = QHBoxLayout()
+        header = ToolRow(self)
         self._title = QLabel(self)
         set_font(self._title, "title.sm", "semibold")
         bind_text(self._title, "media.effectBrowser")
@@ -198,7 +199,7 @@ class EffectBrowser(QWidget):
         self._compact_tabs.activated.connect(self._change_kind)
         bind_text(self._compact_tabs, "media.effectBrowser", "accessibleName")
         header.addWidget(self._compact_tabs)
-        self._layout.addLayout(header)
+        self._layout.addWidget(header)
         self._compact_choices = ComboBox(parent=self)
         self._compact_choices.activated.connect(self._choose)
         bind_text(self._compact_choices, "media.effectList", "accessibleName")
@@ -254,18 +255,18 @@ class EffectBrowser(QWidget):
             bind_text(field, "media."+key, "accessibleName")
             bind_text(field, "media."+key, "toolTip")
         self._duration.setKeyboardTracking(False)
-        controls = QHBoxLayout()
+        controls = ToolRow(self._detail)
         controls.addWidget(self._duration)
         controls.addWidget(self._align, 1)
-        right.addLayout(controls)
+        right.addWidget(controls)
         right.addWidget(self._insert)
-        trial = QHBoxLayout()
+        trial = ToolRow(self._detail)
         self._try, self._cancel, self._retry, self._shorten = (Button(parent=self._detail) for _ in range(4))
         self._apply = Button(parent=self._detail, variant="primary")
         for w, k in ((self._try, "effectPreview"), (self._cancel, "cancel"), (self._retry, "effectRecheck")):
             bind_text(w, "media."+k)
             trial.addWidget(w)
-        right.addLayout(trial)
+        right.addWidget(trial)
         right.addWidget(self._shorten)
         right.addWidget(self._apply)
         self._status = QLabel(self)
