@@ -177,7 +177,8 @@ class Video:
     def painted(self, frame):
         if self.origin is not None:
             self.app.submit(self.target, frame.frame_id, arrival=self.arrival,
-                            pts_ns=self.origin+int(frame.pts*NS), frame_pts=str(frame.pts))
+                            pts_ns=self.origin+int(frame.pts*NS), frame_pts=str(frame.pts),
+                            uploaded=self.viewer._picture.surface.stats["upload_bytes"])
 
             if self.gesture is not None:
                 n, target, pose = self.gesture

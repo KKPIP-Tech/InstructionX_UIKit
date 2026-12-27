@@ -115,6 +115,20 @@ def measure(events, rows, start, stop, target):
                 first_ns=unique[0]-start if unique else None, tail_ns=stop-unique[-1] if unique else None)
 
 
+def uploads(rows, target, start, stop):
+    """按实际应用提交区间计算字节增量。不得拿源帧数乘图像尺寸替代上传。"""
+    points = [entry for row in rows if target in row["targets"] and
+              "uploaded" in (entry := row["targets"][target])]
+    if not points:
+        return None
+    active = [r for r in points if start <= r["submitted"] < stop]
+    prior = next((r for r in reversed(points) if r["submitted"] < start), None)
+    if not prior or not active or any(a["uploaded"] > b["uploaded"] for a, b in zip(points, points[1:])):
+        return None
+    delta = active[-1]["uploaded"]-prior["uploaded"]
+    return dict(submissions=len(active), bytes=delta, mib_per_second=delta*NS/(stop-start)/2**20)
+
+
 def session_count():
     """只读本机既有 PresentMon 服务的 ETW 计数器，不启动或调整系统采集器。"""
     if os.name != "nt":
@@ -248,6 +262,7 @@ def observe(app, scene, folder, warmup, duration, *, external=True):
     if hasattr(scene.timer, "work"):
         save(folder/"source.json", scene.timer.work)
     report = dict(**metrics, max_task_ns=maximum, long_tasks=count,
+                  upload=uploads(rows, scene.target, start, stop),
                   resources={k: max((r[k] for r in samples if k in r and r[k] is not None), default=None)
                              for k in ("working_set", "private_bytes", "dedicated_bytes", "shared_bytes",
                                        "handles", "gdi_objects", "user_objects", "threads")},

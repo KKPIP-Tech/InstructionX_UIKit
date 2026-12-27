@@ -9,7 +9,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tests.perf.media_capture import lost_events, measure, times
+from tests.perf.media_capture import lost_events, measure, times, uploads
 
 
 class DisplayAccounting(unittest.TestCase):
@@ -42,6 +42,18 @@ class DisplayAccounting(unittest.TestCase):
                      ("lost", None), ("lost", 0), ("consumers", 0), ("qpc", 1199))]):
             self.assertIsNone(lost_events(before, bad, clock))
         self.assertIsNone(lost_events(dict(before, qpc=1101), after, clock))
+
+    def test_uploads(self):
+        data = [dict(targets={"video": dict(submitted=t, uploaded=n*2**20)}) for t,n in (
+            (2,2), (3,4), (4,8), (9,8), (10,18), (20,21))]
+        out = uploads(data, "video", 4, 10)
+        self.assertEqual(out["submissions"], 2)
+        self.assertEqual(out["bytes"], 4*2**20)
+        self.assertAlmostEqual(out["mib_per_second"], 4*1e9/6)
+        self.assertIsNone(uploads(data, "timeline", 4, 10))
+        self.assertIsNone(uploads(data, "video", 0, 10))
+        data[3]["targets"]["video"]["uploaded"] = 0
+        self.assertIsNone(uploads(data, "video", 4, 10))
 
     def test_incomplete(self):
         result = measure([], [], 10, 20, "video")

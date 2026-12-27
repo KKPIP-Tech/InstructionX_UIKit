@@ -74,6 +74,7 @@ class MaskScene(Video):
         error = dist(point, mapping.source_at(*screen))
         self.error = max(self.error, error)
         self.app.submit(self.target, self.version, arrival=self.arrival, xy=screen, error=error,
+                        uploaded=self.viewer._picture.surface.stats["upload_bytes"],
                         pts_ns=self.origin+self.version*NS//self.rate)
 
     def result(self):

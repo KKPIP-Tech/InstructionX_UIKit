@@ -181,6 +181,7 @@ class Workbench:
                 self.app.errors.append("字幕与当前视频帧不一致")
             self.app.submit("video", frame.frame_id, arrival=self.arrival,
                             pts_ns=self.origin+int(frame.pts*NS), cue=self.last_caption,
+                            uploaded=self.viewer._picture.surface.stats["upload_bytes"],
                             mask=self.viewer.masks()[1].nodes[0].point)
 
     def timeline(self):
