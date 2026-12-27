@@ -140,9 +140,7 @@ class Painter:
             else:
                 self.p.drawPolyline(polygon)
 
-    def text(self, rect, text, color="text.primary", align="left", scale="sm", bold=False):
-        if not text or rect.isEmpty():
-            return
+    def _font(self, scale, bold):
         k = scale, bold
         if k not in self._fonts:
             font = QFont(self.view.font())
@@ -150,7 +148,15 @@ class Painter:
             if bold:
                 font.setWeight(QFont.DemiBold)
             self._fonts[k] = font, QFontMetricsF(font)
-        font, metrics = self._fonts[k]
+        return self._fonts[k]
+
+    def text_width(self, text, scale="sm", bold=False):
+        return self._font(scale, bold)[1].horizontalAdvance(str(text))
+
+    def text(self, rect, text, color="text.primary", align="left", scale="sm", bold=False):
+        if not text or rect.isEmpty():
+            return
+        font, metrics = self._font(scale, bold)
         text = metrics.elidedText(str(text), Qt.ElideRight, rect.width())
         if not text:
             return
