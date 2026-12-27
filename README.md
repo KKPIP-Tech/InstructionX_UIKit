@@ -160,7 +160,7 @@ app.exec()
 
 | 手册入口 | 可以先试什么 | 示例数据 |
 | --- | --- | --- |
-| [媒体组件（EXP）](docs/USAGE.md#媒体组件exp) | 在 `VideoViewer` 暂停画面、读取原片坐标，或围绕指针缩放。 | Demo 生成带帧号的代理图，也可以打开本地图片。 |
+| [媒体组件（EXP）](docs/MEDIA.md) · 18 个控件和 1 个组合示例 | 打开[媒体组合工作台](docs/MEDIA.md#拿一段镜头试试)，调整灯塔蒙版、切分镜头、移动原声并校对字幕。也可以单独试用调色、示波器和空间声场。 | Demo 生成代理帧、声音分析数据和示例工程，无需下载。输出队列只演示操作和回执。 |
 | [飞行与航行仪表（EXP）](docs/USAGE.md#44-飞行与航行仪表) · 126 个条目 | 搜索 `B01`、`B02`，暂停模拟并对照六联表与主飞行显示。用 `B03` 复现定位断流，用 `R03`、`R04` 试用雷达目标与量测工具。 | Demo 生成实时信号，地图使用[旧金山湾局部公开数据](THIRD-PARTY.md#6-demo-地理数据)。 |
 | [医疗数据可视化与HIS系统（EXP）](docs/USAGE.md#medical-demo) · 39 个组件和 1 个数据来源页 | 搜索 `PTB-XL` 切换心电导联和时间段，或打开 `VolumeView` 旋转查看鲨鱼全身 CT。 | 按[下载指南](#demo-示例数据)将所选[医疗样本](THIRD-PARTY.md#medical-data)放入 `data/medical/` 的对应子目录。 |
 | [SpatialView 空间视图（EXP）](docs/SpatialView.md) · 高级组件 | 逐站回放点云扫描，查看机器人关节与传感器，或在三维高斯展墙中选择「查看全部」。 | 按[下载指南](#demo-示例数据)将[空间样本](THIRD-PARTY.md#spatial-demo)放入 `data/spatial/`。 |
