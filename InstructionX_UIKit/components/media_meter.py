@@ -30,6 +30,7 @@ class _Bars(Surface):
         self.offset = self.maximum = 0
         self.hits = []
         self._segments = self._geometry_key = None
+        self._columns = []
         self.setMinimumHeight(T("layout.control.h.md")*8)
 
     def _paint_bars(self, p, spans, bottom, top, half, warn, hot):
@@ -69,15 +70,23 @@ class _Bars(Surface):
                 p.lines(((x-half, bottom-2-j*4, x+half, bottom-2-j*4)
                          for x, first, end in runs for j in range(first, end)), key, 2)
 
-    def _draw(self, p):
+    def _static_key(self):
         v = self.owner
-        m = v._monitor
-        channels = m.layout.channels
-        low, high, warn, hot = v._scale
+        layout = v._monitor.layout
+        if not layout.channels:
+            return None
+        return layout, v._scale[:2], self.offset, v._selected
+
+    def _draw_static(self, p):
+        # 只缓存可见声道的网格、名称和选择背景。数值、峰值和过载仍按每个采样块更新。
+        v = self.owner
+        channels = v._monitor.layout.channels
+        low, high = v._scale[:2]
         panel = QRectF(self.rect())
         p.box(panel, "bg.subtle", T("radius.md"))
-        self.hits = []
+        self._columns = []
         if not channels:
+            self.offset = self.maximum = 0
             p.text(panel, tr(v, "media.waiting"), "text.secondary", "center")
             return
         p.text(QRectF(0, 0, 56, 26), "dBFS", "text.secondary", "right", "xs")
@@ -87,31 +96,49 @@ class _Bars(Surface):
         self.maximum = max(0, len(channels)*step-available)
         self.offset = min(self.maximum, self.offset)
         x0 = 66+max(0, (available-len(channels)*step)*.5)-self.offset
-        scale = (bottom-top)/(high-low)
-        def y(db):
-            return bottom-(min(high, max(low, db))-low)*scale
         n = max(2, min(10, int((bottom-top)/20)))
         for i in range(n+1):
             value = high-(high-low)*i/n
-            h = y(value)
+            h = top+(bottom-top)*i/n
             p.line(62, h, self.width()-8, h, "border")
             p.text(QRectF(0, h-10, 56, 20), f"{value:.3g}", "text.secondary", "right", "xs")
         index = max(0, int(self.offset/step))
         end = min(len(channels), index+ceil(available/step)+1)
-        spans = []
-        half = min(14, step*.27)
         with p.clip(QRectF(62, 0, self.width()-62, self.height())):
             for i in range(index, end):
                 c = channels[i]
                 x = x0+(i+.5)*step
                 r = QRectF(x-step/2, 0, step, self.height())
-                reading = v._readings.get(c.id)
-                level = -float("inf") if reading is None else (
-                    reading.rms_db if v._mode.current() else reading.peak_db)
-                body = y(level)
+                self._columns.append((c, x, r))
                 if v._selected == c.id:
                     p.box(r.adjusted(1, 2, -1, -6), ink("primary.subtle", .75), T("radius.sm"))
-                spans.append((x, body))
+                p.text(QRectF(r.x()+1, bottom+4, step-2, 22), c.name, "text.primary", "center", bold=True)
+        if self.maximum:
+            length = available*available/(available+self.maximum)
+            p.box(QRectF(66+self.offset*(available-length)/self.maximum, self.height()-5, length, 4),
+                  "border.strong", 2)
+
+    def _draw(self, p):
+        v = self.owner
+        m = v._monitor
+        self.hits = []
+        p.static_layer()
+        if not self._columns:
+            return
+        low, high, warn, hot = v._scale
+        top, bottom = 38, self.height()-58
+        scale = (bottom-top)/(high-low)
+        def y(db):
+            return bottom-(min(high, max(low, db))-low)*scale
+        spans = []
+        step = self._columns[0][2].width()
+        half = min(14, step*.27)
+        rms = v._mode.current()
+        with p.clip(QRectF(62, 0, self.width()-62, self.height())):
+            for c, x, r in self._columns:
+                reading = v._readings.get(c.id)
+                level = -float("inf") if reading is None else (reading.rms_db if rms else reading.peak_db)
+                spans.append((x, y(level)))
                 clipped = bool(reading and reading.last_clip is not None)
                 fg = "danger" if clipped else "text.primary"
                 if reading:
@@ -124,7 +151,6 @@ class _Bars(Surface):
                         p.text(QRectF(r.x(), 4, step, 24), tr(v, "media."+key), fg, "center", "xs", True)
                 else:
                     self.hits.append((r, c.id, -100))
-                p.text(QRectF(r.x()+1, bottom+4, step-2, 22), c.name, "text.primary", "center", bold=True)
                 value = _fmt(reading.held_db) if reading else "—"
                 p.text(QRectF(r.x(), bottom+26, step, 22), value, fg, "center")
             self._paint_bars(p, spans, bottom, top, half, y(warn), y(hot))
@@ -133,10 +159,6 @@ class _Bars(Surface):
                 if reading and isfinite(reading.held_db):
                     p.box(QRectF(rect.center().x()-half-2, peak-1.5, 2*half+4, 3),
                           "danger" if reading.last_clip is not None else "text.primary", 1)
-        if self.maximum:
-            length = available*available/(available+self.maximum)
-            p.box(QRectF(66+self.offset*(available-length)/self.maximum, self.height()-5, length, 4),
-                  "border.strong", 2)
 
     def mouseMoveEvent(self, event):
         for rect, key, _ in self.hits:
@@ -230,6 +252,7 @@ class AudioLevelMeter(QWidget):
         self._readings, self._over = {}, ()
         self._source.setText(layout.name+(f"  /  {layout.sample_rate/1000:g} kHz" if layout.sample_rate else ""))
         self.refresh()
+        self._view.redraw()
         self._restore()
         return True
 
