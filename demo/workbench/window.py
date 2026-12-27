@@ -55,6 +55,7 @@ class ComponentWorkbench(QMainWindow):
     def __init__(self, parent=None, *, english=False):
         super().__init__(parent, Qt.Window)
         self.setObjectName("componentWorkbench")
+        self.setProperty("reusePreview", True)
         self.en = english
         set_language("en_US" if english else "zh_CN", root=self)
         self.setWindowTitle("InstructionX UIKit · " + ("Components" if english else "组件预览"))
