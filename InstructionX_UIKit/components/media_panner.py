@@ -548,7 +548,8 @@ class SpatialAudioPanner(QWidget):
         item = next((o for o in self.display_objects() if o.id == self._primary), None)
         values = (*item.xyz, item.spread*100, item.gain_db) if item else (0.,)*5
         for w, value in zip(self._fields, values):
-            if w.value() != value:
+            # QDoubleSpinBox 即使舍入后的文字没变也会请求重绘。临界点仍由 Qt 执行舍入。
+            if abs(w.value()-value) >= .5*10**(-w.decimals())-1e-12:
                 with QSignalBlocker(w):
                     w.setValue(value)
         self._room.redraw()
