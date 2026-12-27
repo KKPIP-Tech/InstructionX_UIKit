@@ -3,9 +3,10 @@
 
 from bisect import bisect_left
 from dataclasses import replace
-from math import cos, hypot, pi, sin
+from math import ceil, cos, hypot, pi, sin
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSignalBlocker, Qt, Signal
+from PySide6.QtGui import QImage, QPainter, QPen
 from PySide6.QtWidgets import QBoxLayout, QGridLayout, QHBoxLayout, QLabel, QMenu, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
@@ -37,6 +38,8 @@ class _Room(Surface):
         self.owner = owner
         self._cache = self._key = None
         self._hits, self._hit_key = {}, None
+        self._coordinates = {}
+        self._badge_key = self._badges = None
         self.drag = None
         self._overlap = QMenu(self)
         self._overlap.triggered.connect(self._pick_one)
@@ -113,6 +116,48 @@ class _Room(Surface):
                 p.text(QRectF(w+8, y-10, 52, 20), f"{i/4:.2f}", "text.secondary", "right")
             p.line(axis-26, y, axis-14, y, "text.secondary")
 
+    def _icons(self, p, items):
+        """同一批声对象的位置可逐帧变化，图标与编号只在内容、主题或物理尺度改变时生成。"""
+        if not p.gpu or not 8 <= len(items) <= 256:
+            self._badge_key = self._badges = None
+            return None
+        dpr = self.devicePixelRatioF()
+        side = 2*ceil(13*dpr)
+        width = min(len(items), 16)
+        height = ceil(len(items)/width)
+        if side*max(width, height) > 1024:
+            self._badge_key = self._badges = None
+            return None
+        font, metrics = p._font("sm", False)
+        key = (dpr, font, T("color.bg.base"), T("color.primary"), T("color.text.secondary"),
+               tuple((o.id, o.locked) for o in items))
+        if self._badge_key != key:
+            # 对每次换帧都重排或改名的流只绘制本帧图元，不反复生成整张图集。
+            self._badge_key, self._badges = key, None
+            return None
+        if self._badges:
+            return self._badges
+        image = QImage(width*side, height*side, QImage.Format_ARGB32_Premultiplied)
+        image.fill(Qt.transparent)
+        tiles = {}
+        background = ink("bg.base")
+        with QPainter(image) as painter:
+            painter.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing)
+            painter.scale(dpr, dpr)
+            painter.setFont(font)
+            painter.setBrush(background)
+            for i, obj in enumerate(items):
+                row, col = divmod(i, width)
+                tiles[obj.id] = QRectF(col*side, row*side, side, side)
+                x, y = (col+.5)*side/dpr, (row+.5)*side/dpr
+                color = ink("text.secondary" if obj.locked else "primary")
+                painter.setPen(QPen(color, 1))
+                painter.drawEllipse(QPointF(x, y), 11, 11)
+                text = metrics.elidedText(obj.id, Qt.ElideRight, 22)
+                painter.drawText(QRectF(x-11, y-10, 22, 20), Qt.AlignCenter | Qt.TextSingleLine, text)
+        self._badges = image, tiles, side, dpr
+        return self._badges
+
     def _draw(self, p):
         v, items = self.owner, self.owner.display_objects()
         origin, scale, w, axis, top, bottom = self.geometry_map()
@@ -120,10 +165,15 @@ class _Room(Surface):
         with p.clip(QRectF(2, 2, w-4, self.height()-4)):
             cx, cy = v.projection.project((0., 0., 0.), origin, scale)
             self._index(items)
+            badges = self._icons(p, items)
+            if badges:
+                image, tiles, side, dpr = badges
+                extent = side/dpr
+                texture = p.canvas.texture(p.p, image)
             seen = {}
             for o in sorted(items, key=lambda a: a.id == v._primary):
                 active = o.id in v._selection
-                x, y = v.projection.project(o.xyz, origin, scale)
+                x, y = self._coordinates[o.id]
                 if active and o.trajectory and v._window:
                     a, b = v._window
                     l = bisect_left(o.trajectory, (a,))
@@ -133,12 +183,16 @@ class _Room(Surface):
                 if o.id == v._primary:
                     p.lines(_dashes(cx, cy, x, y), "primary", 1.4)
                     p.dot(x, y, 17+o.spread*48, ink("primary", .13))
-                radius = 15 if active else 11
-                color = "text.secondary" if o.locked else "primary"
-                p.dot(x, y, radius, color if active else "bg.base", border="bg.base" if active else color,
-                      width=2 if active else 1)
-                p.text(QRectF(x-radius, y-10, radius*2, 20), o.id,
-                       "on.primary" if active else color, "center", bold=active)
+                if badges and not active:
+                    rect = QRectF((round(x*dpr)-side//2)/dpr, (round(y*dpr)-side//2)/dpr, extent, extent)
+                    p.p.drawImage(texture, tiles[o.id], rect)
+                else:
+                    radius = 15 if active else 11
+                    color = "text.secondary" if o.locked else "primary"
+                    p.dot(x, y, radius, color if active else "bg.base", border="bg.base" if active else color,
+                          width=2 if active else 1)
+                    p.text(QRectF(x-radius, y-10, radius*2, 20), o.id,
+                           "on.primary" if active else color, "center", bold=active)
                 tag = (round(x/5), round(y/5))
                 seen[tag] = seen.get(tag, 0)+1
             for (i, j), count in seen.items():
@@ -157,8 +211,10 @@ class _Room(Surface):
         key = projection, origin, scale, items
         if self._hit_key != key:
             self._hits.clear()
+            self._coordinates.clear()
             for o in items:
                 x, y = projection.project(o.xyz, origin, scale)
+                self._coordinates[o.id] = x, y
                 cell = int(x//32), int(y//32)
                 self._hits.setdefault(cell, []).append((x, y, o.id))
             self._hit_key = key
