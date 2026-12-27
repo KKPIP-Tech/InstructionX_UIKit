@@ -21,6 +21,7 @@ ThemeManager.instance().apply(APP)
 import numpy as np
 from dataclasses import replace
 
+from _media_wait import until
 from demo.manual.examples import lessons
 from demo.manual.examples.media import color_inspector, _scope_values
 from PySide6.QtCore import QEventLoop, QTimer
@@ -109,6 +110,9 @@ class GradedScopes(unittest.TestCase):
             win.show()
             if key == "color_inspector":
                 wait_analysis(win, lambda: win.scopes.scope_frame() is not None)
+            else:
+                until(lambda: win.scopes.scope_frame() is not None, 10)
+                self.assertEqual(win.scopes.scope_frame().count, 960*540)
             self.assertEqual(win.scopes.scope_frame().key.frame_id, 756)
             win.close()
             win.deleteLater()
