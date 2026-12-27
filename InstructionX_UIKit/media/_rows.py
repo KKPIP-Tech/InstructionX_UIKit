@@ -3,10 +3,32 @@
 
 from PySide6.QtCore import QEvent, QSize
 from PySide6.QtWidgets import (
-    QAbstractButton, QComboBox, QHBoxLayout, QLineEdit, QSizePolicy, QVBoxLayout, QWidget,
+    QAbstractButton, QBoxLayout, QComboBox, QHBoxLayout, QLineEdit, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from ..theme import T
+
+
+class _ColumnHost(QWidget):
+    """保留自然首选尺寸与行高，收窄时只需容纳最宽的一栏。"""
+
+    def minimumSizeHint(self):
+        hint = super().minimumSizeHint()
+        row = self.layout()
+        if row and row.direction() in (QBoxLayout.LeftToRight, QBoxLayout.RightToLeft):
+            width = max((row.itemAt(i).minimumSize().width() for i in range(row.count())), default=0)
+            hint.setWidth(min(width, hint.width()))
+        return hint
+
+
+def responsive_body(column):
+    """让单栏布局先获得新宽度，避免上一帧的多栏最小宽度拦截缩窗。"""
+    body = _ColumnHost(column.parentWidget())
+    row = QHBoxLayout(body)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(T("layout.gutter"))
+    column.addWidget(body, 1)
+    return row
 
 
 class ToolRow(QWidget):
