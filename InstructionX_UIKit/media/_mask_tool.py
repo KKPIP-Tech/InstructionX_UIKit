@@ -6,6 +6,7 @@ from math import hypot
 from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtGui import QColor, QImage, QPen, QPainterPath
 
+from ..components.dialog import overlay_color
 from ..theme import T
 from .edits import EditSession, MediaEdit, identity
 from .masks import MaskNode, MediaMask, mask_coverage
@@ -241,8 +242,9 @@ class MaskTool(QObject):
                 alpha = mask_coverage(paths, size, transform)
                 self._shade = QImage(*size, QImage.Format_RGBA8888)
                 pixels = np.frombuffer(self._shade.bits(), np.uint8).reshape(size[1], size[0], 4)
-                pixels[..., :3] = QColor(T("color.text.primary")).getRgb()[:3]
-                pixels[..., 3] = np.rint((1-alpha)*110)
+                shade = overlay_color()
+                pixels[..., :3] = shade.getRgb()[:3]
+                pixels[..., 3] = np.rint((1-alpha)*shade.alpha())
                 self._shade.setDevicePixelRatio(dpr)
                 self._key = key
             p.drawImage(QPointF(), self._shade)
