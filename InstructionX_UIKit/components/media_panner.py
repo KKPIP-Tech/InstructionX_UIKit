@@ -9,6 +9,7 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import QBoxLayout, QGridLayout, QHBoxLayout, QLabel, QMenu, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
+from ..media._position_readouts import PositionReadouts
 from ..media._rows import ToolRow
 from ..media._targets import hit_size
 from ..media._surface import Surface, ink
@@ -300,6 +301,7 @@ class SpatialAudioPanner(QWidget):
         self._room = _Room(self, backend)
         bind_text(self._room, "media.spatialAudio", "accessibleName")
         self._body.addWidget(self._room, 1)
+        self._readouts = PositionReadouts(self)
         self._panel = QWidget(self)
         self._body.addWidget(self._panel)
         self._grid = QGridLayout(self._panel)
@@ -416,7 +418,9 @@ class SpatialAudioPanner(QWidget):
                     self._list.addItem(f"{o.id}   {o.name}", o.id)
             self.select(selection, self._primary if self._primary in selection else None)
         else:
-            self._refresh()
+            continuous = (self._room._canvas is not None and self.isVisible() and not gesture
+                          and operation_id is None)
+            self._refresh(continuous)
         if gesture:
             self._note(tr(self, "media.panConflict"))
         return True
@@ -547,12 +551,18 @@ class SpatialAudioPanner(QWidget):
             self._session.reject(self._session.pending.operation_id, tr(self, "media.panConflict"))
         return active
 
-    def _refresh_values(self):
+    def _refresh_values(self, continuous=False):
+        if continuous:
+            self._readouts.broadcast()
+        else:
+            self._readouts.stop()
         item = next((o for o in self.display_objects() if o.id == self._primary), None)
         values = (*item.xyz, item.spread*100, item.gain_db) if item else (0.,)*5
         for w, value in zip(self._fields, values):
             # QDoubleSpinBox 即使舍入后的文字没变也会请求重绘。临界点仍由 Qt 执行舍入。
             if abs(w.value()-value) >= .5*10**(-w.decimals())-1e-12:
+                if continuous:
+                    self._readouts.prepare(w)
                 with QSignalBlocker(w):
                     w.setValue(value)
         self._room.redraw()
@@ -581,12 +591,16 @@ class SpatialAudioPanner(QWidget):
                 pieces.append(tr(self, "media.panWrite", frame=self._frame))
         self._note("   ·   ".join(pieces))
 
-    def _refresh(self):
+    def _refresh(self, continuous=False):
         enabled = bool(self._editable())
         for field in (*self._fields, self._home):
             field.setEnabled(enabled)
-        self._refresh_values()
+        self._refresh_values(continuous)
         self._feedback()
+
+    def hideEvent(self, event):
+        self._readouts.stop()
+        super().hideEvent(event)
 
     def on_ui_deactivated(self):
         self.cancel_edit()
