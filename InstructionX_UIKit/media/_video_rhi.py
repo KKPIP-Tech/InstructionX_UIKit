@@ -18,6 +18,7 @@ from shiboken6 import isValid
 from ..components.dialog import overlay_color
 from ..theme import T
 from ._composition import MediaComposition
+from ._frame_layer import FrameLayer
 from ._mask_handles import Handles
 from ._mask_pixels import Coverage
 from .planes import NV12
@@ -45,6 +46,7 @@ class _TextureSet:
     def __init__(self):
         self.device = self.key = self.uploaded = None
         self.objects = {}
+        self.layers = FrameLayer()
         self.handles = Handles()
         self.coverage = Coverage()
         self.atlas_key = None
@@ -55,6 +57,7 @@ class _TextureSet:
             if isValid(item):
                 item.deleteLater()
         self.objects.clear()
+        self.layers = FrameLayer()
         self.handles = Handles()
         self.coverage = Coverage()
         self.atlas_key = None
@@ -268,6 +271,7 @@ class VideoSurface(MediaComposition, QRhiWidget):
                 other_size = state.upload(batch, second, "B") if second is not None else 0
                 table_bytes = atlas.upload(state, batch)
                 handle_bytes = state.handles.update(state, target, batch, mapping, owner._masks, paths)
+                layer_bytes = state.layers.update(state, target, batch, mapping, owner)
                 self.stats["resources"] = len(state.objects)
                 mask_bytes = state.upload_mask(batch, paths, mask_size) if mask_size else 0
                 tone = overlay_color().getRgbF() if mask_size else (0, 0, 0, 0)
@@ -285,8 +289,10 @@ class VideoSurface(MediaComposition, QRhiWidget):
                 cb.setShaderResources(resources["bindings"])
                 cb.setVertexInput(0, [(resources["vertex"], 0)])
                 cb.draw(3)
+                state.layers.draw(resources, cb)
                 state.handles.draw(resources, cb)
-                self.stats["upload_bytes"] += size+other_size+table_bytes+mask_bytes+handle_bytes
+                self.stats["layer_bytes"] = self.stats.get("layer_bytes", 0)+layer_bytes
+                self.stats["upload_bytes"] += size+other_size+table_bytes+mask_bytes+handle_bytes+layer_bytes
                 self.stats["handle_bytes"] = self.stats.get("handle_bytes", 0)+handle_bytes
                 self.stats["mask_bytes"] = self.stats.get("mask_bytes", 0)+mask_bytes
                 self.stats["atlas_uploads"] = self.stats.get("atlas_uploads", 0)+int(table_bytes > 0)

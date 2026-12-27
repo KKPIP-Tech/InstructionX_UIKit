@@ -4,7 +4,7 @@
 from dataclasses import replace
 from math import isfinite
 
-from PySide6.QtCore import QPoint, QPointF, QSize, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
@@ -54,6 +54,8 @@ class VideoViewer(QWidget):
         self._confirmed = None
         self._active = False
         self._layers = []
+        self._frame_layers = []
+        self._layer_version = 0
         self._tool = "pick"
         self._view = MediaView()
         self._grade = None
@@ -160,6 +162,7 @@ class VideoViewer(QWidget):
         self._refresh()
 
     def _refresh(self, *_):
+        self._layer_version += 1
         self._picture.refresh_frame()
         self._masks._key = None
         self.viewport().update()
@@ -169,6 +172,8 @@ class VideoViewer(QWidget):
         self._mode.set_items([tr(self, "media."+key) for key in self._fits], emit=False)
         self._mode.set_current(self._fits.index(self.view.fit), animate=False, emit=False)
         self._show_probe(self._hit)
+        if self._frame_layers:
+            self.refresh_frame_layers()
 
     def set_title(self, title):
         """可改写工具栏标题，传空字符串可隐藏标题文本。"""
@@ -202,6 +207,8 @@ class VideoViewer(QWidget):
         if state not in ("loading", "seeking", "offline", "ready"):
             raise ValueError("未知状态")
         self._state = state
+        if self._frame_layers:
+            self.refresh_frame_layers()
         if self._masks.current():
             self._masks.refresh()
         self._confirmed = None
@@ -455,6 +462,49 @@ class VideoViewer(QWidget):
             self._foot.setText(str(reason))
             return True
         return self._masks.session.reject(operation_id, reason)
+
+    def add_frame_layer(self, paint, *, bounds=None, cache_key=None):
+        """将只读绘制回调与视频一起提交。bounds 可返回局部逻辑矩形，cache_key 可按内容复用。"""
+        if not callable(paint) or any(f is not None and not callable(f) for f in (bounds, cache_key)):
+            raise TypeError("需要可调用的绘制、范围与版本函数")
+        self._frame_layers[:] = [item for item in self._frame_layers if item[0] != paint]
+        self._frame_layers.append((paint, bounds, cache_key))
+        self.refresh_frame_layers()
+
+    def remove_frame_layer(self, paint):
+        """移除同步叠层，不改变宿主的其余回调。"""
+        for i, item in enumerate(self._frame_layers):
+            if item[0] == paint:
+                del self._frame_layers[i]
+                self.refresh_frame_layers()
+                return True
+        return False
+
+    def refresh_frame_layers(self):
+        """主题之外的宿主样式或停帧内容发生变化时调用。"""
+        self._layer_version += 1
+        self._picture.refresh_frame()
+
+    def _frame_entries(self, mapping):
+        if self._state != "ready" or hasattr(mapping, "pair") or not self._frame_layers:
+            return ()
+        full = QRectF(0, 0, *mapping.viewport)
+        result = []
+        for paint, bounds, key in tuple(self._frame_layers):
+            region = full if bounds is None else full.intersected(QRectF(bounds(mapping)))
+            if not region.isEmpty():
+                result.append((paint, region, key(mapping) if key is not None else None))
+        return result
+
+    @staticmethod
+    def _draw_frame_layers(painter, mapping, entries):
+        for paint, region, _ in entries:
+            painter.save()
+            try:
+                painter.setClipRect(region, Qt.IntersectClip)
+                paint(painter, mapping)
+            finally:
+                painter.restore()
 
     def add_layer(self, paint):
         """注册只读叠层回调 paint(painter, mapping)，绘制坐标为逻辑像素。"""

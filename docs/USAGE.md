@@ -5853,6 +5853,12 @@ app.exec()
 - `viewport()` 返回画面子控件。`map_to_source((x,y))` 以该视口的逻辑像素为输入，返回 MediaHit 或 None。黑边、右下排除边界、无效逆矩阵及定位中均不拾取。按下后换帧、失焦或拖动超过阈值取消点击。`map_from_source` 反向投影。只读叠层通过 add_layer 和 remove_layer 管理，回调接收局部 QPainter 与 MediaMapping。
 - `controls=False` 只显示画面。控件文案可使用 set_translations 的 media.* 键替换。set_frame 与 set_view 回填不触发用户点击。frame_drawn 是绘制通知，不能作为实际呈现统计。隐藏时只保留最新待绘帧。Demo 中的 1280 × 720 编号图用于演示 4K 源坐标映射。
 
+播放时，可用 `add_frame_layer(paint, bounds=area, cache_key=key)` 让字幕、帧号或检测框与单帧在同一次合成中显示。按以下约定注册。
+
+- `paint(painter, mapping)` 只绘制当前帧。读取 `mapping.frame` 获取源与时间戳。使用视口的逻辑坐标，绘制位于调色之后、编辑手柄之前。回调在 GUI 线程执行，应避免解码、阻塞、再次提交画面或保存画笔。双帧比较及离线状态暂停绘制。
+- `area(mapping)` 可选，返回逻辑像素的 QRectF。空矩形不绘制。缺省覆盖整个视口。GPU 只为可见范围的外接矩形分配图层，按真实物理尺寸上传。软件回退用相同的逻辑坐标和裁剪范围。
+- `key(mapping)` 可选，返回可比较的不可变内容版本，例如字幕 ID、文本和样式版本组成的元组。省略或返回 None 时每帧重绘。宿主提供相同版本表示像素可复用。设备、几何或主题变化会重新绘制。停帧时调用 `refresh_frame_layers()` 主动刷新，`remove_frame_layer(paint)` 移除指定回调。
+
 视频视口默认由 QRhiWidget 选择平台图形后端，支持 RGBA8 以及 `NV12(width, height, y, uv, y_stride, uv_stride, limited=True, matrix="bt709")`。宽高为正偶数，两个平面按各自的整行字节跨度提供，色度顺序为 UV。矩阵支持 bt601、bt709 和 bt2020 系数，按 full 或 limited 范围转换，未提供 HDR 显示变换。传 `backend="raster"` 可显式使用软件路径。离屏、设备初始化或上传失败可通过 `render_stats()` 查询 backend、reason、uploads、upload_bytes、submitted 等可用字段。帧提交数不能代表实显帧率。着色器使用锁定的 PySide6 工具离线重建，命令为 `python tools/build_line_shaders.py media`。
 
 ### VideoViewer 蒙版工具
