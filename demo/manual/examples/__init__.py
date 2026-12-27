@@ -49,16 +49,21 @@ class Lesson:
             }
         )
 
-    def window(self) -> QWidget:
-        example = self.build()
+    def window(self, **options) -> QWidget:
+        example = self.build(**options)
         if self.build.__module__.endswith((".examples.instruments", ".instruments.overlay_examples")):
             from ...instruments.preview import window
             return window(self.build.__name__, example)
         return _frame(example) if self.framed else example
 
-    def source(self, *, runnable: bool = False) -> str:
+    def source(self, *, runnable: bool = False, **options) -> str:
         """展示核心逻辑，或在复制完整脚本时补上主题和窗口入口。"""
         source = dedent(getsource(self.build))
+        if self.build is desktop.showcase_workbench:
+            # 可复制脚本在下方附带整个窗口的定义，核心代码与实际构造参数一致。
+            source = source.replace("    from demo.workbench.window import ComponentWorkbench\n\n", "")
+            source = source.replace("def showcase_workbench(*, english=False):", "def showcase_workbench():")
+            source = source.replace("english=english", f"english={bool(options.get('english'))}")
         # 完整脚本附上外部图源及地理样本，不依赖 Demo 的包和资源文件。
         import_provider = "    from demo.instruments.map_provider import BayProvider\n"
         airport_import = "    from demo.instruments.airport_provider import AirportProvider\n"
@@ -87,11 +92,17 @@ class Lesson:
             # 只展示完整的核心语句，最后的 return 由示例宿主接收。
             return dedent("".join(lines[first.lineno - 1:last.lineno - 1])).rstrip()
         code = "".join(lines[:doc.lineno - 1] + lines[first.lineno - 1:]).rstrip()
-        imports = "from PySide6.QtWidgets import QApplication\n"
+        imports = "from PySide6.QtWidgets import QApplication\nfrom InstructionX_UIKit.theme import ThemeManager\n"
+        if self.build is desktop.showcase_workbench:
+            from ...workbench.standalone import definitions
+            headers, components = definitions()
+            imports = headers + "\n"
+            code += "\n\n\n" + components
         if self.framed:
             imports = (
                 "from PySide6.QtCore import Qt\n"
                 "from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget\n"
+                "from InstructionX_UIKit.theme import ThemeManager\n"
             )
             code += "\n\n\n" + getsource(_frame).rstrip()
         if include_scene:
@@ -176,7 +187,7 @@ class Lesson:
                 code += "\n\n\n" + live
                 view = f"run_example({view})"
         return (
-            imports + "from InstructionX_UIKit.theme import ThemeManager\n\n\n"
+            imports + "\n\n"
             + code + "\n\n\n"
             'if __name__ == "__main__":\n'
             "    app = QApplication([])\n"

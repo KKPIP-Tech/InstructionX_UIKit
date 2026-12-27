@@ -206,31 +206,16 @@ def desktop_contributions():
     return tabs
 
 
-def showcase_workbench():
-    """把工作区、代码编辑器、日志和停靠面板组合成一扇窗口。
+def showcase_workbench(*, english=False):
+    """用 WorkspaceView 组织组件预览、图表和蓝图，左右面板可以独立停靠。
 
-    在中心区编辑文本，调整输出高度，再将目录面板拖出，比较各层的职责。
+    ComponentWorkbench 是 Demo 的示例窗口。选择「完整脚本」可以复制它的全部实现，包括图表数据和蓝图节点。
 
-    应用窗口负责屏幕适配和工作区生命周期。每块区域都接收宿主提供的内容，可以独立替换、测试和恢复。
+    按 Ctrl+K 搜索「恢复默认布局」即可回到预览。Ctrl+S 保存当前窗口的布局，Ctrl+2 恢复它。布局不会覆盖控件的数值。
     """
-    from PySide6.QtWidgets import QMainWindow
-    from InstructionX_UIKit import DockManager, DockPanelSpec, WorkspaceView, set_screen_adaptation
-    from InstructionX_UIKit.code_editor import CodeEditor
-    from InstructionX_UIKit.components import ListWidget, LogViewer
+    from demo.workbench.window import ComponentWorkbench
 
-    window = QMainWindow()
-    set_screen_adaptation(window)
-    workspace = WorkspaceView()
-    window.setCentralWidget(workspace)
-    editor = CodeEditor()
-    editor.set_text("print('欢迎使用 UIKit')")
-    workspace.tab_workspace.add_tab("main", editor, "main.py", closable=False)
-    log = LogViewer()
-    log.append_line("工作区已就绪")
-    workspace.set_bottom_panel(log, "输出")
-    files = ListWidget()
-    files.add_item("main.py")
-    docks = DockManager(window)
-    docks.add_panel(DockPanelSpec("files", "文件"), files)
-    window.resize(900, 580)
+    window = ComponentWorkbench(english=english)
+    window.inspector.value.setValue(47)
+    window.select("progress")
     return window

@@ -137,6 +137,7 @@ class CodeSample(QFrame):
         super().__init__(parent)
         set_property(self, "role", "code")
         self._lesson = source if isinstance(source, Lesson) else None
+        self._options = {}
         self._name = name
         self._literal = source if isinstance(source, str) else ""
         content = column(self, "space.1")
@@ -194,39 +195,62 @@ class CodeSample(QFrame):
             self.toggle.setText("核心代码" if runnable else "完整脚本")
             self.toggle.setAccessibleName("查看" + self.toggle.text())
             self._caption.setText("Python · 完整脚本" if runnable else "Python · 核心代码")
-            self.text.display(self._lesson.source(runnable=runnable))
+            self.text.display(self._lesson.source(runnable=runnable, **self._options))
         else:
             self.text.display(self._literal)
 
+    def set_options(self, **options):
+        """示例的启动参数同时用于屏幕代码、复制脚本与运行按钮。"""
+        self._options = options
+        self._change(self.toggle.isChecked())
+
     def _run(self):
-        owner = self.window()
-        runner = getattr(owner, "_example_runner", None)
-        if runner is None:
-            runner = ExampleRunner(owner)
-            owner._example_runner = runner
-        runner.open(self._name, self._lesson)
+        ExampleRunner.for_window(self.window()).open(self._name, self._lesson, **self._options)
 
 
 class ExampleRunner(QObject):
     """每个手册窗口只保留一个可重新打开的独立预览，避免重复运行累积窗口。"""
 
+    @staticmethod
+    def for_window(owner):
+        runner = getattr(owner, "_example_runner", None)
+        if runner is None:
+            runner = ExampleRunner(owner)
+            owner._example_runner = runner
+        return runner
+
     def __init__(self, parent):
         super().__init__(parent)
         self.preview = None
+        self._active = None
         parent.destroyed.connect(self.close)
 
     def close(self):
         preview, self.preview = self.preview, None
+        self._active = None
         if preview is not None and isValid(preview):
             preview.close()
             preview.deleteLater()
 
-    def open(self, name, lesson):
+    def open(self, name, lesson, **options):
+        if (self.preview is not None and isValid(self.preview)
+                and self.preview.isVisible() and self.preview.property("reusePreview")
+                and self._active == (lesson, options)):
+            if self.preview.isMinimized():
+                self.preview.showNormal()
+            self.preview.raise_()
+            self.preview.activateWindow()
+            return
         self.close()
-        preview = lesson.window()
+        preview = lesson.window(**options)
         self.preview = preview
+        self._active = lesson, options
         preview.setWindowIcon(window_icon())
-        preview.setWindowTitle(f"{name} · 运行示例")
+        if not preview.property("reusePreview"):
+            preview.setWindowTitle(f"{name} · 运行示例")
+        place = getattr(preview, "place_on_screen", None)
+        if callable(place):
+            place(QApplication.screenAt(self.parent().frameGeometry().center()))
         preview.setAttribute(Qt.WA_DeleteOnClose)
         set_screen_adaptation(preview)
         preview.show()
