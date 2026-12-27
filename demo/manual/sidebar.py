@@ -28,6 +28,7 @@ _ALIASES = {
     "effect_browser": ("M21", "转场", "特效",),
     "color_inspector": ("M23", "色轮", "LUT", "亮度曲线", "曝光",),
     "video_scopes": ("M05", "亮度波形", "矢量示波", "直方图", "RGB",),
+    "media_workbench": ("媒体工作台", "综合工作台", "海岸短片", "剪辑", "MediaWorkbench"),
     "caption_editor": ("M18", "M22", "字幕", "双语校对", "转写",),
     "keyframe_editor": ("M16", "曲线", "贝塞尔", "关键帧",),
     "audio_level_meter": ("M06", "峰值", "RMS", "电平", "削波",),

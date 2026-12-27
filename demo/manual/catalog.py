@@ -92,6 +92,7 @@ _SPECIAL = {
     "code_editor": ("CodeEditor", "代码编辑"),
     "desktop_contributions": ("PageContribution", "桌面扩展"),
     "showcase_workbench": ("", "组合工作台"),
+    "media_workbench": ("", "媒体组合工作台"),
     "tooltip": ("set_tooltip", "工具提示"),
 }
 
@@ -186,4 +187,12 @@ _RELATED = {
     "markdown_editor": ("markdown_view", "code_editor", "diff_editor"),
     "workspace_view": ("tab_workspace", "bottom_panel", "dock_manager"),
     "showcase_workbench": ("workspace_view", "dock_manager", "desktop_contributions"),
+    "media_workbench": ("video_viewer", "media_timeline", "caption_editor"),
+    "video_viewer": ("media_workbench", "video_scopes", "color_inspector"),
+    "media_bin": ("media_workbench", "filmstrip", "media_timeline"),
+    "media_timeline": ("media_workbench", "audio_waveform", "keyframe_editor"),
+    "clip_inspector": ("media_workbench", "keyframe_editor", "effect_browser"),
+    "media_transport": ("media_workbench", "video_viewer", "media_timeline"),
+    "caption_editor": ("media_workbench", "media_timeline", "export_panel"),
+    "export_panel": ("media_workbench", "caption_editor", "channel_matrix"),
 }
