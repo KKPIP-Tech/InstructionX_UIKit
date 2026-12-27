@@ -113,6 +113,12 @@ class Picture(QWidget):
         self.activity = ViewportActivity(self)
         self.setMinimumSize(T("layout.control.h.md")*3, T("layout.control.h.md")*3)
 
+    def refresh_frame(self):
+        if isinstance(self.surface, RasterFrame):
+            self.surface.update()
+        else:
+            self.surface.refresh_frame()
+
     def _fallback(self, reason):
         if isinstance(self.surface, RasterFrame):
             return

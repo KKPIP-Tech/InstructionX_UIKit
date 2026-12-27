@@ -32,7 +32,7 @@ class MaskTool(QObject):
 
     def refresh(self):
         if self.viewer._backend == "rhi":
-            self.viewer._picture.surface.update()
+            self.viewer._picture.refresh_frame()
             if self.viewer._shown and self.gpu(self.viewer._shown):
                 return
         self.viewer.viewport().update()
