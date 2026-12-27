@@ -11,7 +11,7 @@ def video_viewer():
     from fractions import Fraction
     from math import cos, sin, tau
     from dataclasses import replace
-    from PySide6.QtCore import QTimer, QPointF, Qt
+    from PySide6.QtCore import QTimer, QPointF, QRectF, Qt
     from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPolygonF
     from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QVBoxLayout, QWidget
     from InstructionX_UIKit import LIGHT, T, set_font
@@ -105,6 +105,7 @@ def video_viewer():
             self.cancel.hide()
             self.background = self.landscape()
             self.colors = [QColor(LIGHT["color."+key]) for key in ("bg.base", "text.primary", "warning")]
+            self.viewer.add_frame_layer(self.number_layer, bounds=self.badge)
             self.playing = False
             self.present()
 
@@ -260,19 +261,27 @@ def video_viewer():
             p.end()
             return image
 
+        def badge(self, mapping):
+            if mapping.frame.source_id != "mountains" or self.viewer.tool == "crop":
+                return QRectF()
+            area = mapping.bounds.intersected(QRectF(self.viewer.viewport().rect()))
+            if area.width() < 258 or area.height() < 52:
+                return QRectF()
+            return QRectF(area.x()+12, area.y()+12, 232, 30)
+
+        def number_layer(self, p, mapping):
+            r = self.badge(mapping)
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(Qt.NoPen)
+            p.setBrush(self.colors[0])
+            p.drawRoundedRect(r, T("radius.sm"), T("radius.sm"))
+            p.setPen(self.colors[1])
+            p.drawText(r, Qt.AlignCenter, f"1280 × 720  /  代理帧  {mapping.frame.frame_id:05d}")
+
         def present(self):
             image = self.background.copy()
             p = QPainter(image)
             p.setRenderHint(QPainter.Antialiasing)
-            p.setPen(Qt.NoPen)
-            p.setBrush(self.colors[0])
-            label = f"1280 × 720  /  代理帧  {self.number:05d}"
-            font = p.font()
-            font.setPixelSize(T("font.title.lg"))
-            p.setFont(font)
-            p.drawRoundedRect(26, 30, p.fontMetrics().horizontalAdvance(label) + 44, 48, 8, 8)
-            p.setPen(self.colors[1])
-            p.drawText(48, 61, label)
             p.setPen(Qt.NoPen)
             p.setBrush(self.colors[2])
             p.drawEllipse(QPointF(60+(self.number*3)%1160, 488+50*sin(self.number/32)), 15, 15)

@@ -88,6 +88,10 @@ class RasterFrame(QWidget):
             if getattr(mapping, "grade", None):
                 image = mapping.grade.raster(image)
             p.drawImage(QRectF(0, 0, w, h), image)
+            if owner._frame_layers:
+                p.resetTransform()
+                p.setClipping(False)
+                owner._draw_frame_layers(p, mapping, owner._frame_entries(mapping))
         p.end()
         owner._painted(mapping)
 
