@@ -78,6 +78,25 @@ class _Film(Surface):
             if source.at(source.start) <= a < source.at(source.end):
                 yield a, min(source.at(source.end), a+step), 1
 
+    def _ticks(self, p, r):
+        # 保留等距刻线。首尾时码贴内边界排版，中间仅显示完整且不重复的标签。
+        asset, window = self.owner._source, self.owner._window
+        count = max(1, int(r.width()//112))
+        gap = T("layout.inline.gap")
+        end = asset.clock.timecode(asset.frame_at(window.end))
+        reserve = r.right()-ceil(p.text_width(end))-2
+        previous, edge = None, r.left()
+        for i in range(count+1):
+            x = r.left()+r.width()*i/count
+            label = asset.clock.timecode(asset.frame_at(window.at(i, count)))
+            width = min(r.width(), ceil(p.text_width(label))+2)
+            px = max(r.left(), min(x-width/2, r.right()-width))
+            if (px >= edge and previous != label and
+                    (i in (0, count) or label != end and px+width+gap <= reserve)):
+                p.text(QRectF(px, 4, width, 24), label, "text.secondary", "center")
+                previous, edge = label, px+width+gap
+            p.line(x, 30, x, 46, "border.strong")
+
     def _draw(self, p):
         v, r = self.owner, self.film()
         asset = v._source
@@ -88,14 +107,7 @@ class _Film(Surface):
             return
         dpr = self.devicePixelRatioF()
         requested = []
-        count = max(1, int(r.width()//112))
-        for i in range(count+1):
-            x = r.left()+r.width()*i/count
-            t = asset.frame_at(v._window.at(i, count))
-            label = asset.clock.timecode(t)
-            px = max(r.left(), min(x-46, r.right()-92))
-            p.text(QRectF(px, 4, 92, 24), label, "text.secondary", "center")
-            p.line(x, 30, x, 46, "border.strong")
+        self._ticks(p, r)
         p.line(r.left(), 46, r.right(), 46, "border.strong")
         with p.clip(r):
             for a, b, priority in self._cells(r):
