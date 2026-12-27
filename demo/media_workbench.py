@@ -7,7 +7,7 @@ from math import cos, sin
 from time import perf_counter
 
 import numpy as np
-from PySide6.QtCore import QPointF, Qt, QTimer, QRectF
+from PySide6.QtCore import QPointF, QSignalBlocker, Qt, QTimer, QRectF
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QSizePolicy, QSplitter, QVBoxLayout, QWidget,
@@ -537,13 +537,24 @@ class MediaWorkbench(QWidget):
         p.setPen(light)
         p.drawText(area, Qt.AlignCenter, caption)
 
+    def keep_path(self):
+        if self.video.mask_draft() is None:
+            return False
+        self.notice.setText("请先提交或取消路径，未完成的路径可以继续编辑。")
+        return True
+
     def use_tool(self, index):
         self.pause()
-        tool = ("pick", "mask", "pen", "rectangle", "ellipse", "pan", "crop", "compare")[index]
+        tools = ("pick", "mask", "pen", "rectangle", "ellipse", "pan", "crop", "compare")
         v = self.video
+        if self.keep_path():
+            with QSignalBlocker(self.tools):
+                self.tools.setCurrentIndex(tools.index(v.tool))
+            return
+        tool = tools[index]
         self.apply_path.setVisible(index in (2, 3, 4, 6))
         self.apply_path.setText("应用裁切" if index == 6 else "提交路径")
-        self.fit.setText("取消变换" if index == 6 else "适应画面")
+        self.fit.setText("取消变换" if index == 6 else "取消路径" if index in (2, 3, 4) else "适应画面")
         v.set_mask_options(visible=index in (1, 2, 3, 4))
         if tool == "compare" and self._frame:
             sample = self._frame
@@ -626,6 +637,11 @@ class MediaWorkbench(QWidget):
             self.tools.setCurrentIndex(1)
 
     def fit_view(self):
+        if self.video.tool in ("pen", "rectangle", "ellipse"):
+            self.video.cancel_edit()
+            self.notice.setText("已取消新路径，原有蒙版保持不变。")
+            if not self._syncing:
+                return
         if self.video.tool == "crop":
             self.video.cancel_edit()
         self.video.set_view(fit="contain", pan=(0, 0), zoom=1)
@@ -638,6 +654,9 @@ class MediaWorkbench(QWidget):
             self.show_frame(force=True)
 
     def open_mode(self, index):
+        if self.keep_path():
+            self.mode.set_current(0, animate=False, emit=False)
+            return
         self.pause()
         panels = self.splitter, self.review_panel, self.delivery
         for i, panel in enumerate(panels):
@@ -670,6 +689,10 @@ class MediaWorkbench(QWidget):
             self.activate(primary)
 
     def activate(self, key):
+        if self.keep_path():
+            if self._frame:
+                self.bin.set_selection((self._frame.source_id,))
+            return
         self.pause()
         clip = self.project.locate(key)
         if clip:
@@ -694,6 +717,9 @@ class MediaWorkbench(QWidget):
 
     def command(self, cmd):
         bar = self.sender()
+        if cmd.kind in ("play", "step", "seek") and self.keep_path():
+            bar.acknowledge(cmd, error=self.notice.text())
+            return
         state = self.project.state
         frame = state.frame
         span = self.timeline.loop_span()
@@ -743,6 +769,9 @@ class MediaWorkbench(QWidget):
             self.show_frame()
 
     def seek(self, cmd):
+        if self.keep_path():
+            self.timeline.reject(cmd, self.notice.text())
+            return
         if self.timeline.set_position(cmd.value, request=cmd):
             self.pause()
             self.project.seek(cmd.value)
@@ -869,11 +898,14 @@ class MediaWorkbench(QWidget):
             self.captions.reanchor(edit.operation_id, anchors)
 
     def accept(self, origin, edit):
+        control = {"timeline": self.timeline, "mask": self.video, "transform": self.video,
+                   "captions": self.captions, "inspector": self.inspector}[origin]
+        if origin != "mask" and self.keep_path():
+            control.reject_edit(edit.operation_id, self.notice.text())
+            return
         try:
             self.project.accept(origin, edit)
         except EditConflict:
-            control = {"timeline": self.timeline, "mask": self.video, "transform": self.video,
-                       "captions": self.captions, "inspector": self.inspector}[origin]
             control.reject_edit(edit.operation_id, "工程或帧已变化，请重新选择。")
             self.notice.setText("原选择已失效，本次更改未应用。")
             return
@@ -884,16 +916,22 @@ class MediaWorkbench(QWidget):
         self.notice.setText(str(reason))
 
     def undo_edit(self):
+        if self.keep_path():
+            return
         if self.project.restore():
             self.refresh()
             self.notice.setText("已撤销上一次修改。")
 
     def redo_edit(self):
+        if self.keep_path():
+            return
         if self.project.restore(redo=True):
             self.refresh()
             self.notice.setText("已恢复修改。")
 
     def reset_project(self):
+        if self.keep_path():
+            return
         self.pause()
         self._anchor.stop()
         self._pending_anchor = None
