@@ -5,9 +5,10 @@ from math import floor, hypot, isfinite
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPainterPath
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
+from ..media._rows import ToolRow
 from ..media._targets import edge_radius
 from ..media._surface import Surface, ink
 from ..media.curves import KeyCurve
@@ -248,8 +249,7 @@ class KeyframeEditor(QWidget):
         col = QVBoxLayout(self)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(T("layout.inline.gap"))
-        top = QHBoxLayout()
-        top.setSpacing(T("layout.inline.gap"))
+        top = ToolRow(self)
         title = QLabel(self)
         set_font(title, "title.sm", "semibold")
         bind_text(title, "media.curve")
@@ -260,7 +260,7 @@ class KeyframeEditor(QWidget):
         bind_text(self._mode, "media.interpolation", "accessibleName")
         top.addWidget(self._picker, 1)
         top.addWidget(self._mode)
-        col.addLayout(top)
+        col.addWidget(top)
         self._plot = _Plot(self, backend)
         bind_text(self._plot, "media.curve", "accessibleName")
         col.addWidget(self._plot, 1)
@@ -275,8 +275,7 @@ class KeyframeEditor(QWidget):
             btn.clicked.connect(slot)
             bind_text(btn, "media."+key)
             self._buttons[key] = btn
-        row = QHBoxLayout()
-        row.setSpacing(T("layout.inline.gap"))
+        row = ToolRow(self)
         for child, key in ((self._primary, "curveKey"), (self._time, "frame"), (self._value, "value")):
             bind_text(child, "media."+key, "accessibleName")
             child.setMinimumWidth(56)
@@ -284,7 +283,7 @@ class KeyframeEditor(QWidget):
         row.addWidget(self._linked)
         for btn in self._buttons.values():
             row.addWidget(btn)
-        col.addLayout(row)
+        col.addWidget(row)
         self._status = QLabel(self)
         self._status.setTextFormat(Qt.PlainText)
         set_font(self._status, "sm")
@@ -495,7 +494,9 @@ class KeyframeEditor(QWidget):
         for k in keys.values():
             mode = tr(self, "media."+k.interpolation)
             link = "  ·  "+tr(self, "media.linkTangents") if k.linked else ""
-            self._primary.addItem(f"{k.frame}  /  {k.value:.5g}{curve.parameter.unit}  ·  {mode}{link}", k.id)
+            label = f"{k.frame}  /  {k.value:.5g}{curve.parameter.unit}"
+            self._primary.addItem(label, k.id)
+            self._primary.setItemData(self._primary.count()-1, f"{label}  ·  {mode}{link}", Qt.ToolTipRole)
         point = keys.get(self._selected[-1]) if self._selected else None
         enabled = bool(curve and not curve.parameter.read_only and not self._session.pending)
         for w in (self._value, self._time, self._mode, self._linked, self._buttons["apply"],
