@@ -11,6 +11,7 @@ from .edits import MediaEdit
 from .grading import (ColorContext, ColorLut, ColorWheel, GradeLayer, GradePreview, GradeStack, LutPreset,
                       LutRequest, TonePoint)
 from .levels import Channel, ChannelLayout, LevelInbox, LevelReading, MeterBlock, PeakReset
+from .loudness import LoudnessMetrics, LoudnessRequest, LoudnessSeries, LoudnessSession
 from .masks import MaskNode, MediaMask, mask_combine, mask_coverage
 from .effects import (EffectCapabilities, EffectInstance, EffectPlan, EffectPreset, EffectPreview, EffectTarget,
                       effect_mime, plan_effect)
@@ -36,6 +37,7 @@ __all__ = [
     "KeyCurve", "Keyframe",
     "ColorContext", "ColorLut", "ColorWheel", "GradeLayer", "GradePreview", "GradeStack",
     "LutPreset", "LutRequest", "TonePoint",
+    "LoudnessSession", "LoudnessMetrics", "LoudnessSeries", "LoudnessRequest",
     "Channel", "ChannelLayout", "LevelInbox", "LevelReading", "MeterBlock", "PeakReset",
     "MediaAsset", "MediaDrop", "MediaImport", "ThumbnailRequest",
     "PeakBlock", "PeakRequest", "SourceRange",
