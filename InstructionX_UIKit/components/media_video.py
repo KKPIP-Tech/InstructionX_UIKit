@@ -4,7 +4,7 @@
 from dataclasses import replace
 from math import isfinite
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, Signal, Slot
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
@@ -12,6 +12,7 @@ from ..i18n import bind_text, tr, watch
 from ..media import CropConstraints, MediaTransform, NV12, MediaFrame, MediaMapping, MediaView
 from ..media._mask_tool import MaskTool
 from ..media.inbox import FrameRelay
+from ..media.planes import VideoTexture
 from ..media._viewer import Picture, Probe
 from ..theme import T, ThemeManager, set_font, set_property
 from .button import Button
@@ -41,6 +42,7 @@ class VideoViewer(QWidget):
     cancelled = Signal(object)
     edit_rejected = Signal(object, str)
     frame_drawn = Signal(object)
+    texture_requested = Signal(str, object, str)
     activity_changed = Signal(bool)
     backend_changed = Signal(str)
 
@@ -52,6 +54,10 @@ class VideoViewer(QWidget):
             raise ValueError("backend 须为 auto、rhi 或 raster")
         self._frame = self._shown = self._hit = None
         self._revision = 0
+        self._missing_textures = ()
+        self._replacement = QTimer(self)
+        self._replacement.setSingleShot(True)
+        self._replacement.timeout.connect(self._request_textures)
         self._state = "loading"
         self._label = ""
         self._confirmed = None
@@ -254,6 +260,8 @@ class VideoViewer(QWidget):
         if self._crop:
             self._crop.clear()
         self._frame = self._shown = self._confirmed = None
+        self._missing_textures = ()
+        self._replacement.stop()
         self._state = "loading"
         self._resize_view()
 
@@ -276,14 +284,14 @@ class VideoViewer(QWidget):
         self._show_probe(None)
 
     def set_frame(self, frame, **metadata):
-        """替换待绘制帧，接受 MediaFrame 或 QImage 与元数据。无播放副作用。"""
+        """替换待绘制帧，接受 MediaFrame 或图像、纹理与元数据。无播放副作用。"""
         if frame is None:
             self.clear()
             return True
-        if isinstance(frame, (QImage, NV12)):
+        if isinstance(frame, (QImage, NV12, VideoTexture)):
             frame = MediaFrame(frame, **metadata)
         elif not isinstance(frame, MediaFrame) or metadata:
-            raise TypeError("请传入 MediaFrame、NV12 或 QImage")
+            raise TypeError("请传入 MediaFrame、VideoTexture、NV12 或 QImage")
         return self._accept(frame, playback=False)
 
     def _accept(self, frame, *, playback):
@@ -648,10 +656,58 @@ class VideoViewer(QWidget):
         return bool(self._layers or not shown or not shown.valid or hasattr(shown, "pair") or
                     self._masks.current() and not self._masks.gpu(shown))
 
+    def supply_texture(self, side, requested, image):
+        """按 texture_requested 的侧别和帧对象补交画面，过期回调返回 False，保留固定参考。"""
+        if not self._active or not any(tag == side and f is requested for tag, f, _ in self._missing_textures):
+            return False
+        if self.tool == "compare":
+            pair = list(self._compare.pair)
+            i = int(side == "B")
+            item = pair[i]
+            if item is None or item.frame is not requested:
+                return False
+            pair[i] = replace(item, frame=replace(requested, image=image))
+            self._compare.pair = tuple(pair)
+            self._compare.thumb_keys[i] = None
+            self._compare._labels()
+            self._compare._update()
+        else:
+            if self._frame is not requested:
+                return False
+            self._frame = replace(requested, image=image)
+            self._picture.refresh_frame()
+        return True
+
+    def _request_textures(self):
+        pending = self._missing_textures
+        for side, frame, reason in pending:
+            if not self._active or pending is not self._missing_textures:
+                return
+            if self.tool == "compare":
+                ref = self._compare.pair[int(side == "B")]
+                if ref is None or ref.frame is not frame:
+                    continue
+            elif self._frame is not frame:
+                continue
+            self.texture_requested.emit(side, frame, reason)
+
     def _painted(self, mapping):
         self._draws += 1
         if mapping is None or self._frame is not mapping.frame or mapping.revision != self._revision:
             return
+        missing = getattr(mapping, "unavailable", ())
+        if missing:
+            if self._missing_textures != missing:
+                self._missing_textures = missing
+                self._shown = self._confirmed = None
+                self.viewport().cancel()
+                self._masks.invalidate_frame()
+                self._show_probe(None)
+                self._replacement.start(0)
+            return
+        if self._missing_textures:
+            self._missing_textures = ()
+            self._replacement.stop()
         if self._shown and self._shown.frame is mapping.frame and self._shown.revision == self._revision:
             return
         last = self._shown
@@ -700,6 +756,8 @@ class VideoViewer(QWidget):
     def _message(self):
         if self._state != "ready":
             return tr(self, "media."+self._state)
+        if self._missing_textures:
+            return tr(self, "media.textureMissing")
         if self._shown and not self._shown.valid:
             if hasattr(self._shown, "pair") and self._shown.reason:
                 return tr(self, "media."+self._shown.reason)
@@ -724,7 +782,7 @@ class VideoViewer(QWidget):
                 text += f"   {hit.pixel[0]} × {hit.pixel[1]}    UV {hit.uv[0]:.4f}, {hit.uv[1]:.4f}"
             if shown:
                 text += f"    {float(shown.frame.pts):.3f} s"
-            if self.tool == "compare":
+            if self.tool == "compare" and not self._missing_textures:
                 text = self._compare.status(shown)
             self._foot.setText(self._crop.status() if self.tool == "crop" and self._crop else text)
         if refresh or hit is not None or previous is not None:
@@ -738,6 +796,8 @@ class VideoViewer(QWidget):
     def on_ui_activated(self):
         if not self._active:
             self._active = True
+            if self._missing_textures:
+                self._replacement.start(0)
             if self._relay is not None:
                 self._relay.activate(True)
             self._refresh()
@@ -772,4 +832,5 @@ class VideoViewer(QWidget):
         extra = getattr(self._picture.surface, "stats", {})
         return dict(**extra, backend=self._backend, reason=self._reason, retrying=self._picture.retrying,
                     draws=self._draws, discarded=self._discarded,
+                    unavailable=tuple((side, frame.identity, why) for side, frame, why in self._missing_textures),
                     active=self._active, pending=int(self._frame is not self.displayed_frame))

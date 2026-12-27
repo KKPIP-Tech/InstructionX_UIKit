@@ -75,6 +75,12 @@ sys.exit(app.exec())
 - 当字幕需要与视频同时更新时，使用 `add_frame_layer`，提供绘制范围及包含文字、样式、位置的缓存键。只需跟随鼠标的辅助线可使用 `add_layer`。两种回调都接收同一个坐标映射。
 - 控件在 GUI 线程接收数据。在界面线程调用 `viewer.open_inbox("review", epoch=1)`，将返回的入口交给工作线程。解码后调用 `inbox.push(frame)`，界面只保留最新的完整帧。交付后不能复写像素。借用外部内存的 `QImage` 应先复制或保证底层存储持续有效。
 
+### 已有 GPU 画面或分析结果
+
+宿主已有 Qt RHI 纹理时，用 [VideoTexture](USAGE.md#直接从宿主的-qrhi-纹理取帧) 按当前设备借出 RGBA8 或 NV12。检视器在同一命令队列复制到自己的纹理，用于后续重绘和取点。每次借用对应同一帧，设备切换后可能再次请求。没有备用画面时，使用 `texture_requested` 的侧别和帧对象调用 `supply_texture`。A 侧的固定参考补图后仍保持锁定。
+
+示波器用 `set_target(key)` 标明当前画面和区域。响应 `analysis_requested` 时，已有桶数据的应用直接回填 `set_scope_frame`，有原始整数分量的应用调用 `set_planes`。后者在支持的设备上使用计算着色器。监听 `scope_frame_changed` 获取就绪的结果，通过 `analysis_stats()` 查看实际路径。颜色转换、量程和统计版本由应用指定。
+
 ### 蒙版与跟踪
 
 调用 `set_tool("mask")` 并以 `set_masks(paths, revision=7)` 传入有序图层。属性栏可编辑轮廓、羽化、反相和合成方式，也可以按编号选中重叠的点，输入源坐标与切线。提交单条路径时接收 `mask_edit_requested`。图层重排通过 `mask_stack_requested` 提交整组新顺序。

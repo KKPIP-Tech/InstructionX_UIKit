@@ -9,7 +9,7 @@ from PySide6.QtGui import QImage, QPainterPath, QTransform
 
 from .composition import MediaTransform
 from .frames import MediaFrame, MediaMapping, MediaView
-from .planes import NV12
+from .planes import NV12, cpu_image
 from .timing import rational
 
 
@@ -144,7 +144,9 @@ class ComparisonMapping:
         values = []
         for hit in hits:
             sample = self.pair[int(hit.side == "B")]
-            img = sample.frame.image
+            img = cpu_image(sample.frame.image)
+            if img is None:
+                return None
             px, py = hit.uv
             if isinstance(img, NV12):
                 i, j = int(px*img.width), int(py*img.height)
@@ -174,7 +176,10 @@ class ComparisonMapping:
             painter.setClipRect(QRectF(0, 0, self.cut, h) if not i else QRectF(self.cut, 0, w-self.cut, h))
             painter.setTransform(m.forward)
             painter.setClipRect(m.source_rect, Qt.IntersectClip)
-            img = m.frame.image
+            img = cpu_image(m.frame.image)
+            if img is None:
+                painter.restore()
+                continue
             painter.drawImage(QRectF(0, 0, *m.frame.source_size), img.to_image() if isinstance(img, NV12) else img)
             painter.restore()
 
@@ -185,7 +190,9 @@ class ComparisonMapping:
         w, h = self.viewport
         buffers = []
         for m in self.maps:
-            img = m.frame.image
+            img = cpu_image(m.frame.image)
+            if img is None:
+                return
             target = QImage(w, h, QImage.Format_RGBA8888)
             target.fill(0)
             with QPainter(target) as p:

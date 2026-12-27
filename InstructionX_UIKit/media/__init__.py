@@ -21,7 +21,7 @@ from .inbox import VideoInbox
 from .frames import MediaFrame, MediaHit, MediaMapping, MediaView
 from .parameters import ClipParameter
 from .peaks import PeakBlock, PeakRequest, SourceRange
-from .planes import NV12
+from .planes import NV12, VideoTexture
 from .planning import EditPolicy, plan_edit
 from .routing import GainRange, OutputSummary, RouteChange, RouteMap, RoutePorts
 from .scopes import AnalysisKey, ScopeFrame, SignalRange, scope_region
@@ -55,5 +55,5 @@ __all__ = [
     "SpectrumFormat", "SpectrumHistory", "SpectrumBand", "SpectrumAxis", "SpectrumProbe", "SpectrumFrame",
     "FrameClock", "MediaCommand", "MediaWindow", "TimeSegment",
     "ClipParameter", "MediaEdit", "MaskNode", "MediaMask", "mask_combine", "mask_coverage",
-    "NV12", "VideoInbox", "MediaFrame", "MediaHit", "MediaMapping", "MediaView", "MediaSpan", "MediaTime",
+    "NV12", "VideoTexture", "VideoInbox", "MediaFrame", "MediaHit", "MediaMapping", "MediaView", "MediaSpan", "MediaTime",
 ]

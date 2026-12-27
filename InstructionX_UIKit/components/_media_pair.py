@@ -14,7 +14,7 @@ from ..media._surface import ink
 from ..media.comparison import ComparisonFrame, ComparisonMapping
 from ..media.edits import identity
 from ..media.frames import MediaFrame
-from ..media.planes import NV12
+from ..media.planes import NV12, cpu_image
 from ..theme import T, set_font
 from .button import Button
 from .checkbox import CheckBox
@@ -119,7 +119,11 @@ class PairPanel(QWidget):
                 self.thumbs[i].clear()
                 self.thumb_keys[i] = None
             elif sample.key != self.thumb_keys[i] or self.thumb_keys[i] is None:
-                image = sample.frame.image
+                image = cpu_image(sample.frame.image)
+                if image is None:
+                    self.thumbs[i].clear()
+                    self.thumb_keys[i] = None
+                    continue
                 if isinstance(image, NV12):
                     # 缩略图直接采样亮度平面，不触发整帧 CPU 色彩转换。
                     from PySide6.QtGui import QImage
