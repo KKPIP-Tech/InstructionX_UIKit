@@ -15,6 +15,8 @@ from .loudness import LoudnessMetrics, LoudnessRequest, LoudnessSeries, Loudness
 from .masks import MaskNode, MediaMask, mask_combine, mask_coverage
 from .effects import (EffectCapabilities, EffectInstance, EffectPlan, EffectPreset, EffectPreview, EffectTarget,
                       effect_mime, plan_effect)
+from .exporting import (ExportAudio, ExportCapability, ExportJob, ExportPreset, ExportPreview, ExportProject,
+                        ExportQueue, ExportRequest, ExportSource, ExportSpec, ExportVideo)
 from .frames import MediaFrame, MediaHit, MediaMapping, MediaView
 from .parameters import ClipParameter
 from .peaks import PeakBlock, PeakRequest, SourceRange
@@ -30,6 +32,8 @@ from .timing import FrameClock, MediaCommand, MediaSpan, MediaTime, MediaWindow,
 
 __all__ = [
     "CaptionSource", "CaptionTask", "CaptionCue", "CaptionPolicy", "CaptionProblem", "CaptionTrack", "grapheme_boundaries",
+    "ExportAudio", "ExportCapability", "ExportJob", "ExportPreset", "ExportPreview", "ExportProject",
+    "ExportQueue", "ExportRequest", "ExportSource", "ExportSpec", "ExportVideo",
     "EffectCapabilities", "EffectInstance", "EffectPlan", "EffectPreset", "EffectPreview", "EffectTarget",
     "effect_mime", "plan_effect",
     "AnalysisKey", "ScopeFrame", "SignalRange", "scope_region",
