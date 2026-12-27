@@ -8,9 +8,11 @@ from .parameters import ClipParameter
 from .planes import NV12
 from .planning import EditPolicy, plan_edit
 from .sequence import EditConflict, MediaClip, MediaMarker, MediaSequence, MediaTrack, SequenceIndex
+from .source_audio import AudioChange, SourceAudio
 from .timing import FrameClock, MediaCommand, MediaSpan, MediaTime, MediaWindow, TimeSegment
 
 __all__ = [
+    "AudioChange", "SourceAudio",
     "EditConflict", "EditPolicy", "MediaClip", "MediaMarker", "MediaSequence", "MediaTrack",
     "SequenceIndex", "plan_edit",
     "FrameClock", "MediaCommand", "MediaWindow", "TimeSegment",

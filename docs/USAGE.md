@@ -5956,3 +5956,22 @@ view.select_clip("a")
 `set_marker_filter(done=False, text="...")` 返回筛选后的标识，空参数清除筛选。修改标题、备注、类型、
 完成状态和归属都会触发一次事务。`marker_edit_requested` 是通用 `edit_requested` 的细分通知，
 两者选择其一作为宿主写入口。选中批注仅改变选区，显式调用 `jump_to_marker` 才发出跳转请求。
+
+#### 原声实例与声画同步
+
+`SourceAudio(id, stream_id, channels, sample_rate, lo, hi, source_sample=..., sample_count=...)`
+作为 `MediaClip.audio` 的元素传入。lo、hi 以画面起点为零，允许负入点和延后出点。
+源样本首位置可以是分数，`MediaSequence.audio_spans()` 返回载体 ID、可听的项目帧范围及实际源样本区间。
+同一原声实例不会同时挂在画面和分离轨上。组件不初始化设备，不调用解码器。
+
+```python
+from InstructionX_UIKit.media import AudioChange, plan_edit
+
+def detach(sequence, clip_id, instance_id, audio_track):
+    change = AudioChange("detach", instance_id, track_id=audio_track, linked=True)
+    return plan_edit(sequence, "audio", clip_id, value=change)
+```
+
+`range` 传入两个相对帧边界，`offset` 传有符号同步样本数。`link` 保留现有偏移，
+`resync` 才重新对齐，`collect` 将分离的载体收回父片段。还可单独调整 gain、mute、route。
+带偏移的切分、源余量不足、锁定和重复实例均整笔拒绝，应用可决定如何保留独立音轨后重试。
