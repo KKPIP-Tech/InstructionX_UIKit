@@ -63,6 +63,15 @@ def check_progress(window):
     assert window.code.toPlainText().count("value=47") == 3
     assert preview.circle_card.width() < preview.slider_card.width()
     assert preview.circle_card.height() > preview.slider_card.height() + preview.bar_card.height()
+    source = window.code.toPlainText()
+    initial_size = window.size()
+    window.resize(860, 540)
+    settle()
+    assert window.code.horizontalScrollBar().maximum() == 0
+    assert window.code.toPlainText() == source and window.code.document().blockCount() == 6
+    window.resize(initial_size)
+    settle()
+    assert window.code.toPlainText() == source
     for slider, target in ((panel.value, 32), (preview.slider, 77)):
         drag_slider(slider, target)
         assert abs(slider.value() - target) <= 1
@@ -85,7 +94,7 @@ def check_progress(window):
     assert preview.isVisible()
     click(window.bar.tools["theme"])
     assert ThemeManager.instance().mode == "dark"
-    print("[通过] 首屏、双向拖动、代码联动、形状、只读、暂停与换肤")
+    print("[通过] 首屏、窄屏折行、双向拖动、代码联动、形状、只读、暂停与换肤")
 
 
 def check_layout(window):
