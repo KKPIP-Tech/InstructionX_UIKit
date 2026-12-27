@@ -5863,6 +5863,8 @@ app.exec()
 
 ### ClipInspector 片段属性检查器
 
+多个 `ClipParameter.group` 会生成可切换分组。`select_parameter(path)` 静默切换分组和属性，用户操作发出 `parameter_selected(path)`。用 `set_key_context(time=..., keys={path: key_id})` 区分无键和已写入的属性。空心菱形添加关键帧，实心菱形打开更新和移除菜单，取消不写入。宿主可将路径同步到 `KeyframeEditor.select_curve`。
+
 `ClipInspector.set_schema([ClipParameter("gain", "增益", -60, 12, 0.5, " dB", 0, True)])` 定义字段。使用 `set_selection(["a","b"])` 及 `set_values({"a":{"gain":2},"b":{"gain":3}}, revision=4)` 选中两个实例。可传 locked 和 limits 指定逐对象锁与范围。拖动标签或 `request_parameter("gain", 1, mode="delta")` 保留原始差异，absolute 统一赋值。parameter_requested 的 before、after 与 targets 一一对应。宿主可回填新版本或 reject_edit。set_key_context 传入已映射的参数时刻和分段 ID，key_requested 只请求变更，由宿主管理动画数据。
 
 ### MediaTransport 播放控制条
