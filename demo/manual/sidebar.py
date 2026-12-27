@@ -29,7 +29,7 @@ _ALIASES = {
     "media_timeline": ("M13", "M14", "时间标尺", "轨道", "标记",),
     "media_transport": ("M15", "播放", "定位", "逐帧",),
     "clip_inspector": ("M20", "参数", "属性检查器", "混合值", "批量修改",),
-    "video_viewer": ("M01", "M02", "蒙版", "钢笔", "MaskEditor", "实时视频预览", "VideoPreview", "取点", "像素", "媒体组件"),
+    "video_viewer": ("M01", "M02", "M03", "构图", "裁切变换", "蒙版", "钢笔", "MaskEditor", "实时视频预览", "VideoPreview", "取点", "像素", "媒体组件"),
     **INSTRUMENT_ALIASES,
     "showcase_workbench": ("宣传片", "00:33", "组件预览", "Workspace", "ComponentWorkbench"),
     "medical_waveform": ("W01", "多通道", "生理波形", "滚动", "扫线"),

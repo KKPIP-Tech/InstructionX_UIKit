@@ -119,7 +119,7 @@ def _constants(mapping, device, bg):
     frame = mapping.frame
     yuv = frame.image if isinstance(frame.image, NV12) else None
     w, h = frame.source_size
-    l, t, cw, ch = frame.crop
+    l, t, cw, ch = mapping.crop
     vw, vh = mapping.viewport
     ox, oy = mapping.source_at(0, 0)
     xx, xy = mapping.source_at(vw, 0)

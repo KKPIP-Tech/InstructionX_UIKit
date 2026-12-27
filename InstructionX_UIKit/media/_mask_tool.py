@@ -79,7 +79,7 @@ class MaskTool(QObject):
     def _local(self, point):
         mapping = self.viewer._shown
         pos = mapping.source_at(point.x(), point.y())
-        l, t, w, h = mapping.frame.crop
+        l, t, w, h = mapping.crop
         return max(l, min(l+w, pos[0])), max(t, min(t+h, pos[1]))
 
     def _nearest(self, point):
@@ -161,7 +161,7 @@ class MaskTool(QObject):
         node = path.nodes[index]
         a, b = getattr(node, handle)
         if handle == "point":
-            l, t, w, h = mapping.frame.crop
+            l, t, w, h = mapping.crop
             node = replace(node, point=(min(l+w, max(l, a+dx)), min(t+h, max(t, b+dy))))
         else:
             node = node.tangent(handle, (a+dx, b+dy))
@@ -232,7 +232,7 @@ class MaskTool(QObject):
         if any(s.closed for s in paths):
             w, h = mapping.viewport
             dpr = self.viewer.viewport().devicePixelRatioF()
-            key = tuple(paths), mapping.revision, mapping.frame.crop, mapping.frame.source_size, dpr
+            key = tuple(paths), mapping.revision, mapping.crop, mapping.frame.source_size, dpr
             if key != self._key:
                 import numpy as np
                 from PySide6.QtGui import QTransform

@@ -9,10 +9,11 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
-from ..media import NV12, MediaFrame, MediaMapping, MediaView
+from ..media import CropConstraints, MediaTransform, NV12, MediaFrame, MediaMapping, MediaView
 from ..media._mask_tool import MaskTool
 from ..media._viewer import Picture, Probe
 from ..theme import T, ThemeManager, set_font, set_property
+from ._media_crop import CropPanel
 from .segmented import SegmentedControl
 
 
@@ -22,6 +23,8 @@ class VideoViewer(QWidget):
     pointer_clicked = Signal(object)
     pointer_moved = Signal(object)
     view_changed = Signal(object)
+    transform_previewed = Signal(object)
+    transform_requested = Signal(object)
     mask_previewed = Signal(object)
     mask_edit_requested = Signal(object)
     mask_selection_changed = Signal(str, object)
@@ -76,7 +79,8 @@ class VideoViewer(QWidget):
         row.addWidget(self._info, 1)
         row.addWidget(self._mode)
         layout.addWidget(self._bar)
-        body = QHBoxLayout()
+        self._crop = None
+        body = self._body = QHBoxLayout()
         body.setSpacing(T("layout.gutter"))
         self._masks = MaskTool(self)
         self._picture = Picture(self)
@@ -125,8 +129,10 @@ class VideoViewer(QWidget):
         self._responsive()
 
     def _responsive(self):
-        self._probe.setVisible(self._controls and self._inspector and self.width() >= 640
+        self._probe.setVisible(self._controls and self._inspector and self.tool != "crop" and self.width() >= 640
                                and self.height() >= T("layout.control.h.md")*12)
+        if self._crop:
+            self._crop.setVisible(self.tool == "crop" and self._controls)
         self._title.setVisible(self.width() >= 400)
         self._info.setVisible(self.width() >= 520)
 
@@ -170,6 +176,8 @@ class VideoViewer(QWidget):
     def clear(self):
         """清除画面与手势，保留显式的来源约束。"""
         self._masks.sync((), 0, None, True)
+        if self._crop:
+            self._crop.clear()
         self._frame = self._shown = self._confirmed = None
         self._state = "loading"
         self._resize_view()
@@ -205,7 +213,12 @@ class VideoViewer(QWidget):
             self._revision += 1
         if prev is not None and (self._shown is None or prev is not self._shown.frame):
             self._discarded += 1
+        reset_crop = prev and (frame.source_id, frame.clip_id, frame.source_size) != (
+            prev.source_id, prev.clip_id, prev.source_size)
         self._frame = frame
+        if self._crop and (reset_crop or self._crop.base is None):
+            self._crop.clear()
+            self._start_transform()
         self._state = "ready"
         if self._active:
             self._picture.surface.update()
@@ -236,12 +249,86 @@ class VideoViewer(QWidget):
 
     def set_tool(self, tool):
         """选用 pick 或 pan，无内置快捷键。鼠标中键始终可平移。"""
-        if tool not in ("pick", "pan", *MaskTool.names):
+        if tool not in ("pick", "pan", "crop", *MaskTool.names):
             raise ValueError("未知工具")
         self.viewport().cancel()
         self._masks.cancel()
-        self._tool = tool
+        old, self._tool = self.tool, tool
+        if tool == "crop":
+            self._start_transform()
+        if old != tool and "crop" in (old, tool):
+            self._responsive()
+            self._revision += 1
+            self._refresh()
         self._show_probe(None)
+
+    def _crop_panel(self):
+        if self._crop is None:
+            self._crop = CropPanel(self)
+            self._body.addWidget(self._crop)
+        return self._crop
+
+    def _start_transform(self):
+        editor = self._crop_panel()
+        if self._frame and editor.base is None:
+            x, y, w, h = self._frame.crop
+            try:
+                initial = editor.limits.resolve((x, y, w, h), self._frame.source_size)
+                editor.sync(MediaTransform(initial), 0, reset=True)
+            except ValueError as exc:
+                editor._error(exc)
+
+    def set_constraints(self, constraints, *, busy=False):
+        """设置像素步长、起点、比例及最小尺寸。busy 由宿主的同路径编辑仲裁决定。"""
+        if not isinstance(constraints, CropConstraints):
+            raise TypeError("需要 CropConstraints")
+        editor = self._crop_panel()
+        editor.limits, editor.busy = constraints, bool(busy)
+        editor._retranslate()
+        if self.tool == "crop":
+            self._foot.setText(editor.status())
+
+    def set_transform(self, value, *, revision=0, operation_id=None, reset=False):
+        """用 MediaTransform 或源到项目的仿射矩阵同步。屏幕缩放保留。"""
+        editor = self._crop_panel()
+        try:
+            if not isinstance(value, MediaTransform):
+                self._start_transform()
+                if editor.base is None:
+                    return False
+                value = replace(editor.base, matrix=value)
+            return editor.sync(value, revision, operation_id, reset)
+        except ValueError as exc:
+            editor._error(exc)
+            return False
+
+    def set_bounds(self, bounds, **sync):
+        self._start_transform()
+        if self._crop.base is None:
+            return False
+        return self.set_transform(replace(self._crop.base, bounds=bounds), **sync)
+
+    def transform_draft(self):
+        return self._crop.draft if self._crop else None
+
+    def preview_transform(self, value):
+        """数值检查器可直接提供裁切、转轴、旋转与镜像的联动草稿。"""
+        self._start_transform()
+        if not self._crop.base or self._crop.busy or self._crop.session.pending:
+            return False
+        try:
+            self._crop._preview(value)
+            return True
+        except ValueError as exc:
+            self._crop._error(exc)
+            return False
+
+    def reset_transform(self):
+        self._start_transform()
+        return self._crop.reset_draft()
+
+    def apply_transform(self):
+        return bool(self._crop and self._crop.submit())
 
     def set_masks(self, paths, *, revision=0, operation_id=None, reset=False):
         """用宿主确认的 MediaMask 序列替换路径。低版本或过期回执返回 False。"""
@@ -274,10 +361,16 @@ class VideoViewer(QWidget):
         return bool(draft and self._masks.edit(draft))
 
     def cancel_edit(self):
+        if self._crop and self.tool == "crop":
+            self._crop.cancel()
         self._masks.cancel()
         self.viewport().cancel()
 
     def reject_edit(self, operation_id, reason):
+        if self._crop and self._crop.session.reject(operation_id, reason):
+            self._crop.cancel()
+            self._foot.setText(str(reason))
+            return True
         return self._masks.session.reject(operation_id, reason)
 
     def add_layer(self, paint):
@@ -297,7 +390,9 @@ class VideoViewer(QWidget):
         viewport = self.viewport()
         if self._frame and viewport.width() and viewport.height():
             return MediaMapping(self._frame, (viewport.width(), viewport.height()), self.view,
-                                dpr=viewport.devicePixelRatioF(), revision=self._revision)
+                                dpr=viewport.devicePixelRatioF(), revision=self._revision,
+                                composition=self._crop.draft if self._crop and self.tool == "crop" else
+                                self._crop.base if self._crop else None, editing=self.tool == "crop")
         return None
 
     def _painted(self, mapping):
@@ -368,7 +463,7 @@ class VideoViewer(QWidget):
                 text += f"   {hit.pixel[0]} × {hit.pixel[1]}    UV {hit.uv[0]:.4f}, {hit.uv[1]:.4f}"
             if shown:
                 text += f"    {float(shown.frame.pts):.3f} s"
-            self._foot.setText(text)
+            self._foot.setText(self._crop.status() if self.tool == "crop" and self._crop else text)
         self.viewport().update()
 
     def copy_coordinates(self):
