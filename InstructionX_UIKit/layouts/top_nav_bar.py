@@ -4,9 +4,9 @@
 窗口级结构：顶部导航栏（Logo + 菜单 + 搜索框 + 头像）+ 下方内容区。
 响应式（按 SPEC §2.6 断点，在 resizeEvent 中处理）：
 
-- ``md`` 及以上：显示完整菜单项与搜索框；
-- ``sm``：保留菜单项，隐藏搜索框；
-- ``xs``：菜单折叠为单个「菜单」按钮，同时隐藏搜索框。
+- ``md`` 及以上显示搜索框，空间放得下时显示完整菜单。
+- ``sm`` 保留菜单项，隐藏搜索框。
+- ``xs`` 隐藏搜索框。此时或菜单过宽时，将操作折叠至「菜单」按钮。
 
 **API 驱动，无内置假数据**：品牌名、菜单项、搜索提示、头像文本与
 内容卡片均由调用方传入；内容区为空时显示优雅的空占位
@@ -26,19 +26,15 @@ paintEvent 中实时取 ``T()`` 令牌色，亮 / 暗主题自动跟随。
 """
 
 from PySide6.QtWidgets import (
-    QFrame,
-    QGridLayout,
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
-    QPushButton,
-    QVBoxLayout,
-    QWidget,
+    QFrame, QGridLayout, QHBoxLayout, QLabel, QLayout, QScrollArea,
+    QSizePolicy, QVBoxLayout, QWidget,
 )
 
-from ..theme import T, set_property
+from ..components import Button, LineEdit
+from ..theme import T
 from ..tokens import Breakpoint
-from .helpers import TokenColorChip, apply_token_font, content_card, empty_placeholder
+from ._navigation import CompactMenu, compact_width
+from .helpers import apply_token_font, content_card, empty_placeholder
 
 __all__ = ["TopNavBar", "create_top_nav_bar"]
 
@@ -47,7 +43,7 @@ class TopNavBar(QWidget):
     """顶部导航栏窗口级布局。
 
     参数:
-        brand: 顶栏品牌名（Logo 色块旁；留空隐藏）。
+        brand: 品牌名。可通过 set_brand_widget() 在其前面放入图标。
         menu_items: 顶栏菜单项文本列表；按钮保存在 ``menu_buttons``
             属性中供连接信号。
         search_placeholder: 搜索框占位文本；留空则不创建搜索框。
@@ -69,74 +65,97 @@ class TopNavBar(QWidget):
         self._bp = ""
         self.user_button = None
         root = QVBoxLayout(self)
-        root.setContentsMargins(T("space.4"), T("space.4"), T("space.4"), T("space.4"))
-        root.setSpacing(T("space.4"))
-        root.addWidget(self._build_bar(brand, menu_items,
-                                       search_placeholder, user_text))
-        root.addLayout(self._build_body(title, subtitle, cards), 1)
-        # 初始按宽屏断点构建，首次 resize 时再按实际宽度修正
-        self._sync("lg")
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        # 顶层窗口须能先收窄再触发断点，不能受上一档菜单最小宽度限制。
+        root.setSizeConstraints(QLayout.SetNoConstraint, QLayout.SetDefaultConstraint)
+        self._bar = self._build_bar(brand, menu_items, search_placeholder, user_text)
+        root.addWidget(self._bar)
+        self._body = self._build_body(title, subtitle, cards)
+        root.addWidget(self._body, 1)
+        self._sync()
 
-    # -- 顶栏 ------------------------------------------------------------
+    @property
+    def search_field(self) -> LineEdit | None:
+        """返回顶栏输入框，未提供 search_placeholder 时返回 None。
+
+        连接 textChanged 处理筛选。折叠搜索框会保留输入内容。
+        """
+        return self._search
+
+    def set_brand_widget(self, widget: QWidget | None) -> QWidget | None:
+        """在品牌名前放入自定义控件，传入 None 可移除。
+
+        旧控件会隐藏并脱离布局，返回给调用方复用或调用 deleteLater()。
+        """
+        previous = self._mark
+        if previous is widget:
+            return None
+        if previous is not None:
+            self._bar.layout().removeWidget(previous)
+            previous.hide()
+            previous.setParent(None)
+        self._mark = widget
+        if widget is not None:
+            self._bar.layout().insertWidget(0, widget)
+            widget.show()
+        self._sync()
+        return previous
+
     def _build_bar(self, brand, menu_items, search_placeholder, user_text):
-        bar = QFrame()
-        bar.setFrameShape(QFrame.StyledPanel)
+        bar = QFrame(self)
+        bar.setProperty("role", "topbar")
         lay = QHBoxLayout(bar)
-        lay.setContentsMargins(T("space.4"), T("space.2"), T("space.4"), T("space.2"))
-        lay.setSpacing(T("space.3"))
-
-        logo_chip = TokenColorChip("color.primary", "radius.md")
-        logo_chip.setFixedSize(T("space.6"), T("space.6"))
-        lay.addWidget(logo_chip)
-        if brand:
-            logo = QLabel(brand)
-            apply_token_font(logo, "font.title.sm", "font.weight.bold")
-            lay.addWidget(logo)
-        lay.addSpacing(T("space.4"))
-
-        self.menu_buttons = []
-        for name in menu_items:
-            btn = QPushButton(name)
-            set_property(btn, "variant", "text")
-            self.menu_buttons.append(btn)
-            lay.addWidget(btn)
-        self._menu_more = QPushButton("菜单")
-        set_property(self._menu_more, "variant", "default")
+        pad = T("layout.page.pad")
+        lay.setContentsMargins(pad, T("space.3"), pad, T("space.3"))
+        lay.setSpacing(T("layout.inline.gap"))
+        self._mark = None
+        self._brand = QLabel(brand, bar)
+        apply_token_font(self._brand, "title.sm", "semibold")
+        self._brand.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        self._brand.setVisible(bool(brand))
+        lay.addWidget(self._brand)
+        lay.addSpacing(T("layout.gutter"))
+        self.menu_buttons = [Button(name, variant="text", parent=bar) for name in menu_items]
+        for button in self.menu_buttons:
+            lay.addWidget(button)
+        self._menu_more = CompactMenu(self.menu_buttons, bar)
         lay.addWidget(self._menu_more)
-
         lay.addStretch(1)
         self._search = None
         if search_placeholder:
-            self._search = QLineEdit()
-            self._search.setPlaceholderText(search_placeholder)
-            # 可收缩搜索框：保证窄窗口下顶栏最小宽度足够小，xs/sm 折叠才可达
-            self._search.setMinimumWidth(T("space.16"))
-            self._search.setMaximumWidth(T("space.16") * 3 + T("space.6"))
-            lay.addWidget(self._search)
-
+            self._search = LineEdit(placeholder=search_placeholder, clearable=True, parent=bar)
+            self._search.setMinimumWidth(T("space.16") * 2)
+            self._search.setMaximumWidth(T("layout.sidebar.w"))
+            lay.addWidget(self._search, 1)
         if user_text:
-            self.user_button = QPushButton(user_text)
-            set_property(self.user_button, "variant", "primary")
-            set_property(self.user_button, "shape", "circle")
-            self.user_button.setFixedSize(28, 28)  # 与输入控件 md 高度（28px）对齐
+            self.user_button = Button(user_text, variant="primary", shape="circle", parent=bar)
             lay.addWidget(self.user_button)
         return bar
 
-    # -- 内容区 ----------------------------------------------------------
     def _build_body(self, title, subtitle, cards):
-        layout = QVBoxLayout()
-        layout.setSpacing(T("space.4"))
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        body = QWidget(scroll)
+        body.setProperty("role", "canvas")
+        layout = QVBoxLayout(body)
+        layout.setContentsMargins(*(T("layout.page.pad"),) * 4)
+        layout.setSpacing(T("layout.gutter"))
+        layout.setSizeConstraint(QLayout.SetMinimumSize)
         if title:
-            title_label = QLabel(title)
+            title_label = QLabel(title, body)
+            title_label.setWordWrap(True)
             apply_token_font(title_label, "font.display", "font.weight.semibold")
             layout.addWidget(title_label)
         if subtitle:
-            subtitle_label = QLabel(subtitle)
+            subtitle_label = QLabel(subtitle, body)
+            subtitle_label.setWordWrap(True)
             subtitle_label.setProperty("role", "secondary")
             layout.addWidget(subtitle_label)
 
         self._grid = QGridLayout()
-        self._grid.setSpacing(T("space.4"))
+        self._grid.setSpacing(T("layout.gutter"))
         cards = list(cards or [])
         if cards:
             self._cards = [
@@ -148,26 +167,44 @@ class TopNavBar(QWidget):
         else:
             self._cards = [empty_placeholder()]
         layout.addLayout(self._grid, 1)
-        return layout
+        scroll.setWidget(body)
+        return scroll
 
-    # -- 响应式 ----------------------------------------------------------
+    def minimumSizeHint(self):
+        """宿主最小宽度按菜单折叠、搜索框收起时的顶栏计算。"""
+        size = super().minimumSizeHint()
+        bar = compact_width(self._bar, self._mark, self._brand if self._brand.text() else None,
+                            self._menu_more if self.menu_buttons else None, self.user_button)
+        body = self._body.minimumSizeHint().width()
+        size.setWidth(max(body, bar + T("layout.gutter")))
+        return size
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self._sync(Breakpoint.from_width(self.width()))
+        self._sync()
 
-    def _sync(self, bp):
-        """按断点调整顶栏可见性与内容列数：xs 折叠菜单且卡片单列，sm 隐藏搜索框。"""
+    def _sync(self):
+        bp = Breakpoint.from_width(self.width())
+        show_search = self._search is not None and bp not in ("xs", "sm")
+        if self._search is not None:
+            self._search.setVisible(show_search)
+        parts = [*self.menu_buttons, self._mark, self.user_button]
+        if self._brand.text():
+            parts.append(self._brand)
+        widths = [max(item.minimumWidth(), item.sizeHint().width())
+                  for item in parts if item is not None]
+        if show_search:
+            widths.append(self._search.minimumWidth())
+        needed = (sum(widths) + T("layout.inline.gap") * len(widths)
+                  + 2 * T("layout.page.pad") + T("layout.gutter"))
+        show_menu = bp != "xs" and self.width() >= needed
+        for button in self.menu_buttons:
+            button.setVisible(show_menu)
+        self._menu_more.setVisible(not show_menu and bool(self.menu_buttons))
         if bp == self._bp:
             return
         self._bp = bp
-        show_menu = bp in ("sm", "md", "lg", "xl")
-        for btn in self.menu_buttons:
-            btn.setVisible(show_menu)
-        self._menu_more.setVisible(not show_menu and bool(self.menu_buttons))
-        if self._search is not None:
-            self._search.setVisible(bp in ("md", "lg", "xl"))
-        # 内容区卡片：xs 单列，其余两列
-        cols = 2 if show_menu else 1
+        cols = 1 if bp == "xs" or len(self._cards) == 1 else 2
         while self._grid.count():
             self._grid.takeAt(0)
         for i, card in enumerate(self._cards):
@@ -179,7 +216,7 @@ class TopNavBar(QWidget):
 def create_top_nav_bar(brand="", menu_items=(), search_placeholder="",
                        user_text="", title="", subtitle="", cards=None,
                        parent=None) -> QWidget:
-    """创建顶部导航栏布局部件（内容全部由调用方传入）。"""
+    """创建带折叠菜单和可滚动内容区的顶部导航布局。"""
     return TopNavBar(brand=brand, menu_items=menu_items,
                      search_placeholder=search_placeholder,
                      user_text=user_text, title=title, subtitle=subtitle,

@@ -17,7 +17,7 @@ QPushButton + QMenu 封装：菜单项支持图标 / 快捷键 / 危险项，
 ======== ==================== =================================
 """
 
-from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtCore import QPointF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..theme import T, ThemeManager
+from ..tokens import DENSITY_PROFILES
 from shiboken6 import isValid as _shiboken_is_valid
 
 
@@ -55,8 +56,6 @@ _ARROW_HALF = 3.2
 #: 按钮右侧为箭头预留的空白（``space.4``），比箭头 inset 宽一档，
 #: 文字与箭头之间才留得下 ``layout.icon.gap`` 的呼吸
 _PAD_RIGHT = T("space.4")
-#: 菜单项高度 = 内容盒（内容盒高 + 上下各 4px padding = 28px md 档）
-_ITEM_CONTENT_H = T("space.4") - T("space.2") + T("space.1")   # 20
 #: 菜单项左内边距，与全局面包屑 / 卡片内边距同档
 _ITEM_PAD_X = T("layout.card.pad_x")
 
@@ -76,12 +75,18 @@ class _DangerItem(QWidget):
         self._label = QLabel(text, self)
         layout.addWidget(self._label)
         layout.addStretch(1)
-        # 高度必须与普通菜单项一致（内容盒 20 + 上下 padding 4 + 4 = 28），
-        # 否则危险项会在菜单里凸出来一截
-        self.setFixedHeight(_ITEM_CONTENT_H + 2 * (T("space.4") - T("space.2")))
         self.setMinimumWidth(T("layout.sidebar.w") // 2)
         _connect_theme(self, self._reload_style)
         self._reload_style()
+
+    def sizeHint(self) -> QSize:
+        """与所在菜单当前的行高同步，较大的文字保留原有空间。"""
+        hint = super().sizeHint()
+        menu = self.parentWidget()
+        density = menu.property("density") if menu else None
+        spec = DENSITY_PROFILES.get(density, DENSITY_PROFILES["standard"])
+        hint.setHeight(max(hint.height(), spec.row_height))
+        return hint
 
     def set_text_color_enabled(self, enabled: bool) -> None:
         """禁用态只改文字色（QWidget 的 enabled 由 QWidgetAction 同步）。"""
@@ -138,17 +143,8 @@ class DropdownButton(QPushButton):
             f"QPushButton {{ padding-right: {_PAD_RIGHT}px; }}"
             "QPushButton::menu-indicator { width: 0px; height: 0px; }"
         )
-        # 菜单项四态与全局 QMenu 规则一致，只把左内边距统一到 _ITEM_PAD_X，
-        # 并给一个确定的内容盒高度——_DangerItem 依赖同一数值，两者才能等高
-        self._menu.setStyleSheet(f"""
-QMenu {{ padding: {T('space.1')}px; }}
-QMenu::item {{
-    padding: {T('space.1')}px {T('space.6')}px {T('space.1')}px
-             {_ITEM_PAD_X}px;
-    min-height: {_ITEM_CONTENT_H}px;
-    border-radius: {T('radius.sm')}px;
-}}
-""")
+        # 局部样式表会盖过全局密度规则，菜单行距统一交给主题管理。
+        self._menu.setProperty("uikdropdown", True)
         _connect_theme(self, self.update)
 
     # -- 公开 API ---------------------------------------------------------

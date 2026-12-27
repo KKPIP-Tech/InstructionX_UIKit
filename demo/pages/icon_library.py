@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
-"""Iconoir 图标库浏览器（设计令牌 → 图标库）。
+"""Iconoir 图标库浏览器（设计基础 → 图标库）。
 
 完整加载 Iconoir v7.12.1 的 1,671 个图标（1,383 Regular + 288 Solid），
 提供搜索、Regular/Solid 过滤、尺寸/描边预览和单击复制接口示例。
 """
 
-from PySide6.QtCore import QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from collections import OrderedDict
+
+from PySide6.QtCore import QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -16,6 +18,8 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QSizePolicy,
+    QStyle,
+    QStyledItemDelegate,
     QVBoxLayout,
     QWidget,
 )
@@ -124,68 +128,87 @@ class _ColorPalette(QWidget):
         self.color_changed.emit(token, color)
 
 
+class _IconTile(QStyledItemDelegate):
+    """在视口请求绘制时才渲染图标。列表项只持有稳定的图标名。"""
+
+    def sizeHint(self, option, index):  # noqa: N802
+        return self.parent().gridSize()
+
+    def paint(self, painter, option, index):
+        grid = self.parent()
+        name = index.data(Qt.UserRole)
+        selected = option.state & QStyle.State_Selected
+        hovered = option.state & QStyle.State_MouseOver
+        focused = option.state & QStyle.State_HasFocus
+        painter.save()
+        try:
+            painter.setRenderHint(QPainter.Antialiasing)
+            cell = option.rect.adjusted(2, 2, -2, -2)
+            if selected or hovered or focused:
+                radius = T("radius.md")
+                painter.setPen(QPen(QColor(T("color.focus"))) if focused else Qt.NoPen)
+                painter.setBrush(QColor(T("color.primary.subtle" if selected else "color.bg.subtle")))
+                painter.drawRoundedRect(cell, radius, radius)
+            gap = T("space.1")
+            label = cell.adjusted(gap, 0, -gap, -gap)
+            label.setTop(label.bottom() - option.fontMetrics.height() + 1)
+            tile = cell.adjusted(0, 0, 0, label.top() - cell.bottom() - 1)
+            icon_area = QRect(0, 0, grid._size, grid._size)
+            icon_area.moveCenter(tile.center())
+            grid.icon_for(name).paint(painter, icon_area, Qt.AlignCenter)
+            text = option.fontMetrics.elidedText(name, Qt.ElideMiddle, label.width())
+            painter.setPen(QColor(T("color.text.primary" if selected else "color.text.secondary")))
+            painter.drawText(label, Qt.AlignCenter, text)
+        finally:
+            painter.restore()
+
+
 class _IconGrid(QListWidget):
-    """图标网格：一次性建项，搜索/过滤只切 hidden，避免重复生成 QIcon。"""
+    """保留搜索和选择位置，只缓存最近绘制的少量图标。"""
+
+    _LIMIT = 128
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self._items = {}
+        self._cache = OrderedDict()
+        self._color = QColor(T("color.primary"))
+        self._size = _PAGE_SIZE
+        self._stroke = _PAGE_STROKE
         self.setViewMode(QListView.ViewMode.IconMode)
-        self.setIconSize(QSize(_PAGE_SIZE, _PAGE_SIZE))
         self.setGridSize(QSize(116, 78))
         self.setResizeMode(QListView.ResizeMode.Adjust)
         self.setMovement(QListView.Movement.Static)
         self.setUniformItemSizes(True)
-        self.setWordWrap(True)
-        self.setSpacing(2)
-        self.setStyleSheet(
-            "QListWidget { background: transparent; border: none;"
-            f" color: {T('color.text.secondary')}; }}"
-            "QListWidget::item {"
-            f" color: {T('color.text.secondary')};"
-            " border-radius: 8px; padding: 6px 4px; }"
-            "QListWidget::item:selected {"
-            f" background: {T('color.primary.subtle')};"
-            f" color: {T('color.text.primary')}; }}"
-        )
-        self._items = {}
-        self._color = QColor(T("color.primary"))
-        self._size = _PAGE_SIZE
-        self._stroke = _PAGE_STROKE
+        self.setMouseTracking(True)
+        self.setStyleSheet("QListWidget { background: transparent; border: none; }")
+        self.setItemDelegate(_IconTile(self))
+        for name in ICONOIR_NAMES:
+            item = QListWidgetItem(name)
+            item.setData(Qt.ItemDataRole.UserRole, name)
+            item.setToolTip(name)
+            self.addItem(item)
+            self._items[name] = item
 
-    def _icon(self, name: str) -> QIcon:
-        pm = get_pixmap(name, self._size, self._color, self._stroke)
-        return QIcon(pm)
+    def icon_for(self, name):
+        if name in self._cache:
+            self._cache.move_to_end(name)
+        else:
+            self._cache[name] = QIcon(get_pixmap(name, self._size, self._color, self._stroke))
+            if len(self._cache) > self._LIMIT:
+                self._cache.popitem(last=False)
+        return self._cache[name]
 
     def set_style(self, size: int, stroke: float) -> None:
         self._size = int(size)
         self._stroke = float(stroke)
-        self.setIconSize(QSize(self._size, self._size))
-        self.rebuild()
+        self._cache.clear()
+        self.viewport().update()
 
     def set_color(self, color: QColor) -> None:
         self._color = QColor(color)
-        self.rebuild()
-
-    def rebuild(self) -> None:
-        """按当前尺寸/描边重建全部条目。"""
-        current = self.currentItem()
-        current_name = current.data(Qt.ItemDataRole.UserRole) if current else None
-        self.blockSignals(True)
-        self.clear()
-        self._items.clear()
-        for name in ICONOIR_NAMES:
-            item = QListWidgetItem(self._icon(name), name)
-            item.setData(Qt.ItemDataRole.UserRole, name)
-            item.setToolTip(name)
-            item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter
-                                  | Qt.AlignmentFlag.AlignTop)
-            self.addItem(item)
-            self._items[name] = item
-        self.blockSignals(False)
-        if current_name in self._items:
-            self.setCurrentItem(self._items[current_name])
-        elif self.count():
-            self.setCurrentRow(0)
+        self._cache.clear()
+        self.viewport().update()
 
     def apply_filter(self, query: str, solid_filter) -> int:
         """按名称与 Regular/Solid 过滤；返回可见数量。"""
@@ -203,7 +226,7 @@ class _IconGrid(QListWidget):
                 visible += 1
                 if first is None:
                     first = item
-        if first is not None:
+        if self.currentItem() is None or self.currentItem().isHidden():
             self.setCurrentItem(first)
         return visible
 
@@ -221,20 +244,18 @@ class _IconDetail(QFrame):
         self.preview = QLabel()
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview.setMinimumSize(96, 96)
-        self.preview.setStyleSheet(
-            f"background: {T('color.bg.subtle')};"
-            f" border: 1px solid {T('color.border')}; border-radius: 10px;")
+        self.refresh_surface()
         lay.addWidget(self.preview)
 
         self.name_label = QLabel("选择一个图标")
-        set_font(self.name_label, "font.md", "semibold")
+        set_font(self.name_label, "md", "semibold")
         self.name_label.setWordWrap(True)
         lay.addWidget(self.name_label)
 
         self.code_label = QLabel()
         self.code_label.setWordWrap(True)
         self.code_label.setProperty("role", "tertiary")
-        set_font(self.code_label, "font.sm")
+        set_font(self.code_label, "sm")
         lay.addWidget(self.code_label)
 
         self.copy_btn = Button("复制调用代码", size="sm")
@@ -246,6 +267,11 @@ class _IconDetail(QFrame):
         self._size = _PAGE_SIZE
         self._stroke = _PAGE_STROKE
         self._color = QColor(T("color.primary"))
+
+    def refresh_surface(self):
+        self.preview.setStyleSheet(
+            f"background: {T('color.bg.subtle')};"
+            f" border: 1px solid {T('color.border')}; border-radius: {T('radius.md')}px;")
 
     def set_icon(self, name: str, size: int, stroke: float,
                  color: QColor) -> None:
@@ -291,7 +317,7 @@ class _IconLibraryPage(QWidget):
         self.stroke_combo = ComboBox(["1.0", "1.5", "2.0"], size="sm")
         self.stroke_combo.setCurrentText(f"{_PAGE_STROKE:g}")
         self.count_label = QLabel()
-        set_font(self.count_label, "font.sm")
+        set_font(self.count_label, "sm")
         set_property(self.count_label, "role", "tertiary")
         self.palette = _ColorPalette()
         self.palette.color_changed.connect(self._on_color)
@@ -343,7 +369,6 @@ class _IconLibraryPage(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.addWidget(section)
 
-        self.grid.rebuild()
         self._apply_filter()
 
     def _schedule_filter(self, _text=None) -> None:
@@ -358,25 +383,24 @@ class _IconLibraryPage(QWidget):
             self._size = int(text)
         except ValueError:
             return
-        self.grid.set_style(self._size, self._stroke)
-        self._apply_filter()
-        self._on_current(self.grid.currentItem())
+        self._update_style()
 
     def _on_stroke(self, text: str) -> None:
         try:
             self._stroke = float(text)
         except ValueError:
             return
+        self._update_style()
+
+    def _update_style(self):
         self.grid.set_style(self._size, self._stroke)
-        self._apply_filter()
         self._on_current(self.grid.currentItem())
 
     def _on_color(self, token: str, color: QColor) -> None:
-        """调色盘点击：实时重建图标颜色并同步详情。"""
+        """只更新详情与可见图标，保留当前选择和滚动位置。"""
         self._color_token = token
         self._color = QColor(color)
         self.grid.set_color(color)
-        self._apply_filter()
         self._on_current(self.grid.currentItem())
 
     def _apply_filter(self) -> None:
@@ -386,17 +410,20 @@ class _IconLibraryPage(QWidget):
 
     def _on_current(self, current, _previous=None) -> None:
         if current is None:
+            self.detail._name = ""
+            self.detail.preview.clear()
+            self.detail.name_label.setText("没有匹配的图标")
+            self.detail.code_label.clear()
+            self.detail.copy_btn.setEnabled(False)
             return
         name = current.data(Qt.ItemDataRole.UserRole)
         self.detail.set_icon(name, self._size, self._stroke, self._color)
 
     def _on_theme(self, _mode) -> None:
-        """主题切换：按当前选中语义色重取令牌并刷新全部图标。"""
+        """按当前选中的语义色更新预览。"""
         self.palette.refresh()
-        self._color = QColor(T(self._color_token))
-        self.grid.set_color(self._color)
-        self._apply_filter()
-        self._on_current(self.grid.currentItem())
+        self.detail.refresh_surface()
+        self._on_color(self._color_token, QColor(T(self._color_token)))
 
 
 def create_page() -> QWidget:

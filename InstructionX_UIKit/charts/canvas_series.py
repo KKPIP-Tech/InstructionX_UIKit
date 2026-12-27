@@ -11,6 +11,7 @@ from ..theme import T
 from .axes import CalendarCoord, GridCoord, chart_font, format_value
 from .canvas_item_viewport import CanvasItemLineChartViewport
 from .canvas_paths import line_path, path_from_qpainter
+from .canvas_labels import paint_label
 from .canvas_static import _text
 from .series_cartesian import (
     BarSeriesRenderer,
@@ -567,6 +568,14 @@ class _CanvasLabeledView(CanvasBarView):
         self._paths = []
         self._label_commands = []
 
+    def _cover_underlay(self, horizontal, top, bottom):
+        # 无外部坐标系的首个系列已由静态层铺底。再次填充同色矩形会在
+        # 分数像素边界产生混色细线。显式坐标轴、前序系列仍需按原范围遮盖。
+        if (self._coord is None and getattr(self._renderer, "_series_index", 0) == 0
+                and self._background_color.alpha() == 255):
+            return
+        self._background = self._area.adjusted(-horizontal, -top, horizontal, bottom)
+
     def _draw(self, painter, scale=None):
         if not self._visible:
             return
@@ -589,11 +598,7 @@ class _CanvasLabeledView(CanvasBarView):
                 painter.setLineWidth(width)
                 painter.stroke(path)
             for _kind, text, rect, font, color, align, baseline in self._label_commands:
-                painter.setFont(font)
-                painter.setFillStyle(color)
-                painter.setTextAlign(align)
-                painter.setTextBaseline(baseline)
-                painter.fillText(text, rect)
+                paint_label(painter, text, rect, font, color, align, baseline)
         finally:
             painter.restore()
 
@@ -605,8 +610,7 @@ class CanvasParallelView(_CanvasLabeledView):
         self._source_rows = renderer._rows
         if not renderer._axes:
             return
-        self._background = QRectF(self._area.left() - 40, self._area.top() - 34,
-                                  self._area.width() + 80, self._area.height() + 60)
+        self._cover_underlay(40, 34, 26)
         reveal = max(0.0, min(1.0, anim_t))
         color = _with_alpha(self._color, 110)
         for row in self._source_rows:
@@ -658,8 +662,7 @@ class CanvasThemeRiverView(_CanvasLabeledView):
         self._source_times = renderer._times
         if not self._source_streams:
             return
-        self._background = QRectF(self._area.left() - 24, self._area.top() - 20,
-                                  self._area.width() + 48, self._area.height() + 50)
+        self._cover_underlay(24, 20, 30)
         palette = renderer.chart.palette()
         grow = max(0.0, min(1.0, anim_t))
         for stream in self._source_streams:

@@ -23,9 +23,10 @@
 所有配色经 T() 实时读取，主题切换后重绘即生效。
 """
 
+import math
 import os
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QFontMetricsF,
@@ -37,10 +38,12 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QFileDialog
 
+from ..i18n import tr
 from ..theme import T
 from ._utils import clamp as _clamp, draw_arc, to_float as _to_float
 from .axes import GridCoord, chart_font, format_value, nice_ticks
 from .core import parse_data_point, register_component
+from .data import _data_sequence
 
 __all__ = [
     "DataZoomComponent",
@@ -68,8 +71,7 @@ class DataZoomComponent(QObject):
     ``vmin/vmax`` 并经 nice_ticks 重算刻度；均为幂等修改（基于缓存的
     完整数据计算），每次布局重放，不污染原始 option。
 
-    inside 的滚轮经 chart 上的事件过滤器拦截（core 未提供 wheel 钩子，
-    重建时旧过滤器会被移除，不会累积）；拖拽平移与滑块拖动经
+    inside 的滚轮由 chart 分发给当前组件的 on_wheel 钩子；拖拽平移与滑块拖动经
     on_mouse_press / move / release 钩子。toolbox 的 dataZoom 开关经
     ``chart.datazoom_enabled`` 属性关闭 inside 交互（slider 常可用）。
 
@@ -90,7 +92,7 @@ class DataZoomComponent(QObject):
         self.entries = [e for e in entries if isinstance(e, dict)]
         first = self.entries[0] if self.entries else {}
         self.init_start = _clamp(_to_float(first.get("start"), 0.0) or 0.0, 0, 100)
-        self.init_end = _clamp(_to_float(first.get("end"), 100.0) or 100.0, 0, 100)
+        self.init_end = _clamp(_to_float(first.get("end"), 100.0), 0, 100)
         if self.init_end < self.init_start:
             self.init_start, self.init_end = self.init_end, self.init_start
         self.start = self.init_start
@@ -99,61 +101,35 @@ class DataZoomComponent(QObject):
         self.has_slider = any(str(e.get("type")) == "slider" for e in self.entries)
         if not self.has_inside and not self.has_slider and self.entries:
             self.has_inside = True  # 未指明类型时按 inside 处理
-        # 完整轴数据缓存（首次布局时捕获）
-        self._full_cats = None      # category 轴完整类别
-        self._full_range = None     # value 轴 (vmin, vmax)
         # 拖拽状态：("start"|"end"|"move"|"pan", last_x)
         self._drag = None
         self._track = QRectF()
         self._h_start = QRectF()
         self._h_end = QRectF()
-        # 滚轮事件过滤器（core 无 wheel 钩子）；重建时移除旧过滤器防累积
-        if self.has_inside:
-            prev = getattr(chart, "_datazoom_filter", None)
-            if prev is not None and prev is not self:
-                try:
-                    chart.removeEventFilter(prev)
-                except Exception:
-                    pass
-            chart.installEventFilter(self)
-            chart._datazoom_filter = self
 
     # -- 轴窗口 ------------------------------------------------------------
-    def _axis(self):
-        coord = self.chart.primary_coord()
-        if isinstance(coord, GridCoord):
-            return coord.x_axis
-        return None
-
-    def _capture_full(self, axis) -> None:
-        if axis.type == "category":
-            if self._full_cats is None:
-                self._full_cats = list(axis.categories)
-        else:
-            if self._full_range is None:
-                self._full_range = (float(axis.vmin), float(axis.vmax))
-
     def apply(self) -> None:
         """按 start/end 幂等重放轴窗口（每次布局调用）。"""
-        axis = self._axis()
-        if axis is None:
+        coord = self.chart.primary_coord()
+        if not self.entries or not isinstance(coord, GridCoord):
             return
-        self._capture_full(axis)
+        axis = coord.x_axis
         start, end = self.start, self.end
         if axis.type == "category":
-            full = self._full_cats or []
-            n = len(full)
-            if n == 0:
+            lo, hi = coord._full_x_range
+            n = len(axis._all_categories) or int(hi - lo)
+            if n <= 0:
                 return
-            i0 = int(start / 100.0 * n)
-            i1 = int(-(-end / 100.0 * n // 1))  # ceil
+            i0 = math.floor(start * n / 100)
+            i1 = math.ceil(end * n / 100)
             i0 = _clamp(i0, 0, n - 1)
             i1 = _clamp(max(i1, i0 + 1), 1, n)
-            axis.categories = list(full[i0:i1])
+            if axis._all_categories:
+                axis._set_category_window(i0, i1)
+            else:
+                axis.vmin, axis.vmax = lo + i0, lo + i1
         else:
-            if self._full_range is None:
-                return
-            lo, hi = self._full_range
+            lo, hi = coord._full_x_range
             span = hi - lo
             axis.vmin = lo + start / 100.0 * span
             axis.vmax = lo + end / 100.0 * span
@@ -161,6 +137,9 @@ class DataZoomComponent(QObject):
                 axis.vmax = axis.vmin + max(1e-6, span * 0.01)
             _, _, ticks = nice_ticks(axis.vmin, axis.vmax)
             axis._ticks = ticks
+
+    def _prepare_axes(self):
+        self.apply()
 
     def restore(self) -> None:
         """还原初始窗口（toolbox restore 调用）。"""
@@ -171,19 +150,34 @@ class DataZoomComponent(QObject):
         self.chart.update()
 
     # -- 布局 / 绘制（slider） ---------------------------------------------
+    def _footer_height(self):
+        """为把手命中范围和百分比文字留出互不遮挡的位置。"""
+        if not self.has_slider:
+            return 0.0
+        return self.SLIDER_H + 2 + QFontMetricsF(chart_font(T("font.xs"))).height()
+
     def layout(self, rect: QRectF) -> None:
         if self.has_slider:
             h = self.SLIDER_H
-            y = rect.bottom() - h - 2
+            y = rect.top() + 2
             band = QRectF(rect.left() + 16, y, max(40.0, rect.width() - 32), h)
             track_h = 8.0
             self._track = QRectF(band.left(), y + (h - track_h) / 2,
                                  band.width(), track_h)
             self._update_handles()
-        self.apply()
 
     def _x_of(self, pct: float) -> float:
         return self._track.left() + _clamp(pct, 0, 100) / 100.0 * self._track.width()
+
+    def _zoom_labels(self, metrics):
+        width = max(0.0, self._track.width() / 2)
+        y = self._h_start.bottom() + 2
+        for start, key, value in ((True, "chart.zoom_start", self.start),
+                                  (False, "chart.zoom_end", self.end)):
+            text = tr(self.chart, key, value=value)
+            extent = min(width, max(40.0, metrics.horizontalAdvance(text) + 2))
+            x = self._track.left() if start else self._track.right() - extent
+            yield metrics.elidedText(text, Qt.ElideRight, extent), QRectF(x, y, extent, metrics.height()), start
 
     def _update_handles(self) -> None:
         hw, hh = 10.0, 16.0
@@ -221,11 +215,8 @@ class DataZoomComponent(QObject):
         p.setFont(font)
         fm = QFontMetricsF(font)
         p.setPen(QColor(T("color.text.tertiary")))
-        ly = self._track.bottom() + 1
-        p.drawText(QRectF(self._track.left(), ly, 40, fm.height()),
-                   Qt.AlignLeft | Qt.AlignTop, f"{self.start:.0f}%")
-        p.drawText(QRectF(self._track.right() - 40, ly, 40, fm.height()),
-                   Qt.AlignRight | Qt.AlignTop, f"{self.end:.0f}%")
+        for text, box, start in self._zoom_labels(fm):
+            p.drawText(box, (Qt.AlignLeft if start else Qt.AlignRight) | Qt.AlignTop, text)
         p.restore()
 
     # -- inside 交互 ---------------------------------------------------------
@@ -238,14 +229,15 @@ class DataZoomComponent(QObject):
             return coord.plot
         return QRectF()
 
-    def eventFilter(self, obj, ev) -> bool:
-        if obj is self.chart and ev.type() == QEvent.Wheel \
-                and self._inside_enabled():
-            pos = ev.position()
-            if self._plot().contains(pos):
-                self._wheel_zoom(ev.angleDelta().y(), pos)
-                return True
-        return False
+    def on_wheel(self, event) -> bool:
+        delta = event.angleDelta().y() or event.pixelDelta().y()
+        if not delta or not self._inside_enabled():
+            return False
+        pos = event.position()
+        if not self._plot().contains(pos):
+            return False
+        self._wheel_zoom(delta, pos)
+        return True
 
     def _wheel_zoom(self, delta_y: float, pos: QPointF) -> None:
         plot = self._plot()
@@ -448,7 +440,7 @@ class BrushComponent(QObject):
                     continue
                 if coord.x_axis.type == "category":
                     idx = coord.x_axis.local_index(x)
-                    n = len(coord.x_axis.categories)
+                    n = coord.x_axis._band_count()
                     if not (0 <= idx < n):
                         continue  # 窗口外数据点跳过（不映射，防坍缩误选）
                 try:
@@ -550,9 +542,9 @@ class BrushComponent(QObject):
 _VM_BAR_W = 12.0
 #: 色带与两端数值标签之间的净距（px）
 _VM_GAP = 4.0
-#: vertical 时数值标签的留白宽（px），两端数字右对齐画在色带右侧
+#: 竖向色带右侧数值的最小留白宽度
 _VM_LABEL_W = 26.0
-#: horizontal 时数值标签的留白高（px），画在色带上方
+#: 横向色带上方数值的最小留白高度
 _VM_LABEL_H = 14.0
 
 
@@ -616,29 +608,52 @@ class VisualMapComponent:
         )
 
     # -- 布局 / 绘制 ---------------------------------------------------------
-    def content_reserve(self, content: QRectF):
-        """从内容区让出的边长：vertical 让右侧、horizontal 让底部。
+    def _label_metrics(self):
+        fm = QFontMetricsF(chart_font(T("font.xs")))
+        width = max(_VM_LABEL_W, fm.horizontalAdvance(format_value(self.min)) + _VM_GAP,
+                    fm.horizontalAdvance(format_value(self.max)) + _VM_GAP)
+        return width, max(_VM_LABEL_H, fm.height())
 
-        不让出的话色带会直接压在绘图区上 —— heatmap 最右一列被色带盖住
-        （实测「18时」整列压在渐变条下面）。返回 ``(right, bottom)``。
-        """
+    def content_reserve(self, content: QRectF):
+        """给色带、间距和端点数值预留右侧或底部区域。"""
         if self.orient == "vertical":
-            return (_VM_BAR_W + _VM_GAP + _VM_LABEL_W, 0.0)
-        return (0.0, _VM_BAR_W + _VM_GAP + _VM_LABEL_H)
+            width, _ = self._label_metrics()
+            return min(max(0.0, content.width() - 1), _VM_BAR_W + 2 * _VM_GAP + width), 0.0
+        return 0.0, min(max(0.0, content.height() - 1), self._bottom_reserve())
+
+    def _bottom_reserve(self):
+        if self.orient == "vertical":
+            return 0.0
+        return _VM_BAR_W + 2 * _VM_GAP + self._label_metrics()[1]
 
     def layout(self, rect: QRectF) -> None:
+        # 传入的 rect 已经扣掉预留区。色带须从绘图区右边或下边向外排布。
+        label_w, label_h = self._label_metrics()
         if self.orient == "vertical":
             w = _VM_BAR_W
-            h = min(120.0, max(40.0, rect.height() * 0.45))
-            # 贴在让出带内：内容区已为此从右边缩进，色带整体落在绘图区之外
-            x = rect.right() - w - _VM_GAP - _VM_LABEL_W
-            y = rect.bottom() - h
+            h = min(120.0, max(0.0, rect.height() - label_h),
+                    max(40.0, rect.height() * 0.45))
+            x = rect.right() + _VM_GAP
+            y = rect.bottom() - h - label_h / 2
         else:
-            w = min(140.0, max(60.0, rect.width() * 0.35))
+            w = min(140.0, max(0.0, rect.width() - 2 * (label_w + _VM_GAP)),
+                    max(60.0, rect.width() * 0.35))
             h = _VM_BAR_W
             x = rect.center().x() - w / 2
-            y = rect.bottom() - h
-        self._bar = QRectF(x, y, w, h)
+            y = rect.bottom() + _VM_GAP + label_h
+        self._bar = QRectF(x, y, w, h) if w > 0 and h > 0 else QRectF()
+
+    def _labels(self):
+        """两种绘制路径复用端点文字、区域与对齐方向。"""
+        hi, lo = format_value(self.max), format_value(self.min)
+        bar = self._bar
+        w, h = self._label_metrics()
+        if self.orient == "vertical":
+            x = bar.right() + _VM_GAP
+            return ((hi, QRectF(x, bar.top() - h / 2, w, h), Qt.AlignLeft),
+                    (lo, QRectF(x, bar.bottom() - h / 2, w, h), Qt.AlignLeft))
+        return ((lo, QRectF(bar.left() - w - _VM_GAP, bar.top() - h, w, h), Qt.AlignRight),
+                (hi, QRectF(bar.right() + _VM_GAP, bar.top() - h, w, h), Qt.AlignLeft))
 
     def paint(self, p: QPainter, anim_t: float = 1.0) -> None:
         if self._bar.isNull():
@@ -657,28 +672,10 @@ class VisualMapComponent:
         p.setPen(QPen(QColor(T("color.border")), 1))
         p.setBrush(grad)
         p.drawPath(path)
-        # 两端数值标签
-        font = chart_font(T("font.xs"))
-        p.setFont(font)
-        fm = QFontMetricsF(font)
+        p.setFont(chart_font(T("font.xs")))
         p.setPen(QColor(T("color.text.secondary")))
-        hi, lo = format_value(self.max), format_value(self.min)
-        if self.orient == "vertical":
-            p.drawText(QRectF(self._bar.right() + _VM_GAP,
-                              self._bar.top() - fm.height() / 2,
-                              _VM_LABEL_W, fm.height()),
-                       Qt.AlignLeft | Qt.AlignVCenter, hi)
-            p.drawText(QRectF(self._bar.right() + _VM_GAP,
-                              self._bar.bottom() - fm.height() / 2,
-                              _VM_LABEL_W, fm.height()),
-                       Qt.AlignLeft | Qt.AlignVCenter, lo)
-        else:
-            p.drawText(QRectF(self._bar.left() - 38, self._bar.top() - _VM_LABEL_H,
-                              34, _VM_LABEL_H),
-                       Qt.AlignRight | Qt.AlignVCenter, lo)
-            p.drawText(QRectF(self._bar.right() + 4, self._bar.top() - _VM_LABEL_H,
-                              34, _VM_LABEL_H),
-                       Qt.AlignLeft | Qt.AlignVCenter, hi)
+        for text, rect, align in self._labels():
+            p.drawText(rect, align | Qt.AlignVCenter, text)
         p.restore()
 
     def hit_test(self, pos: QPointF):
@@ -715,7 +712,7 @@ class ChartTimeline(QObject):
         super().__init__()
         self.chart = chart
         self.opt = dict(opt or {})
-        self.labels = [str(d) for d in (self.opt.get("data") or [])]
+        self.labels = [str(d) for d in _data_sequence(self.opt.get("data"))]
         self.current = int(getattr(chart, "_timeline_index", 0) or 0)
         self.current = _clamp(self.current, 0, max(0, len(self.labels) - 1))
         playing = getattr(chart, "_timeline_playing", None)
@@ -735,8 +732,7 @@ class ChartTimeline(QObject):
         self._timer.setInterval(int(_to_float(self.opt.get("playInterval"), 1500) or 1500))
         self._timer.timeout.connect(self._advance)
         chart._timeline_timer = self._timer
-        if self._playing:
-            self._timer.start()
+        self._sync_timeline_timer()
         self._band = QRectF()
         self._play_rect = QRectF()
         self._node_pts = []  # [QPointF]
@@ -754,18 +750,28 @@ class ChartTimeline(QObject):
         else:
             self.chart.update()
 
+    def _sync_timeline_timer(self) -> None:
+        """保留播放意愿，隐藏时不切换数据帧或重建图表。"""
+        if self.chart._timeline_timer is not self._timer:
+            return
+        active = (self._playing and self.labels and self.chart._ui_active
+                  and not self.chart._resize_preview.active)
+        if active and not self._timer.isActive():
+            self._timer.start()
+        elif not active and self._timer.isActive():
+            self._timer.stop()
+
     def _advance(self) -> None:
-        if self.labels:
+        if self.chart._timeline_timer is self._timer and self._timer.isActive() and self.labels:
             self.goto(self.current + 1)
 
     def toggle_play(self) -> None:
         """播放 / 暂停切换。"""
+        if self.chart._timeline_timer is not self._timer:
+            return
         self._playing = not self._playing
         self.chart._timeline_playing = self._playing
-        if self._playing:
-            self._timer.start()
-        else:
-            self._timer.stop()
+        self._sync_timeline_timer()
         self.chart.update()
 
     @property
@@ -773,9 +779,19 @@ class ChartTimeline(QObject):
         return self._playing
 
     # -- 布局 / 绘制 ---------------------------------------------------------
+    def _footer_height(self):
+        if not self.labels:
+            return 0.0
+        fm = QFontMetricsF(chart_font(T("font.xs")))
+        return max(self.BAND_H, (fm.height() + 4) * 2) + 2
+
     def layout(self, rect: QRectF) -> None:
-        h = self.BAND_H
-        self._band = QRectF(rect.left() + 8, rect.bottom() - h - 2,
+        if not self.labels:
+            self._band = self._play_rect = QRectF()
+            self._node_pts = []
+            return
+        h = max(0.0, rect.height() - 2)
+        self._band = QRectF(rect.left() + 8, rect.top(),
                             max(60.0, rect.width() - 16), h)
         btn = 22.0
         self._play_rect = QRectF(self._band.left(),
@@ -837,6 +853,8 @@ class ChartTimeline(QObject):
 
     # -- 交互 ---------------------------------------------------------------
     def on_mouse_press(self, pos: QPointF) -> bool:
+        if not self._node_pts:
+            return False
         if self._play_rect.adjusted(-3, -3, 3, 3).contains(pos):
             self.toggle_play()
             return True
@@ -863,7 +881,8 @@ class ToolboxComponent:
         "toolbox": {"feature": ["saveAsImage", "dataZoom", "restore"]}
 
     - saveAsImage：``chart.grab()`` 后经 QFileDialog 存 PNG；
-      offscreen / 对话框不可用时降级保存到当前目录 ``chart_export.png``；
+      offscreen / 对话框不可用时降级保存到当前目录 ``chart_export.png``。
+      用户取消时不写入文件，取消或写入失败时清空 ``last_saved``；
     - restore：重置全部 dataZoom 组件窗口 + 恢复所有系列显隐；
     - dataZoom：切换 inside 缩放可用状态（``chart.datazoom_enabled``）。
 
@@ -892,11 +911,14 @@ class ToolboxComponent:
         self.features = [n for n in names if n in self._KNOWN] or list(self._KNOWN)
         #: 动作回调（可注入）：fn(feature_name)
         self.on_action = None
-        #: 最近一次 saveAsImage 的保存路径
+        #: 最近一次 saveAsImage 的保存路径，取消或失败时为 None
         self.last_saved = None
         self._buttons = []  # [(name, QRectF)]
 
     # -- 布局 ----------------------------------------------------------------
+    def _top_reserve(self):
+        return self.BTN + 8 if self.features else 0.0
+
     def layout(self, rect: QRectF) -> None:
         self._buttons = []
         n = len(self.features)
@@ -932,21 +954,26 @@ class ToolboxComponent:
 
     def _save_image(self) -> None:
         pm = self.chart.grab()
+        self.last_saved = None
         path = None
+        if QGuiApplication.platformName() != "offscreen":
+            try:
+                path, _ = QFileDialog.getSaveFileName(
+                    self.chart, tr(self.chart, "chart.save"), tr(self.chart, "chart.filename"),
+                    tr(self.chart, "chart.filter"))
+            except Exception:
+                # 对话框不可用时沿用离屏保存路径。
+                pass
+            else:
+                if not path:
+                    return
         try:
-            if QGuiApplication.platformName() == "offscreen":
-                raise RuntimeError("offscreen 环境不使用文件对话框")
-            path, _ = QFileDialog.getSaveFileName(
-                self.chart, "保存图表", "chart.png", "PNG 图片 (*.png)")
-        except Exception:
-            path = None
-        if not path:
-            path = os.path.abspath("chart_export.png")
-        try:
-            pm.save(path, "PNG")
-            self.last_saved = path
-        except Exception:
-            self.last_saved = None
+            if path is None:
+                path = os.path.abspath("chart_export.png")
+            if pm.save(path, "PNG"):
+                self.last_saved = path
+        except (OSError, RuntimeError):
+            return
 
     def _restore(self) -> None:
         for comp in self.chart.components:

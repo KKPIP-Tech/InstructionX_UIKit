@@ -9,9 +9,7 @@ heatmap / parallel / themeRiver。
 - 坐标映射经 ``self.chart.coord_for(self.opt)``；柱 / K线 / 箱线 / 热力为
   支持「yAxis 为 category」（水平条 / 双类别轴），直接用 AxisModel 双向映射，
   不走 ``GridCoord.map_point``（其 y 只按数值处理）。
-- 数值轴范围：core 只按单点值统计，stack 柱 / K线高低 / 箱线极值会溢出，
-  故这些渲染器在 ``layout`` 中用 ``_grid_value_extent`` 重设数值轴范围
-  （幂等，多次布局结果一致）。
+- 数值轴范围由 GridCoord 在缩放与系列布局前统一统计，包含正负堆叠与金融记录极值。
 - 涨跌配色（candlestick）遵循 A 股习惯：红涨绿跌 —— 涨用
   ``color.danger``、跌用 ``color.success``，可用 option 的
   ``colorUp`` / ``colorDown`` 覆盖。
@@ -20,9 +18,8 @@ heatmap / parallel / themeRiver。
 
 import math
 import numbers
-import weakref
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QColor,
     QFontMetricsF,
@@ -36,12 +33,14 @@ from PySide6.QtGui import (
 from ..theme import T
 from ._utils import dist_point_segment, to_float as _to_float, with_alpha
 from .axes import CalendarCoord, GridCoord, chart_font, format_value
-from .core import SeriesRenderer, parse_data_point, register_series
-from .data import NumericBuffer
+from .core import _AnimatedSeries, SeriesRenderer, parse_data_point, register_series
+from .data import NumericBuffer, _is_data_row
 from .sampling import (
+    _line_sample_indices,
+    _sample_columns,
     bucket_count,
+    bucket_sample,
     column_aggregate,
-    sample_entries,
     sample_indices,
     sampling_options,
     visible_threshold,
@@ -130,7 +129,7 @@ def _dist_to_segment(pos, a, b):
 def _datum_list(item):
     """取数据项的数值列表：[...] 或 {"value": [...]} → list[float]|None。"""
     v = item.get("value") if isinstance(item, dict) else item
-    if not isinstance(v, (list, tuple)):
+    if not _is_data_row(v):
         return None
     out = []
     for x in v:
@@ -141,94 +140,50 @@ def _datum_list(item):
     return out
 
 
-def _grid_series_opts(chart):
-    """当前 option 中落在 grid 坐标系的系列 option 列表。
-
-    内部引用路径：经 ``chart._option_ref()`` 直接读取（无 deepcopy），
-    布局每帧调用零拷贝；公共 API ``chart.option()`` 的拷贝语义不变。
-    """
-    out = []
-    for s in chart._option_ref().get("series") or []:
-        if not isinstance(s, dict):
-            continue
-        if s.get("coordinateSystem") in (None, "cartesian2d", "grid"):
-            out.append(s)
-    return out
-
-
-def _grid_value_extent(chart):
-    """grid 数值轴真实范围（类型感知）：stack 柱按堆叠和、K线按低/高、
-    箱线按 min/max，其余按单点值。返回 (dmin, dmax) 或 None。"""
-    dmin = None
-    dmax = None
-
-    def feed(v):
-        nonlocal dmin, dmax
-        if v is None:
-            return
-        dmin = v if dmin is None else min(dmin, v)
-        dmax = v if dmax is None else max(dmax, v)
-
-    stack_pos = {}
-    stack_neg = {}
-    for s in _grid_series_opts(chart):
-        stype = str(s.get("type") or "line")
-        data = s.get("data") or []
-        if stype == "bar" and s.get("stack"):
-            key = str(s.get("stack"))
-            for i, item in enumerate(data):
-                _, y = parse_data_point(item, i)
-                if y is None:
-                    continue
-                if y >= 0:
-                    stack_pos[(key, i)] = stack_pos.get((key, i), 0.0) + y
-                else:
-                    stack_neg[(key, i)] = stack_neg.get((key, i), 0.0) + y
-        elif stype == "candlestick":
-            for item in data:
-                nums = _datum_list(item)
-                if nums and len(nums) >= 4:
-                    feed(min(nums[2], nums[0], nums[1]))
-                    feed(max(nums[3], nums[0], nums[1]))
-        elif stype == "boxplot":
-            for item in data:
-                nums = _datum_list(item)
-                if nums and len(nums) >= 5:
-                    feed(nums[0])
-                    feed(nums[4])
-        else:
-            for i, item in enumerate(data):
-                _, y = parse_data_point(item, i)
-                feed(y)
-    for v in stack_pos.values():
-        feed(v)
-    for v in stack_neg.values():
-        feed(v)
-    if dmin is None:
-        return None
-    return dmin, dmax
-
-
 def _axis_label(axis, x):
     """类别轴标签（x 为类别名或下标；dataZoom 窗口外经全量类别解析）；
     数值轴退回 format_value。"""
     if axis is not None and axis.type == "category" and axis.categories:
-        idx = axis.category_index(x)
+        idx = axis.local_index(x)
         if 0 <= idx < len(axis.categories):
             return axis.categories[idx]
+        idx += axis.window_offset()
         all_cats = getattr(axis, "_all_categories", None) or []
         if 0 <= idx < len(all_cats):
             return all_cats[idx]
     return format_value(x)
 
 
-def _fix_value_axis(axis, chart):
-    """按 ``_grid_value_extent`` 重设数值轴范围（category 轴自动跳过）。"""
-    if axis is None or axis.type != "value":
-        return
-    ext = _grid_value_extent(chart)
-    if ext is not None:
-        axis.set_extent(ext[0], ext[1])
+def _category_point(data, axis, index):
+    """按窗口内类别找原始数据。标量流直接取下标，显式横坐标允许稀疏或乱序。"""
+    if not isinstance(index, int) or not 0 <= index < axis._band_count():
+        return None
+    full = index + axis.window_offset()
+    if isinstance(data, NumericBuffer) or getattr(data, "ndim", 0) == 1:
+        if 0 <= full < len(data):
+            x, y = parse_data_point(data[full], full)
+            if y is not None:
+                return x, y
+        return None
+    if _np is not None and isinstance(data, _np.ndarray) and data.ndim == 2 \
+            and data.shape[1] >= 2 and data.dtype.kind in "iuf":
+        matches = _np.flatnonzero(_np.trunc(data[:, 0]) == full)
+        if matches.size:
+            i = int(matches[0])
+            return parse_data_point(data[i], i)
+        return None
+    # 比较名称时直接取目标类别，避免每行都在完整类别表里查找一次。
+    name = axis.categories[index] if axis.categories else None
+    for i, item in enumerate(data):
+        x, y = parse_data_point(item, i)
+        if y is None:
+            continue
+        if isinstance(x, numbers.Real) and not isinstance(x, bool):
+            if math.isfinite(x) and int(x) == full:
+                return x, y
+        elif str(x) == name and axis.local_index(x) == index:
+            return x, y
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -261,7 +216,6 @@ class BarSeriesRenderer(SeriesRenderer):
         self._horizontal = coord.y_axis.type == "category"
         cat_axis = coord.y_axis if self._horizontal else coord.x_axis
         val_axis = coord.x_axis if self._horizontal else coord.y_axis
-        _fix_value_axis(val_axis, self.chart)
         self._plot = coord.plot
 
         # 槽位：grid 内全部 bar 系列按 stack 名 / 自身序号分槽。
@@ -333,6 +287,7 @@ class BarSeriesRenderer(SeriesRenderer):
             label = self._cat_label(cat_axis, x, i)
             self._bars.append({
                 "index": i, "rect": r, "v0": v0, "y": y, "prev_y": prev_y,
+                "row": cat_axis.local_index(x) if cat_axis.type == "category" else i,
                 "center": slot_center, "w": bar_w, "label": label,
                 "radius": radius,
             })
@@ -348,7 +303,7 @@ class BarSeriesRenderer(SeriesRenderer):
     def _stack_bases(self):
         """同 stack 前序可见 bar 系列的逐点基线 ``(pos, neg)`` 双桶。
 
-        与 ``_grid_value_extent`` 同构：正值 / 负值**分桶**累加（互不抵消），
+        与坐标系的范围统计一致，正值和负值分开累加，互不抵消。
         负值柱自 0 向下、正值柱自 0 向上，正负同桶不再叠加。
         """
         pos, neg = {}, {}
@@ -372,14 +327,7 @@ class BarSeriesRenderer(SeriesRenderer):
 
     @staticmethod
     def _cat_label(cat_axis, x, i):
-        if cat_axis.type == "category" and cat_axis.categories:
-            idx = cat_axis.category_index(x)
-            if 0 <= idx < len(cat_axis.categories):
-                return cat_axis.categories[idx]
-            all_cats = getattr(cat_axis, "_all_categories", None) or []
-            if 0 <= idx < len(all_cats):
-                return all_cats[idx]
-        return format_value(x)
+        return _axis_label(cat_axis, x)
 
     # -- 绘制 -------------------------------------------------------------
     def _animated_value(self, bar, anim_t):
@@ -424,6 +372,8 @@ class BarSeriesRenderer(SeriesRenderer):
 
     # -- 交互 -------------------------------------------------------------
     def hit_test(self, pos: QPointF):
+        if not self._plot.contains(pos):
+            return None
         for bar in self._bars:
             r = bar["rect"].adjusted(-2, -2, 2, 2)
             if r.contains(pos):
@@ -432,14 +382,13 @@ class BarSeriesRenderer(SeriesRenderer):
         return None
 
     def value_at_index(self, index: int):
-        idx = self._full_index(index)  # dataZoom 窗口偏移换算
         for bar in self._bars:
-            if bar["index"] == idx:
+            if bar["row"] == index:
                 r = bar["rect"]
                 if self._horizontal:
-                    pos = QPointF(r.right(), r.center().y())
+                    pos = QPointF(r.right() if bar["y"] >= 0 else r.left(), r.center().y())
                 else:
-                    pos = QPointF(r.center().x(), r.top())
+                    pos = QPointF(r.center().x(), r.top() if bar["y"] >= 0 else r.bottom())
                 return {"name": bar["label"], "value": bar["y"],
                         "series": self.name, "pos": pos}
         return None
@@ -539,37 +488,117 @@ class PictorialBarSeriesRenderer(BarSeriesRenderer):
 # line 折线（完整版，覆盖 core 自检版）
 # ---------------------------------------------------------------------------
 
-def _pin_endpoints(entries, data, xs):
-    """把数据首尾端点并入采样结果，并保持 x 升序。
-
-    ``entries`` 为 ``[(x, y), ...]``；``xs`` 为数值 x 轴下的真实 x 列表，
-    为 ``None`` 时按「x 即下标」处理。返回新的列表。
-    """
-    try:
-        n = len(data)
-    except TypeError:
-        return entries
+def _pin_endpoints(entries, data, xs=None):
+    """按数据顺序补齐有效端点。折线在替换显式横坐标前先按下标去重。"""
+    n = len(data)
     if n < 2:
         return entries
+    first_x = 0 if xs is None else xs[0]
+    last_x = n - 1 if xs is None else xs[-1]
     first_y = _to_float(data[0], None)
-    last_y = _to_float(data[n - 1], None)
-    extra = []
-    if first_y is not None:
-        extra.append((0 if xs is None else xs[0], first_y))
-    if last_y is not None:
-        extra.append((n - 1 if xs is None else xs[n - 1], last_y))
-    if not extra:
-        return entries
+    last_y = _to_float(data[-1], None)
     merged = list(entries)
-    have = {e[0] for e in merged}
-    for e in extra:
-        if e[0] not in have:
-            merged.append(e)
-    merged.sort(key=lambda e: e[0])
+    if first_y is not None and (not merged or merged[0][0] != first_x):
+        merged.insert(0, (first_x, first_y))
+    if last_y is not None and (not merged or merged[-1][0] != last_x):
+        merged.append((last_x, last_y))
     return merged
 
 
-class LineSeriesRenderer(SeriesRenderer):
+def _index_window(coord, n, xs):
+    """可见区间 [lo, hi)，显式横坐标仅在单调时才可按连续下标截取。"""
+    if not isinstance(coord, GridCoord):
+        return 0, n
+    axis = coord.x_axis
+    if axis.type == "category":
+        low = axis.window_offset()
+        high = low + axis._band_count() - 1
+    elif axis.type == "value":
+        low, high = axis.vmin, axis.vmax
+    else:
+        return 0, n
+    if not (math.isfinite(low) and math.isfinite(high) and low <= high):
+        return 0, n
+    if xs is None:
+        return max(0, min(n, math.ceil(low))), max(0, min(n, math.floor(high) + 1))
+    if _np is None:
+        return 0, n
+    # 与 AxisModel.local_index 一致。横坐标可重复、递减或折返，不重排原数据。
+    x = _np.trunc(xs) if axis.type == "category" else xs
+    reverse = x[0] > x[-1]
+    ordered = x[::-1] if reverse else x
+    if not _np.all(ordered[1:] >= ordered[:-1]):
+        return 0, n
+    lo = int(ordered.searchsorted(low, side="left"))
+    hi = int(ordered.searchsorted(high, side="right"))
+    return (n - hi, n - lo) if reverse else (lo, hi)
+
+
+class _XYSeriesRenderer(SeriesRenderer):
+    """折线和散点共用的数值轴反查，始终从当前原始数据读取提示值。"""
+
+    def _nearest_value(self, coord, anchor):
+        data = self.data_view()
+        n = len(data)
+        if not n:
+            return None
+        axis = coord.x_axis
+        low, high = axis.vmin, axis.vmax
+        if isinstance(data, NumericBuffer) or getattr(data, "ndim", 0) == 1:
+            first, end = _index_window(coord, n, None)
+            if first >= end:
+                return None
+            i = max(first, min(end - 1, math.ceil(anchor - .5)))
+        else:
+            i = self._nearest_row(data, low, high, anchor)
+            if i is None:
+                return None
+        x, y = parse_data_point(data[i], i)
+        if y is None or not math.isfinite(y):
+            return None
+        return {"series": self.name, "value": y, "pos": coord.map_point(x, y),
+                "x": float(x), "dataIndex": i}
+
+    def _nearest_row(self, data, low, high, anchor):
+        """有序数值表二分查找。乱序点按距离选择，不能重排折线或假定等间隔。"""
+        if _np is not None and isinstance(data, _np.ndarray) and data.ndim == 2 \
+                and data.shape[1] >= 2 and data.dtype.kind in "iuf":
+            xs = data[:, 0]
+            if getattr(self, "_x_order_revision", None) != self._stream_revision:
+                self._x_order = (1 if _np.all(xs[:-1] <= xs[1:]) else
+                                 -1 if _np.all(xs[:-1] >= xs[1:]) else 0)
+                self._x_order_revision = self._stream_revision
+            if self._x_order:
+                ordered = xs[::self._x_order]
+                j = int(ordered.searchsorted(anchor))
+                offsets = (j - 1, j)
+                if self._x_order < 0:
+                    offsets = (len(xs) - j, len(xs) - j - 1)
+                valid = (i for i in offsets if 0 <= i < len(xs) and low <= xs[i] <= high)
+                i = min(valid, key=lambda i: abs(float(xs[i]) - anchor), default=None)
+                if i is not None and i > 0 and xs[i - 1] == xs[i]:
+                    # 重复横坐标取原始输入中的首项，与普通列表逐个比较一致。
+                    if self._x_order > 0:
+                        return int(ordered.searchsorted(xs[i]))
+                    return len(xs) - int(ordered.searchsorted(xs[i], side="right"))
+                return i
+            distance = _np.abs(xs.astype(_np.float64, copy=False) - anchor)
+            distance[~((xs >= low) & (xs <= high))] = _np.inf
+            i = int(distance.argmin())
+            return i if math.isfinite(distance[i]) else None
+        best, distance, best_x = None, math.inf, math.inf
+        for i, item in enumerate(data):
+            x, y = parse_data_point(item, i)
+            x = _to_float(x, None)
+            if x is None or y is None or not low <= x <= high:
+                continue
+            delta = abs(x - anchor)
+            if delta < distance or (delta == distance and x < best_x):
+                best, distance, best_x = i, delta, x
+        return best
+
+
+class LineSeriesRenderer(_XYSeriesRenderer):
     """折线图（完整版，注册时覆盖 core 的 SimpleLineSeriesRenderer）。
 
     option 键：
@@ -590,6 +619,7 @@ class LineSeriesRenderer(SeriesRenderer):
         self._points = []        # [QPointF|None]
         self._prev_points = []   # 上一次布局的点（同长度时用于兜底插值）
         self._entries = []       # [(x, y)]
+        self._data_indices = None  # 采样位置到原数据下标，未采样时一一对应
         self._gpu_geometry = None
         self._gpu_entries = None
         # 保留 gpuDirect 选项的读取语义；渲染由平台 RHI 统一承载。
@@ -626,82 +656,69 @@ class LineSeriesRenderer(SeriesRenderer):
                 else rect.width
         return w if isinstance(w, (int, float)) and w > 0 else None
 
-    def _auto_x_limit(self) -> int:
-        """数值 x 轴的 x 提取扫描上限（避免百万级下标逐点解析开销）。"""
-        return 200_000
+    def _line_indices(self, coord, values, xs, threshold, buckets, *, split_gaps=False):
+        """只在可见区间内分桶，另取跨边界线段和光滑曲线所需的相邻点。"""
+        n = len(values)
+        lo, hi = _index_window(coord, n, xs)
+        margin = 2 if self.opt.get("smooth") else 1
+        start, stop = max(0, lo - margin), min(n, hi + margin)
+        if lo == hi and lo in (0, n):
+            # 全部点在窗口同一侧，没有穿过绘图区的线段。
+            start = stop = lo
+        if hi - lo <= max(threshold, buckets):
+            if _np is None:
+                return range(start, stop)
+            return _np.arange(start, stop, dtype=_np.int64)
+        visible = values[lo:hi]
+        if _np is None:
+            entries, _ = bucket_sample(visible, buckets)
+            if not entries:
+                return None
+            middle = [i + lo for i, _ in _pin_endpoints(entries, visible)]
+            return [*range(start, lo), *middle, *range(hi, stop)]
+        if split_gaps:
+            middle = _line_sample_indices(visible, buckets, None if xs is None else xs[lo:hi])
+        else:
+            middle = sample_indices(visible, buckets)
+        if lo == 0 and hi == n:
+            return middle
+        return _np.concatenate((_np.arange(start, lo, dtype=_np.int64), middle + lo,
+                                _np.arange(hi, stop, dtype=_np.int64)))
 
-    def _line_x_values(self, coord, single):
-        """数值 x 轴下各数据点的真实 x 列表；category 轴返回 ``None``。
-
-        这一步是**必需的**：category 轴与 singleAxis 下 x 就是数据下标，
-        直接用下标采样即可；但**数值 x 轴下 x 是真实数据坐标**，若仍拿下标
-        当 x 传给采样器，0..n-1 会被当成 x 坐标，曲线会缩到坐标轴左端的一小
-        段里（实测首点 x 由 48 变成 644688，只覆盖约 4% 图宽）。
-
-        性能：数值序列（``NumericBuffer`` / ``ndarray``）没有任何元素携带
-        自己的 x，x 即下标，于是直接用 numpy 生成——逐点调 ``parse_data_point``
-        解析百万级元素要 60 ms 以上，而这里只要微秒级。
-        """
-        if single:
-            return None
-        x_axis = getattr(coord, "x_axis", None)
-        if getattr(x_axis, "type", "") != "value":
+    def _sample_line(self, coord, rect):
+        """先保留极值在原数据中的下标，再还原横坐标，允许重复或折返的 x。"""
+        opts = sampling_options(self.opt)
+        viewport_px = self._line_viewport_px(coord, rect)
+        if not opts.enabled or not viewport_px:
             return None
         data = self.data_view()
-        n = len(data)
-        if n == 0:
-            return None
-        # 快路径：数值序列的 x 恒为下标（Python list 的 int 项同理）
-        if isinstance(data, NumericBuffer) or (
-                _np is not None and isinstance(data, _np.ndarray)):
-            if _np is not None:
-                return _np.arange(n, dtype=_np.float64)
-            return list(range(n))
-        lim = min(n, self._auto_x_limit())
-        out = []
-        for i in range(lim):
-            x, _y = parse_data_point(data[i], i)
-            out.append(x if isinstance(x, (int, float))
-                       and not isinstance(x, bool) else i)
-        if lim < n:
-            # 超出扫描上限：其余点按下标处理（极端大数据下的保守退化）
-            out.extend(range(lim, n))
-        return out
-
-    def _sample_line(self, coord, single, rect):
-        """在渲染器内完成采样，显式区分 category / 数值 x 两种语义。
-
-        返回 ``[(x, y), ...]`` 或 ``None``（未采样）。
-        """
-        opts = sampling_options(self.opt)
-        if not opts.enabled:
-            return None
-        viewport_px = self._line_viewport_px(coord, rect)
-        if not viewport_px:
-            return None
-        n = len(self.data_view())
         threshold = visible_threshold(viewport_px, opts.safety)
-        if threshold < 2 or n <= threshold:
+        if threshold < 2 or len(data) <= threshold:
             return None
-        buckets = bucket_count(viewport_px)
-        xs = self._line_x_values(coord, single)
-        if xs is None:
-            entries, sampled = sample_entries(self.data_view(), threshold,
-                                              buckets)
-        else:
-            entries, sampled = sample_entries(self.data_view(), threshold,
-                                              buckets, x_values=xs)
-        if not sampled or not entries:
+        xs, ys = _sample_columns(data)
+        if ys is None:
             return None
-        # 强制保留数据首尾端点：逐桶取极值时，末尾不足一桶的零头点可能完全
-        # 落不进任何桶的 min/max（实测 150 万点下首点 x=0 与末点被丢掉），
-        # 曲线两端会凭空少一截。折线采样必须钉住端点。
-        return _pin_endpoints(entries, self.data_view(), xs)
+        values = ys.raw if isinstance(ys, NumericBuffer) else ys
+        try:
+            indices = self._line_indices(coord, values, xs, threshold, bucket_count(viewport_px),
+                                         split_gaps=True)
+        except (TypeError, ValueError):
+            return None
+        if indices is None:
+            return None
+        self._data_indices = indices
+        if _np is not None and isinstance(values, _np.ndarray):
+            x = indices if xs is None else xs[indices]
+            return list(zip(x.tolist(), values[indices].tolist()))
+        return [(i if xs is None else float(xs[i]), values[i]) for i in indices]
 
-    def _numeric_arrays(self, coord, rect):
+    def _numeric_arrays(self, coord, rect, *, direct=False):
+        """映射标量缓冲区。直接画实线时，阈值内也能一次映射所有原始点。"""
         if _np is None or not isinstance(coord, GridCoord):
             return None
-        if coord.x_axis.type != "value" or coord.y_axis.type != "value":
+        if coord.y_axis.type != "value":
+            return None
+        if coord.x_axis.type != "value" and not (direct and coord.x_axis.type == "category"):
             return None
         data = self.data_view()
         if not isinstance(data, NumericBuffer) or not isinstance(data.raw, _np.ndarray):
@@ -711,22 +728,28 @@ class LineSeriesRenderer(SeriesRenderer):
         if not options.enabled or not viewport_px:
             return None
         threshold = visible_threshold(viewport_px, options.safety)
-        if threshold < 2 or len(data) <= threshold:
+        if threshold < 2 or (len(data) <= threshold and not direct):
             return None
-        raw = _np.asarray(data.raw, dtype=_np.float64)
+        raw = data.raw
         if raw.ndim != 1:
             return None
-        indices = sample_indices(raw, bucket_count(viewport_px))
-        mapped = self._map_sampled_fast(coord, indices, raw[indices], as_points=False)
+        if len(data) <= threshold:
+            # 与逐点布局一致，保留包括裁剪区外在内的所有点，不按像素桶取极值。
+            indices = _np.arange(len(data), dtype=_np.int64)
+        else:
+            indices = self._line_indices(coord, raw, None, threshold, bucket_count(viewport_px))
+        values = _np.asarray(raw[indices], dtype=_np.float64)
+        mapped = self._map_sampled_fast(coord, indices, values, as_points=False)
         if mapped is None:
             return None
-        return indices, raw[indices], mapped
+        return indices, values, mapped
 
     def _numeric_layout(self, coord, rect):
         arrays = self._numeric_arrays(coord, rect)
         if arrays is None:
             return None
         indices, values, (px, py) = arrays
+        self._data_indices = indices
         self._points = [QPointF(float(x), float(y)) for x, y in zip(px, py)]
         self._entries = list(zip(indices.astype(_np.float64).tolist(), values.tolist()))
         return self._points
@@ -736,6 +759,7 @@ class LineSeriesRenderer(SeriesRenderer):
         if geometry is None:
             return
         indices, values = self._gpu_entries
+        self._data_indices = indices
         self._points = [QPointF(float(x), float(y)) for x, y in zip(*geometry)]
         self._entries = list(zip(indices.astype(_np.float64).tolist(), values.tolist()))
         self._gpu_geometry = None
@@ -751,27 +775,35 @@ class LineSeriesRenderer(SeriesRenderer):
         self._prev_points = list(self._points)
         self._points = []
         self._entries = []
+        self._data_indices = None
         self._gpu_geometry = None
         self._gpu_entries = None
         if coord is None:
             return
         single = getattr(coord, "kind", "") == "singleAxis"
+        if single and self.visible and self.opt.get("showSymbol", True):
+            coord._reserve_symbol_radius(max(1.0, _to_float(self.opt.get("symbolSize"), 6.0) / 2))
         if not single and self._numeric_layout(coord, rect) is not None:
             return
         # 运行时降采样（§8.2 保真承诺）：可见点数超过视口像素量级时才启用。
         # 阈值用**绘图区像素宽**（GridCoord.plot.width）而非坐标区宽：两者
         # 相差左右边距（实测 480 的坐标区里绘图区只有 408），用坐标区宽会
         # 多产出约 18% 的点，既浪费也削弱「逐像素列一桶」的对齐关系。
-        sampled = self._sample_line(coord, single, rect)
+        sampled = self._sample_line(coord, rect)
         if sampled is not None:
             xs = [e[0] for e in sampled]
             ys = [e[1] for e in sampled]
-            self._entries = list(sampled)
             fast = self._map_sampled_fast(coord, xs, ys)
             if fast is not None:
+                self._entries = sampled
                 self._points = fast
                 return
-            for x, y in sampled:
+            for entry in sampled:
+                x, y = parse_data_point(entry)
+                self._entries.append((x, y))
+                if y is None:
+                    self._points.append(None)
+                    continue
                 try:
                     self._points.append(coord.map_point(y) if single
                                         else coord.map_point(x, y))
@@ -802,7 +834,7 @@ class LineSeriesRenderer(SeriesRenderer):
 
         必须保持与 ``AxisModel.map`` 完全一致的数值语义：
 
-        - 非有限值走 ``axis.map`` 的中性分支（横向取区间中点、纵向取下界）；
+        - 数字坐标非有限时回到可表示断点的点列，不能补成坐标轴上的点；
         - 映射结果保持浮点，不做 ``trunc``，与 ``QPointF`` 的坐标一致；
         - category 数字下标先按 ``int()`` 向零截断，再减 dataZoom 窗口偏移；
           空类目使用隐式下标范围计算 band，不能取 ``max(1, 0)``。
@@ -835,25 +867,19 @@ class LineSeriesRenderer(SeriesRenderer):
             return None
         left, right = plot.left(), plot.right()
         bottom, top = plot.bottom(), plot.top()
-        okx = _np.isfinite(ax)
-        oky = _np.isfinite(ay)
+        if not _np.isfinite(ax).all() or not _np.isfinite(ay).all():
+            return None
         if x_type == "category":
-            if not bool(_np.all(okx)):
-                return None
             indices = _np.trunc(ax) - float(x_axis.window_offset())
-            bands = len(x_axis.categories) if x_axis.categories else vmax - vmin
+            bands = x_axis._band_count()
             if bands <= 1e-9:
                 return None
             px = (right - left) / bands * (indices + 0.5) + left
         else:
             if not (vmax > vmin):
                 return None
-            px = _np.where(okx,
-                           (ax - vmin) / (vmax - vmin) * (right - left) + left,
-                           (left + right) / 2.0)
-        py = _np.where(oky,
-                       (ay - ymin) / (ymax - ymin) * (top - bottom) + bottom,
-                       bottom)
+            px = (ax - vmin) / (vmax - vmin) * (right - left) + left
+        py = (ay - ymin) / (ymax - ymin) * (top - bottom) + bottom
         # 自检：首次使用时抽样比对矢量映射与逐点映射，一旦分歧即永久禁用。
         # 这条护栏的存在理由很实在——本快路径曾因「顺手对齐 int()」加了 trunc
         # 而与 map_point 的浮点语义不符，导致曲线整体偏移，但计数、非空等断言
@@ -1067,31 +1093,61 @@ class LineSeriesRenderer(SeriesRenderer):
 
     # -- 交互 -------------------------------------------------------------
     def hit_test(self, pos: QPointF):
+        coord = self.chart.coord_for(self.opt)
+        plot = coord.plot if isinstance(coord, GridCoord) else None
+        if plot is not None and not plot.contains(pos):
+            return None
+        if self._gpu_geometry is not None:
+            # 直接 Canvas 更新时兼容点列可能仍属于上一帧，不要为悬停展开全部点。
+            px, py = self._gpu_geometry
+            if not len(px):
+                return None
+            distances = _np.hypot(px - pos.x(), py - pos.y())
+            if plot is not None:
+                # 为跨边界线段保留的相邻点本身不可见，不能遮住窗口内的命中。
+                outside = ((px < plot.left()) | (px > plot.right())
+                           | (py < plot.top()) | (py > plot.bottom()))
+                distances[outside] = _np.inf
+            # 与下方逐点比较的等距规则一致，后画的点优先。
+            best = len(px) - 1 - int(distances[::-1].argmin())
+            if distances[best] > 10.0:
+                return None
+            indices, values = self._gpu_entries
+            index = int(indices[best])
+            return {"name": self.name, "value": float(values[best]),
+                    "series": self.name, "dataIndex": index, "x": index}
         best = None
         best_d = 10.0  # 命中半径 px
         for i, pt in enumerate(self._points):
             if pt is None:
                 continue
             d = math.hypot(pt.x() - pos.x(), pt.y() - pos.y())
-            if d <= best_d:
+            if d <= best_d and (plot is None or plot.contains(pt)):
                 best_d = d
                 best = i
         if best is None:
             return None
         x, y = self._entries[best]
+        index = best if self._data_indices is None else int(self._data_indices[best])
         return {"name": self.name, "value": y, "series": self.name,
-                "dataIndex": best, "x": x}
+                "dataIndex": index, "x": x}
 
     def value_at_index(self, index: int):
-        idx = self._full_index(index)  # dataZoom 窗口偏移换算
         data = self.data_view()
-        if not isinstance(idx, int) or not (0 <= idx < len(data)):
-            return None
         # 采样只减少绘制项；tooltip 始终读取原始数据，不能用采样数组下标取数。
-        x, y = parse_data_point(data[idx], idx)
+        coord = self.chart.coord_for(self.opt)
+        if isinstance(coord, GridCoord) and coord.x_axis.type == "category":
+            point = _category_point(data, coord.x_axis, index)
+            if point is None:
+                return None
+            x, y = point
+        else:
+            idx = self._full_index(index)
+            if not isinstance(idx, int) or not (0 <= idx < len(data)):
+                return None
+            x, y = parse_data_point(data[idx], idx)
         if y is None:
             return None
-        coord = self.chart.coord_for(self.opt)
         pos = None
         if coord is not None:
             try:
@@ -1106,7 +1162,7 @@ class LineSeriesRenderer(SeriesRenderer):
 # scatter 散点
 # ---------------------------------------------------------------------------
 
-class ScatterSeriesRenderer(SeriesRenderer):
+class ScatterSeriesRenderer(_XYSeriesRenderer):
     """散点图。
 
     option 键：
@@ -1135,76 +1191,71 @@ class ScatterSeriesRenderer(SeriesRenderer):
         opts = sampling_options(self.opt)
         return bool(raw) or opts.enabled
 
-    def _large_x_values(self, coord, single):
-        """``large`` 聚合所需的 x 序列；无需显式 x 时返回 ``None``。
-
-        标量数据（``NumericBuffer`` / 数值列表）在数值 x 轴下的 x 即**下标**。
-        若误用「桶中点下标」当 x，下标量级（0..n-1）会远超实际 x 轴范围
-        （标量数据的 x 轴范围是 [0,1]），点会被全部映射到坐标区之外——
-        实测百万散点整幅**空白**。故此处与折线同样按下标取值。
-        """
-        if single:
-            return None
-        data = self.data_view()
-        n = len(data)
-        if n == 0:
-            return None
-        if isinstance(data, NumericBuffer) or (
-                _np is not None and isinstance(data, _np.ndarray)):
-            if _np is not None:
-                return _np.arange(n, dtype=_np.float64)
-            return list(range(n))
-        # 结构型数据（[x, y] 对）：取各点的真实 x
-        out = []
-        for i in range(n):
-            x, _y = parse_data_point(data[i], i)
-            out.append(x if isinstance(x, (int, float))
-                       and not isinstance(x, bool) else i)
-        return out
-
-    def _large_dots(self, coord, rect):
-        """按像素桶聚合散点，返回 ``[dot, ...]`` 或 ``None``（未聚合）。"""
+    def _large_dots(self, coord, rect, fixed):
+        """只聚合可见标量数据，窗口足够窄时恢复原始点径与下标。"""
         if rect is None:
             return None
-        plot_rect = getattr(coord, "plot", None)
-        px = None
-        getter = getattr(plot_rect, "width", None)
-        if callable(getter):
-            px = getter()
-        if not isinstance(px, (int, float)) or px <= 0:
-            px = rect.width() if callable(getattr(rect, "width", None)) \
-                else rect.width
-        if not isinstance(px, (int, float)) or px <= 0:
+        plot = getattr(coord, "plot", None)
+        px = plot.width() if plot is not None else rect.width()
+        if px <= 0:
             return None
-        opts = sampling_options(self.opt)
         data = self.data_view()
         n = len(data)
-        threshold = visible_threshold(px, opts.safety)
+        threshold = visible_threshold(px, sampling_options(self.opt).safety)
         if threshold < 2 or n <= threshold:
             return None
-        single = getattr(coord, "kind", "") == "singleAxis"
-        xs = self._large_x_values(coord, single)
-        buckets, done = column_aggregate(data, bucket_count(px),
-                                         x_values=xs)
-        if not done or not buckets:
+        # 结构数据的横坐标和第三维有独立含义，保留原有逐点绘制语义。
+        if not isinstance(data, NumericBuffer):
+            if _np is not None and isinstance(data, _np.ndarray):
+                if data.ndim != 1 or data.dtype.kind not in "iuf":
+                    return None
+            elif any(not isinstance(v, numbers.Real) or isinstance(v, bool) for v in data):
+                return None
+        raw = data.raw if isinstance(data, NumericBuffer) else data
+        lo, hi = _index_window(coord, n, None)
+        if hi <= lo:
+            return []
+        buckets = bucket_count(px)
+        if hi - lo <= max(threshold, buckets):
+            radius = self._symbol_radius(fixed, None, 0., 1.)
+            dots = []
+            for i in range(lo, hi):
+                y = _to_float(raw[i], None)
+                if y is not None:
+                    dots.append({"pt": coord.map_point(i, y), "r": radius, "value": y,
+                                 "index": i, "x": i})
+            return dots
+        aggregated, done = column_aggregate(raw[lo:hi], buckets)
+        if not done:
             return None
         dots = []
-        for b in buckets:
-            try:
-                pt = coord.map_point(b["value"]) if single \
-                    else coord.map_point(b["x"], b["value"])
-            except Exception:
-                continue
-            dots.append({"pt": pt, "r": 3.0, "value": b["value"],
-                         "index": int(b["index"]),
-                         "x": b["x"], "count": b["count"],
-                         "min": b["min"], "max": b["max"]})
-        return dots or None
+        for b in aggregated:
+            i = lo + b["index"]
+            dots.append({"pt": coord.map_point(i, b["value"]), "r": 3.0,
+                         "value": b["value"], "index": i, "x": i,
+                         "count": b["count"], "min": b["min"], "max": b["max"]})
+        self._aggregated = True
+        return dots
+
+    @staticmethod
+    def _symbol_radius(size, third, zmin, zmax):
+        if isinstance(size, (list, tuple)) and len(size) >= 2:
+            # 点径区间按数据第三维线性映射。
+            lo = max(1.0, (_to_float(size[0], 6.0) or 6.0) / 2)
+            hi = max(lo, (_to_float(size[1], 24.0) or 24.0) / 2)
+        elif isinstance(size, numbers.Real):
+            return max(1.0, size / 2)
+        elif third is not None:
+            lo, hi = 3.0, 12.0
+        else:
+            return 4.0
+        f = .5 if zmax == zmin or third is None else (third - zmin) / (zmax - zmin)
+        return _lerp(lo, hi, f)
 
     # -- 布局 -------------------------------------------------------------
     def _third_dim(self, item):
         v = item.get("value") if isinstance(item, dict) else item
-        if isinstance(v, (list, tuple)) and len(v) >= 3:
+        if _is_data_row(v) and len(v) >= 3:
             return _to_float(v[2], None)
         return None
 
@@ -1222,10 +1273,9 @@ class ScatterSeriesRenderer(SeriesRenderer):
         # 能力），改为按像素桶聚合，每桶一个图元。阈值与折线同源：可见点数
         # 未超视口像素量级时不聚合。
         if self._large_enabled() and not single:
-            agg = self._large_dots(coord, rect)
-            if agg is not None:
-                self._dots = agg
-                self._aggregated = True
+            dots = self._large_dots(coord, rect, fixed)
+            if dots is not None:
+                self._dots = dots
                 return
         thirds = [self._third_dim(it) for it in self.data_view()]
         known = [t for t in thirds if t is not None]
@@ -1239,24 +1289,14 @@ class ScatterSeriesRenderer(SeriesRenderer):
                 pt = coord.map_point(y) if single else coord.map_point(x, y)
             except Exception:
                 continue
-            if isinstance(fixed, (list, tuple)) and len(fixed) >= 2:
-                # symbolSize: [min, max] —— 第三维映射到该区间（ECharts 语义）。
-                # 此前只接受标量，导致「点径」控件在开启第三维映射时完全失效。
-                lo_r = max(1.0, (_to_float(fixed[0], 6.0) or 6.0) / 2)
-                hi_r = max(lo_r, (_to_float(fixed[1], 24.0) or 24.0) / 2)
-                span = zmax - zmin
-                f = 0.5 if span == 0 else (thirds[i] - zmin) / span if thirds[i] is not None else 0.5
-                r = _lerp(lo_r, hi_r, f)
-            elif fixed is not None:
-                r = max(1.0, fixed / 2)
-            elif thirds[i] is not None:
-                span = zmax - zmin
-                f = 0.5 if span == 0 else (thirds[i] - zmin) / span
-                r = _lerp(6.0, 24.0, f) / 2
-            else:
-                r = 4.0
+            r = self._symbol_radius(fixed, thirds[i], zmin, zmax)
             self._dots.append({"pt": pt, "r": r, "value": y,
                                "index": i, "x": x})
+        if single and self.visible:
+            radius = max((d["r"] for d in self._dots), default=0.0)
+            if isinstance(self, EffectScatterSeriesRenderer) and radius:
+                radius = max(3.0, radius) * self._scale
+            coord._reserve_symbol_radius(radius)
 
     # -- 绘制 -------------------------------------------------------------
     def paint(self, p: QPainter, anim_t: float) -> None:
@@ -1309,7 +1349,15 @@ class ScatterSeriesRenderer(SeriesRenderer):
                 "series": self.name, "dataIndex": best["index"], "x": best["x"]}
 
     def value_at_index(self, index: int):
-        idx = self._full_index(index)  # dataZoom 窗口偏移换算
+        coord = self.chart.coord_for(self.opt)
+        if isinstance(coord, GridCoord) and coord.x_axis.type == "category":
+            point = _category_point(self.data_view(), coord.x_axis, index)
+            if point is None:
+                return None
+            x, y = point
+            return {"name": self.name, "value": y, "series": self.name,
+                    "pos": coord.map_point(x, y)}
+        idx = self._full_index(index)
         for d in self._dots:
             if d["index"] == idx:
                 return {"name": self.name, "value": d["value"],
@@ -1321,17 +1369,14 @@ class ScatterSeriesRenderer(SeriesRenderer):
 # effectScatter 涟漪散点
 # ---------------------------------------------------------------------------
 
-class EffectScatterSeriesRenderer(ScatterSeriesRenderer):
+class EffectScatterSeriesRenderer(_AnimatedSeries, ScatterSeriesRenderer):
     """涟漪散点：散点 + QTimer 驱动的扩散圆动画。
 
     option 键：
     - ``rippleEffect``: {"period": 秒（默认 3）, "scale": 扩散倍数（默认 2.6）}；
     - 其余同 scatter（symbolSize / 第三维映射）。
 
-    动画生命周期：QTimer 以 chart（ChartWidget）为 parent，随控件销毁；
-    回调经 weakref 持有渲染器，渲染器被替换（update_option 重建）后回调
-    自动停止并 deleteLater，不泄漏。仅系列可见时推进（隐藏后定时器暂停、
-    重新显示时经 ``_on_visible_changed`` 恢复，不空转）。
+    动画仅在图表激活且系列可见时推进，配置重建时立即停止并释放定时器。
     """
 
     _TICK_MS = 40
@@ -1342,47 +1387,12 @@ class EffectScatterSeriesRenderer(ScatterSeriesRenderer):
         ripple = self.opt.get("rippleEffect") or {}
         self._period = max(0.2, _to_float(ripple.get("period"), 3.0))
         self._scale = max(1.2, _to_float(ripple.get("scale"), 2.6))
-        self_ref = weakref.ref(self)
-        timer = QTimer(chart)  # parent 挂 ChartWidget，随控件销毁
-        timer.setInterval(self._TICK_MS)
-
-        def _on_timeout(timer_ref=weakref.ref(timer)):
-            self_obj = self_ref()
-            t = timer_ref()
-            if self_obj is None or t is None:
-                if t is not None:
-                    t.stop()
-                    t.deleteLater()
-                return
-            try:
-                alive = self_obj in self_obj.chart.series_renderers
-            except RuntimeError:
-                alive = False  # chart 已销毁
-            if not alive:
-                t.stop()
-                t.deleteLater()
-                return
-            if not self_obj.visible:
-                if t.isActive():
-                    t.stop()  # 隐藏不空转；重新显示经 _on_visible_changed 恢复
-                return
-            if not t.isActive():
-                t.start()
-            self_obj._tick()
-
-        timer.timeout.connect(_on_timeout)
-        timer.start()
-        self._timer = timer
+        self._create_effect_timer(self._TICK_MS)
 
     def _tick(self):
         """推进涟漪相位并请求重绘（测试可手动调用）。"""
         self._phase = (self._phase + self._TICK_MS / (self._period * 1000.0)) % 1.0
         self.chart.update()
-
-    def _on_visible_changed(self):
-        """显隐变化钩子（core.set_series_visible 调用）：显示恢复时重启定时器。"""
-        if self.visible and self._timer is not None and not self._timer.isActive():
-            self._timer.start()
 
     def paint(self, p: QPainter, anim_t: float) -> None:
         super().paint(p, anim_t)
@@ -1428,7 +1438,6 @@ class CandlestickSeriesRenderer(SeriesRenderer):
         coord = self.chart.coord_for(self.opt)
         if not isinstance(coord, GridCoord):
             return
-        _fix_value_axis(coord.y_axis, self.chart)
         band = coord.x_axis.band_width(coord.plot.left(), coord.plot.right())
         if band <= 0:
             band = coord.plot.width() / max(1, len(self.data()))
@@ -1555,7 +1564,6 @@ class BoxplotSeriesRenderer(SeriesRenderer):
         coord = self.chart.coord_for(self.opt)
         if not isinstance(coord, GridCoord):
             return
-        _fix_value_axis(coord.y_axis, self.chart)
         band = coord.x_axis.band_width(coord.plot.left(), coord.plot.right())
         if band <= 0:
             band = coord.plot.width() / max(1, len(self.data()))

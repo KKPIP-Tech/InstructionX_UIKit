@@ -27,7 +27,10 @@
 无 numpy 环境的健壮性，导入失败时降级为 ``array('d')`` 承载，语义一致。
 """
 
+import math
 from collections.abc import Sequence
+from numbers import Real
+from operator import index as _index
 
 __all__ = [
     "numpy_available",
@@ -139,6 +142,43 @@ def is_array_like(obj) -> bool:
     return _is_array_like(obj)
 
 
+def _data_sequence(data):
+    """保留列表与数组本身，只把缺失或不可迭代的值视为空序列。"""
+    if isinstance(data, Sequence) or (_is_array_like(data) and getattr(data, "ndim", 1) > 0):
+        return data
+    return ()
+
+
+def _finite_value(value):
+    """仅保留可作为坐标的有限实数，布尔值和缺失值不作为零。"""
+    if not isinstance(value, Real) or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _is_data_row(value) -> bool:
+    """系列内单条多维记录，例如坐标对、带点径的散点或 K 线。"""
+    return isinstance(value, (list, tuple)) or (
+        _np is not None and isinstance(value, _np.ndarray) and value.ndim == 1)
+
+
+def _series_position(renderers, key) -> int:
+    """按当前系列名或整数序号定位，目标被移除时跳过本次写入。"""
+    if isinstance(key, str):
+        return next((i for i, renderer in enumerate(renderers) if renderer.name == key), -1)
+    if isinstance(key, bool):
+        return -1
+    try:
+        position = _index(key)
+    except TypeError:
+        return -1
+    return position if 0 <= position < len(renderers) else -1
+
+
 def to_buffer(data, min_len: int = _BUFFER_MIN_LEN):
     """把数值序列转为 ``NumericBuffer``；不值得包装时返回 ``None``。
 
@@ -152,6 +192,10 @@ def to_buffer(data, min_len: int = _BUFFER_MIN_LEN):
     if data is None or isinstance(data, NumericBuffer):
         return None
     if _is_array_like(data):
+        # 二维表的下标返回整行，不能交给只支持标量的 NumericBuffer。
+        if _np is not None and isinstance(data, _np.ndarray) and (
+                data.ndim != 1 or data.dtype.kind not in "iuf"):
+            return None
         try:
             n = len(data)
         except TypeError:

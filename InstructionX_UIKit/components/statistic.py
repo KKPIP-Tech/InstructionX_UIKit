@@ -16,6 +16,7 @@
   可见性切换带来的几何抖动。
 """
 
+from ..i18n import locale_for, tr, watch
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
@@ -133,6 +134,11 @@ class Statistic(QWidget):
         else:
             self._refresh_value()
         ThemeManager.instance().theme_changed.connect(self._refresh_trend_style)
+        watch(self)
+
+    def _retranslate(self):
+        self._refresh_value()
+        self._trend_label.setText(tr(self, "statistic.trend", value=abs(self._trend_percent)))
 
     # ------------------------------------------------------------------ 配置
     def set_title(self, title: str) -> None:
@@ -167,7 +173,7 @@ class Statistic(QWidget):
         self._trend_percent = float(percent)
         up = percent >= 0
         self._arrow.set_up(up)
-        self._trend_label.setText(f"{abs(percent):g}%")
+        self._trend_label.setText(tr(self, "statistic.trend", value=abs(self._trend_percent)))
         self._refresh_trend_style()
         self._arrow.setVisible(True)
         self._trend_label.setVisible(True)
@@ -180,11 +186,16 @@ class Statistic(QWidget):
     # ------------------------------------------------------------------ 内部
     def _refresh_value(self) -> None:
         if isinstance(self._value, float):
-            text = f"{self._value:,.{self._precision}f}"
+            text = locale_for(self).toString(self._value, "f", self._precision)
         else:
             try:
-                text = f"{int(self._value):,}"
-            except (TypeError, ValueError):
+                number = int(self._value)
+                if -(1 << 63) <= number < (1 << 63):
+                    text = locale_for(self).toString(number)
+                else:
+                    # Python 整数可超过 Qt 的有符号整数范围。
+                    text = f"{number:,}".replace(",", locale_for(self).groupSeparator())
+            except (TypeError, ValueError, OverflowError):
                 text = str(self._value)
         self._value_label.setText(text)
 

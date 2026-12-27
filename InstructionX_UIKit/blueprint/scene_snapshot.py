@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """BlueprintCanvas 的不可变 RHI 帧快照，包含节点与自定义体。"""
 
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QImage, QPainter
 
 from .._rhi_texture import SceneSnapshot
@@ -13,7 +13,7 @@ def build_scene_snapshot(canvas, dpr: float) -> SceneSnapshot:
     global _VERSION
     dpr = max(1.0, float(dpr))
     width, height = max(1, canvas.width()), max(1, canvas.height())
-    image = QImage(round(width * dpr), round(height * dpr), QImage.Format_RGBA8888)
+    image = QImage(QSize(width, height) * dpr, QImage.Format_RGBA8888)
     image.setDevicePixelRatio(dpr)
     image.fill(Qt.transparent)
     painter = QPainter(image)

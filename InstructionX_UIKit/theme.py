@@ -34,8 +34,11 @@ from PySide6.QtGui import (
     QPixmap,
 )
 from PySide6.QtWidgets import QApplication, QGraphicsDropShadowEffect, QWidget
+from shiboken6 import isValid
 
-from .tokens import DARK, FONT_FAMILY, LIGHT, TokenState
+from ._misans import register_fonts
+from ._theme_refresh import replace_sheet
+from .tokens import DARK, DENSITY_PROFILES, LIGHT, TokenState, _ui_font
 
 __all__ = [
     "ThemeManager",
@@ -46,8 +49,8 @@ __all__ = [
     "set_font",
 ]
 
-#: 合法主题模式
-MODES = ("light", "dark")
+#: 合法主题模式；``system`` 由 Qt 当前平台调色板解析为亮色或暗色。
+MODES = ("light", "dark", "system")
 
 # ---------------------------------------------------------------------------
 # 尺寸速查表
@@ -57,7 +60,11 @@ MODES = ("light", "dark")
 # 数字 / 日期调节框与一般输入同口径（见 _SPIN_BOX，不再单独 +3px 补偿）。
 # ---------------------------------------------------------------------------
 
-_INPUT_HEIGHTS = {"sm": 22, "md": 28, "lg": 34}
+_INPUT_HEIGHTS = {
+    "sm": LIGHT["layout.control.h.sm"],
+    "md": LIGHT["layout.control.h.md"],
+    "lg": LIGHT["layout.control.h.lg"],
+}
 #: 一般输入控件 / 按钮的内容盒高度（总高 - 2）
 _CONTENT_BOX = {k: v - 2 for k, v in _INPUT_HEIGHTS.items()}
 #: 数字/日期调节框的内容盒高度。与 _CONTENT_BOX 同值：
@@ -92,7 +99,7 @@ class ThemeManager(QObject):
         ThemeManager.instance().toggle()        # 切换暗色
     """
 
-    #: 主题切换信号，参数为 "light" / "dark"
+    #: 主题切换信号，参数为生效的 "light" / "dark" 模式。
     theme_changed = Signal(str)
 
     _instance = None
@@ -100,7 +107,10 @@ class ThemeManager(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._mode = "light"
+        self._effective_mode = "light"
         self._app = None  # 已 apply 过的 QApplication（弱语义，仅用于自动重应用）
+        self._system_hints = None
+        self._fusion_style = None
 
     # -- 单例 ------------------------------------------------------------
     @classmethod
@@ -113,13 +123,18 @@ class ThemeManager(QObject):
     # -- 状态 ------------------------------------------------------------
     @property
     def mode(self) -> str:
-        """当前模式：``"light"`` 或 ``"dark"``，默认 ``"light"``。"""
+        """当前请求模式：``"light"``、``"dark"`` 或 ``"system"``。"""
         return self._mode
+
+    @property
+    def effective_mode(self) -> str:
+        """当前实际使用的令牌模式，始终为 ``"light"`` 或 ``"dark"``。"""
+        return self._effective_mode
 
     @property
     def tokens(self) -> dict:
         """当前模式的令牌字典。"""
-        return DARK if self._mode == "dark" else LIGHT
+        return DARK if self._effective_mode == "dark" else LIGHT
 
     # -- 操作 ------------------------------------------------------------
     def set_mode(self, mode: str) -> None:
@@ -130,18 +145,19 @@ class ThemeManager(QObject):
         """
         if mode not in MODES:
             raise ValueError(f"未知主题模式: {mode!r}，应为 {MODES} 之一")
-        if mode == self._mode:
+        if mode == self._mode and mode != "system":
             return
         self._mode = mode
+        self._effective_mode = self._resolve_mode()
         # 同步令牌状态机（发射 TokenState.mode_changed）
-        TokenState.instance()._sync_mode(mode)
+        TokenState.instance()._sync_mode(self._effective_mode)
         if self._app is not None:
             self.apply(self._app)
-        self.theme_changed.emit(mode)
+        self.theme_changed.emit(self._effective_mode)
 
     def toggle(self) -> None:
         """在亮 / 暗之间切换。"""
-        self.set_mode("dark" if self._mode == "light" else "light")
+        self.set_mode("dark" if self._effective_mode == "light" else "light")
 
     def apply(self, app: QApplication = None) -> None:
         """生成并设置全局 QSS（含基础样式、字体、调色板）。"""
@@ -150,11 +166,64 @@ class ThemeManager(QObject):
         if app is None:
             raise RuntimeError("ThemeManager.apply 需要可用的 QApplication 实例")
         self._app = app
+        self._bind_system_theme(app)
+        self._effective_mode = self._resolve_mode(app)
+        TokenState.instance()._sync_mode(self._effective_mode)
         tokens = self.tokens
-        app.setStyle("Fusion")
-        app.setFont(_build_font(tokens))
+        register_fonts(app)
+        font = _build_font(tokens)
+        # 重装基础风格会把已有菜单与列表重置成系统字体。换肤只刷新调色板
+        # 和样式表，首次应用或调用方换掉基础风格时才安装 Fusion。
+        install = self._fusion_style is None or not isValid(self._fusion_style)
+        if install:
+            self._fusion_style = app.setStyle("Fusion")
+            app.setFont(font)
         app.setPalette(_build_palette(tokens))
-        app.setStyleSheet(build_qss(tokens))
+        sheet = build_qss(tokens)
+        if install or not app.styleSheet():
+            app.setStyleSheet(sheet)
+        else:
+            replace_sheet(app, sheet)
+        # Qt 首次安装样式表代理会重置菜单、列表等控件的分类字体。
+        # 统一在代理就绪后应用字族与栅格化偏好，避免首开与换肤后字体不同。
+        app.setFont(font)
+
+    def _bind_system_theme(self, app: QApplication) -> None:
+        """监听 Qt 系统色彩提示，保持 system 模式可热更新。"""
+        hints = getattr(app, "styleHints", lambda: None)()
+        signal = getattr(hints, "colorSchemeChanged", None) if hints else None
+        if signal is None or hints is self._system_hints:
+            return
+        self._system_hints = hints
+        signal.connect(self._on_system_scheme_changed)
+
+    def _on_system_scheme_changed(self, *_args) -> None:
+        """系统色彩方案变化时重新应用当前 system 主题。"""
+        if self._mode == "system" and self._app is not None:
+            previous = self._effective_mode
+            self._effective_mode = self._resolve_mode(self._app)
+            if self._effective_mode != previous:
+                self.apply(self._app)
+                self.theme_changed.emit(self._effective_mode)
+
+    def _resolve_mode(self, app: QApplication = None) -> str:
+        """通过 Qt 公共 API 将 system 模式解析为亮色或暗色。"""
+        if self._mode != "system":
+            return self._mode
+        app = app or self._app or QApplication.instance()
+        if app is None:
+            return "light"
+        hints = getattr(app, "styleHints", lambda: None)()
+        scheme = getattr(hints, "colorScheme", lambda: None)() if hints else None
+        if scheme is not None:
+            name_attr = getattr(scheme, "name", None)
+            name = name_attr() if callable(name_attr) else name_attr or str(scheme)
+            if str(name).casefold().endswith("dark"):
+                return "dark"
+            if str(name).casefold().endswith("light"):
+                return "light"
+        color = app.palette().color(QPalette.Window)
+        return "dark" if color.lightness() < 128 else "light"
 
 
 def T(key: str):
@@ -211,6 +280,36 @@ def set_font(widget: QWidget, scale: str = "md", weight: str = "regular") -> Non
     widget.setStyleSheet(f"font-size: {px}px; font-weight: {w};")
 
 
+class _TokenShadow(QGraphicsDropShadowEffect):
+    """只绑定当前档位的静态投影，控件移除效果时由 Qt 自动断开订阅。"""
+
+    def __init__(self, widget: QWidget, level: str):
+        super().__init__(widget)
+        self.set_level(level)
+        state = TokenState.instance()
+        state.mode_changed.connect(self._refresh)
+        state.token_changed.connect(self._on_token)
+
+    def set_level(self, level: str) -> None:
+        self._key = f"shadow.{level}"
+        self._refresh()
+
+    def _on_token(self, key: str) -> None:
+        if key == self._key:
+            self._refresh()
+
+    def _refresh(self) -> None:
+        spec = T(self._key)
+        color = QColor(*spec["color"])
+        offset = QPointF(*spec["offset"])
+        if self.blurRadius() != spec["blur"]:
+            self.setBlurRadius(spec["blur"])
+        if self.offset() != offset:
+            self.setOffset(offset)
+        if self.color() != color:
+            self.setColor(color)
+
+
 def apply_shadow(widget: QWidget, level: str = "sm") -> None:
     """按令牌为控件添加投影（QGraphicsDropShadowEffect）。
 
@@ -220,44 +319,20 @@ def apply_shadow(widget: QWidget, level: str = "sm") -> None:
     """
     if level not in ("sm", "md", "lg"):
         raise ValueError(f"未知阴影级别: {level!r}，应为 sm/md/lg 之一")
-    spec = ThemeManager.instance().tokens[f"shadow.{level}"]
-    r, g, b, a = spec["color"]
-    color = QColor(r, g, b, a)
     existing = widget.graphicsEffect()
-    if (isinstance(existing, QGraphicsDropShadowEffect)
-            and existing.blurRadius() == spec["blur"]
-            and existing.offset() == QPointF(*spec["offset"])
-            and existing.color() == color):
-        return
-    effect = QGraphicsDropShadowEffect(widget)
-    effect.setBlurRadius(spec["blur"])
-    effect.setOffset(*spec["offset"])
-    effect.setColor(color)
-    widget.setGraphicsEffect(effect)
+    if isinstance(existing, _TokenShadow):
+        existing.set_level(level)
+    else:
+        widget.setGraphicsEffect(_TokenShadow(widget, level))
 
 
 # ---------------------------------------------------------------------------
 # 应用字体 / 调色板（QSS 之外的底座）
 # ---------------------------------------------------------------------------
 
-def _families(qss_family: str):
-    """把 QSS font-family 字符串解析为字族列表（剔除 generic 族）。"""
-    generic = {"sans-serif", "serif", "monospace", "cursive", "fantasy"}
-    result = []
-    for item in qss_family.split(","):
-        name = item.strip().strip('"').strip("'")
-        if name and name.lower() not in generic:
-            result.append(name)
-    return result
-
-
 def _build_font(tokens: dict) -> QFont:
-    """按字族与正文字阶构造应用字体。"""
-    font = QFont()
-    font.setFamilies(_families(FONT_FAMILY))
-    font.setStyleHint(QFont.SansSerif)
-    font.setPixelSize(tokens["font.md"])
-    return font
+    """应用级界面字体，自绘与原生控件沿用同一绘制偏好。"""
+    return _ui_font(tokens["font.md"])
 
 
 def _build_palette(tokens: dict) -> QPalette:
@@ -434,6 +509,7 @@ def _build_assets(tokens: dict) -> dict:
         "chev_up": _save_asset(f"chev_up_{key}.png", _draw_chevron(c("text.secondary"), "up")),
         "chev_down": _save_asset(f"chev_down_{key}.png", _draw_chevron(c("text.secondary"), "down")),
         "chev_right": _save_asset(f"chev_right_{key}.png", _draw_chevron(c("text.secondary"), "right")),
+        "chev_left": _save_asset(f"chev_left_{key}.png", _draw_chevron(c("text.secondary"), "left")),
         "chev_up_dis": _save_asset(f"chev_up_{dis}.png", _draw_chevron(c("text.disabled"), "up")),
         "chev_down_dis": _save_asset(f"chev_down_{dis}.png", _draw_chevron(c("text.disabled"), "down")),
         "grip": _save_asset(f"grip_{dis}.png", _draw_grip(c("text.disabled")), (8, 14)),
@@ -455,6 +531,9 @@ def build_qss(tokens: dict) -> str:
     """
     if not isinstance(tokens, dict) or "color.primary" not in tokens:
         raise ValueError("build_qss: tokens 必须是 LIGHT / DARK 令牌字典")
+    if "color.focus" not in tokens:
+        # 兼容宿主保存的旧主题快照，不改写调用方的字典。
+        tokens = {**tokens, "color.focus": tokens["color.primary"]}
     c = lambda k: tokens[f"color.{k}"]  # noqa: E731
     assets = _build_assets(tokens)
 
@@ -467,8 +546,66 @@ def build_qss(tokens: dict) -> str:
         _qss_buttons(c, tokens, img),
         _qss_inputs(c, tokens, img),
         _qss_views(c, tokens, img),
+        _qss_calendar_arrows(assets),
+        _qss_touch(),
+        _qss_menu_density(tokens),
     ]
     return "\n".join(sections)
+
+
+def _qss_calendar_arrows(assets: dict) -> str:
+    """首次显示或换肤时给按钮换色，切换布局方向时由日历重新取标准图标。"""
+    left, right = assets.get("chev_left"), assets.get("chev_right")
+    if not left or not right:
+        return ""
+    return f"""
+QCalendarWidget {{
+    leftarrow-icon: url("{left}");
+    rightarrow-icon: url("{right}");
+}}
+QCalendarWidget[layoutDirection="LeftToRight"] QToolButton#qt_calendar_prevmonth,
+QCalendarWidget[layoutDirection="RightToLeft"] QToolButton#qt_calendar_nextmonth {{
+    qproperty-icon: url("{left}");
+}}
+QCalendarWidget[layoutDirection="LeftToRight"] QToolButton#qt_calendar_nextmonth,
+QCalendarWidget[layoutDirection="RightToLeft"] QToolButton#qt_calendar_prevmonth {{
+    qproperty-icon: url("{right}");
+}}
+"""
+
+
+def _qss_menu_density(tokens: dict) -> str:
+    """按行高设置菜单命中区，字体过大时由 Qt 继续撑高。"""
+    return "\n".join(
+        f'QMenu[density="{profile.name}"]::item {{ '
+        f"padding: 0 {tokens['space.6']}px 0 {tokens['space.2']}px; "
+        f"min-height: {profile.row_height}px; }}\n"
+        f'QComboBox[density="{profile.name}"] QAbstractItemView::item {{ '
+        f"min-height: {profile.row_height}px; }}"
+        for profile in DENSITY_PROFILES.values()
+    )
+
+
+def _qss_touch() -> str:
+    """仅覆盖主动启用触控密度的输入控件，主题重载时保持点击区域。"""
+    content = DENSITY_PROFILES["touch"].control_height - 2
+    return f"""
+QPushButton[density="touch"][uiksize="lg"],
+QToolButton[density="touch"][uiksize="lg"],
+QLineEdit[density="touch"][uiksize="lg"],
+QComboBox[density="touch"][uiksize="lg"] {{
+    min-height: {content}px; max-height: {content}px;
+}}
+QPushButton[density="touch"][uiksize="lg"][shape="circle"],
+QPushButton[density="touch"][uiksize="lg"][shape="round"],
+QToolButton[density="touch"][uiksize="lg"][shape="circle"],
+QToolButton[density="touch"][uiksize="lg"][shape="round"] {{
+    border-radius: {content // 2}px;
+}}
+QPushButton[density="touch"][uiksize="lg"][shape="circle"] {{
+    min-width: {content}px; max-width: {content}px;
+}}
+"""
 
 
 def _rgba(hex_color: str, alpha: float) -> str:
@@ -546,6 +683,11 @@ QMenu::item {{
     background-color: transparent;
     color: {c('text.primary')};
 }}
+QMenu[uikdropdown="true"]::item {{
+    padding: 0 {t['space.6']}px 0 {t['layout.card.pad_x']}px;
+    min-height: {t['layout.control.h.md']}px;
+}}
+QMenu[uikdropdown="true"][density]::item {{ padding-left: {t['layout.card.pad_x']}px; }}
 QMenu::item:selected {{ background-color: {c('primary.subtle')}; color: {c('primary')}; }}
 QMenu::item:disabled {{ color: {c('text.disabled')}; }}
 QMenu::separator {{ height: 1px; background-color: {c('border')}; margin: 4px 8px; }}
@@ -715,13 +857,6 @@ QPushButton:hover, QPushButton[variant="default"]:hover {{
 QPushButton:pressed, QPushButton[variant="default"]:pressed {{
     border-color: {c('primary.pressed')}; color: {c('primary.pressed')};
 }}
-QPushButton:focus {{ border-color: {c('primary')}; }}
-QPushButton:disabled {{
-    background-color: {c('bg.muted')};
-    border-color: {c('border')};
-    color: {c('text.disabled')};
-}}
-
 QPushButton[variant="primary"] {{
     background-color: {c('primary')};
     border-color: {c('primary')};
@@ -732,11 +867,6 @@ QPushButton[variant="primary"]:hover {{
 }}
 QPushButton[variant="primary"]:pressed {{
     background-color: {c('primary.pressed')}; border-color: {c('primary.pressed')};
-}}
-QPushButton[variant="primary"]:disabled {{
-    background-color: {c('bg.muted')};
-    border-color: {c('bg.muted')};
-    color: {c('text.disabled')};
 }}
 
 QPushButton[variant="dashed"] {{
@@ -766,9 +896,6 @@ QPushButton[variant="link"]:hover {{
 QPushButton[variant="link"]:pressed {{
     background-color: transparent; border-color: transparent; color: {c('primary.pressed')};
 }}
-QPushButton[variant="link"]:disabled {{
-    background-color: transparent; border-color: transparent; color: {c('text.disabled')};
-}}
 
 QPushButton[variant="danger"] {{
     background-color: {c('danger')};
@@ -781,10 +908,16 @@ QPushButton[variant="danger"]:hover {{
 QPushButton[variant="danger"]:pressed {{
     background-color: {c('danger.hover')}; border-color: {c('danger.hover')};
 }}
-QPushButton[variant="danger"]:disabled {{
+/* 变体与悬停态之后再匹配禁用态，避免未启用的按钮保留可操作配色。 */
+QPushButton:disabled, QPushButton[variant="default"]:disabled,
+QPushButton[variant="primary"]:disabled, QPushButton[variant="danger"]:disabled,
+QPushButton[variant="dashed"]:disabled {{
     background-color: {c('bg.muted')};
-    border-color: {c('bg.muted')};
+    border-color: {c('border')};
     color: {c('text.disabled')};
+}}
+QPushButton[variant="text"]:disabled, QPushButton[variant="link"]:disabled {{
+    background-color: transparent; border-color: transparent; color: {c('text.disabled')};
 }}
 
 /* 尺寸：sm=22 / md=28 / lg=34（size 与 uiksize 别名选择器并存） */
@@ -801,7 +934,7 @@ QPushButton[size="lg"], QPushButton[uiksize="lg"] {{
     padding: 0 {t['space.5']}px; font-size: {t['font.lg']}px;
 }}
 
-/* 形状：round 为胶囊圆角，circle 为正圆（配合组件固定宽=高）。
+/* 形状：round 为胶囊圆角，circle 的内容盒宽高相等。
    Qt 的 border-radius 以**内容盒**（min/max-height，20/26/32）为参照，
    超过内容盒半高会整块退回方角；因此取内容盒半高 10/13/16px。
    不要按总高 22/28/34 取 11/14/17px，也不要写死 16/20px——那会越过
@@ -809,9 +942,15 @@ QPushButton[size="lg"], QPushButton[uiksize="lg"] {{
 QPushButton[shape="round"] {{ border-radius: {md // 2}px; }}
 QPushButton[shape="round"][size="sm"], QPushButton[shape="round"][uiksize="sm"] {{ border-radius: {sm // 2}px; }}
 QPushButton[shape="round"][size="lg"], QPushButton[shape="round"][uiksize="lg"] {{ border-radius: {lg // 2}px; }}
-QPushButton[shape="circle"] {{ border-radius: {md // 2}px; padding: 0; }}
-QPushButton[shape="circle"][size="sm"], QPushButton[shape="circle"][uiksize="sm"] {{ border-radius: {sm // 2}px; }}
-QPushButton[shape="circle"][size="lg"], QPushButton[shape="circle"][uiksize="lg"] {{ border-radius: {lg // 2}px; }}
+QPushButton[shape="circle"] {{
+    min-width: {md}px; max-width: {md}px; border-radius: {md // 2}px; padding: 0;
+}}
+QPushButton[shape="circle"][size="sm"], QPushButton[shape="circle"][uiksize="sm"] {{
+    min-width: {sm}px; max-width: {sm}px; border-radius: {sm // 2}px;
+}}
+QPushButton[shape="circle"][size="lg"], QPushButton[shape="circle"][uiksize="lg"] {{
+    min-width: {lg}px; max-width: {lg}px; border-radius: {lg // 2}px;
+}}
 
 QToolButton {{
     background-color: transparent;
@@ -868,6 +1007,12 @@ QToolButton[variant="danger"] {{
 QToolButton[variant="danger"]:hover {{
     background-color: {c('danger.hover')}; border-color: {c('danger.hover')};
 }}
+QToolButton[variant="default"]:disabled, QToolButton[variant="primary"]:disabled,
+QToolButton[variant="danger"]:disabled {{
+    background-color: {c('bg.muted')};
+    border-color: {c('border')};
+    color: {c('text.disabled')};
+}}
 QToolButton[size="sm"], QToolButton[uiksize="sm"] {{
     min-height: {sm}px; max-height: {sm}px; font-size: {t['font.sm']}px;
 }}
@@ -884,15 +1029,26 @@ QToolButton[shape="circle"][size="lg"], QToolButton[shape="circle"][uiksize="lg"
 QToolButton[shape="round"] {{ border-radius: {md // 2}px; }}
 QToolButton[shape="round"][size="sm"], QToolButton[shape="round"][uiksize="sm"] {{ border-radius: {sm // 2}px; }}
 QToolButton[shape="round"][size="lg"], QToolButton[shape="round"][uiksize="lg"] {{ border-radius: {lg // 2}px; }}
+QPushButton:enabled:focus, QToolButton:enabled:focus {{
+    border-color: {c('focus')};
+}}
 """
 
 
 def _qss_inputs(c, t, img) -> str:
-    """输入控件：高度体系 sm=22 / md=28 / lg=34，focus 主色边框。"""
+    """输入控件使用三档高度，焦点色独立，错误态优先。"""
     sm, md, lg = _CONTENT_BOX["sm"], _CONTENT_BOX["md"], _CONTENT_BOX["lg"]
     ssm, smd, slg = _SPIN_BOX["sm"], _SPIN_BOX["md"], _SPIN_BOX["lg"]
     return f"""
 /* ==================== 输入控件 ==================== */
+/* Qt 会从样式表中的正文色重新派生半透明占位符，显式保留辅助文字对比度。 */
+QLineEdit, QTextEdit, QPlainTextEdit, QComboBox, QAbstractSpinBox {{
+    placeholder-text-color: {c('text.tertiary')};
+}}
+QLineEdit:disabled, QTextEdit:disabled, QPlainTextEdit:disabled,
+QComboBox:disabled, QAbstractSpinBox:disabled {{
+    placeholder-text-color: {c('text.disabled')};
+}}
 QLineEdit {{
     background-color: {c('bg.elevated')};
     color: {c('text.primary')};
@@ -905,7 +1061,7 @@ QLineEdit {{
     selection-color: {c('on.primary')};
 }}
 QLineEdit:hover {{ border-color: {c('border.strong')}; }}
-QLineEdit:focus {{ border-color: {c('primary')}; }}
+QLineEdit:focus {{ border-color: {c('focus')}; }}
 QLineEdit:disabled {{
     background-color: {c('bg.muted')}; border-color: {c('border')}; color: {c('text.disabled')};
 }}
@@ -934,7 +1090,7 @@ QTextEdit, QPlainTextEdit {{
     selection-color: {c('on.primary')};
 }}
 QTextEdit:hover, QPlainTextEdit:hover {{ border-color: {c('border.strong')}; }}
-QTextEdit:focus, QPlainTextEdit:focus {{ border-color: {c('primary')}; }}
+QTextEdit:focus, QPlainTextEdit:focus {{ border-color: {c('focus')}; }}
 QTextEdit:disabled, QPlainTextEdit:disabled {{
     background-color: {c('bg.muted')}; border-color: {c('border')}; color: {c('text.disabled')};
 }}
@@ -964,7 +1120,7 @@ QSpinBox:hover, QDoubleSpinBox:hover, QDateEdit:hover, QTimeEdit:hover, QDateTim
     border-color: {c('border.strong')};
 }}
 QSpinBox:focus, QDoubleSpinBox:focus, QDateEdit:focus, QTimeEdit:focus, QDateTimeEdit:focus {{
-    border-color: {c('primary')};
+    border-color: {c('focus')};
 }}
 QSpinBox:disabled, QDoubleSpinBox:disabled, QDateEdit:disabled, QTimeEdit:disabled, QDateTimeEdit:disabled {{
     background-color: {c('bg.muted')}; border-color: {c('border')}; color: {c('text.disabled')};
@@ -1019,6 +1175,10 @@ QSpinBox::down-arrow:disabled, QDoubleSpinBox::down-arrow:disabled, QDateEdit::d
 QTimeEdit::down-arrow:disabled, QDateTimeEdit::down-arrow:disabled {{
     {img('chev_down_dis')}
 }}
+/* 日期弹层使用下拉子控件，原生立体边框会越过输入框右侧圆角。 */
+QDateEdit::drop-down {{
+    background-color: transparent; border: none;
+}}
 
 /* 下拉框 */
 QComboBox {{
@@ -1034,7 +1194,8 @@ QComboBox {{
     selection-color: {c('on.primary')};
 }}
 QComboBox:hover {{ border-color: {c('border.strong')}; }}
-QComboBox:focus, QComboBox:on {{ border-color: {c('primary')}; }}
+QComboBox:on {{ border-color: {c('primary')}; }}
+QComboBox:focus {{ border-color: {c('focus')}; }}
 QComboBox:disabled {{
     background-color: {c('bg.muted')}; border-color: {c('border')}; color: {c('text.disabled')};
 }}
@@ -1066,7 +1227,7 @@ QComboBox QAbstractItemView {{
     background-color: {c('bg.elevated')};
     color: {c('text.primary')};
     border: 1px solid {c('border')};
-    border-radius: {t['radius.md']}px;
+    border-radius: {t['radius.lg']}px;
     padding: {t['space.1']}px;
     outline: none;
     selection-background-color: {c('primary.subtle')};
@@ -1084,11 +1245,24 @@ QSlider::groove:horizontal {{
     height: {_GROOVE_MD}px; background-color: {c('bg.muted')};
     border-radius: {_GROOVE_MD // 2}px;
 }}
-QSlider::sub-page:horizontal {{
+/* QSS 子轨道按屏幕的左/上与右/下分区。始终从最小值一侧填充。 */
+QSlider::sub-page:horizontal,
+QSlider::add-page:vertical {{
     background-color: {c('primary')}; border-radius: {_GROOVE_MD // 2}px;
 }}
-QSlider::add-page:horizontal {{
+QSlider::add-page:horizontal,
+QSlider::sub-page:vertical {{
     background-color: {c('bg.muted')}; border-radius: {_GROOVE_MD // 2}px;
+}}
+QSlider[layoutDirection="LeftToRight"][invertedAppearance="true"]::sub-page:horizontal,
+QSlider[layoutDirection="RightToLeft"][invertedAppearance="false"]::sub-page:horizontal,
+QSlider[invertedAppearance="true"]::add-page:vertical {{
+    background-color: {c('bg.muted')};
+}}
+QSlider[layoutDirection="LeftToRight"][invertedAppearance="true"]::add-page:horizontal,
+QSlider[layoutDirection="RightToLeft"][invertedAppearance="false"]::add-page:horizontal,
+QSlider[invertedAppearance="true"]::sub-page:vertical {{
+    background-color: {c('primary')};
 }}
 QSlider::handle:horizontal {{
     background-color: {c('on.primary')};
@@ -1110,12 +1284,6 @@ QSlider::groove:vertical {{
     width: {_GROOVE_MD}px; background-color: {c('bg.muted')};
     border-radius: {_GROOVE_MD // 2}px;
 }}
-QSlider::sub-page:vertical {{
-    background-color: {c('primary')}; border-radius: {_GROOVE_MD // 2}px;
-}}
-QSlider::add-page:vertical {{
-    background-color: {c('bg.muted')}; border-radius: {_GROOVE_MD // 2}px;
-}}
 QSlider::handle:vertical {{
     background-color: {c('on.primary')};
     border: 2px solid {c('primary')};
@@ -1127,6 +1295,14 @@ QSlider::handle:vertical:pressed {{
     background-color: {c('primary.pressed')}; border-color: {c('primary.pressed')};
 }}
 QSlider::handle:vertical:disabled {{ border-color: {c('text.disabled')}; }}
+QSlider[layoutDirection="LeftToRight"][invertedAppearance="false"]::sub-page:horizontal:disabled,
+QSlider[layoutDirection="RightToLeft"][invertedAppearance="true"]::sub-page:horizontal:disabled,
+QSlider[invertedAppearance="false"]::add-page:vertical:disabled,
+QSlider[layoutDirection="LeftToRight"][invertedAppearance="true"]::add-page:horizontal:disabled,
+QSlider[layoutDirection="RightToLeft"][invertedAppearance="false"]::add-page:horizontal:disabled,
+QSlider[invertedAppearance="true"]::sub-page:vertical:disabled {{
+    background-color: {c('text.disabled')};
+}}
 /* 尺寸档：与 components/slider.py 的 _HANDLE 逐档对齐 */
 QSlider[uiksize="sm"]::handle:horizontal,
 QSlider[uiksize="sm"]::handle:vertical {{
@@ -1164,20 +1340,32 @@ QLCDNumber:disabled {{ color: {c('text.disabled')}; }}
    （实测：轨道只剩一条蓝线，文字完全不可见）。
    细轨道样式由 components/progress_bar.py 自绘实现，不该由全局 QSS 兜。 */
 QProgressBar {{
-    background-color: {c('bg.muted')};
+    /* 兼容原生进度条已有的轨道色。旧版 :disabled::chunk 错误命中了
+       整条轨道，需把轨道与禁用填充的颜色分开指定。 */
+    background-color: {c('text.disabled')};
     border: none;
     border-radius: {t['radius.sm']}px;
     min-height: {_INPUT_HEIGHTS['md']}px;
     max-height: {_INPUT_HEIGHTS['md']}px;
     text-align: center;
-    /* 文字居中压在 chunk 上，必须用反色：深色字压蓝底几乎看不清 */
     color: {c('on.primary')};
     font-size: {t['font.xs']}px;
+}}
+QProgressBar:disabled, QProgressBar[uikProgressInfo="outside"] {{
+    background-color: {c('bg.muted')};
+}}
+/* 由调用方选择在独立列显示百分比，保持原生控件默认轨道宽度不变。
+   给整条留边，不能给 chunk 留边，
+   后者会从每一帧的填充宽度里扣去固定像素，使低值看不到进度。 */
+.QProgressBar[uikProgressInfo="outside"][orientation="Horizontal"][textVisible="true"][format="%p%"] {{
+    color: {c('text.primary')};
+    text-align: right;
+    margin-right: {t['space.12']}px;
 }}
 QProgressBar::chunk {{ background-color: {c('primary')}; border-radius: {t['radius.sm']}px; }}
 /* ProgressBar 状态色由 paintEvent 自绘（见 components/progress_bar.py），
    QSS status 选择器不会生效，不在此输出。 */
-QProgressBar:disabled::chunk {{ background-color: {c('text.disabled')}; }}
+QProgressBar::chunk:disabled {{ background-color: {c('text.disabled')}; }}
 
 /* 复选框 */
 QCheckBox {{ color: {c('text.primary')}; spacing: 8px; background-color: transparent; }}

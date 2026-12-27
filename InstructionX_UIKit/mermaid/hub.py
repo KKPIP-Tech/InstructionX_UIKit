@@ -53,7 +53,8 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QImage
 
-from .render import _PIE_COLORS
+from ..i18n import tr
+from .render import _DiagramError, _PIE_COLORS
 from .render import render_diagram as _render_fallback
 
 __all__ = ["MermaidRenderHub", "render_diagram"]
@@ -239,10 +240,10 @@ def _job_start_js(code: str, style: dict, pt: float) -> str:
     const host = document.getElementById('container');
     host.innerHTML = res.svg;
     const svg = host.querySelector('svg');
-    if (!svg) {{ done({{ok: false, error: 'mermaid 未产出 SVG 元素'}}); return; }}
+    if (!svg) {{ done({{ok: false, reason: 'svg_missing'}}); return; }}
     const r = svg.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) {{
-      done({{ok: false, error: 'mermaid 产出 SVG 尺寸为零'}}); return;
+      done({{ok: false, reason: 'svg_empty'}}); return;
     }}
     // 宽超上限等比缩小（canvas 侧缩放，报告缩放后的逻辑尺寸）
     const f = Math.min(1.0, {_MAX_WIDTH:.0f} / r.width);
@@ -264,7 +265,7 @@ def _job_start_js(code: str, style: dict, pt: float) -> str:
     }};
     im.onerror = () => {{
       URL.revokeObjectURL(url);
-      done({{ok: false, error: 'SVG 装入 Image 失败（光栅化中断）'}});
+      done({{ok: false, reason: 'svg_image'}});
     }};
     im.src = url;
   }}).catch(err => {{
@@ -375,7 +376,11 @@ class MermaidRenderHub(QObject):
 
     def last_error(self, key: str) -> str:
         """失败键的错误消息（未知键返回空串）。"""
-        return self._errors.get(key, "")
+        return self._error_for(key, self)
+
+    def _error_for(self, key, context):
+        error = self._errors.get(key, "")
+        return error.message(context) if isinstance(error, _DiagramError) else error
 
     def clear_cache(self) -> None:
         """清空全部缓存（含失败条目与失败日志去重集合）。
@@ -455,7 +460,7 @@ class MermaidRenderHub(QObject):
                 QTimer.singleShot(60, self._start_current)
                 return
             self._busy = False
-            self._finish_job(key, None, "mermaid job 启动失败（未取得 job id）")
+            self._finish_job(key, None, _DiagramError("mermaid.job"))
             self._pump()
             return
         self._poll_deadline = time.time() + _RENDER_TIMEOUT_MS / 1000.0
@@ -464,7 +469,7 @@ class MermaidRenderHub(QObject):
     def _poll_once(self, key: str, jid: str) -> None:
         if time.time() > self._poll_deadline:
             self._busy = False
-            self._finish_job(key, None, "mermaid 渲染超时")
+            self._finish_job(key, None, _DiagramError("mermaid.timeout"))
             self._pump()
             return
         self._page.runJavaScript(
@@ -488,13 +493,17 @@ class MermaidRenderHub(QObject):
                                     int(result.get("w") or 0),
                                     int(result.get("h") or 0))
             except Exception as exc:
-                error = f"PNG 解码失败: {exc!r}"
+                error = _DiagramError("mermaid.png_decode", error=repr(exc))
         elif isinstance(result, dict):
-            error = str(result.get("error") or "未知 mermaid 错误")
+            reason = result.get("reason")
+            if reason in ("svg_missing", "svg_empty", "svg_image"):
+                error = _DiagramError(f"mermaid.{reason}")
+            else:
+                error = str(result["error"]) if result.get("error") else _DiagramError("mermaid.unknown")
         else:
-            error = f"mermaid 结果反序列化失败: {raw[:200]!r}"
+            error = _DiagramError("mermaid.invalid_result", result=repr(raw[:200]))
         if img is None and not error:
-            error = "canvas 光栅化失败（PNG 数据无效）"
+            error = _DiagramError("mermaid.raster")
         self._finish_job(key, img, error)
         self._pump()
 
@@ -576,10 +585,13 @@ class MermaidRenderHub(QObject):
             try:
                 img = _render_fallback(code, style, pt)
                 error = ""
+            except _DiagramError as exc:
+                # 不把解析器的 traceback 和整张图跨线程保存在错误缓存中。
+                img = None
+                error = _DiagramError(exc.key, **exc.fields)
             except Exception as exc:
                 img = None
                 error = str(exc)
-                self._log_failure(key, error)
             try:
                 self._rendered.emit(key, (img, error))
             except RuntimeError:
@@ -591,7 +603,7 @@ class MermaidRenderHub(QObject):
         self._finish_job(key, img, error)
 
     # ------------------------------------------------------------- 公共收尾
-    def _finish_job(self, key: str, img, error: str) -> None:
+    def _finish_job(self, key: str, img, error: str | _DiagramError) -> None:
         self._pending.discard(key)
         if isinstance(img, QImage) and not img.isNull():
             self._cache[key] = img
@@ -613,7 +625,7 @@ class MermaidRenderHub(QObject):
         except RuntimeError:
             pass  # 应用退出期：接收端已销毁
 
-    def _log_failure(self, key: str, error: str) -> None:
+    def _log_failure(self, key: str, error: str | _DiagramError) -> None:
         """渲染异常记录一次（按键去重，sys.stderr）。"""
         if key in self._logged_failures:
             return
@@ -627,7 +639,7 @@ class MermaidRenderHub(QObject):
     def render_sync(self, code: str, style: dict, pt: float):
         """同步渲染（探针 / 测试用）：复用串行队列，局部事件循环等待结果。
 
-        :raises ValueError: 渲染失败或超时（中文 / mermaid 错误消息）
+        :raises ValueError: 渲染失败或超时（UIKit 或 Mermaid 错误消息）
         """
         key = self.key_for(code, style, pt)
         hit = self.get(key)
@@ -648,8 +660,8 @@ class MermaidRenderHub(QObject):
             self.image_ready.disconnect(on_ready)
         img = self.get(key)
         if img is None:
-            detail = self._errors.get(key) or "渲染超时或事件循环异常退出"
-            raise ValueError(f"mermaid 渲染失败: {detail}")
+            detail = self.last_error(key) if key in self._errors else tr(self, "mermaid.interrupted")
+            raise ValueError(tr(self, "mermaid.failed", error=detail))
         return img
 
 

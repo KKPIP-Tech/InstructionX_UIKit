@@ -12,6 +12,8 @@ from PySide6.QtQml import qmlRegisterType
 from PySide6.QtQuick import QQuickView
 from PySide6.QtWidgets import QApplication, QWidget
 
+from .._rhi_texture import configure_rhi_render_loop
+from .._viewport_activity import ViewportActivity
 from .node_widget import NodeWidget, PinHandle
 from .scene_item import BlueprintSceneItem
 from .viewport import _ViewportMixin
@@ -55,7 +57,7 @@ class _RhiViewport(_ViewportMixin, QWidget):
         self._sync_timer.setSingleShot(True)
         self._sync_timer.timeout.connect(self._sync_now)
         self._sync_times = []
-        self._state_handle = None
+        self._activity = ViewportActivity(self)
         self.setGeometry(canvas.rect())
         self._ready = True
 
@@ -80,14 +82,14 @@ class _RhiViewport(_ViewportMixin, QWidget):
         super().showEvent(event)
         if not getattr(self, "_ready", False):
             return
-        self._bind_host_state()
-        self._container.show()
-        self._view.show()
-        self._sync_timer.start(0)
+        if self._activity.attach():
+            self._restore()
 
     def hideEvent(self, event):  # noqa: N802
         if not _shiboken_is_valid(self):
             return
+        if not event.spontaneous() and getattr(self, "_ready", False):
+            self._activity.detach()
         timer = getattr(self, "_sync_timer", None)
         if timer is not None and _shiboken_is_valid(timer):
             timer.stop()
@@ -105,13 +107,8 @@ class _RhiViewport(_ViewportMixin, QWidget):
         if timer is not None and _shiboken_is_valid(timer):
             timer.stop()
         self._mouse_target = None
-        handle = getattr(self, "_state_handle", None)
-        if handle is not None and _shiboken_is_valid(handle):
-            try:
-                handle.windowStateChanged.disconnect(self._on_window_state)
-            except (RuntimeError, TypeError):
-                pass
-            self._state_handle = None
+        if getattr(self, "_ready", False):
+            self._activity.detach()
         if self._scene_valid():
             self._scene.clear()
         view = getattr(self, "_view", None)
@@ -119,31 +116,18 @@ class _RhiViewport(_ViewportMixin, QWidget):
             view.close()
         super().closeEvent(event)
 
-    def _bind_host_state(self):
-        window = self._canvas.window()
-        window.winId()
-        handle = window.windowHandle()
-        if handle is self._state_handle:
-            return
-        if self._state_handle is not None:
-            try:
-                self._state_handle.windowStateChanged.disconnect(self._on_window_state)
-            except (RuntimeError, TypeError):
-                pass
-        self._state_handle = handle
-        if handle is not None:
-            handle.windowStateChanged.connect(self._on_window_state)
+    def _suspend(self):
+        self._sync_timer.stop()
+        self._canvas.on_ui_deactivated()
+        self._container.hide()
+        self._view.hide()
 
-    def _on_window_state(self, state):
-        if state & Qt.WindowMinimized:
-            self._sync_timer.stop()
-            self._canvas.on_ui_deactivated()
-            self._view.hide()
-            return
-        if self.isVisible():
-            self._view.show()
+    def _restore(self):
+        self._container.show()
+        self._view.show()
+        if not self._canvas._ui_active:
             self._canvas.on_ui_activated()
-            self._sync_timer.start(0)
+        self._sync_timer.start(0)
 
     def _sync_now(self):
         if not self._canvas._ui_active or not self.isVisible() or not self._scene_valid():
@@ -183,14 +167,17 @@ class _RhiViewport(_ViewportMixin, QWidget):
         return self._canvas
 
     def _mouse_event(self, target, event):
-        view_position = event.position().toPoint()
-        global_position = self._container.mapToGlobal(view_position)
+        # 命中控件后保留原始浮点位置，使快照输入与原生子控件的位移一致。
+        global_position = self._container.mapToGlobal(event.position())
         local = target.mapFromGlobal(global_position)
-        return QMouseEvent(event.type(), QPointF(local), QPointF(global_position),
+        return QMouseEvent(event.type(), local, global_position,
                            event.button(), event.buttons(), event.modifiers())
 
     def _send_mouse(self, event):
         if event.type() == QEvent.Type.MouseButtonPress:
+            if self._canvas._zooming:
+                # 快照视口使用独立的 QQuickView，需在自行查找子控件之前落位。
+                self._canvas._end_zoom_gesture()
             self._mouse_target = self._target_at(event.position())
         target = self._mouse_target or self._target_at(event.position())
         if not _shiboken_is_valid(target):
@@ -273,4 +260,5 @@ class _RhiViewport(_ViewportMixin, QWidget):
 
 
 def create_rhi_viewport(canvas):
+    configure_rhi_render_loop()
     return _RhiViewport(canvas)

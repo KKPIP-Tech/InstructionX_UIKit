@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""组件 · 输入演示页：21 个输入与按钮组件，每组件一页，覆盖主要变体。
+"""输入与按钮组件的独立演示页，覆盖主要变体。
 
 页面 = 标题 + 说明 + 分区演示（变体 / 尺寸 / 状态），紧凑排布。
 所有组件基于全局 QSS 与令牌，亮 / 暗主题切换自动换肤。
@@ -18,6 +18,7 @@ from InstructionX_UIKit.components.color_picker import ColorPicker
 from InstructionX_UIKit.components.combo_box import ComboBox
 from InstructionX_UIKit.components.date_picker import DatePicker
 from InstructionX_UIKit.components.form import FormLayout
+from InstructionX_UIKit.components.hold_to_button import HoldToButton
 from InstructionX_UIKit.components.icon_button import IconButton
 from InstructionX_UIKit.components.line_edit import LineEdit
 from InstructionX_UIKit.components.radio import RadioButton, RadioGroup
@@ -31,7 +32,10 @@ from InstructionX_UIKit.components.time_picker import TimePicker
 from InstructionX_UIKit.components.transfer import Transfer
 from InstructionX_UIKit.components.upload import UploadWidget
 
-from .common import Section, hint_label, make_page, row
+from InstructionX_UIKit.theme import T
+
+from .attachment_composer import create_page as create_composer_page
+from .common import ExamplePair, Section, flow_row, hint_label, make_page, row
 from .playground import PlaygroundPanel, swap_widget, with_playground
 
 
@@ -57,18 +61,12 @@ def create_button_page() -> QWidget:
         _disabled(Button("禁用", variant="primary"))))
     sizes.layout().addWidget(Button("块级按钮 block", variant="primary", block=True))
     shapes = Section("形状 shape")
-    # 圆形按钮：QSS 约定「配合组件固定宽=高」，此处按 sm/md/lg 总高
-    # 22/28/34 固定为正方形，否则 "+" 单字按钮宽度由字宽决定，会渲染成
-    # 细长条。短文本（≤2 字符）圆形按钮由组件按墨迹盒自绘，"+" 在三档
-    # 尺寸下均水平 + 垂直精确居中。
-    circle_sm = Button("+", shape="circle", variant="primary", size="sm")
-    circle_sm.setFixedSize(22, 22)
-    circle_md = Button("+", shape="circle", variant="primary")
-    circle_md.setFixedSize(28, 28)
-    circle_lg = Button("+", shape="circle", variant="primary", size="lg")
-    circle_lg.setFixedSize(34, 34)
+    circles = [Button("+", shape="circle", variant="primary", size=size)
+               for size in ("sm", "md", "lg")]
+    loading = Button("+", shape="circle", variant="primary", loading=True)
+    loading.setAccessibleName("正在添加")
     shapes.layout().addWidget(row(
-        Button("圆角", shape="round"), circle_sm, circle_md, circle_lg,
+        Button("圆角", shape="round"), *circles, loading,
         Button("胶囊", shape="round", variant="primary")))
     return make_page("Button 按钮", "六种变体、三种尺寸，支持加载态、块级与圆角 / 圆形。",
                      [variants, sizes, shapes])
@@ -99,6 +97,88 @@ def create_checkbox_page() -> QWidget:
         CheckBox("未选中"), CheckBox("已选中", checked=True), tri,
         _disabled(CheckBox("禁用", checked=True))))
     return make_page("CheckBox 复选框", "QSS 自绘指示框，支持三态与禁用态。", [s])
+
+
+def create_hold_to_button_page() -> QWidget:
+    publish = HoldToButton(
+        "按住发布预览", title="发布预览", icon="send", color="success",
+        description="生成只读预览，组内成员可查看最新改动。",
+        name="海岸设计组", detail="3 个页面 · 2 条改动", badge="海",
+        holding_text="准备发布 · {percent}%", done_text="已确认发布",
+    )
+    remove = HoldToButton(
+        "按住删除工作区", title="删除工作区", icon="trash", color="danger",
+        description="删除后，工作区中的文件和历史版本将无法恢复。",
+        name="海岸设计组", detail="12 个文件 · 3 个版本", badge="海",
+        holding_text="再按住 {seconds} 秒删除", done_text="已确认删除",
+    )
+    settings = Section("自定义长按按钮", description=(
+        "下方按钮可独立选色和改文案。{seconds} 表示剩余秒数，{percent} 表示当前百分比。"))
+    compact = HoldToButton("按住同步", holding_text="同步准备中 · {percent}%", done_text="已确认同步",
+                           size="md", parent=settings)
+    roles = ("primary", "success", "warning", "danger")
+    colors = SegmentedControl(["主色", "成功", "警告", "危险", "自定义"], parent=settings)
+    colors.setAccessibleName("进度颜色")
+    picker = ColorPicker(T("color.primary"), parent=settings)
+    picker.setAccessibleName("自定义进度色")
+    fields = []
+    for label, text in (("待机", compact.text()), ("长按中", compact.holding_text()),
+                        ("完成", compact.done_text())):
+        edit = LineEdit(text, placeholder=label, parent=settings)
+        edit.setAccessibleName(label + "文案")
+        if label == "长按中":
+            edit.setMinimumWidth(T("space.16") * 4)
+        fields.append(edit)
+    settings.layout().addWidget(flow_row(QLabel("进度颜色"), colors, picker))
+    settings.layout().addWidget(flow_row(*(row(QLabel(e.placeholderText()), e) for e in fields)))
+    settings.layout().addWidget(compact)
+    times = (800, 1500, 3000)
+    duration = SegmentedControl(["0.8 秒", "1.5 秒", "3 秒"], current=1, parent=settings)
+    duration.setAccessibleName("长按时长")
+    reduced = CheckBox("减少动效", parent=settings)
+    clear = Button("重新体验", parent=settings)
+    status = hint_label("尚未确认，所有操作仅作演示。")
+    status.setAccessibleName("模拟操作结果")
+    settings.layout().addWidget(flow_row(QLabel("统一时长"), duration, reduced, clear))
+    settings.layout().addWidget(status)
+    examples = (publish, remove, compact)
+
+    def set_duration(index):
+        for item in examples:
+            item.set_duration(times[index])
+
+    def change_text():
+        compact.set_text(fields[0].text(), fields[2].text(), holding_text=fields[1].text())
+
+    def change_color(index):
+        compact.set_color(roles[index] if index < len(roles) else picker.color())
+
+    def pick_color(value):
+        colors.set_current(len(roles))
+        compact.set_color(value)
+
+    def reset():
+        for item in examples:
+            item.reset()
+        status.setText("尚未确认，所有操作仅作演示。")
+
+    for item in examples:
+        reduced.toggled.connect(item.set_reduced_motion)
+        item.canceled.connect(lambda: status.setText("已取消，本次操作未执行。"))
+    for edit in fields:
+        edit.textChanged.connect(change_text)
+    picker.colorChanged.connect(pick_color)
+    colors.currentChanged.connect(change_color)
+    duration.currentChanged.connect(set_duration)
+    publish.confirmed.connect(lambda: status.setText("已收到发布预览的确认，未实际发布。"))
+    remove.confirmed.connect(lambda: status.setText("已收到删除「海岸设计组」的确认，未实际删除。"))
+    compact.confirmed.connect(lambda: status.setText("自定义按钮已发出确认信号。"))
+    clear.clicked.connect(reset)
+    return make_page(
+        "HoldToButton 长按操作按钮",
+        "按住鼠标左键、空格或回车直至填满。提前松开会回退，按 Esc 立即取消。业务由调用方处理。",
+        [ExamplePair(publish, remove), settings],
+    )
 
 
 def create_radio_page() -> QWidget:
@@ -163,6 +243,32 @@ def create_spin_box_page() -> QWidget:
         DoubleSpinBox(minimum=0, maximum=99, value=19.9, suffix=" 元"),
         _disabled(SpinBox(value=7))))
     return make_page("SpinBox 数字框", "整数与小数调节框，统一高度与按钮样式。", [s])
+
+
+def create_double_spin_box_page() -> QWidget:
+    s = Section("小数精度与单位", description="用方向键调节数值，或直接输入小数。")
+    rate = DoubleSpinBox(minimum=0.25, maximum=4, value=1.25, step=0.25,
+                         decimals=2, suffix=" 倍", parent=s)
+    rate.setAccessibleName("播放倍速")
+    result = hint_label("")
+
+    def show_rate(value: float) -> None:
+        result.setText(f"播放 1 分钟内容需 {60 / value:.1f} 秒")
+
+    rate.valueChanged.connect(show_rate)
+    show_rate(rate.value())
+    s.layout().addWidget(flow_row(rate, result))
+    sizes = Section("不同尺寸与步长")
+    sizes.layout().addWidget(flow_row(
+        DoubleSpinBox(value=3.125, step=0.125, decimals=3, suffix=" mm",
+                      size="sm", parent=sizes),
+        DoubleSpinBox(minimum=-20, value=-1.5, step=0.5, decimals=1,
+                      suffix=" °C", parent=sizes),
+        DoubleSpinBox(maximum=100, value=62.5, step=2.5, decimals=1,
+                      suffix=" %", size="lg", parent=sizes),
+        _disabled(DoubleSpinBox(value=19.9, suffix=" 元", parent=sizes))))
+    return make_page("DoubleSpinBox 小数框", "可分别指定取值范围、步长、小数位和单位。",
+                     [s, sizes])
 
 
 def create_combo_box_page() -> QWidget:
@@ -290,11 +396,20 @@ def create_time_picker_page() -> QWidget:
 
 def create_rating_page() -> QWidget:
     s = Section("评分")
+    rating = Rating(value=3.5, allow_half=True)
+    rating.setAccessibleName("满意度")
+    rating.setAccessibleDescription("评分范围为零到五星。每次调整半星。")
+    example = Rating(value=4, read_only=True)
+    example.setAccessibleName("只读评分")
+    example.setAccessibleDescription("评分范围为零到五星。只读。")
+    disabled = _disabled(Rating(value=3, read_only=True))
+    disabled.setAccessibleName("不可用评分")
+    disabled.setAccessibleDescription("评分范围为零到五星。此项不可用。")
     s.layout().addWidget(row(
-        Rating(value=3.5, allow_half=True),
-        Rating(value=4, read_only=True),
-        _disabled(Rating(value=3, read_only=True))))
-    return make_page("Rating 评分", "自绘星级，允许半星，value 信号。", [s])
+        rating, example, disabled))
+    s.layout().addWidget(hint_label(
+        "按 Tab 聚焦评分。用方向键调整半星，Home 清零，End 选择满分。", role="tertiary"))
+    return make_page("Rating 评分", "星级评分支持整星、半星和只读展示。", [s])
 
 
 def create_color_picker_page() -> QWidget:
@@ -350,13 +465,17 @@ def create_upload_page() -> QWidget:
 
 def create_segmented_page() -> QWidget:
     s = Section("分段控制器")
+    period = SegmentedControl(["日", "周", "月", "年"], current=1)
+    period.setAccessibleName("时间范围")
     seg2 = SegmentedControl(["列表", "卡片", "禁用项"], current=0, size="sm")
+    seg2.setAccessibleName("展示方式")
     seg2.set_item_enabled(2, False)
-    s.layout().addWidget(row(
-        SegmentedControl(["日", "周", "月", "年"], current=1),
-        seg2,
-        _disabled(SegmentedControl(["甲", "乙"], current=0))))
-    return make_page("SegmentedControl 分段控制", "自绘滑动指示块，currentChanged 信号。", [s])
+    disabled = _disabled(SegmentedControl(["甲", "乙"], current=0))
+    disabled.setAccessibleName("不可用分组")
+    s.layout().addWidget(row(period, seg2, disabled))
+    s.layout().addWidget(hint_label(
+        "按 Tab 聚焦分组。方向键跳过禁用项，Home 和 End 选择首个或末个可用项。", role="tertiary"))
+    return make_page("SegmentedControl 分段控制", "在一组选项中选择一项，指示块随选择滑动。", [s])
 
 
 def create_form_page() -> QWidget:
@@ -376,29 +495,3 @@ def create_form_page() -> QWidget:
     s.layout().addWidget(hint_label("必填星号 + 校验错误提示行；上方邮箱故意填写非法值以展示错误态。",
                                     role="tertiary"))
     return make_page("FormLayout 表单", "必填星号、错误提示行与整表校验。", [s])
-
-
-#: 输入组件页注册表：(导航键, 标题, 页面工厂)
-INPUT_PAGES = [
-    ("button", "Button 按钮", create_button_page),
-    ("icon_button", "IconButton 图标按钮", create_icon_button_page),
-    ("checkbox", "CheckBox 复选框", create_checkbox_page),
-    ("radio", "RadioButton 单选框", create_radio_page),
-    ("switch", "Switch 开关", create_switch_page),
-    ("line_edit", "LineEdit 输入框", create_line_edit_page),
-    ("text_area", "TextArea 文本域", create_text_area_page),
-    ("spin_box", "SpinBox 数字框", create_spin_box_page),
-    ("combo_box", "ComboBox 下拉框", create_combo_box_page),
-    ("slider", "Slider 滑块", create_slider_page),
-    ("budget_slider", "BudgetSliderGroup 预算滑块组", create_budget_slider_page),
-    ("date_picker", "DatePicker 日期", create_date_picker_page),
-    ("time_picker", "TimePicker 时间", create_time_picker_page),
-    ("rating", "Rating 评分", create_rating_page),
-    ("color_picker", "ColorPicker 颜色", create_color_picker_page),
-    ("auto_complete", "AutoComplete 自动完成", create_auto_complete_page),
-    ("cascader", "Cascader 级联选择", create_cascader_page),
-    ("transfer", "Transfer 穿梭框", create_transfer_page),
-    ("upload", "UploadWidget 上传", create_upload_page),
-    ("segmented", "SegmentedControl 分段", create_segmented_page),
-    ("form", "FormLayout 表单", create_form_page),
-]

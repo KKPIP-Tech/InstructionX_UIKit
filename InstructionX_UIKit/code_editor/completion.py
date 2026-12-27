@@ -27,6 +27,9 @@ Provider 签名（推荐）::
 import builtins
 import keyword
 
+from ..i18n import localized_default
+from .providers import _registered
+
 __all__ = [
     "completion_languages",
     "completion_provider_for",
@@ -64,10 +67,8 @@ def _make_provider(*groups):
 
     def provider(prefix, line, column, language):
         p = str(prefix or "").lower()
-        if not p:
-            return list(entries)
-        return [it for it in entries
-                if it["label"].lower().startswith(p)]
+        return [dict(it, detail=localized_default(None, it["detail"])) for it in entries
+                if not p or it["label"].lower().startswith(p)]
 
     return provider
 
@@ -161,34 +162,34 @@ _QSS_PROPERTIES = _CSS_PROPERTIES + [
 
 _BUILTIN_PROVIDERS = {
     "python": _make_provider(
-        (_PY_KEYWORDS, "keyword", "Python 关键字"),
-        (_PY_BUILTINS, "function", "Python 内置"),
+        (_PY_KEYWORDS, "keyword", "completion.python_keyword"),
+        (_PY_BUILTINS, "function", "completion.python_builtin"),
     ),
     "cpp": _make_provider(
-        (_CPP_KEYWORDS, "keyword", "C/C++ 关键字"),
-        (_CPP_TYPES, "type", "C/C++ 类型"),
+        (_CPP_KEYWORDS, "keyword", "completion.cpp_keyword"),
+        (_CPP_TYPES, "type", "completion.cpp_type"),
     ),
     "js": _make_provider(
-        (_JS_KEYWORDS, "keyword", "JavaScript 关键字"),
-        (_JS_BUILTINS, "builtin", "JavaScript 全局对象"),
+        (_JS_KEYWORDS, "keyword", "completion.js_keyword"),
+        (_JS_BUILTINS, "builtin", "completion.js_global"),
     ),
     "ts": _make_provider(
-        (_JS_KEYWORDS + _TS_KEYWORDS, "keyword", "TypeScript 关键字"),
-        (_TS_TYPES, "type", "TypeScript 类型"),
-        (_JS_BUILTINS, "builtin", "JavaScript 全局对象"),
+        (_JS_KEYWORDS + _TS_KEYWORDS, "keyword", "completion.ts_keyword"),
+        (_TS_TYPES, "type", "completion.ts_type"),
+        (_JS_BUILTINS, "builtin", "completion.js_global"),
     ),
     "json": _make_provider(
-        (["true", "false", "null"], "builtin", "JSON 字面量"),
+        (["true", "false", "null"], "builtin", "completion.json_literal"),
     ),
     "html": _make_provider(
-        (_HTML_TAGS, "tag", "HTML 标签"),
-        (_HTML_ATTRS, "attribute", "HTML 属性"),
+        (_HTML_TAGS, "tag", "completion.html_tag"),
+        (_HTML_ATTRS, "attribute", "completion.html_attr"),
     ),
     "css": _make_provider(
-        (_CSS_PROPERTIES, "property", "CSS 属性"),
+        (_CSS_PROPERTIES, "property", "completion.css_property"),
     ),
     "qss": _make_provider(
-        (_QSS_PROPERTIES, "property", "QSS 属性"),
+        (_QSS_PROPERTIES, "property", "completion.qss_property"),
     ),
 }
 
@@ -199,10 +200,15 @@ _CUSTOM_PROVIDERS = {}
 def completion_provider_for(language: str):
     """返回某语言的补全 provider；``plain`` / 未注册语言返回 ``None``。
 
-    自定义 provider 优先于内置 provider。
+    单独注册的回调优先于整组语言服务，其次使用内置候选。
     """
     name = str(language or "")
-    return _CUSTOM_PROVIDERS.get(name) or _BUILTIN_PROVIDERS.get(name)
+    if name in _CUSTOM_PROVIDERS:
+        return _CUSTOM_PROVIDERS[name]
+    provider = _registered.get(name)
+    if provider is not None and provider.completion is not None:
+        return provider.completion
+    return _BUILTIN_PROVIDERS.get(name)
 
 
 def register_completion(language: str, provider) -> None:
@@ -229,4 +235,5 @@ def unregister_completion(language: str) -> None:
 
 def completion_languages() -> list:
     """当前有补全 provider 的语言名（内置 + 自定义）。"""
-    return sorted(set(_BUILTIN_PROVIDERS) | set(_CUSTOM_PROVIDERS))
+    bundled = {name for name, p in _registered.items() if p.completion is not None}
+    return sorted(_BUILTIN_PROVIDERS.keys() | _CUSTOM_PROVIDERS.keys() | bundled)

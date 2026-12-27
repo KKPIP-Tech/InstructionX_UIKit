@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from ..i18n import bind_text, watch
 from ..theme import T, ThemeManager
 from .model import PinDirection, types_compatible
 from .registry import NodeRegistry
@@ -67,7 +68,8 @@ class NodeCreationMenu(QDialog):
         lay.setContentsMargins(8, 8, 8, 8)
         lay.setSpacing(6)
         self.search_edit = QLineEdit(self)
-        self.search_edit.setPlaceholderText("搜索节点…")
+        bind_text(self.search_edit, "blueprint.search", "placeholderText")
+        bind_text(self.search_edit, "blueprint.search", "accessibleName")
         self.list = QListWidget(self)
         self.list.setMinimumHeight(220)
         self.list.setMaximumHeight(360)
@@ -82,6 +84,7 @@ class NodeCreationMenu(QDialog):
         # 自动断连，单例信号上不残留死对象包装
         ThemeManager.instance().theme_changed.connect(self._retheme)
         self._retheme()
+        watch(self, "_rebuild")
 
     def _retheme(self) -> None:
         """主题感知的外框样式（内容控件走全局 QSS）。"""
@@ -126,13 +129,15 @@ class NodeCreationMenu(QDialog):
 
     def _rebuild(self) -> None:
         """按搜索词 / 兼容过滤重建分类列表（分类头不可选）。"""
+        current = self.list.currentItem()
+        selected = current.data(Qt.UserRole) if current else None
         self.list.clear()
         keyword = self.search_edit.text()
         reg = NodeRegistry.instance()
-        specs = [s for s in reg.search(keyword, owner=self._owner)
+        specs = [s for s in reg._search(keyword, self._owner, self)
                  if self._spec_visible(s)]
         first_item = None
-        for category in reg.categories(owner=self._owner):
+        for category in dict.fromkeys(s.category for s in specs):
             cat_specs = [s for s in specs if s.category == category]
             if not cat_specs:
                 continue
@@ -150,7 +155,7 @@ class NodeCreationMenu(QDialog):
                 if spec.description:
                     item.setToolTip(spec.description)
                 self.list.addItem(item)
-                if first_item is None:
+                if first_item is None or spec.type_name == selected:
                     first_item = item
         self._first_item = first_item
         if first_item is not None:
@@ -206,16 +211,17 @@ class NodeContextMenu(QMenu):
     def __init__(self, node_id: str, parent=None):
         super().__init__(parent)
         self.node_id = node_id
-        self._add("重命名", self.rename_requested)
-        self._add("复制", self.duplicate_requested)
-        self._add("断开所有连线", self.disconnect_requested)
+        self._add("blueprint.rename", self.rename_requested)
+        self._add("blueprint.duplicate", self.duplicate_requested)
+        self._add("blueprint.disconnect", self.disconnect_requested)
         self.addSeparator()
-        self._add("属性…", self.properties_requested)
+        self._add("blueprint.properties", self.properties_requested)
         self.addSeparator()
-        self._add("删除", self.delete_requested)
+        self._add("blueprint.delete", self.delete_requested)
 
-    def _add(self, text: str, signal) -> None:
-        self.addAction(text, lambda: signal.emit(self.node_id))
+    def _add(self, key: str, signal) -> None:
+        action = self.addAction("", lambda: signal.emit(self.node_id))
+        bind_text(action, key)
 
     def add_custom_action(self, text: str, callback) -> None:
         """追加自定义动作；``callback`` 接收节点 id 作为唯一参数。"""

@@ -13,8 +13,8 @@ CSS 生效（正文字族 / 字阶 / 颜色、标题字阶、代码块 ``bg.subt
 生成样式表并重渲染，无需重启（实测 toHtml 把样式烘入内联 span，
 仅换默认样式表无法重着色，必须重渲染）。代码块 / 表格与正文段落
 之间带令牌间距（margin）；代码块经单元格表格包裹获得内边距
-（Qt 富文本不支持块级 padding，且 ``insertHtml`` 不解析默认样式表，
-间距与内边距均以行内属性烘焙，详见 ``_polish_block_spacing``）。
+（Qt 富文本不支持块级 padding，间距与内边距均以行内属性设置，
+详见 ``_polish_block_spacing``）。
 
 按设计约定不做语法高亮；代码块文字颜色与正文一致
 （``color.text.primary``），仅以等宽字族 + ``bg.subtle`` 底色区分。
@@ -80,11 +80,16 @@ from PySide6.QtGui import (
     QTextCharFormat,
     QTextCursor,
     QTextDocument,
+    QTextDocumentFragment,
+    QTextFormat,
 )
 from PySide6.QtWidgets import QTextBrowser
+from shiboken6 import isValid
 
+from ..i18n import default_text, resolve, tr, watch
+from .._theme_refresh import defer_update
 from ..theme import T, ThemeManager, set_property
-from ..tokens import FONT_FAMILY, MONO_FAMILY
+from ..tokens import FONT_FAMILY, MONO_FAMILY, _families, _ui_font
 from .math_render import MathRenderHub
 
 __all__ = ["MarkdownView"]
@@ -117,7 +122,8 @@ _DISPLAY_SCALE = 1.15
 _INLINE_SIG = set("*_`~$[]()|\\<>&!")
 
 #: 行首块级标记（标题 / 列表 / 引用 / 分割线等）
-_BLOCK_MARK_RE = re.compile(r"^[ \t]*(?:[-+*>]|#{1,6}|\d+[.)])\s")
+_BLOCK_MARK_RE = re.compile(r"^[ \t]*(?:(?:[-+*>]|#{1,6}|\d+[.)])\s|(?:-+|=+)[ \t]*$)")
+_LIST_ITEM_RE = re.compile(r"^[ \t]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)", re.MULTILINE)
 
 #: 段落级重解析的规模保护阈值（字符），超过后按间隔节流
 _RERENDER_SIZE_LIMIT = 4096
@@ -195,26 +201,9 @@ def _unescape_display(text: str) -> str:
     return _UNESCAPE_SUB.sub(r"\1", text)
 
 
-def _families(qss_family: str):
-    """把 QSS font-family 字符串解析为字族列表（剔除 generic 族）。
-
-    与 theme.py / mermaid/render.py 的同名实现保持一致：整串直接传给
-    ``setFontFamily`` / ``QFont(...)`` 会被当作单一字族名而匹配失败，
-    必须拆分为字族列表后走 ``setFamilies``。
-    """
-    generic = {"sans-serif", "serif", "monospace", "cursive", "fantasy"}
-    result = []
-    for item in qss_family.split(","):
-        name = item.strip().strip('"').strip("'")
-        if name and name.lower() not in generic:
-            result.append(name)
-    return result
-
-
 def _token_body_font() -> QFont:
     """令牌正文字体（字族列表 + 正文字阶，px → pt）。"""
-    font = QFont()
-    font.setFamilies(_families(FONT_FAMILY))
+    font = _ui_font(T("font.md"))
     font.setPointSizeF(T("font.md") * 0.75)
     return font
 
@@ -235,11 +224,7 @@ def _mono_font(px: int = None, weight: str = "regular") -> QFont:
 
 def _body_font(weight: str = "regular") -> QFont:
     """令牌正文字体 + 指定字重（自绘文字用；px 字阶，不做 px→pt 换算）。"""
-    font = QFont()
-    font.setFamilies(_families(FONT_FAMILY))
-    font.setPixelSize(T("font.md"))
-    font.setWeight(_qfont_weight(weight))
-    return font
+    return _ui_font(T("font.md"), _qfont_weight(weight))
 
 
 def _qfont_weight(name: str) -> QFont.Weight:
@@ -308,8 +293,7 @@ def _polish_block_spacing(html: str) -> str:
       块间间距取 ``layout.card.gap``，与 ``Card`` / ``Collapse``
       的分区间距同一节奏。
 
-    所有样式必须以行内属性烘焙进 HTML：``insertHtml`` 导入片段时不解析
-    文档默认样式表（实测），类选择器 CSS 仅对 ``setHtml`` 全量路径生效。
+    直接改写行内属性，覆盖 Qt 在 Markdown 往返时生成的边距和背景。
     """
     gap = T("layout.card.gap")
     pad = T("layout.code.pad")
@@ -331,14 +315,21 @@ def _polish_block_spacing(html: str) -> str:
         html)
 
 
-def _insert_fresh_block(cur: QTextCursor) -> None:
-    """在光标处另起一个纯文本新块。
+def _fresh_format(body: bool) -> QTextBlockFormat:
+    """正文沿用 Qt Markdown 导入时的段间距，避免继承列表或标题。"""
+    fmt = QTextBlockFormat()
+    if body:
+        # 与 Qt 6.11 的 QTextMarkdownImporter 使用相同的正文字号换算，
+        # 避免标题、代码块或表格后的流式正文直接贴住上一块。
+        margin = _token_body_font().pointSize() * 2 // 3
+        fmt.setTopMargin(margin)
+        fmt.setBottomMargin(margin)
+    return fmt
 
-    必须显式传默认块格式：无参 ``insertBlock`` 会继承前一块的块格式
-    （列表成员 / 标题级别），实测在列表末尾另起段落时新块会被并入
-    列表，导致后续文本 / 标题渲染为列表项。
-    """
-    cur.insertBlock(QTextBlockFormat(), QTextCharFormat())
+
+def _insert_fresh_block(cur: QTextCursor, *, body=False) -> None:
+    """新段落使用独立块格式，避免继承前一块的列表成员或标题级别。"""
+    cur.insertBlock(_fresh_format(body), QTextCharFormat())
 
 
 def _fragment_starts_with_table(html: str) -> bool:
@@ -359,11 +350,11 @@ def _fragment_starts_with_table(html: str) -> bool:
 def _fragment_starts_with_list(html: str) -> bool:
     """片段 HTML 的 body 后是否为需前置块处理的列表（<ul>/<ol> 且首项非空）。
 
-    与表格同理：``insertHtml`` 插入列表片段时残留的前置空块会成为
+    与表格同理：插入列表片段时残留的前置空块会成为
     独立空块，使段落 → 列表之间多出一个空行（纯文本与一次性渲染
     不一致），需复用表格同款前置块处理。例外：流式中不完整的列表
     标记（如 ``"-"``）被 Qt 解析为首项为空的列表
-    （``-qt-paragraph-type:empty``），空首项会被 ``insertHtml``
+    （``-qt-paragraph-type:empty``），空首项会被 Qt
     并入当前空块、残留空块自然消耗——此时删除前置块反而会把列表
     内容并入上一段落块。
     """
@@ -454,7 +445,7 @@ def _scan_inline_math(line: str, maths: list, mark: str) -> str:
 _MATH_ENVS = ("equation", "align", "gather", "multline", "displaymath", "math")
 
 
-def _blank_boundary(text: str, last: bool, fresh0: bool) -> int:
+def _blank_boundary(text: str, last: bool, fresh0: bool, in_list: bool = False) -> int:
     """text 中位于围栏 / 块级公式之外的空行边界偏移（无则 -1）。
 
     与 ``_scan_tail`` 共用行级构造状态：已闭合构造（围栏 / 块级公式）
@@ -465,6 +456,7 @@ def _blank_boundary(text: str, last: bool, fresh0: bool) -> int:
         last: True 返回末个边界之后（整块冲刷的 f/p 切分点）；
             False 返回首个边界之前（段落收尾的 c0 终点）。
         fresh0: 首行是否为全新块行（延续段落的行不作构造起点）。
+        in_list: 已有尾段是列表，后续同段的列表项需要一起交给 Qt 编号。
     """
     lines = text.split("\n")
     offs = [0]
@@ -485,6 +477,7 @@ def _blank_boundary(text: str, last: bool, fresh0: bool) -> int:
             if m and m.group(1).rstrip("*") in _MATH_ENVS:
                 closer = "\\end{" + m.group(1) + "}"
         if mark is not None or closer is not None:
+            in_list = False
             # 跳过整个已闭合构造：构造内的空行不作段落边界
             j = i + 1
             if mark is not None:
@@ -496,6 +489,15 @@ def _blank_boundary(text: str, last: bool, fresh0: bool) -> int:
             i = j + 1 if j < n else n
             continue
         if lines[i] == "" and 0 < i < n - 1:
+            # 松散列表允许项间留空行。下一行可能还只收到编号、缩进或
+            # 空串，先保留段落上下文，避免将后一个列表项拼进前一个。
+            following = lines[i + 1]
+            if in_list and (not following or following.startswith((" ", "\t"))
+                            or _LIST_ITEM_RE.match(following)
+                            or (i + 2 == n and following.strip().isdigit())):
+                i += 1
+                continue
+            in_list = False
             # 空行（须为被终止的中间行：split 在文本以 \n 结尾时会产生
             # 尾部空串 artifact，它不是空行）：last 取空行终止符之后
             # （offs[i]+1），否则取空行前换行符之前（offs[i]-1），
@@ -503,6 +505,8 @@ def _blank_boundary(text: str, last: bool, fresh0: bool) -> int:
             found = offs[i] + 1 if last else offs[i] - 1
             if not last:
                 return found
+        elif _LIST_ITEM_RE.match(lines[i]):
+            in_list = True
         i += 1
     return found
 
@@ -596,7 +600,9 @@ def _extract_math(text: str, mark: str, mermaid_mark: str = None):
                 i += 1
             if i < len(lines):  # 找到闭合行
                 i += 1  # 跳过闭合行
-                latex = "\n".join(body).strip()
+                # 同一个数学表达式可在源码中跨行。mathtext 在一对定界符内
+                # 不能解析物理换行，保留空格以免把命令名与下一行字母拼在一起。
+                latex = " ".join(body).strip()
                 if closer.startswith("\\end"):
                     latex = latex.replace("&", " ").replace("\\\\", " ")
                 if latex:
@@ -617,6 +623,8 @@ def _extract_math(text: str, mark: str, mermaid_mark: str = None):
 
 def _safe_strong_fragment(text: str) -> bool:
     """是否只含纯文本与完整加粗片段，且不存在跨分片标记。"""
+    if "\n" in text or "\r" in text:
+        return False
     index = 0
     while index < len(text):
         if text.startswith("**", index):
@@ -624,13 +632,15 @@ def _safe_strong_fragment(text: str) -> bool:
             if end < 0:
                 return False
             content = text[index + 2:end]
-            if not content or content[0].isspace() or content[-1].isspace():
+            # 紧邻的定界符、标点边界和空白会改变 CommonMark 的开闭
+            # 规则，保守地交给 Qt 处理。快速路径只接受明确的文本边界。
+            if not content or not content[0].isalnum() or not content[-1].isalnum():
                 return False
-            if any(char in _INLINE_SIG for char in content):
+            if text.startswith("*", end + 2) or not _INLINE_SIG.isdisjoint(content):
                 return False
             index = end + 2
         else:
-            if text[index] in _INLINE_SIG or text[index] in "\r\n":
+            if text[index] in _INLINE_SIG:
                 return False
             index += 1
     return True
@@ -687,8 +697,12 @@ class MarkdownView(QTextBrowser):
         if variant not in self._VARIANTS:
             raise ValueError(f"未知 MarkdownView 变体: {variant!r}，应为 {self._VARIANTS} 之一")
         self._raw = ""
+        self._resume_source = False
+        self._rendering = False
+        self._render_pending = False
+        self._render_timer = None
         self._links_enabled = True
-        self._empty_text = "暂无内容"
+        self._empty_text = default_text("markdown.empty")
         self._pending_math = set()      # 等待异步渲染的公式缓存键
         # 实例级公式占位标记（含内存地址，跨实例零碰撞；结尾字母 q 是
         # 终止符：避免 "…z1" 成为 "…z10" 的前缀导致 replace 误替换）
@@ -718,10 +732,11 @@ class MarkdownView(QTextBrowser):
         self.document().documentLayout().documentSizeChanged.connect(
             lambda *_: self._schedule_overlay_sync())
         ThemeManager.instance().theme_changed.connect(self._on_theme_changed)
-        MathRenderHub.instance().image_ready.connect(self._on_math_ready)
-        mermaid_hub = _mermaid_hub()
-        if mermaid_hub is not None:
-            mermaid_hub.image_ready.connect(self._on_diagram_ready)
+        # 首次遇到公式或完整图表时再连接，纯文本不创建渲染线程。
+        self._math_hub = None
+        self._diagram_hub = None
+        self._diagram_placeholders = {}  # 当前文档的占位资源 URL → 是否失败
+        watch(self)
         if markdown:
             self.set_markdown(markdown)
 
@@ -730,6 +745,8 @@ class MarkdownView(QTextBrowser):
         """全量替换 Markdown 内容并重新渲染。"""
         if not isinstance(markdown, str):
             raise TypeError(f"markdown 应为 str，收到 {type(markdown).__name__}")
+        if self._rendering and markdown == self._raw:
+            return
         self._raw = markdown
         self._render()
 
@@ -743,30 +760,106 @@ class MarkdownView(QTextBrowser):
         """
         if not isinstance(chunk, str):
             raise TypeError(f"chunk 应为 str，收到 {type(chunk).__name__}")
+        if not chunk:
+            return
+        self._raw += chunk
+        self._render(chunk)
+
+    def _render(self, chunk: str | None = None) -> None:
+        # QTextDocument 在插入过程中就会同步发信号。重入时只修改源文本，
+        # 不在尚未完成的光标操作中替换文档或覆盖段落解析状态。
+        if self._rendering:
+            self._render_pending = True
+            return
+        if self._render_pending:
+            # 补画之前到达新的分片，文档仍落后于源文本，不能单独追加这个分片。
+            chunk = None
+            if self._render_timer is not None:
+                self._render_timer.stop()
+        self._rendering = True
+        try:
+            self._render_pending = False
+            if chunk is None:
+                self._render_full()
+            else:
+                self._render_chunk(chunk)
+            if self._render_pending and isValid(self):
+                self._render_pending = False
+                self._render_full()
+        finally:
+            self._rendering = False
+        # 同一调用栈最多补一次。若补画又引发修改，交回事件循环并合并后续写入。
+        if self._render_pending and isValid(self):
+            if self._render_timer is None:
+                self._render_timer = QTimer(self)
+                self._render_timer.setSingleShot(True)
+                self._render_timer.timeout.connect(self._render)
+            self._render_timer.start(0)
+
+    def _render_chunk(self, chunk: str) -> None:
+        if not self.document().defaultStyleSheet():
+            # 首次从空视图写入时，全局 QSS 可能刚覆盖了默认字体。
+            self.document().setDefaultStyleSheet(self._stylesheet())
+            self._apply_document_font()
         bar = self.verticalScrollBar()
         old_value, old_max = bar.value(), bar.maximum()
         at_bottom = old_value >= old_max - _SCROLL_MARGIN
-        self._raw += chunk
         try:
-            self._append_incremental(chunk)
+            if self._resume_source:
+                self._resume_source = False
+                if not self._resume_paragraph(len(self._raw) - len(chunk)):
+                    # 已有列表、未闭合围栏等不能从普通文本猜出状态。仅在
+                    # 转为流式的第一次按原文重建增量状态，后续继续局部插入。
+                    self._reset_document()
+                    self.document().clear()
+                    self._reset_incremental()
+                    chunk = self._raw
+            # 原文保留调用方的换行形式，解析器只处理 LF，包括跨分片 CRLF。
+            if self._stream_cr and chunk.startswith("\n"):
+                chunk = chunk[1:]
+            self._stream_cr = chunk.endswith("\r")
+            if chunk:
+                self._append_incremental(chunk.replace("\r\n", "\n").replace("\r", "\n"))
         except Exception:
             # 缓冲状态复杂 / 意外异常：回退全量重渲染（重置增量状态）
-            self._render()
-        if at_bottom:
-            bar.setValue(bar.maximum())
-        else:
-            bar.setValue(min(old_value, bar.maximum()))
+            if not isValid(self):
+                return
+            self._render_full()
+        self._restore_scroll(bar, at_bottom, old_value)
+
+    def _resume_paragraph(self, end: int) -> bool:
+        """用上次全量导入的末块接续普通正文与完整加粗片段。"""
+        start = self._raw.rfind("\n\n", 0, end)
+        source = self._raw[start + 2 if start >= 0 else 0:end]
+        if (not source or source[-1].isspace() or _BLOCK_MARK_RE.match(source)
+                or not _safe_strong_fragment(source)):
+            return False
+        # 代码和多行公式内部的空行也可能恰好落在普通文本前。只在
+        # 既有内容包含构造标记时确认该位置确实是一个段落边界。
+        if start >= 0 and any(self._raw.find(mark, 0, start) >= 0
+                              for mark in ("```", "~~~", "$$", "\\[", "\\begin{")):
+            if _blank_boundary(self._raw[:end], last=True, fresh0=True) != start + 2:
+                return False
+        block = self.document().lastBlock()
+        if (block.text() != source.replace("**", "") or block.textList() is not None
+                or block.blockFormat().headingLevel() or QTextCursor(block).currentTable()):
+            return False
+        self._para_mode = "open"
+        self._para_src = source
+        self._strong_checked = True
+        # 由 Qt 返回 UTF-16 文档偏移，包含扩展汉字时不能用 Python 字符数代替。
+        self._para_pos = block.position()
+        self._para_rich = True
+        return True
+
+    def _restore_scroll(self, bar, at_bottom: bool, old_value: int) -> None:
+        # 文档信号可能同步移除气泡或更换滚动条，不向新控件写入旧的位置。
+        if isValid(self) and isValid(bar):
+            bar.setValue(bar.maximum() if at_bottom else min(old_value, bar.maximum()))
 
     def clear(self) -> None:
         """清空内容，回到空占位状态。"""
-        self._raw = ""
-        self._pending_math = set()  # 残留键不再触发无谓重渲染
-        self._pending_diagrams = set()
-        self._diagram_keys = set()
-        self._diagram_codes = {}
-        self._diagram_live = set()
-        self._destroy_overlays()
-        self._render()
+        self.set_markdown("")
 
     def markdown(self) -> str:
         """当前 Markdown 源文本。"""
@@ -786,7 +879,7 @@ class MarkdownView(QTextBrowser):
         self.viewport().update()
 
     def empty_text(self) -> str:
-        return self._empty_text
+        return resolve(self, self._empty_text)
 
     # ------------------------------------------------------------------ 渲染
     def _stylesheet(self) -> str:
@@ -818,9 +911,8 @@ a {{ color: {T("color.primary")}; }}
     def _apply_document_font(self) -> None:
         """把正文字族 / 字阶写入文档默认字体。
 
-        ``insertHtml`` 导入片段时不解析文档默认样式表，未显式携带字族
-        的片段按文档默认字体排版——默认字体与令牌对齐后，增量插入的
-        富文本片段与全量渲染（CSS ``body`` 规则）字体一致。
+        未显式携带字族的片段按文档默认字体排版。增量插入和全量渲染
+        使用相同字体与 CSS ``body`` 规则。
 
         同时锁定**文档内边距**：``QTextDocument`` 默认 4px（Qt 内部
         常量，不在任何令牌体系里），会让 MarkdownView 的正文左缘与
@@ -831,7 +923,7 @@ a {{ color: {T("color.primary")}; }}
         doc.setDefaultFont(_token_body_font())
         doc.setDocumentMargin(T("layout.inset.pad_x"))
 
-    def _render(self) -> None:
+    def _render_full(self) -> None:
         """全量渲染管线：公式提取 → setMarkdown → toHtml → 公式嵌入 → setHtml。
 
         渲染前记录滚动位置，重渲染后恢复：原本在底部则跟随到底，
@@ -842,14 +934,7 @@ a {{ color: {T("color.primary")}; }}
         old_value, old_max = bar.value(), bar.maximum()
         at_bottom = old_value >= old_max - _SCROLL_MARGIN
         doc = self.document()
-        doc.setDefaultStyleSheet(self._stylesheet())
-        self._apply_document_font()  # 主题切换后增量片段的字体随令牌更新
-        self._pending_math = set()
-        self._pending_diagrams = set()
-        self._diagram_keys = set()
-        self._diagram_codes = {}
-        self._diagram_live = set()
-        self._destroy_overlays()  # setHtml 将重置文档，旧叠加层全部失效
+        self._reset_document()
         if self._raw.strip():
             processed, maths, diagrams = _extract_math(
                 self._raw, self._math_mark, self._mermaid_mark)
@@ -868,12 +953,22 @@ a {{ color: {T("color.primary")}; }}
         pal.setColor(QPalette.Link, QColor(T("color.primary")))
         self.setPalette(pal)
         self._reset_incremental()
+        self._resume_source = bool(self._raw)
         self._schedule_overlay_sync()  # 布局稳定后按图片位置叠加交互查看器
-        if at_bottom:
-            bar.setValue(bar.maximum())
-        else:
-            bar.setValue(min(old_value, bar.maximum()))
+        self._restore_scroll(bar, at_bottom, old_value)
         self.viewport().update()
+
+    def _reset_document(self) -> None:
+        """完整替换文档时更新样式并释放已过期的资源索引和叠加层。"""
+        self.document().setDefaultStyleSheet(self._stylesheet())
+        self._apply_document_font()
+        self._pending_math = set()
+        self._pending_diagrams = set()
+        self._diagram_keys = set()
+        self._diagram_codes = {}
+        self._diagram_placeholders.clear()
+        self._diagram_live = set()
+        self._destroy_overlays()
 
     @staticmethod
     def _math_url(key: str) -> str:
@@ -908,18 +1003,15 @@ a {{ color: {T("color.primary")}; }}
         img.setDevicePixelRatio(2)
         return img
 
-    def _embed_math(self, doc, html: str, maths: list, pending: set,
-                    centered_urls: set = None) -> str:
-        """把 HTML 中的公式占位标记替换为公式图片。
+    def _embed_math(self, doc, html: str, maths: list, pending: set) -> str:
+        """把公式替换为带资源地址的图片，仅独占段落的块级公式居中。
 
-        命中缓存的公式直接注册渲染产物；未命中的公式先注册源码占位图，
-        键加入 ``pending`` 并请求后台异步渲染（失败键的重试节奏由
-        MathRenderHub 控制），完成后经资源替换就地更新。
-        ``centered_urls`` 非 None 时收集块级公式图片的 URL——
-        ``insertHtml`` 会丢失片段的 ``align`` 属性，调用方需在插入后
-        用块格式显式居中。
+        未命中缓存时先用公式源码占位，异步完成后按同一地址更新图片。
         """
-        hub = MathRenderHub.instance()
+        if self._math_hub is None:
+            self._math_hub = MathRenderHub.instance()
+            self._math_hub.image_ready.connect(self._on_math_ready)
+        hub = self._math_hub
         color = T("color.text.primary")
         pt = T("font.md") * 0.75  # px → pt（96dpi 下 1pt ≈ 1.333px）
         for i, (latex, display) in enumerate(maths):
@@ -937,8 +1029,6 @@ a {{ color: {T("color.primary")}; }}
                 img = self._math_placeholder(latex, display)
             doc.addResource(QTextDocument.ImageResource, QUrl(url), img)
             tag = f'<img src="{url}" />'
-            if display and centered_urls is not None:
-                centered_urls.add(url)
             if display:
                 # 独占段落的块级公式居中
                 html, n = re.subn(
@@ -993,8 +1083,7 @@ a {{ color: {T("color.primary")}; }}
 
     def _diagram_placeholder(self, failed: bool) -> QImage:
         """待渲染 / 渲染失败的图表占位图（等宽字体，2x 超采样）。"""
-        text = "Mermaid 图表渲染中…" if not failed else \
-            "Mermaid 图表语法不受支持或渲染失败"
+        text = tr(self, "markdown.diagram_error" if failed else "markdown.diagram_loading")
         font = _mono_font()
         fm = QFontMetricsF(font)
         w = max(1, math.ceil(fm.horizontalAdvance(text)))
@@ -1066,16 +1155,17 @@ a {{ color: {T("color.primary")}; }}
         doc.markContentsDirty(0, doc.characterCount())
         self.viewport().update()
 
-    def _embed_diagrams(self, doc, html: str, diagrams: list, pending: set,
-                        centered_urls: set = None) -> str:
-        """把 HTML 中的 Mermaid 占位标记替换为图表图片（块级居中）。
+    def _embed_diagrams(self, doc, html: str, diagrams: list, pending: set) -> str:
+        """把 Mermaid 占位标记替换为居中的图表图片。
 
-        缓存命中直接注册渲染产物（经 ``_diagram_fit`` 适配宽度）；未命中
-        注册占位图并请求后台异步渲染（失败键注册失败占位图，重试节奏由
-        MermaidRenderHub 控制）。图表一律按块级居中处理，
-        ``centered_urls`` 语义与 ``_embed_math`` 相同。
+        缓存命中直接注册渲染产物（经 ``_diagram_fit`` 适配宽度），未命中
+        注册占位图并请求后台渲染，失败占位图的重试节奏由 MermaidRenderHub 控制。
         """
-        hub = _mermaid_hub()
+        if self._diagram_hub is None:
+            self._diagram_hub = _mermaid_hub()
+            if self._diagram_hub is not None:
+                self._diagram_hub.image_ready.connect(self._on_diagram_ready)
+        hub = self._diagram_hub
         style = self._mermaid_style()
         pt = T("font.md") * 0.75
         for i, code in enumerate(diagrams):
@@ -1083,6 +1173,7 @@ a {{ color: {T("color.primary")}; }}
             if hub is None:
                 img = self._diagram_placeholder(failed=True)
                 url = self._mermaid_url(code)
+                self._diagram_placeholders[url] = True
             else:
                 key = hub.key_for(code, style, pt)
                 url = self._mermaid_url(key)
@@ -1091,15 +1182,16 @@ a {{ color: {T("color.primary")}; }}
                 img = hub.get(key)
                 if img is not None:
                     pending.discard(key)
+                    self._diagram_placeholders.pop(url, None)
                     img = self._underlay_image(key, self._diagram_fit(img))
                 else:
                     pending.add(key)
                     hub.request(key, code, style, pt)
-                    img = self._diagram_placeholder(failed=hub.is_failed(key))
+                    failed = hub.is_failed(key)
+                    self._diagram_placeholders[url] = failed
+                    img = self._diagram_placeholder(failed=failed)
             doc.addResource(QTextDocument.ImageResource, QUrl(url), img)
             tag = f'<img src="{url}" />'
-            if centered_urls is not None:
-                centered_urls.add(url)
             html, n = re.subn(
                 r"<p[^>]*>\s*" + re.escape(marker) + r"\s*</p>",
                 lambda _m: f'<p align="center">{tag}</p>', html)
@@ -1122,9 +1214,12 @@ a {{ color: {T("color.primary")}; }}
         if img is None and not hub.is_failed(key):
             return  # 理论上不发生：就绪信号时缓存必有图或已标记失败
         self._pending_diagrams.discard(key)
+        url = self._mermaid_url(key)
         if img is None:
+            self._diagram_placeholders[url] = True
             img = self._diagram_placeholder(failed=True)
         else:
+            self._diagram_placeholders.pop(url, None)
             img = self._underlay_image(key, self._diagram_fit(img))
         bar = self.verticalScrollBar()
         at_bottom = bar.value() >= bar.maximum() - _SCROLL_MARGIN
@@ -1284,6 +1379,15 @@ a {{ color: {T("color.primary")}; }}
         if self._diagram_keys:
             self._fit_timer.start()
 
+    def _retranslate(self):
+        # 仅重绘当前的占位资源，保留选区、流式增量和已就绪的矢量查看器。
+        if self._diagram_placeholders:
+            doc = self.document()
+            for url, failed in tuple(self._diagram_placeholders.items()):
+                doc.addResource(QTextDocument.ImageResource, QUrl(url), self._diagram_placeholder(failed))
+            doc.markContentsDirty(0, doc.characterCount())
+        self.viewport().update()
+
     def _on_theme_changed(self, *_args) -> None:
         """主题切换：全量重渲染。
 
@@ -1291,7 +1395,8 @@ a {{ color: {T("color.primary")}; }}
         是进程级单例，绑定方法以视图为接收上下文，视图销毁时 PySide6
         自动断开，避免连接残留与对已销毁对象的回调。
         """
-        self._render()
+        if not defer_update(self._on_theme_changed):
+            self._render()
 
     def _on_anchor_clicked(self, url: QUrl) -> None:
         self.linkActivated.emit(url.toString())
@@ -1301,9 +1406,11 @@ a {{ color: {T("color.primary")}; }}
     # ------------------------------------------------------------ 流式增量渲染
     def _reset_incremental(self) -> None:
         """重置流式增量状态（任何全量重渲染路径之后调用）。"""
+        self._stream_cr = False
         self._tail = ""                 # 未提交的源文本
         self._tail_line0_fresh = False  # 尾缓冲首行是否为全新块行
         self._para_src = ""             # 当前尾段段落已提交的源码
+        self._strong_checked = False    # 当前段只含已核对过的普通文本和完整加粗
         self._para_mode = "none"        # "none" 块边界 | "open" 段落中
         self._para_dirty = False        # 尾段段落含敏感内容，需重解析
         self._para_rich = False         # 尾段段落最近一次提交为重解析结果
@@ -1487,11 +1594,15 @@ a {{ color: {T("color.primary")}; }}
         Qt 折叠），段落结束时按全量渲染语义剥离。
         """
         tail = self._tail
+        # 缩进的续行本身不是列表块，仍属于上一个列表项。只在可能
+        # 跨段时查询当前段的列表起点，普通正文逐字追加不扫描旧内容。
+        in_list = ("\n\n" in tail and self._para_mode != "none"
+                   and _LIST_ITEM_RE.search(self._para_src) is not None)
         if self._para_mode != "none":
             # 构造感知的段落收尾边界：构造（围栏 / 块级公式）内的空行
             # 不是段落边界，不得在此切分
             idx = _blank_boundary(tail, last=False,
-                                  fresh0=self._tail_line0_fresh)
+                                  fresh0=self._tail_line0_fresh, in_list=in_list)
             c0 = tail if idx == -1 else tail[:idx]
             commit = c0.rstrip("\n")
             if idx != -1:
@@ -1506,13 +1617,16 @@ a {{ color: {T("color.primary")}; }}
                 # 仅当末行不完整时才可能是前缀——完整行（如围栏 / 块级
                 # 公式的闭合行）内容恰为 ``` 或 $$，剥离会产生幻影开启行；
                 # 与同段开启行配对的闭合行同理必须提交
-                commit = _strip_construct_prefix(commit, c0)
+                # 行内标记也可能单独成为一个分片。只有实际行首才能
+                # 开启围栏或块级公式，段中的反引号、美元符等须立即配对。
+                if self._tail_line0_fresh or "\n" in c0:
+                    commit = _strip_construct_prefix(commit, c0)
                 if commit.endswith("\n") or c0[len(commit):]:
                     commit = commit.rstrip("\n").rstrip(" ")
             if commit:
                 self._commit_paragraph_text(commit)
             tail = c0[len(commit):] + tail[len(c0):]
-        idx = _blank_boundary(tail, last=True, fresh0=True)
+        idx = _blank_boundary(tail, last=True, fresh0=True, in_list=in_list)
         if idx == -1:
             f, p = "", tail
         else:
@@ -1525,6 +1639,7 @@ a {{ color: {T("color.primary")}; }}
                 self._insert_parsed(f)
             self._para_mode = "none"
             self._para_src = ""
+            self._strong_checked = False
             self._para_dirty = False
             self._para_rich = False
             self._para_trail_space = False
@@ -1556,9 +1671,12 @@ a {{ color: {T("color.primary")}; }}
         if (self._para_mode == "open" and self._para_rich
                 and not self._para_dirty and text.startswith(" ")
                 and not text.startswith("  ") and not text.endswith(" ")
-                and "**" in text and _safe_strong_fragment(self._para_src)
-                and _safe_strong_fragment(text)):
+                and "**" in text and _safe_strong_fragment(text)
+                and (self._strong_checked or _safe_strong_fragment(self._para_src))):
+            # 已核对的两段以空格隔开，不会形成跨分片标记。后续只检查
+            # 本次追加的内容，不在长回答的每个分片上重复扫描整个段落。
             self._para_src += text
+            self._strong_checked = True
             body_format = self._body_format()
             bold_format = QTextCharFormat(body_format)
             bold_format.setFontWeight(QFont.Bold)
@@ -1593,7 +1711,7 @@ a {{ color: {T("color.primary")}; }}
             if self.document().characterCount() > 1:
                 # 仅空文档可直接填充；有内容时必须另起新块（含表格
                 # 尾随空块——它属于表格结构，填充会吞掉分隔换行）
-                _insert_fresh_block(cur)
+                _insert_fresh_block(cur, body=True)
             self._para_pos = cur.position()
             self._para_mode = "open"
             self._para_dirty = False
@@ -1601,6 +1719,7 @@ a {{ color: {T("color.primary")}; }}
             self._para_trail_space = False
         prev = self._para_src
         self._para_src += text
+        self._strong_checked = False
         cur = self.textCursor()
         cur.movePosition(QTextCursor.End)
         if text.startswith("\n") and self._para_trail_space:
@@ -1627,7 +1746,8 @@ a {{ color: {T("color.primary")}; }}
         if _INLINE_SIG.isdisjoint(chunk) and "\n" not in chunk:
             lines = chunk.split("\n")
             fresh = lines if first_fresh else lines[1:]
-            if not (any(_BLOCK_MARK_RE.match(ln) for ln in fresh)
+            if not ((self._para_rich and "\n\n" in self._para_src)
+                    or any(_BLOCK_MARK_RE.match(ln) for ln in fresh)
                     or _block_mark_line(self._para_src)):
                 return
         if (len(self._para_src) > _RERENDER_SIZE_LIMIT
@@ -1647,27 +1767,24 @@ a {{ color: {T("color.primary")}; }}
         src = self._para_src
         core = src.rstrip(" ")
         tail_spaces = src[len(core):]
+        if tail_spaces and _LIST_ITEM_RE.fullmatch(core.rsplit("\n", 1)[-1]):
+            tail_spaces = ""
         cur = self.textCursor()
         cur.setPosition(self._para_pos)
         cur.movePosition(QTextCursor.End, QTextCursor.KeepAnchor)
         cur.removeSelectedText()
-        html, centered = self._parse_html(core)
-        if cur.block().text() == "":
-            # 删除后的残留空块仍带旧块格式（列表成员 / 标题级别）：
-            # 不重置会让 insertHtml 片段首块并入旧列表，有序列表
-            # 编号从 1 重头开始（实测）；重置为默认格式再插入
-            cur.setBlockFormat(QTextBlockFormat())
-        if (_fragment_starts_with_table(html)
-                or _fragment_starts_with_list(html)) and self._para_pos > 0:
-            # 表格 / 列表需前置块：纯文本段落删除后残留清空块，移除后使
-            # 片段紧接上一块（对齐全量渲染）；若删除的是既有表格，Qt 会连
-            # 同前置关系一并移除、光标落入上一块末尾，此时不可再删
-            if cur.block().text() == "":
+        fragment, first, shared = self._parse_html(core)
+        if not cur.block().text():
+            # 删除选区后 Qt 保留原块的列表、缩进等格式。插入片段时
+            # 首块与当前块合并，必须先设置解析出的首块格式。
+            cur.setBlockFormat(first)
+            if shared and self._para_pos > 0:
+                previous = cur.block().previous()
+                saved = previous.blockFormat()
                 cur.deletePreviousChar()
-        first_block = cur.blockNumber()
-        cur.insertHtml(html)
-        if centered:
-            self._apply_math_alignment(first_block, centered)
+                if saved.hasProperty(QTextFormat.BlockTrailingHorizontalRulerWidth):
+                    cur.setBlockFormat(saved)
+        cur.insertFragment(fragment)
         if keep_trailing and tail_spaces:
             cur.movePosition(QTextCursor.End)
             cur.setCharFormat(self._body_format())
@@ -1678,62 +1795,61 @@ a {{ color: {T("color.primary")}; }}
         self._para_trail_space = bool(keep_trailing and tail_spaces)
 
     def _parse_html(self, text: str):
-        """文本 → (样式化 HTML, 居中图片 URL 集合)（与全量渲染同管线）。
-
-        居中 URL 集合含块级公式与 Mermaid 图表图片，用于插入后显式
-        居中（``insertHtml`` 会丢失片段的 ``align`` 属性）。
-        """
+        """按全量管线导入当前片段，返回富文本、首块格式和前置块复用标志。"""
         processed, maths, diagrams = _extract_math(
             text, self._math_mark, self._mermaid_mark)
         scratch = QTextDocument()
         scratch.setDefaultStyleSheet(self._stylesheet())
-        # toHtml 会把 scratch 的默认字体烘进 <body style>，insertHtml
-        # 导入时随片段应用——与令牌对齐，避免片段回退到应用默认字体
+        # toHtml 会把默认字体写入 <body style>，与全量管线保持一致。
         scratch.setDefaultFont(_token_body_font())
-        scratch.setMarkdown(processed)
+        if (self.document().characterCount() > 1
+                and re.match(r"\s*(?:```|~~~)[^\n]*\n\n", processed)):
+            # Qt 单独导入以空行起头的代码块时会吞掉开头空行。模拟已有
+            # 前文，再用块位置移除临时段落，保留代码的空行和等宽格式。
+            scratch.setMarkdown(".\n\n" + processed)
+            cur = QTextCursor(scratch)
+            first = scratch.firstBlock().next()
+            # 删除临时段落会让后面的首个空行继承正文字体，必须保留 Qt
+            # 为代码空行指定的字族和字号，避免不同字体下行高发生变化。
+            first_format = first.charFormat() if first.isValid() else None
+            if first.isValid():
+                cur.setPosition(first.position(), QTextCursor.KeepAnchor)
+            else:
+                cur.movePosition(QTextCursor.End, QTextCursor.KeepAnchor)
+            cur.removeSelectedText()
+            if first_format is not None:
+                cur.setBlockCharFormat(first_format)
+        else:
+            scratch.setMarkdown(processed)
         html = scratch.toHtml()
-        centered = set()
         if maths:
-            html = self._embed_math(self.document(), html, maths,
-                                    self._pending_math, centered)
+            html = self._embed_math(self.document(), html, maths, self._pending_math)
         if diagrams:
-            html = self._embed_diagrams(self.document(), html, diagrams,
-                                        self._pending_diagrams, centered)
-        return _polish_block_spacing(html), centered
-
-    def _apply_math_alignment(self, first_block: int, centered: set) -> None:
-        """把新插入区域中含块级公式 / 图表图片的段落设为居中。"""
-        doc = self.document()
-        for n in range(max(0, first_block), doc.blockCount()):
-            block = doc.findBlockByNumber(n)
-            it = block.begin()
-            while not it.atEnd():
-                fmt = it.fragment().charFormat()
-                if fmt.isImageFormat() and fmt.toImageFormat().name() in centered:
-                    cur = QTextCursor(block)
-                    bfmt = cur.blockFormat()
-                    bfmt.setAlignment(Qt.AlignHCenter)
-                    cur.setBlockFormat(bfmt)
-                    break
-                it += 1
+            html = self._embed_diagrams(self.document(), html, diagrams, self._pending_diagrams)
+        html = _polish_block_spacing(html)
+        scratch.setHtml(html)
+        first = scratch.firstBlock()
+        # 表格、非空列表与水平分隔线要和前一段共用前置块。其余段落
+        # 保留 Qt 解析的标题、引用、图片居中及边距，不手工推断数值。
+        ruler = (not first.text() and first.next().isValid()
+                 and first.next().blockFormat().hasProperty(QTextFormat.BlockTrailingHorizontalRulerWidth))
+        shared = ruler or _fragment_starts_with_table(html) or _fragment_starts_with_list(html)
+        initial = first.blockFormat()
+        # 列表对象编号只在所属文档中有效。目标文档可能恰好有同号的
+        # 无关列表，交由 insertFragment 负责映射对象，不能直接沿用编号。
+        initial.setObjectIndex(-1)
+        return QTextDocumentFragment(scratch), initial, shared
 
     def _insert_parsed(self, text: str) -> None:
-        """把一段自含文本按完整管线解析后插入文档末尾（块级冲刷）。
-
-        表格 / 列表片段直接插入上一块末尾（片段自带前置块需求，额外
-        insertBlock 会留下并入片段结构的空块）；其余片段先建块。
-        """
-        html, centered = self._parse_html(text)
+        """解析自含内容并插入末尾，使用与尾段重排相同的首块格式。"""
+        fragment, first, shared = self._parse_html(text)
         cur = self.textCursor()
         cur.movePosition(QTextCursor.End)
-        first_block = self.document().blockCount() - 1
-        if (not _fragment_starts_with_table(html)
-                and not _fragment_starts_with_list(html)
-                and self.document().characterCount() > 1):
-            _insert_fresh_block(cur)
-        cur.insertHtml(html)
-        if centered:
-            self._apply_math_alignment(first_block, centered)
+        if self.document().characterCount() == 1:
+            cur.setBlockFormat(first)
+        elif not shared:
+            cur.insertBlock(first, QTextCharFormat())
+        cur.insertFragment(fragment)
         self.setTextCursor(cur)
 
     def _delete_from(self, pos: int) -> None:
@@ -1765,6 +1881,7 @@ a {{ color: {T("color.primary")}; }}
             # 被延迟的行终止符属于段落源（重解析时恢复块结构），
             # 仅显示层不提交
             self._para_src += leftover
+            self._strong_checked = False
         self._para_trail_space = False  # 文档末尾不再是段落末尾
         first_nl = pend.find("\n")
         if ptype == "fence":
@@ -1896,5 +2013,5 @@ a {{ color: {T("color.primary")}; }}
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(QColor(T("color.text.tertiary")))
         painter.setFont(_body_font())
-        painter.drawText(self.viewport().rect(), Qt.AlignCenter, self._empty_text)
+        painter.drawText(self.viewport().rect(), Qt.AlignCenter, self.empty_text())
         painter.end()

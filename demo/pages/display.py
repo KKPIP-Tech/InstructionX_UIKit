@@ -4,7 +4,7 @@
 页面 = 标题 + 说明 + 分区演示，紧凑排布；亮 / 暗主题切换自动换肤。
 """
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QObject, Qt, QTimer
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -14,13 +14,18 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
+from InstructionX_UIKit._theme_refresh import defer_update
+from InstructionX_UIKit._viewport_activity import ViewportActivity
 from InstructionX_UIKit.components.avatar import Avatar
 from InstructionX_UIKit.components.badge import Badge
+from InstructionX_UIKit.components.button import Button
 from InstructionX_UIKit.components.calendar import Calendar
 from InstructionX_UIKit.components.card import Card
 from InstructionX_UIKit.components.carousel import Carousel
 from InstructionX_UIKit.components.collapse import Collapse
+from InstructionX_UIKit.components.combo_box import ComboBox
 from InstructionX_UIKit.components.comment import CommentView
 from InstructionX_UIKit.components.descriptions import Descriptions
 from InstructionX_UIKit.components.empty import Empty
@@ -34,12 +39,10 @@ from InstructionX_UIKit.components.table import Table
 from InstructionX_UIKit.components.timeline import Timeline
 from InstructionX_UIKit.components.tooltip import set_tooltip
 from InstructionX_UIKit.components.tree import Tree
-from InstructionX_UIKit.theme import T, set_property
+from InstructionX_UIKit.theme import T, ThemeManager, set_property
 
-from .common import Section, col, hint_label, make_page, row
+from .common import ColorBlock, Section, col, flow_row, hint_label, make_page, row
 from .playground import PlaygroundPanel, with_playground
-
-_POPOVERS = []  # 防止弹出层被 GC（销毁时自动移除，不累积）
 
 
 def _gradient_pixmap(w=240, h=160, c1=None, c2=None):
@@ -54,6 +57,26 @@ def _gradient_pixmap(w=240, h=160, c1=None, c2=None):
     return pm
 
 
+class _GradientSample(QObject):
+    """只为手册生成的插图换色，图片来源和生命周期由演示页负责。"""
+
+    def __init__(self, target: Avatar | ImageView, width: int, height: int):
+        super().__init__(target)
+        self._size = width, height
+        ThemeManager.instance().theme_changed.connect(self.refresh)
+        self.refresh()
+
+    def refresh(self):
+        if defer_update(self.refresh):
+            return
+        target = self.parent()
+        image = _gradient_pixmap(*self._size)
+        if isinstance(target, Avatar):
+            target.set_image(image)
+        else:
+            target.set_source(image)
+
+
 def _disabled(widget) -> QWidget:
     widget.setEnabled(False)
     return widget
@@ -61,8 +84,8 @@ def _disabled(widget) -> QWidget:
 
 def create_avatar_page() -> QWidget:
     s = Section("头像")
-    img = Avatar(size="lg")
-    img.set_image(_gradient_pixmap(80, 80))
+    img = Avatar(size="lg", parent=s)
+    _GradientSample(img, 80, 80)
     s.layout().addWidget(row(
         Avatar("张三", size="lg"), Avatar("李", shape="square", size="lg"),
         img, Avatar(size="lg"), Avatar("王芳", size=28)))
@@ -323,25 +346,23 @@ def create_calendar_page() -> QWidget:
 
 def create_carousel_page() -> QWidget:
     s = Section("走马灯")
-    carousel = Carousel()
-    # 演示底色取自语义令牌（primary / success / warning），亮暗主题自动换肤
-    for i, color_key in enumerate(("color.primary", "color.success", "color.warning")):
-        page = QLabel(f"第 {i + 1} 屏")
-        page.setAlignment(Qt.AlignCenter)
-        page.setStyleSheet(
-            f"background-color: {T(color_key)}; color: {T('color.on.primary')}; "
-            f"font-size: 20px; border-radius: 8px; margin: 4px;")
+    carousel = Carousel(parent=s)
+    for i, role in enumerate(("primary", "success", "warning"), start=1):
+        title = f"第 {i} 屏"
+        page = ColorBlock(title, f"{role}.subtle", text_on="text.primary", parent=carousel)
+        page.setAccessibleName(title)
         carousel.add_page(page)
     carousel.setFixedSize(520, 260)
     s.layout().addWidget(row(carousel))
-    return make_page("Carousel 走马灯", "QStackedLayout + 指示点 + 左右箭头，autoplay。", [s])
+    return make_page("Carousel 走马灯", "用左右箭头或底部指示点切换页面，切换主题后保留当前页。", [s])
 
 
 def create_image_view_page() -> QWidget:
     s = Section("图片")
-    ok = ImageView(_gradient_pixmap(400, 300))
+    ok = ImageView(parent=s)
+    _GradientSample(ok, 400, 300)
     ok.setFixedSize(220, 165)
-    bad = ImageView("/nonexistent/path/to/image.png")
+    bad = ImageView("/nonexistent/path/to/image.png", parent=s)
     bad.setFixedSize(220, 165)
     s.layout().addWidget(row(ok, bad))
     s.layout().addWidget(hint_label("左：圆角图片 + hover 预览蒙层；右：加载失败占位。", role="tertiary"))
@@ -404,19 +425,35 @@ def create_tooltip_page() -> QWidget:
 
 
 def create_popover_page() -> QWidget:
-    s = Section("气泡卡片")
-    anchor = QPushButton("点击弹出气泡卡片")
+    s = Section("方向与投影")
+    side = ComboBox(parent=s)
+    side.setAccessibleName("弹出方向")
+    for name, value in (("下方", "bottom"), ("上方", "top"), ("左侧", "left"), ("右侧", "right")):
+        side.addItem(name, value)
+    shadow = ComboBox(parent=s)
+    shadow.setAccessibleName("投影等级")
+    for name, value in (("小", "sm"), ("中", "md"), ("大", "lg"), ("仅描边", None)):
+        shadow.addItem(name, value)
+    shadow.setCurrentIndex(1)
+    s.layout().addWidget(flow_row(row(QLabel("方向"), side), row(QLabel("投影"), shadow)))
+
+    preview = QWidget(s)
+    preview.setMinimumHeight(T("space.12") * 6)
+    layout = QVBoxLayout(preview)
+    layout.setContentsMargins(0, 0, 0, 0)
+    anchor = QPushButton("点击弹出气泡卡片", preview)
     set_property(anchor, "variant", "primary")
-    pop = Popover("快捷筛选", "按状态、时间或负责人筛选列表数据。\n点击外部区域关闭。")
-    _POPOVERS.append(pop)
-    # 弹层销毁时从防 GC 列表移除（销毁时连接随对象一并释放，不会累积；
-    # 幂等：进程退出期销毁顺序不定，remove 缺失元素会在槽里抛 SystemError）
-    pop.destroyed.connect(
-        lambda: _POPOVERS.remove(pop) if pop in _POPOVERS else None)
-    anchor.clicked.connect(lambda: pop.show_for(anchor, placement="bottom"))
-    s.layout().addWidget(row(anchor))
-    s.layout().addWidget(hint_label("点击按钮相对锚点弹出带箭头气泡卡片。", role="tertiary"))
-    return make_page("Popover 气泡卡片", "相对锚点弹出（QFrame, Popup），带箭头。", [s])
+    layout.addWidget(anchor, 0, Qt.AlignCenter)
+    pop = Popover("快捷筛选", "按状态、时间或负责人筛选列表数据。\n点击外部区域关闭。",
+                  parent=anchor)
+
+    def show_popover():
+        pop.set_shadow(shadow.currentData())
+        pop.show_for(anchor, placement=side.currentData())
+
+    anchor.clicked.connect(show_popover)
+    s.layout().addWidget(preview)
+    return make_page("Popover 气泡卡片", "选择方向和投影后点击按钮。点击卡片外部或按 Esc 关闭。", [s])
 
 
 _MARKDOWN_SAMPLE = """## 渲染能力一览
@@ -667,34 +704,61 @@ pie title 本周时间分布
 """
 
 
-def _stream_section(title: str, text: str, height: int) -> Section:
-    """构造一个流式追加演示分区：自动播放 + 重新播放按钮。"""
+class _StreamExample(MarkdownView):
+    """示例可见时才追加文本，回到页面后接着上次的位置播放。"""
+
+    def __init__(self, text, parent):
+        super().__init__(parent=parent)
+        self._sample = text
+        self._offset = 0
+        self._activity = ViewportActivity(self)
+        self._timer = QTimer(self)
+        self._timer.setInterval(40)
+        self._timer.timeout.connect(self._tick)
+
+    def replay(self):
+        self._timer.stop()
+        self._offset = 0
+        self.clear()
+        self._restore()
+
+    def _tick(self):
+        start = self._offset
+        self._offset = min(len(self._sample), start + 8)
+        if self._offset == len(self._sample):
+            self._timer.stop()
+        self.append_markdown(self._sample[start:self._offset])
+
+    def _restore(self):
+        if (self.isVisible() and not self.window().isMinimized()
+                and self._offset < len(self._sample) and not self._timer.isActive()):
+            self._timer.start()
+
+    def _suspend(self):
+        self._timer.stop()
+
+    def showEvent(self, event):  # noqa: N802
+        super().showEvent(event)
+        if self._activity.attach():
+            self._restore()
+
+    def hideEvent(self, event):  # noqa: N802
+        activity = getattr(self, "_activity", None)
+        if activity is not None and isValid(activity):
+            if not self.isVisible():
+                activity.detach()
+            self._suspend()
+        super().hideEvent(event)
+
+
+def _stream_section(title: str, text: str, height: int) -> QWidget:
     sec = Section(title)
-    view = MarkdownView()
+    view = _StreamExample(text, parent=sec)
     view.setMinimumHeight(height)
-    chunks = [""]
-    timer = QTimer(view)
-
-    def _replay():
-        view.clear()
-        # 按小片段切分，模拟逐 token 到达
-        chunks[:] = [text[i:i + 8] for i in range(0, len(text), 8)]
-        timer.start(40)
-
-    def _tick():
-        if not chunks:
-            timer.stop()
-            return
-        view.append_markdown(chunks.pop(0))
-
-    timer.timeout.connect(_tick)
     sec.layout().addWidget(view)
-    btn = QPushButton("重新播放")
-    set_property(btn, "variant", "primary")
-    set_property(btn, "size", "sm")
-    btn.clicked.connect(_replay)
+    btn = Button("重新播放", variant="primary", size="sm", parent=sec)
+    btn.clicked.connect(view.replay)
     sec.layout().addWidget(row(btn))
-    _replay()
     return sec
 
 
@@ -726,27 +790,3 @@ def create_markdown_page() -> QWidget:
     return make_page("MarkdownView Markdown 渲染",
                      "Qt 内置引擎原生渲染 Markdown，令牌化样式，支持流式追加、LaTeX 公式与 Mermaid 图表。",
                      [s, s2, s_all, s_math, s_mmd, s3])
-
-
-#: 展示组件页注册表：(导航键, 标题, 页面工厂)
-DISPLAY_PAGES = [
-    ("avatar", "Avatar 头像", create_avatar_page),
-    ("badge", "Badge 徽标", create_badge_page),
-    ("card", "Card 卡片", create_card_page),
-    ("descriptions", "Descriptions 描述列表", create_descriptions_page),
-    ("list_view", "ListWidget 列表", create_list_view_page),
-    ("table", "Table 表格", create_table_page),
-    ("tree", "Tree 树", create_tree_page),
-    ("timeline", "Timeline 时间轴", create_timeline_page),
-    ("statistic", "Statistic 统计数值", create_statistic_page),
-    ("calendar", "Calendar 日历", create_calendar_page),
-    ("carousel", "Carousel 走马灯", create_carousel_page),
-    ("image_view", "ImageView 图片", create_image_view_page),
-    ("qrcode_view", "QRCodeView 二维码", create_qrcode_page),
-    ("comment", "CommentView 评论", create_comment_page),
-    ("collapse", "Collapse 折叠面板", create_collapse_page),
-    ("empty", "Empty 空状态", create_empty_page),
-    ("tooltip", "Tooltip 工具提示", create_tooltip_page),
-    ("popover", "Popover 气泡卡片", create_popover_page),
-    ("markdown_view", "MarkdownView Markdown 渲染", create_markdown_page),
-]

@@ -14,17 +14,17 @@
 - ``MapSeriesRenderer``（经 ``register_series("map", ...)`` 注册）：
   简化地图系列，区域多边形着色 + 名称标签 + 命中检测。
 
-内置演示地图 ``DEMO_MAP`` 为 7 个大区块的**示意轮廓**，坐标为自定的
-平面示意坐标（非真实地理数据，不表示任何真实行政区划边界），仅用于
-功能演示；真实使用请经 ``option["geo"]["regions"]`` 传入自定义多边形。
+地图区域由调用方经 ``option["geo"]["regions"]`` 传入，Kit 不内置任何
+示意地图或业务数据。未提供有效区域时，地图系列显示空态并保持可安全布局。
 所有配色经 T() 实时读取，主题切换后重绘即生效。
 """
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFontMetricsF, QPainter, QPainterPath, QPen, QPolygonF
 
+from ..i18n import tr
 from ..theme import T
-from ._utils import ON_FILL_WHITE, to_float as _to_float
+from ._utils import ON_FILL_WHITE, to_float as _to_float, with_alpha
 from .axes import GridCoord, chart_font, format_value
 from .core import (
     SeriesRenderer,
@@ -39,7 +39,6 @@ __all__ = [
     "MarkAreaComponent",
     "GraphicComponent",
     "MapSeriesRenderer",
-    "DEMO_MAP",
     "lerp_color",
 ]
 
@@ -129,6 +128,23 @@ class _SeriesMarkBase:
         r = self._renderer()
         return r is not None and r.visible
 
+    @staticmethod
+    def _label(text, limits):
+        """两种绘制后端共用标签文字和底框尺寸，命中提示保留原文。"""
+        fm = QFontMetricsF(chart_font(T("font.xs")))
+        label = fm.elidedText(text, Qt.ElideRight, max(0, limits.width() - 8))
+        return label, fm.horizontalAdvance(label) + 8, fm.height() + 4
+
+    @staticmethod
+    def _paint_label(p, item):
+        if not item["label"]:
+            return
+        p.setPen(Qt.NoPen)
+        p.setBrush(with_alpha(QColor(T("color.bg.elevated")), 222))
+        p.drawRoundedRect(item["box"], 3, 3)
+        p.setPen(QColor(T("color.text.primary")))
+        p.drawText(item["box"], Qt.AlignCenter, item["label"])
+
 
 # ---------------------------------------------------------------------------
 # markPoint
@@ -142,7 +158,7 @@ class MarkPointComponent(_SeriesMarkBase):
         "markPoint": {"data": [{"type": "max"|"min"},
                                {"coord": [x, y], "value": v, "name": "..."}]}
 
-    标注样式：系列色实心圆点 + 向上短引线 + 值文本（font.xs）。
+    标注样式：系列色实心圆点、短引线和值文本（font.xs）。
     """
 
     option_key = "markPoint"
@@ -159,7 +175,7 @@ class MarkPointComponent(_SeriesMarkBase):
         if coord is None:
             return
         pts = self._points()
-        data = self.opt.get("data") or []
+        data = self.opt.get("data")
         if not isinstance(data, list):
             return
         for item in data:
@@ -182,10 +198,27 @@ class MarkPointComponent(_SeriesMarkBase):
                 pos = coord.map_point(x, y)
             except Exception:
                 continue
+            if isinstance(coord, GridCoord) and not coord.plot.contains(pos):
+                continue
             label = item.get("name")
             if label is None:
                 label = format_value(_to_float(item.get("value"), y))
-            self._marks.append({"pos": pos, "text": str(label), "x": x, "y": y})
+            bounds = coord.plot if isinstance(coord, GridCoord) else rect
+            shown, width, height = self._label(str(label), bounds)
+            left = max(bounds.left(), min(pos.x() - width / 2, bounds.right() - width))
+            above = pos.y() - 14 - height
+            below = pos.y() + 14
+            down = (typ == "min" or above < bounds.top()) and below + height <= bounds.bottom()
+            box = QRectF(left, below if down else above, width, height)
+            if box.top() < bounds.top():
+                box.moveTop(bounds.top())
+            if any(mark["pos"] == pos and mark["text"] == str(label)
+                   for mark in self._marks):
+                continue
+            flag = (QPointF(pos.x(), pos.y() + (4.5 if down else -4.5)),
+                    QPointF(pos.x(), pos.y() + (14 if down else -14)))
+            self._marks.append({"pos": pos, "text": str(label), "x": x, "y": y,
+                                "label": shown, "box": box, "flag": flag})
 
     def paint(self, p: QPainter, anim_t: float = 1.0) -> None:
         if not self._marks or not self._visible():
@@ -194,27 +227,20 @@ class MarkPointComponent(_SeriesMarkBase):
         color = self._color()
         font = chart_font(T("font.xs"))
         p.setFont(font)
-        fm = QFontMetricsF(font)
         for m in self._marks:
             pos = m["pos"]
-            # 圆点（小旗式：实心圆 + 向上引线 + 值文本）
             p.setPen(QPen(QColor(T("color.bg.elevated")), 1.4))
             p.setBrush(color)
             p.drawEllipse(pos, 4.2, 4.2)
-            top = QPointF(pos.x(), pos.y() - 14)
             p.setPen(QPen(color, 1.4))
-            p.drawLine(QPointF(pos.x(), pos.y() - 4.5), top)
-            p.setPen(QColor(T("color.text.primary")))
-            tw = fm.horizontalAdvance(m["text"])
-            p.drawText(QRectF(pos.x() - tw / 2 - 2, top.y() - fm.height() - 2,
-                              tw + 4, fm.height()),
-                       Qt.AlignHCenter | Qt.AlignVCenter, m["text"])
+            p.drawLine(*m["flag"])
+            self._paint_label(p, m)
         p.restore()
 
     def hit_test(self, pos: QPointF):
         for m in self._marks:
             mp = m["pos"]
-            if (mp.x() - pos.x()) ** 2 + (mp.y() - pos.y()) ** 2 <= 64:
+            if m["box"].contains(pos) or (mp.x() - pos.x()) ** 2 + (mp.y() - pos.y()) ** 2 <= 64:
                 r = self._renderer()
                 return {"name": m["text"], "value": m["y"],
                         "series": r.name if r is not None else "markPoint"}
@@ -225,7 +251,7 @@ class MarkPointComponent(_SeriesMarkBase):
 # markLine
 # ---------------------------------------------------------------------------
 
-_TYPE_LABELS = {"average": "平均值", "max": "最大值", "min": "最小值"}
+_TYPE_LABELS = {"average": "chart.average", "max": "chart.max", "min": "chart.min"}
 
 
 class MarkLineComponent(_SeriesMarkBase):
@@ -254,7 +280,7 @@ class MarkLineComponent(_SeriesMarkBase):
         if not isinstance(coord, GridCoord):
             return
         pts = self._points()
-        data = self.opt.get("data") or []
+        data = self.opt.get("data")
         if not isinstance(data, list):
             return
         for item in data:
@@ -272,7 +298,7 @@ class MarkLineComponent(_SeriesMarkBase):
                 else:
                     value = min(vals)
                 orient = "h"
-                default_label = _TYPE_LABELS[typ]
+                default_label = tr(self.chart, _TYPE_LABELS[typ])
             elif "yAxis" in item:
                 value = _to_float(item.get("yAxis"), None)
                 orient = "h"
@@ -281,64 +307,83 @@ class MarkLineComponent(_SeriesMarkBase):
                 orient = "v"
             if orient is None or value is None:
                 continue
-            name = str(item.get("name") or default_label)
+            name = default_label if item.get("name") is None else str(item["name"])
             vtxt = format_value(value) if isinstance(value, (int, float)) \
                 else str(value)
-            text = f"{name} {vtxt}" if name else vtxt
-            self._lines.append({"orient": orient, "value": value, "text": text})
+            text = tr(self.chart, "chart.mark_label", name=name, value=vtxt) if name else vtxt
+            plot = coord.plot
+            if orient == "h":
+                py = coord.y_axis.map(value, plot.bottom(), plot.top())
+                if not plot.top() <= py <= plot.bottom():
+                    continue
+                start, end = QPointF(plot.left(), py), QPointF(plot.right(), py)
+            else:
+                px = coord.x_axis.map(value, plot.left(), plot.right())
+                if not plot.left() <= px <= plot.right():
+                    continue
+                start, end = QPointF(px, plot.top()), QPointF(px, plot.bottom())
+            label, width, height = self._label(text, plot)
+            box = self._label_box(plot, start, orient, width, height)
+            self._lines.append({"orient": orient, "value": value, "text": text,
+                                "start": start, "end": end, "label": label, "box": box})
+
+    def _label_box(self, plot, start, orient, width, height):
+        """优先贴近标线端点；与标注点、引线或其他文字相交时换侧。"""
+        occupied = [line["box"] for line in self._lines]
+        for component in self.chart.components:
+            if not isinstance(component, MarkPointComponent):
+                continue
+            for mark in component._marks:
+                point = mark["pos"]
+                pin = QRectF(point.x() - 6, point.y() - 6, 12, 12)
+                occupied.append(mark["box"].united(pin))
+        if orient == "h":
+            xs = (plot.right() - width - 2, plot.left() + 2)
+            ys = (start.y() - height - 3, start.y() + 3)
+            positions = [(x, y) for y in ys for x in xs]
+        else:
+            xs = (start.x() + 4, start.x() - width - 4)
+            ys = (plot.top() + 3, plot.bottom() - height - 3)
+            positions = [(x, y) for x in xs for y in ys]
+        candidates = []
+        for x, y in positions:
+            box = QRectF(x, y, width, height)
+            if plot.contains(box) and not any(box.intersects(area) for area in occupied):
+                candidates.append(box)
+        if candidates:
+            # 靠近线条密集的一侧时，优先保留可见圆点。长序列不额外遍历。
+            points = getattr(self._renderer(), "_points", ())
+            if isinstance(points, (list, tuple)) and 0 < len(points) <= 256:
+                def covered(box):
+                    zone = box.adjusted(-4, -4, 4, 4)
+                    return sum(isinstance(p, QPointF) and zone.contains(p) for p in points)
+
+                return min(candidates, key=covered)
+            return candidates[0]
+        x, y = positions[0]
+        return QRectF(max(plot.left(), min(x, plot.right() - width)),
+                      max(plot.top(), min(y, plot.bottom() - height)), width, height)
 
     def paint(self, p: QPainter, anim_t: float = 1.0) -> None:
         if not self._lines or not self._visible():
             return
-        coord = self._coord()
-        if not isinstance(coord, GridCoord):
-            return
-        plot = coord.plot
         p.save()
-        color = self._color()
-        pen = QPen(color, 1.4)
-        pen.setStyle(Qt.DashLine)
-        font = chart_font(T("font.xs"))
-        p.setFont(font)
-        fm = QFontMetricsF(font)
-        for ln in self._lines:
-            if ln["orient"] == "h":
-                py = coord.y_axis.map(_to_float(ln["value"], 0.0),
-                                      plot.bottom(), plot.top())
-                p.setPen(pen)
-                p.drawLine(QPointF(plot.left(), py), QPointF(plot.right(), py))
-                p.setPen(color)
-                p.drawText(QRectF(plot.right() - 120, py - fm.height() - 3,
-                                  118, fm.height()),
-                           Qt.AlignRight | Qt.AlignVCenter, ln["text"])
-            else:
-                px = coord.x_axis.map(ln["value"], plot.left(), plot.right())
-                p.setPen(pen)
-                p.drawLine(QPointF(px, plot.top()), QPointF(px, plot.bottom()))
-                p.setPen(color)
-                p.drawText(QRectF(px + 4, plot.top() + 3, 120, fm.height()),
-                           Qt.AlignLeft | Qt.AlignVCenter, ln["text"])
+        pen = QPen(self._color(), 1.4, Qt.DashLine)
+        p.setPen(pen)
+        p.setFont(chart_font(T("font.xs")))
+        for line in self._lines:
+            p.drawLine(line["start"], line["end"])
+        for line in self._lines:
+            self._paint_label(p, line)
         p.restore()
 
     def hit_test(self, pos: QPointF):
-        coord = self._coord()
-        if not isinstance(coord, GridCoord):
-            return None
-        plot = coord.plot
-        for ln in self._lines:
-            if ln["orient"] == "h":
-                py = coord.y_axis.map(_to_float(ln["value"], 0.0),
-                                      plot.bottom(), plot.top())
-                if abs(pos.y() - py) <= 4 and plot.left() <= pos.x() <= plot.right():
-                    r = self._renderer()
-                    return {"name": ln["text"], "value": ln["value"],
-                            "series": r.name if r is not None else "markLine"}
-            else:
-                px = coord.x_axis.map(ln["value"], plot.left(), plot.right())
-                if abs(pos.x() - px) <= 4 and plot.top() <= pos.y() <= plot.bottom():
-                    r = self._renderer()
-                    return {"name": ln["text"], "value": ln["value"],
-                            "series": r.name if r is not None else "markLine"}
+        for line in self._lines:
+            band = QRectF(line["start"], line["end"]).adjusted(-4, -4, 4, 4)
+            if band.contains(pos) or line["box"].contains(pos):
+                renderer = self._renderer()
+                return {"name": line["text"], "value": line["value"],
+                        "series": renderer.name if renderer is not None else "markLine"}
         return None
 
 
@@ -371,7 +416,7 @@ class MarkAreaComponent(_SeriesMarkBase):
         if not isinstance(coord, GridCoord):
             return
         plot = coord.plot
-        data = self.opt.get("data") or []
+        data = self.opt.get("data")
         if not isinstance(data, list):
             return
         for pair in data:
@@ -384,6 +429,7 @@ class MarkAreaComponent(_SeriesMarkBase):
             if "xAxis" in a and "xAxis" in b:
                 x0 = coord.x_axis.map(a["xAxis"], plot.left(), plot.right())
                 x1 = coord.x_axis.map(b["xAxis"], plot.left(), plot.right())
+                x0, x1 = sorted((x0, x1))
                 if coord.x_axis.type == "category":
                     half = coord.x_axis.band_width(plot.left(), plot.right()) / 2
                     x0, x1 = x0 - half, x1 + half
@@ -396,7 +442,7 @@ class MarkAreaComponent(_SeriesMarkBase):
                                       plot.bottom(), plot.top())
                 area = QRectF(plot.left(), min(y0, y1),
                               plot.width(), abs(y1 - y0))
-            if area is not None:
+            if area is not None and area.intersects(plot):
                 self._areas.append(area.intersected(plot))
 
     def paint(self, p: QPainter, anim_t: float = 1.0) -> None:
@@ -554,31 +600,18 @@ class GraphicComponent:
 # map 系列（geo 简化）
 # ---------------------------------------------------------------------------
 
-#: 内置演示地图：7 个大区块的示意多边形（自定义平面示意坐标系，
-#: 非真实地理数据，不表示任何真实行政区划），仅供功能演示。
-DEMO_MAP = {
-    "华北": [(30, 18), (48, 14), (55, 24), (50, 34), (36, 32)],
-    "东北": [(56, 4), (74, 6), (78, 20), (62, 26), (55, 18)],
-    "华东": [(52, 36), (66, 34), (70, 48), (56, 52), (50, 44)],
-    "华南": [(46, 56), (62, 54), (66, 68), (50, 72), (42, 64)],
-    "华中": [(36, 36), (50, 36), (48, 52), (34, 50)],
-    "西南": [(16, 40), (34, 38), (32, 58), (14, 60), (10, 48)],
-    "西北": [(4, 10), (28, 12), (34, 34), (16, 38), (6, 28)],
-}
-
-
 class MapSeriesRenderer(SeriesRenderer):
     """简化地图系列（type="map"）。
 
     option::
 
-        {"type": "map", "map": "demo"|自定义名, "nameProperty": "name",
-         "data": [{"name": "华北", "value": 120}, ...]}
+        {"type": "map", "map": "自定义名", "nameProperty": "name",
+         "data": [{"name": "区域 A", "value": 120}, ...]}
 
-    - ``map`` 为 ``"demo"``（或缺省）时使用内置示意地图 ``DEMO_MAP``
-      （非真实地理数据，见模块 docstring）；
-    - 自定义地图经 ``option["geo"]["regions"] = {"名称": [[x, y], ...]}``
-      传入多边形顶点列表（任意平面坐标，自动等比缩放到绘图区）；
+    - 地图区域必须经 ``option["geo"]["regions"] =
+      {"名称": [[x, y], ...]}`` 传入多边形顶点列表（任意平面坐标，
+      自动等比缩放到绘图区）；
+    - ``map`` 仅作为调用方的地图标识，不触发 Kit 内置数据；
     - 区域着色：优先经 chart.components 中 visualMap 组件的
       ``map_color(v)``，否则按 primary.subtle → primary 色带插值；
     - ``nameProperty``：区域标签取自 data 项的该键（缺省 "name"），
@@ -594,25 +627,22 @@ class MapSeriesRenderer(SeriesRenderer):
     # -- 数据 ------------------------------------------------------------
     def _regions(self) -> dict:
         """当前生效的 {名称: [[x, y], ...]} 多边形字典。"""
-        name = str(self.opt.get("map") or "demo")
         geo = (getattr(self.chart, "_option", {}) or {}).get("geo") or {}
         custom = geo.get("regions") if isinstance(geo, dict) else None
-        if name not in ("demo", "china-simple") \
-                and isinstance(custom, dict) and custom:
-            out = {}
-            for k, poly in custom.items():
-                pts = []
-                for pt in poly or []:
-                    if isinstance(pt, (list, tuple)) and len(pt) >= 2:
-                        px = _to_float(pt[0], None)
-                        py = _to_float(pt[1], None)
-                        if px is not None and py is not None:
-                            pts.append((px, py))
-                if len(pts) >= 3:
-                    out[str(k)] = pts
-            if out:
-                return out
-        return {k: [tuple(pt) for pt in v] for k, v in DEMO_MAP.items()}
+        if not isinstance(custom, dict) or not custom:
+            return {}
+        out = {}
+        for k, poly in custom.items():
+            pts = []
+            for pt in poly or []:
+                if isinstance(pt, (list, tuple)) and len(pt) >= 2:
+                    px = _to_float(pt[0], None)
+                    py = _to_float(pt[1], None)
+                    if px is not None and py is not None:
+                        pts.append((px, py))
+            if len(pts) >= 3:
+                out[str(k)] = pts
+        return out
 
     def _value_map(self) -> dict:
         """data [{name, value}] → {区域名: 数值}（nameProperty 可改键）。"""
@@ -717,8 +747,8 @@ class MapSeriesRenderer(SeriesRenderer):
 # 注册
 # ---------------------------------------------------------------------------
 
+register_component("markArea", MarkAreaComponent)
 register_component("markPoint", MarkPointComponent)
 register_component("markLine", MarkLineComponent)
-register_component("markArea", MarkAreaComponent)
 register_component("graphic", GraphicComponent)
 register_series("map", MapSeriesRenderer)

@@ -19,6 +19,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import bind_text, resolve, tr, watch
+from .._theme_refresh import defer_update
 from ..theme import T, ThemeManager
 
 __all__ = ["FindReplaceBar", "CompletionPopup", "HoverBubble"]
@@ -36,18 +38,6 @@ _KIND_COLORS = {
     "property": "color.text.secondary",
     "text": "color.text.tertiary",
 }
-
-
-def _bind_theme(fn) -> None:
-    """订阅主题切换；控件销毁后回调静默忽略（防悬挂连接）。"""
-
-    def _cb(_mode):
-        try:
-            fn()
-        except RuntimeError:
-            pass
-
-    ThemeManager.instance().theme_changed.connect(_cb)
 
 
 def _panel_qss() -> str:
@@ -84,15 +74,16 @@ def _button_qss() -> str:
     )
 
 
-def _make_button(text: str, checkable=False, tooltip="") -> QToolButton:
-    btn = QToolButton()
-    btn.setText(text)
+def _make_button(parent, text_key, tooltip_key, checkable=False) -> QToolButton:
+    btn = QToolButton(parent)
+    bind_text(btn, text_key)
+    bind_text(btn, tooltip_key, "toolTip")
+    bind_text(btn, tooltip_key, "accessibleName")
     btn.setCheckable(checkable)
     btn.setAutoRaise(True)
-    btn.setFixedSize(24, 24)
+    btn.setFixedHeight(24)
+    btn.setMinimumWidth(24)
     btn.setFocusPolicy(Qt.NoFocus)
-    if tooltip:
-        btn.setToolTip(tooltip)
     btn.setStyleSheet(_button_qss())
     return btn
 
@@ -120,18 +111,20 @@ class FindReplaceBar(QFrame):
         self.setStyleSheet(_panel_qss())
 
         # -- 查找行 --
-        self.find_edit = QLineEdit()
-        self.find_edit.setPlaceholderText("查找")
+        self.find_edit = QLineEdit(self)
+        bind_text(self.find_edit, "editor.find", "placeholderText")
+        bind_text(self.find_edit, "editor.find", "accessibleName")
         self.find_edit.setFixedWidth(180)
-        self.count_label = QLabel("0/0")
+        self._count = (0, 0)
+        self.count_label = QLabel(tr(self, "editor.matches", current=0, total=0), self)
         self.count_label.setStyleSheet(
             f"color: {T('color.text.tertiary')}; border: none;")
-        self.case_btn = _make_button("Aa", True, "区分大小写")
-        self.word_btn = _make_button("ab", True, "全字匹配")
-        self.regex_btn = _make_button(".*", True, "正则表达式")
-        self.prev_btn = _make_button("↑", False, "上一个 (Shift+Enter)")
-        self.next_btn = _make_button("↓", False, "下一个 (Enter)")
-        self.close_btn = _make_button("×", False, "关闭 (Esc)")
+        self.case_btn = _make_button(self, "editor.case_button", "editor.case", True)
+        self.word_btn = _make_button(self, "editor.word_button", "editor.word", True)
+        self.regex_btn = _make_button(self, "editor.regex_button", "editor.regex", True)
+        self.prev_btn = _make_button(self, "editor.previous_button", "editor.previous")
+        self.next_btn = _make_button(self, "editor.next_button", "editor.next")
+        self.close_btn = _make_button(self, "editor.close_button", "editor.close")
 
         row1 = QHBoxLayout()
         row1.setContentsMargins(6, 4, 6, 2)
@@ -146,12 +139,13 @@ class FindReplaceBar(QFrame):
         row1.addWidget(self.close_btn)
 
         # -- 替换行 --
-        self.replace_edit = QLineEdit()
-        self.replace_edit.setPlaceholderText("替换")
+        self.replace_edit = QLineEdit(self)
+        bind_text(self.replace_edit, "editor.replace", "placeholderText")
+        bind_text(self.replace_edit, "editor.replace", "accessibleName")
         self.replace_edit.setFixedWidth(180)
-        self.replace_btn = _make_button("→", False, "替换当前")
-        self.replace_all_btn = _make_button("⇉", False, "全部替换")
-        self._replace_row = QWidget()
+        self.replace_btn = _make_button(self, "editor.replace_one_button", "editor.replace_one")
+        self.replace_all_btn = _make_button(self, "editor.replace_all_button", "editor.replace_all")
+        self._replace_row = QWidget(self)
         row2 = QHBoxLayout(self._replace_row)
         row2.setContentsMargins(6, 0, 6, 4)
         row2.setSpacing(2)
@@ -179,10 +173,13 @@ class FindReplaceBar(QFrame):
         self.replace_btn.clicked.connect(self._editor.replace_current)
         self.replace_all_btn.clicked.connect(self._editor.replace_all)
         self.close_btn.clicked.connect(self.close_requested.emit)
-        _bind_theme(self._apply_theme)
+        watch(self)
+        ThemeManager.instance().theme_changed.connect(self._apply_theme)
 
     def _apply_theme(self) -> None:
         """主题切换时刷新面板、计数标签与全部工具按钮。"""
+        if defer_update(self._apply_theme):
+            return
         self.setStyleSheet(_panel_qss())
         self.count_label.setStyleSheet(
             f"color: {T('color.text.tertiary')}; border: none;")
@@ -220,10 +217,17 @@ class FindReplaceBar(QFrame):
 
     def set_count(self, current: int, total: int) -> None:
         """更新匹配计数 ``n/m``（无匹配时 ``0/0``）。"""
-        if total <= 0:
-            self.count_label.setText("0/0" if self.pattern() else "")
-        else:
-            self.count_label.setText(f"{current}/{total}")
+        self._count = (current, total) if total > 0 else (0, 0)
+        self._refresh_count()
+
+    def _refresh_count(self):
+        current, total = self._count
+        text = tr(self, "editor.matches", current=current, total=total) if total or self.pattern() else ""
+        self.count_label.setText(text)
+
+    def _retranslate(self):
+        self._refresh_count()
+        self._editor._layout_overlays()
 
     def keyPressEvent(self, event):  # noqa: N802 - Qt 命名
         if event.key() == Qt.Key_Escape:
@@ -278,10 +282,13 @@ class CompletionPopup(QFrame):
         self._list.itemActivated.connect(self._activate)
         self._list.itemClicked.connect(self._activate)
         self._items = []
-        _bind_theme(self._apply_theme)
+        watch(self)
+        ThemeManager.instance().theme_changed.connect(self._apply_theme)
 
     def _apply_theme(self) -> None:
         """主题切换时刷新面板；补全项图标颜色按新令牌重建。"""
+        if defer_update(self._apply_theme):
+            return
         self.setStyleSheet(_panel_qss())
         self._list.setStyleSheet(_list_qss())
         if self._items:
@@ -292,6 +299,15 @@ class CompletionPopup(QFrame):
                     min(row, self._list.count() - 1))
 
     # -- 数据 --------------------------------------------------------------
+    def _item_text(self, entry):
+        label = str(entry.get("label", ""))
+        detail = str(resolve(self, entry.get("detail", "")))
+        return label + (f"    {detail}" if detail else "")
+
+    def _retranslate(self):
+        for index, entry in enumerate(self._items):
+            self._list.item(index).setText(self._item_text(entry))
+
     def set_items(self, items) -> None:
         """设置补全项列表。
 
@@ -300,10 +316,7 @@ class CompletionPopup(QFrame):
         self._items = list(items or [])
         self._list.clear()
         for it in self._items:
-            label = str(it.get("label", ""))
-            detail = str(it.get("detail", ""))
-            text = label + (f"    {detail}" if detail else "")
-            item = QListWidgetItem(text)
+            item = QListWidgetItem(self._item_text(it))
             kind = str(it.get("kind", "text")).lower()
             color_key = _KIND_COLORS.get(kind, "color.text.tertiary")
             color = QColor(T(color_key) if color_key.startswith("color.")
@@ -398,10 +411,12 @@ class HoverBubble(QFrame):
         lay.setContentsMargins(10, 8, 10, 8)
         lay.addWidget(self._label)
         self.setMaximumWidth(420)
-        _bind_theme(self._apply_theme)
+        ThemeManager.instance().theme_changed.connect(self._apply_theme)
 
     def _apply_theme(self) -> None:
         """主题切换时刷新面板与富文本正文颜色。"""
+        if defer_update(self._apply_theme):
+            return
         self.setStyleSheet(_panel_qss())
         self._label.setStyleSheet(
             f"color: {T('color.text.primary')}; border: none;")

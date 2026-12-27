@@ -6,23 +6,26 @@
 并额外提供 loading（自绘旋转弧）与 block（撑满父布局）能力。
 """
 
-from PySide6.QtCore import Qt, QVariantAnimation, QPointF, QRectF
+from contextlib import ExitStack
+
+from PySide6.QtCore import (
+    QAbstractAnimation, QEvent, QPointF, QRectF, QSignalBlocker, Qt, QVariantAnimation,
+)
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen
 from PySide6.QtWidgets import QPushButton, QSizePolicy, QStyle, QStyleOptionButton, QStylePainter
+from shiboken6 import isValid
 
 from .._draw import draw_arc
-from ..theme import T, ThemeManager, _INPUT_HEIGHTS, set_property
+from .._viewport_activity import ViewportActivity
+from ..theme import T, ThemeManager, set_property
 from ..tokens import DURATION, EASING
-from ._mixin import SizeMixin
+from ._mixin import SizeMixin, _draw_button_focus
 
 __all__ = ["Button"]
 
 #: 合法变体
 _VARIANTS = ("default", "primary", "dashed", "text", "link", "danger")
 _SHAPES = ("circle", "round")
-#: 旋转弧直径（px）：约为该档控件高度的 0.55，与控件同源推导，
-#: 保证 loading 弧在三档下的视觉重量一致（原表 12/14/16 与密度刻度脱节）。
-_ARC_D = {k: int(v * 0.55) for k, v in _INPUT_HEIGHTS.items()}
 #: 弧与文字之间的间距：图标 ↔ 文字同源（layout.icon.gap）
 _ARC_GAP = int(T("layout.icon.gap"))
 
@@ -52,14 +55,18 @@ class Button(SizeMixin, QPushButton):
 
     #: 合法尺寸档（SizeMixin 校验用）
     _SIZES = ("sm", "md", "lg")
-    _size_label = "按钮"
+    _size_label = "control.button"
 
     def __init__(self, text: str = "", variant: str = "default", size: str = "md",
                  shape: str = None, block: bool = False, loading: bool = False,
                  parent=None):
         super().__init__(text, parent)
         self._loading = False
+        self._enabled_after_loading = True
+        self._cancelled_press = False
+        self._cancelling_click = False
         self._angle = 0.0
+        self._spin_activity = None
         self._spin = QVariantAnimation(self)
         self._spin.setStartValue(0.0)
         self._spin.setEndValue(360.0)
@@ -107,37 +114,89 @@ class Button(SizeMixin, QPushButton):
         return self._loading
 
     def set_loading(self, loading: bool) -> None:
-        """切换加载中状态：显示旋转弧并屏蔽鼠标 / 键盘触发。"""
+        """加载期间禁止触发，结束时恢复调用方最后要求的启用状态。"""
         loading = bool(loading)
         if loading == self._loading:
             return
         self._loading = loading
         if loading:
-            self._spin.start()
+            # 区分控件显式禁用和父级临时禁用。后者不能永久锁住子按钮。
+            self._enabled_after_loading = not self.testAttribute(Qt.WA_ForceDisabled)
+            if self.isDown():
+                self._cancelled_press = True
+            self.setDown(False)
+            self._resume_spin()
         else:
             self._spin.stop()
+            if self._spin_activity is not None:
+                self._spin_activity.detach()
         self.updateGeometry()
         self.update()
+        # 使用 Qt 自身的禁用语义，覆盖快捷键、默认按钮、无障碍操作与 click()。
+        # 焦点变化可能触发宿主回调，放到最后执行。
+        super().setEnabled(not loading and self._enabled_after_loading)
 
     # ------------------------------------------------------------------
     # 加载中屏蔽交互
     # ------------------------------------------------------------------
 
+    def setEnabled(self, enabled: bool) -> None:  # noqa: N802
+        if self._loading:
+            self._enabled_after_loading = bool(enabled)
+            self.update()
+        else:
+            super().setEnabled(enabled)
+
+    def setDisabled(self, disabled: bool) -> None:  # noqa: N802
+        self.setEnabled(not disabled)
+
+    def changeEvent(self, event):  # noqa: N802
+        # Qt 属性系统直接调用原生 setEnabled，可能绕过 Python 覆写。
+        if (event.type() == QEvent.EnabledChange and self.isEnabled()
+                and getattr(self, "_loading", False)):
+            self._enabled_after_loading = True
+            super().setEnabled(False)
+            return
+        super().changeEvent(event)
+
+    def timerEvent(self, event):  # noqa: N802
+        # Qt 已排队的 animateClick 在按钮禁用后仍会执行。让 Qt 正常收尾，
+        # 只在处理已取消按压的这个调用栈内阻止按钮和按钮组发出点击信号。
+        if self._loading or (self._cancelled_press and not self.isDown()):
+            self._cancelled_press = False
+            with ExitStack() as stack:
+                stack.enter_context(QSignalBlocker(self))
+                group = self.group()
+                if group is not None:
+                    stack.enter_context(QSignalBlocker(group))
+                self._cancelling_click = True
+                try:
+                    super().timerEvent(event)
+                finally:
+                    self._cancelling_click = False
+        else:
+            self._cancelled_press = False
+            super().timerEvent(event)
+
+    def nextCheckState(self):  # noqa: N802
+        if not self._loading and not self._cancelling_click:
+            super().nextCheckState()
+
     def mousePressEvent(self, event):
         if self._loading:
-            event.ignore()
+            event.accept()
             return
         super().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event):
         if self._loading:
-            event.ignore()
+            event.accept()
             return
         super().mouseReleaseEvent(event)
 
     def keyPressEvent(self, event):
         if self._loading:
-            event.ignore()
+            event.accept()
             return
         super().keyPressEvent(event)
 
@@ -145,21 +204,63 @@ class Button(SizeMixin, QPushButton):
     # 绘制
     # ------------------------------------------------------------------
 
+    def _resume_spin(self) -> None:
+        if not self._loading or not self.isVisible():
+            return
+        # 仅加载中的按钮需要观察顶层窗口，常规按钮不增加事件过滤器。
+        if self._spin_activity is None:
+            self._spin_activity = ViewportActivity(self)
+        if self._spin_activity.attach():
+            self._restore()
+
+    def _restore(self) -> None:
+        if not self._loading or not self.isVisible() or self.window().isMinimized():
+            return
+        if self._spin.state() == QAbstractAnimation.Paused:
+            self._spin.resume()
+        elif self._spin.state() == QAbstractAnimation.Stopped:
+            self._spin.start()
+
+    def _suspend(self) -> None:
+        if self._spin.state() == QAbstractAnimation.Running:
+            self._spin.pause()
+
+    def showEvent(self, event):  # noqa: N802
+        super().showEvent(event)
+        self._resume_spin()
+
+    def hideEvent(self, event):  # noqa: N802
+        # 最小化期间仍要观察顶层窗口，实际还原时子控件未必再收到显示事件。
+        activity = getattr(self, "_spin_activity", None)
+        if activity is not None and isValid(activity):
+            if not self.isVisible():
+                activity.detach()
+            self._suspend()
+        super().hideEvent(event)
+
     def _on_spin(self, value) -> None:
         self._angle = float(value)
         self.update()
+
+    def _arc_diameter(self) -> int:
+        """让旋转弧在触控密度下也保持相同的高度占比。"""
+        return int(self._control_height(self.size_name()) * 0.55)
 
     def sizeHint(self):
         hint = super().sizeHint()
         if self._loading:
             # 为旋转弧预留宽度（弧直径 + 弧与文字的间距，同绘制口径）
-            d = _ARC_D.get(self.size_name(), _ARC_D["md"])
-            hint.setWidth(hint.width() + d + _ARC_GAP)
+            gap = _ARC_GAP if self.text() else 0
+            hint.setWidth(hint.width() + self._arc_diameter() + gap)
         return hint
+
+    def _loading_enabled(self) -> bool:
+        parent = self.parentWidget()
+        return self._enabled_after_loading and (parent is None or parent.isEnabled())
 
     def _content_color(self) -> QColor:
         """按变体推导 loading 文本 / 弧线颜色。"""
-        if not self.isEnabled():
+        if not self._loading_enabled():
             return QColor(T("color.text.disabled"))
         v = self.variant()
         if v in ("primary", "danger"):
@@ -209,14 +310,20 @@ class Button(SizeMixin, QPushButton):
             p.drawText(QPointF(cx - ink.center().x(), cy - ink.center().y()),
                        self.text())
             p.end()
+            _draw_button_focus(self)
             return
         if not self._loading:
             super().paintEvent(event)
+            _draw_button_focus(self)
             return
         # 1) 交给样式表绘制按钮底板（背景 / 边框 / 圆角）
         painter = QStylePainter(self)
         opt = QStyleOptionButton()
         self.initStyleOption(opt)
+        # 单纯加载保持原变体的强调色，调用方主动禁用才显示禁用色。
+        if self._loading_enabled():
+            opt.state |= QStyle.State_Enabled
+            opt.state &= ~(QStyle.State_MouseOver | QStyle.State_Sunken)
         opt.text = ""
         painter.drawControl(QStyle.CE_PushButtonBevel, opt)
         painter.end()
@@ -224,9 +331,21 @@ class Button(SizeMixin, QPushButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         color = self._content_color()
-        d = _ARC_D.get(self.size_name(), _ARC_D["md"])
-        gap = _ARC_GAP
-        text_w = p.fontMetrics().horizontalAdvance(self.text())
+        # 将描边和圆头留在边框内。外部设定的窄宽度优先，不扩大宿主布局。
+        margin = int(T("space.1"))
+        available = max(0, self.width() - 2 * margin)
+        d = min(self._arc_diameter(), available)
+        # 圆形按钮只有一个符号的空间，等待期间以居中的旋转弧替代符号。
+        # 不改动 text 属性，快捷键、无障碍名称和加载结束后的内容仍由宿主提供。
+        label = "" if self.property("shape") == "circle" else self.text()
+        metrics = QFontMetricsF(p.font())
+        if label:
+            limit = available - d - _ARC_GAP
+            label = metrics.elidedText(label, Qt.ElideRight, limit) if limit > 0 else ""
+            if label != self.text() and label in ("…", "..."):
+                label = ""
+        gap = _ARC_GAP if label else 0
+        text_w = metrics.horizontalAdvance(label)
         total = d + gap + text_w
         x0 = (self.width() - total) / 2.0
         cy = self.height() / 2.0
@@ -235,17 +354,18 @@ class Button(SizeMixin, QPushButton):
         pen.setWidth(2)
         pen.setCapStyle(Qt.RoundCap)
         p.setPen(pen)
-        arc_rect = QRectF(x0, cy - d / 2.0, d, d)
-        draw_arc(p, arc_rect, self._angle, 270.0)
+        if d > 0:
+            arc_rect = QRectF(x0, cy - d / 2.0, d, d)
+            # Qt 的正角为逆时针，加载弧和 Spinner 保持顺时针。
+            draw_arc(p, arc_rect, -self._angle, 270.0)
         # 文本：左缘对齐到「弧的右缘 + 间距」，垂直方向按墨迹盒对齐到
         # 与弧同一条中心线（契约 §3 图标与文字共线）。
         # drawText 的锚点是 (left, baseline)：水平方向要减去墨迹盒的**左
         # 缘** ink.x()（若误用 ink.center().x() 会左移半个字宽，弧会压
         # 到文字上）；垂直方向要减去墨迹盒中心 ink.center().y()，这样
         # 「弧 + 文字」不会因字体行高空白而整体下沉半个像素。
-        p.setPen(color)
-        ink = QFontMetricsF(p.font()).tightBoundingRect(self.text())
-        p.drawText(QPointF(x0 + d + gap - ink.x(),
-                           cy - ink.center().y()),
-                   self.text())
+        if label:
+            p.setPen(color)
+            ink = metrics.tightBoundingRect(label)
+            p.drawText(QPointF(x0 + d + gap - ink.x(), cy - ink.center().y()), label)
         p.end()

@@ -61,10 +61,11 @@
     )
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import logging
 from typing import Callable, Optional
 
+from ..i18n import default_text, localized_default
 from ..theme import T
 from .model import BlueprintNode, PinDirection
 
@@ -143,6 +144,9 @@ class NodeSpec:
         body_builder: 自定义节点体构建器
             ``Callable[[BlueprintNode, QWidget], None]``，缺省 ``None``
             表示以 properties 键值对展示。
+        visual_id: 节点视觉贡献注册表中的稳定 ID。指定后由画布宿主提供
+            ``GraphNodeVisualRegistry`` 创建节点体，旧 ``body_builder`` 不会
+            同时执行。
         description: 描述文本（创建菜单 tooltip / 副标题）。
         owner: 命名空间标识（信息性，默认 ``None`` 即全局命名空间）。
             ``NodeRegistry.register`` 未显式传 owner 时回退取此字段。
@@ -157,6 +161,7 @@ class NodeSpec:
     body_builder: Optional[Callable] = None
     description: str = ""
     owner: Optional[str] = None
+    visual_id: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
@@ -234,6 +239,36 @@ class NodeRegistry:
             return True
         return self._specs.pop((None, type_name), None) is not None
 
+    def clear_owner(self, owner: str) -> tuple[str, ...]:
+        """清理指定 owner 的全部节点类型，重复调用保持幂等。
+
+        该方法只删除精确的 ``(owner, type_name)`` 条目，不会触碰全局类型
+        或其他 owner。``owner=None`` 明确拒绝，避免插件卸载误删全局内置类型。
+        已创建的 ``BlueprintNode`` 和 ``NodeWidget`` 不会因此被销毁。
+        """
+        if owner is None:
+            raise ValueError("clear_owner 不接受 None")
+        owner = str(owner)
+        type_names = tuple(
+            type_name
+            for registered_owner, type_name in self._specs
+            if registered_owner == owner
+        )
+        for type_name in type_names:
+            del self._specs[(owner, type_name)]
+        return type_names
+
+    @staticmethod
+    def _localized(spec, context=None):
+        # 只复制 UIKit 注册的默认定义，宿主节点即使同名也保留原对象。
+        if spec is None or spec is not _START:
+            return spec
+        return replace(spec, title=localized_default(context, "blueprint.start"),
+                       category=localized_default(context, "blueprint.flow"),
+                       description=localized_default(context, "blueprint.start_tip"),
+                       outputs=[dict(pin, name=localized_default(context, "blueprint.start_output"))
+                                for pin in spec.outputs])
+
     def spec(self, type_name: str, owner: str = None):
         """按类型名取 ``NodeSpec``，未注册返回 ``None``。
 
@@ -242,6 +277,9 @@ class NodeRegistry:
                 全局，未命中再查全部命名空间——唯一命中返回之，多个
                 命中记 WARNING 并返回注册顺序的首个（保持旧调用方不崩）。
         """
+        return self._localized(self._find_spec(type_name, owner))
+
+    def _find_spec(self, type_name, owner):
         if owner is not None:
             found = self._specs.get((owner, type_name))
             if found is not None:
@@ -268,26 +306,24 @@ class NodeRegistry:
 
     def specs(self, category: str = None, owner: str = None) -> list:
         """``NodeSpec`` 列表（可按分类 / 命名空间过滤），按注册顺序返回。"""
-        items = self._scoped_specs(owner)
+        items = [self._localized(s) for s in self._scoped_specs(owner)]
         if category is not None:
             items = [s for s in items if s.category == category]
         return items
 
     def categories(self, owner: str = None) -> list:
         """全部分类名（按注册出现顺序，去重）；可按命名空间限定范围。"""
-        seen = []
-        for spec in self._scoped_specs(owner):
-            if spec.category not in seen:
-                seen.append(spec.category)
-        return seen
+        return list(dict.fromkeys(spec.category for spec in self.specs(owner=owner)))
 
     def search(self, keyword: str, owner: str = None) -> list:
         """按关键字模糊搜索（匹配类型名 / 标题 / 分类 / 描述，忽略大小写）。"""
+        return self._search(keyword, owner, None)
+
+    def _search(self, keyword, owner, context):
         kw = str(keyword).strip().lower()
-        if not kw:
-            return self.specs(owner=owner)
         result = []
-        for spec in self._scoped_specs(owner):
+        for definition in self._scoped_specs(owner):
+            spec = self._localized(definition, context)
             hay = (spec.type_name + spec.title + spec.category
                    + spec.description).lower()
             if kw in hay:
@@ -305,7 +341,10 @@ class NodeRegistry:
             owner: 命名空间标识；给定时按「该 owner → 全局」解析，
                 为 ``None`` 时保持旧行为（全局优先，跨空间兜底）。
         """
-        spec = self.spec(type_name, owner=owner)
+        return self._create(type_name, owner, None)
+
+    def _create(self, type_name, owner, context):
+        spec = self._localized(self._find_spec(type_name, owner), context)
         if spec is None:
             raise KeyError(f"未注册的节点类型: {type_name!r}")
         node = BlueprintNode(spec.type_name, spec.title)
@@ -322,7 +361,7 @@ class NodeRegistry:
 def register_node_type(type_name: str, title: str, category: str,
                        inputs=(), outputs=(), accent=None,
                        body_builder=None, description: str = "",
-                       owner: str = None) -> NodeSpec:
+                       owner: str = None, visual_id: str = None) -> NodeSpec:
     """便捷函数：一行注册节点类型（等价 ``NodeRegistry.instance().register``）。
 
     参数:
@@ -335,6 +374,8 @@ def register_node_type(type_name: str, title: str, category: str,
         description: 创建菜单中的描述 / tooltip。
         owner: 命名空间标识（缺省 ``None`` 即全局）；不同插件注册同名
             类型时各自传入互不相同的 owner 即可共存。
+        visual_id: 可选节点视觉贡献 ID。实际视觉由画布调用方传入的
+            ``GraphNodeVisualRegistry`` 创建。
 
     返回:
         注册成功的 ``NodeSpec``。
@@ -342,7 +383,7 @@ def register_node_type(type_name: str, title: str, category: str,
     spec = NodeSpec(type_name=type_name, title=title, category=category,
                     inputs=list(inputs), outputs=list(outputs), accent=accent,
                     body_builder=body_builder, description=description,
-                    owner=owner)
+                    owner=owner, visual_id=visual_id)
     return NodeRegistry.instance().register(spec)
 
 
@@ -351,9 +392,9 @@ def register_node_type(type_name: str, title: str, category: str,
 # ---------------------------------------------------------------------------
 
 #: 内置起始节点（exec 输出），保证开箱即有；Demo 可在此基础上扩展。
-register_node_type(
-    "start", "开始", "流程",
-    outputs=[{"id": "out", "name": "开始", "data_type": "exec"}],
+_START = register_node_type(
+    "start", default_text("blueprint.start"), default_text("blueprint.flow"),
+    outputs=[{"id": "out", "name": default_text("blueprint.start_output"), "data_type": "exec"}],
     accent="success",
-    description="流程入口：从此引脚拖出执行流",
+    description=default_text("blueprint.start_tip"),
 )

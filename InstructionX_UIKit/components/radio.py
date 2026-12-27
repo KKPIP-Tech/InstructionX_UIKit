@@ -13,7 +13,6 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QButtonGroup, QRadioButton
 
-from ..theme import _INPUT_HEIGHTS
 from ._mixin import SizeMixin
 
 __all__ = ["RadioButton", "RadioGroup"]
@@ -44,7 +43,7 @@ class RadioButton(SizeMixin, QRadioButton):
 
     #: 合法尺寸档（SizeMixin 校验用）
     _SIZES = ("sm", "md", "lg")
-    _size_label = "单选框"
+    _size_label = "control.radio"
 
     def __init__(self, text: str = "", checked: bool = False,
                  size: str = "md", parent=None):
@@ -59,11 +58,16 @@ class RadioButton(SizeMixin, QRadioButton):
 
     def _apply_size(self, size: str) -> None:
         """SizeMixin 钩子：锁定高度（指示器边长走全局 QSS 的尺寸选择器）。"""
-        height = _INPUT_HEIGHTS[size]
+        height = self._control_height(size)
         qss = (f"QRadioButton {{ min-height: {height}px; "
                f"max-height: {height}px; }}")
         if self.styleSheet() != qss:
             self.setStyleSheet(qss)
+
+    def hitButton(self, pos) -> bool:
+        if self.property("density") == "touch":
+            return self.rect().contains(pos)
+        return super().hitButton(pos)
 
 
 class RadioGroup(QButtonGroup):

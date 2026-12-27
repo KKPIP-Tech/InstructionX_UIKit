@@ -7,10 +7,8 @@
 
 修复要点（fix/f2）：
 
-- **文本垂直居中**：Fusion 风格下 QLineEdit 按字体行高盒居中，行高盒的
-  ascent/descent 分配使墨迹视觉中心偏下约 1px（CJK 更明显）。组件以
-  ``textMargins`` 底部 +2px 抵消（实例级覆盖，不改全局 QSS），
-  sm/md/lg 三档墨迹中心与控件中心偏差 <= 1px。
+- **文本垂直居中**：按当前字体的中西文墨迹和基线选择光学补偿。
+  回退字体使原生行高增加时抵消额外偏移，输入过程中保持基线稳定。
 - **右侧槽位顺序与遮挡**：Qt 侧槽按钮宽度被 ``QLineEditPrivate`` 固定为
   ``iconSize + 6``（图标强制压入正方形），多字符后缀文本（如 ".com"）
   会被挤压不可读，且 Qt 强制清除按钮位于最左槽位。组件对放不下的文本
@@ -29,7 +27,7 @@
 
 import math
 
-from PySide6.QtCore import Qt, QPointF
+from PySide6.QtCore import QEvent, Qt, QPointF
 from PySide6.QtGui import (
     QAction,
     QColor,
@@ -51,9 +49,8 @@ __all__ = ["LineEdit"]
 #: 各尺寸档的槽位图标边长（取间距令牌，避免魔法数）
 _ICON_TOKEN = {"sm": "space.3", "md": "space.4", "lg": "space.5"}
 
-#: textMargins 底部补偿：行高盒墨迹偏下 1px，+2 上移 1px 精确居中。
-#: 属于**光学补偿**（契约 §3 允许，但必须写注释说明），取 2px 半档令牌。
-_VCENTER_BOTTOM = int(T("space.05"))
+#: 单侧 2px 边距使居中的基线上下移动 1px，限于一档光学补偿。
+_OPTICAL_STEP = int(T("space.05"))
 #: 手工绘制槽位文本与正文 / 槽位按钮之间的最小间隔
 _SLOT_GAP = int(T("space.05"))
 #: 手工绘制文本距槽位按钮边缘的内缩（2px 基网格，不取奇数）
@@ -68,6 +65,23 @@ _NO_CLEAR_ACTION = object()
 def _icon_edge(size: str) -> int:
     """按尺寸档取图标边长（令牌值）。"""
     return int(T(_ICON_TOKEN.get(size, "space.4")))
+
+
+def _measure_baseline(metrics) -> tuple[int, int]:
+    """返回主字体基线的光学修正量和汉字回退产生的额外行高偏移。"""
+    # 偶数高度下，QLineEdit 居中后的基线相对中心为
+    # ascent - floor(行高 / 2)。回退字体占用的额外行高另行处理。
+    half = metrics.height() // 2
+    baseline = metrics.ascent() - half
+    centers = []
+    for glyph in ("H", "永"):
+        ink = metrics.tightBoundingRect(glyph)
+        if ink.isEmpty():
+            continue
+        centers.append(baseline + ink.y() + ink.height() / 2)
+    offset = sum(centers) / len(centers) if centers else 0.0
+    optical = -1 if offset > 0.5 else 1 if offset < -0.5 else 0
+    return optical, max(0, metrics.boundingRect("永").height() // 2 - half)
 
 
 def _render_icon(draw, color: str, size: int = 16, dpr: float = 1.0) -> QIcon:
@@ -173,7 +187,7 @@ class LineEdit(SizeMixin, QLineEdit):
 
     #: 合法尺寸档（SizeMixin 校验用）
     _SIZES = ("sm", "md", "lg")
-    _size_label = "输入框"
+    _size_label = "control.line_edit"
 
     def __init__(self, text: str = "", placeholder: str = "", size: str = "md",
                  clearable: bool = False, parent=None):
@@ -188,6 +202,8 @@ class LineEdit(SizeMixin, QLineEdit):
         self._icons_dpr = 0.0  # 已渲染图标的 DPR（0 = 未渲染）
         self._slot_buttons = {}       # QAction -> QToolButton 缓存（免每帧扫描）
         self._clear_action_ref = None  # 内置清除按钮 QAction 缓存
+        self._baseline_offsets = _measure_baseline(self.fontMetrics())
+        self.textChanged.connect(self._on_text_height_changed)
         if placeholder:
             self.setPlaceholderText(placeholder)
         self.set_size(size)
@@ -304,8 +320,28 @@ class LineEdit(SizeMixin, QLineEdit):
         right = (self.width() - 1) - r.right()
         return max(0, left), max(0, right)
 
+    def _vertical_margins(self, text=None) -> tuple[int, int]:
+        shift, extra = self._baseline_offsets
+        if extra:
+            # 只在中西文行高有差异的字体上测量。密文仍按原生控件用于
+            # 计算行高的正文处理，不保存文字，不按每个字的墨迹移动光标。
+            if text is None:
+                text = self.text()
+            if not text.isascii():
+                metrics = self.fontMetrics()
+                diff = metrics.boundingRect(text).height() // 2 - metrics.height() // 2
+                shift += min(max(0, diff), extra)
+        return max(0, shift) * _OPTICAL_STEP, max(0, -shift) * _OPTICAL_STEP
+
+    def _on_text_height_changed(self, text: str) -> None:
+        if self._baseline_offsets[1]:
+            current = self.textMargins()
+            top, bottom = self._vertical_margins(text)
+            if (top, bottom) != (current.top(), current.bottom()):
+                self.setTextMargins(current.left(), top, current.right(), bottom)
+
     def _apply_text_margins(self) -> None:
-        """设置 textMargins：底部 +2 垂直居中；左 / 右为超宽手工符号预留。
+        """设置 textMargins：按字体垂直居中，左右为超宽手工符号预留。
 
         推导：手工绘制文本带锚定在槽位按钮内侧，可向槽位外延伸
         ``ext`` px；正文矩形已由 Qt 按可见槽位数预留 stride 宽度，
@@ -322,7 +358,8 @@ class LineEdit(SizeMixin, QLineEdit):
             w = math.ceil(self._symbol_ink(self._suffix_symbol).width())
             tm_r = max(0, w + _SLOT_GAP + _SLOT_INSET + margin
                        - stride - inset_r)
-        margins = (tm_l, 0, tm_r, _VCENTER_BOTTOM)
+        top, bottom = self._vertical_margins()
+        margins = (tm_l, top, tm_r, bottom)
         current = self.textMargins()
         if (current.left(), current.top(), current.right(),
                 current.bottom()) != margins:
@@ -374,8 +411,8 @@ class LineEdit(SizeMixin, QLineEdit):
         painter.setFont(font)
         painter.setPen(QColor(T("color.text.tertiary")))
         ink = QFontMetricsF(font).tightBoundingRect(symbol)
-        center_y = (self.height() - 1) / 2.0
-        baseline = center_y - ink.center().y()
+        # QPainter 使用连续坐标。减去一个逻辑像素再取中点会放大高分屏偏移。
+        baseline = self.height() / 2.0 - ink.center().y()
         if align_right:
             x = button.geometry().right() - _SLOT_INSET - ink.right()
         else:
@@ -465,6 +502,12 @@ class LineEdit(SizeMixin, QLineEdit):
                 p = QPainter(self)
                 self._paint_slot_symbol(p, self._suffix_symbol, button, True)
                 p.end()
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.FontChange and hasattr(self, "_baseline_offsets"):
+            self._baseline_offsets = _measure_baseline(self.fontMetrics())
+            self._apply_text_margins()
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)

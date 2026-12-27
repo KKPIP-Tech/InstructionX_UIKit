@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """代码编辑器演示页（CE_SPEC §5，E4）。
 
-两个子页（``Tabs`` 切换）：
+四个子页（``Tabs`` 切换）：
 
 - **编辑器演示**：工具条（语言 / 字体族 / 字号 ± / 小地图 / 换行 /
   括号着色）+ ``CodeEditor``（载入语法丰富的 Python 示例，切语言换示例）
@@ -11,7 +11,8 @@
   演示「信号实时反馈主程序」的对接方式）；
 - **Diff 对比演示**：左右两个可编辑 ``TextArea`` + 「更新对比」实时重算，
   ``DiffEditor`` 自带模式切换（并排 / 内联 / 自动，断点 900px）与
-  hunk 导航 / 统计。
+  hunk 导航 / 统计；
+- **JSON 与 Markdown 演示**：分别展示结构化编辑和实时预览。
 
 补全 provider 返回 Python 关键字 + 代码片段（kind / detail 齐全）；
 悬停 provider 对示例中的函数名给出签名富文本气泡。
@@ -21,11 +22,16 @@
 import re
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QPainter
+from PySide6.QtGui import QColor, QPainter, QTextCursor
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout,
                                QWidget)
 
-from InstructionX_UIKit.code_editor import CodeEditor, DiffEditor
+from InstructionX_UIKit.code_editor import (
+    CodeEditor,
+    DiffEditor,
+    JsonEditor,
+    MarkdownEditor,
+)
 from InstructionX_UIKit.components import (
     Button,
     ComboBox,
@@ -36,9 +42,12 @@ from InstructionX_UIKit.components import (
 from InstructionX_UIKit.theme import T, set_font, set_property
 from InstructionX_UIKit.tokens import MONO_FAMILY
 
-from .common import Section, flow_row, hint_label, make_page, row
+from .common import Section, flow_row, hint_label, make_page
 
-__all__ = ["create_page", "EditorDemoPage", "DiffDemoPage"]
+__all__ = [
+    "create_page", "create_json_page", "create_markdown_page", "create_diff_page",
+    "EditorDemoPage", "DiffDemoPage", "JsonEditorDemoPage", "MarkdownEditorDemoPage",
+]
 
 # ---------------------------------------------------------------------------
 # 示例代码（切语言时载入）
@@ -353,7 +362,7 @@ MARKDOWN_SAMPLE = '''# InstructionX UIKit 使用指南
 
 ## 快速开始
 
-1. 安装依赖：`pip install PySide6 qrcode[pil]`
+1. 安装依赖：`pip install -r requirements.txt`
 2. 运行演示：`python main.py`
 3. 在页面中查看每个组件的「用法」代码标签。
 
@@ -369,9 +378,9 @@ btn.clicked.connect(lambda: print("clicked"))
 ## 功能清单
 
 - [x] 设计令牌与主题系统
-- [x] 50+ 组件换肤
+- [x] 组件亮暗主题
 - [x] 原生图表引擎
-- [ ] ~~WebView 内嵌~~（刻意不做）
+- [x] Markdown 文档按需预览
 
 | 模块 | 说明 |
 | ---- | ---- |
@@ -487,19 +496,29 @@ class _ElideLabel(QLabel):
     def __init__(self, text: str = "", mode=Qt.ElideRight, parent=None):
         super().__init__(text, parent)
         self._mode = mode
-        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self._tone = None
+        # 先按内容分配宽度，再把剩余空间给伸缩项。Ignored 会让所有标签宽度为零。
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         self.setMinimumWidth(0)
+
+    def show_status(self, text: str, tone: str | None = None):
+        """保留等宽字体，绘制时按当前主题解析状态颜色。"""
+        self._tone = tone
+        self.setText(text)
+        self.update()
 
     def minimumSizeHint(self):  # noqa: N802 - Qt 回调
         hint = super().minimumSizeHint()
         return QSize(0, hint.height())
 
+    def display_text(self) -> str:
+        """布局已经预留标签间距，只有实际内容区不足时才省略。"""
+        return self.fontMetrics().elidedText(self.text(), self._mode, self.contentsRect().width())
+
     def paintEvent(self, event):  # noqa: N802 - Qt 回调
         p = QPainter(self)
-        p.setPen(self.palette().color(self.foregroundRole()))
-        text = p.fontMetrics().elidedText(self.text(), self._mode,
-                                         max(0, self.width() - 2))
-        p.drawText(self.rect(), int(self.alignment()), text)
+        p.setPen(QColor(T(self._tone)) if self._tone else self.palette().color(self.foregroundRole()))
+        p.drawText(self.contentsRect(), int(self.alignment()), self.display_text())
         p.end()
 
 
@@ -570,6 +589,9 @@ class EditorDemoPage(QWidget):
         self.btn_find = Button("查找 (Ctrl+F)", size="sm")
         self.btn_replace = Button("替换 (Ctrl+H)", size="sm")
         self.btn_goto = Button("跳到第 42 行", size="sm")
+        self.btn_cursors = Button("多光标示例", size="sm")
+        self.btn_cursors.setToolTip("在前三行末尾放置光标，直接输入即可同步编辑")
+        self.btn_cursors.clicked.connect(self._place_cursors)
         self.btn_completion = Button("补全演示: 开", size="sm")
         self.btn_hover = Button("悬停演示: 开", size="sm")
         self.btn_fold = Button("折叠全部", size="sm")
@@ -593,6 +615,7 @@ class EditorDemoPage(QWidget):
 
         actions1 = flow_row(self.btn_diag, self.btn_diag_clear, self.btn_bp,
                             self.btn_find, self.btn_replace, self.btn_goto,
+                            self.btn_cursors,
                             spacing=6)
         actions2 = flow_row(self.btn_completion, self.btn_hover,
                             self.btn_fold, self.btn_unfold, self.btn_remap,
@@ -600,7 +623,7 @@ class EditorDemoPage(QWidget):
 
         # -- 状态栏（信号实时反馈主程序示例） --------------------------------
         self.status_pos = _ElideLabel()
-        self.status_sel = _ElideLabel()
+        self.status_sel = _ElideLabel("未选择")
         self.status_lang = _ElideLabel()
         self.status_indent = _ElideLabel()
         self.status_enc = _ElideLabel("UTF-8")
@@ -609,10 +632,11 @@ class EditorDemoPage(QWidget):
                     self.status_indent, self.status_enc, self.status_diag):
             _apply_mono(lab)
             set_property(lab, "role", "secondary")
-        status_bar = QWidget()
+        status_bar = QWidget(self)
         status_lay = QHBoxLayout(status_bar)
-        status_lay.setContentsMargins(4, 2, 4, 2)
-        status_lay.setSpacing(14)
+        x, y = T("space.1"), T("space.05")
+        status_lay.setContentsMargins(x, y, x, y)
+        status_lay.setSpacing(T("layout.inline.gap"))
         for lab in (self.status_pos, self.status_sel, self.status_diag):
             status_lay.addWidget(lab)
         status_lay.addStretch(1)
@@ -638,11 +662,9 @@ class EditorDemoPage(QWidget):
         lay.addWidget(actions1)
         lay.addWidget(actions2)
         lay.addWidget(hint_label(
-            "提示：按 Ctrl+Space 触发补全（默认不自动弹出；可开工具条"
-            "「自动补全」开关体验输入即弹，弹窗不抢焦点）；点"
-            "「补全键→Ctrl+J」演示快捷键自定义；鼠标悬停在 "
-            "calculate_total / render_report / OrderItem 等函数名上 "
-            "约 300ms 弹出签名气泡；点击行号槽左侧切换断点。"))
+            "按住 Alt（macOS 为 Option）单击增减光标，Ctrl+D 逐个选择相同文本，"
+            "Esc 退出。可用“多光标示例”在前三行末尾同步输入。"
+            "按 Ctrl+Space 触发补全，单击行号槽左侧切换断点。"))
         lay.addWidget(status_bar)
 
         self._on_cursor(*self.editor.cursor_position())
@@ -735,6 +757,19 @@ class EditorDemoPage(QWidget):
     # ------------------------------------------------------------------
     # 状态栏刷新（信号实时反馈）
     # ------------------------------------------------------------------
+    def _place_cursors(self):
+        area = self.editor.text_area()
+        doc = area.document()
+        positions = []
+        block = doc.firstBlock()
+        while block.isValid() and len(positions) < 3:
+            if block.isVisible():
+                positions.append(block.position() + block.length() - 1)
+            block = block.next()
+        self.editor.set_cursors(positions)
+        area.setFocus(Qt.OtherFocusReason)
+        area.centerCursor()
+
     def _on_cursor(self, line: int, col: int) -> None:
         self.status_pos.setText(f"行 {line}, 列 {col}")
 
@@ -748,7 +783,7 @@ class EditorDemoPage(QWidget):
         self.status_indent.setText(f"空格: {self.editor.tab_size()}")
 
     def _on_breakpoint(self, line: int, on: bool) -> None:
-        self.status_diag.setText(
+        self.status_diag.show_status(
             f"断点 {'+' if on else '-'} 第 {line} 行")
 
     def _update_diag_status(self) -> None:
@@ -758,16 +793,14 @@ class EditorDemoPage(QWidget):
             counts[sev] = counts.get(sev, 0) + 1
         total = sum(counts.values())
         if total == 0:
-            self.status_diag.setText("无诊断")
-            self.status_diag.setStyleSheet("")
-        else:
-            self.status_diag.setText(
-                f"诊断: {counts['error']} 错误 / "
-                f"{counts['warning']} 警告 / {counts['info']} 提示")
-            color_key = ("color.danger" if counts["error"]
-                         else "color.warning" if counts["warning"]
-                         else "color.primary")
-            self.status_diag.setStyleSheet(f"color: {T(color_key)};")
+            self.status_diag.show_status("无诊断")
+            return
+        color_key = ("color.danger" if counts["error"]
+                     else "color.warning" if counts["warning"]
+                     else "color.primary")
+        self.status_diag.show_status(
+            f"诊断: {counts['error']} 错误 / "
+            f"{counts['warning']} 警告 / {counts['info']} 提示", color_key)
 
 
 # ---------------------------------------------------------------------------
@@ -829,23 +862,26 @@ class DiffDemoPage(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
 
-        self.old_edit = TextArea(placeholder="原始代码", min_rows=8)
-        self.new_edit = TextArea(placeholder="修改后代码", min_rows=8)
+        self.old_edit = TextArea(placeholder="原始代码", min_rows=8, parent=self)
+        self.new_edit = TextArea(placeholder="修改后代码", min_rows=8, parent=self)
         for edit, text in ((self.old_edit, DIFF_OLD),
                            (self.new_edit, DIFF_NEW)):
             edit.setPlainText(text)
             _apply_mono(edit)
-            edit.setMinimumHeight(170)
+            edit.setMinimumHeight(T("layout.control.h.md") * 6)
 
         self.btn_update = Button("更新对比", variant="primary", size="sm")
         self.btn_reset = Button("还原示例", size="sm")
+        self.btn_large = Button("对比 2 万行", size="sm")
         self.btn_update.clicked.connect(self.update_diff)
         self.btn_reset.clicked.connect(self._reset_samples)
+        self.btn_large.clicked.connect(self._toggle_large)
 
-        edits_row = QWidget()
+        edits_row = QWidget(self)
+        self._inputs = edits_row
         edits_lay = QHBoxLayout(edits_row)
         edits_lay.setContentsMargins(0, 0, 0, 0)
-        edits_lay.setSpacing(10)
+        edits_lay.setSpacing(T("layout.inline.gap"))
         edits_lay.addWidget(self._labeled("原始（旧）", self.old_edit), 1)
         edits_lay.addWidget(self._labeled("修改后（新）", self.new_edit), 1)
 
@@ -853,21 +889,27 @@ class DiffDemoPage(QWidget):
         set_property(self.stats_label, "role", "secondary")
         _apply_mono(self.stats_label)
 
-        self.diff = DiffEditor()
-        self.diff.setMinimumHeight(420)
+        self.diff = DiffEditor(parent=self)
+        self.diff.setMinimumHeight(T("layout.control.h.md") * 15)
         self.diff.hunk_changed.connect(self._on_hunk)
+        self.diff.hunk_reverted.connect(self._on_revert)
+        self.diff.load_finished.connect(self._large_ready)
+        self.diff.load_cancelled.connect(self._large_cancelled)
+        self.diff.load_failed.connect(self._large_failed)
+        self._large_active = False
+        self._syncing_input = False
+        self._pending_changes = False
+        self.old_edit.textChanged.connect(self._mark_pending)
+        self.new_edit.textChanged.connect(self._mark_pending)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
-        lay.addWidget(hint_label(
-            "修改左右文本框内容后点「更新对比」实时重算差异。"
-            "模式切换在下方工具条右侧（并排 / 内联 / 自动）；"
-            "拖窄窗口或切到「自动」模式可观察 并排↔内联 的自动切换"
-            "（宽度断点 900px）。"))
+        lay.setSpacing(T("layout.card.gap"))
+        self._hint = hint_label(
+            "修改左右文本后点击「更新对比」，或试用 2 万行示例。下方可切换并排、内联或自动模式。")
+        lay.addWidget(self._hint)
         lay.addWidget(edits_row)
-        lay.addWidget(row(self.btn_update, self.btn_reset,
-                          self.stats_label, spacing=10))
+        lay.addWidget(flow_row(self.btn_update, self.btn_reset, self.btn_large, self.stats_label))
         lay.addWidget(self.diff, 1)
 
         self.update_diff()
@@ -875,11 +917,11 @@ class DiffDemoPage(QWidget):
     # ------------------------------------------------------------------
     @staticmethod
     def _labeled(title: str, widget: QWidget) -> QWidget:
-        host = QWidget()
+        host = QWidget(widget.parentWidget())
         v = QVBoxLayout(host)
         v.setContentsMargins(0, 0, 0, 0)
-        v.setSpacing(4)
-        lab = QLabel(title)
+        v.setSpacing(T("space.1"))
+        lab = QLabel(title, host)
         set_property(lab, "role", "secondary")
         v.addWidget(lab)
         v.addWidget(widget)
@@ -888,10 +930,84 @@ class DiffDemoPage(QWidget):
     # ------------------------------------------------------------------
     def update_diff(self) -> None:
         """读取左右文本框，实时重算差异。"""
+        self.diff.cancel_load()
+        self._large_active = False
+        self._set_large_controls()
         self.diff.set_documents(
             self.old_edit.toPlainText(),
             self.new_edit.toPlainText(),
             "python", old_title="库存服务 v1", new_title="库存服务 v2")
+        self._pending_changes = False
+        self.diff.set_revert_enabled(True)
+        self._refresh_stats()
+
+    def _toggle_large(self) -> None:
+        """大文档只在用户点击后生成，不覆盖输入框中的草稿。"""
+        if self.diff.cancel_load():
+            return
+        if self._large_active:
+            self.update_diff()
+            return
+        old = [f"记录 {i:05d}    数量 {i % 173:03d}" for i in range(1, 20001)]
+        new = old.copy()
+        for index in range(499, len(old), 1000):
+            new[index] = old[index].replace("数量", "可用数量")
+        del new[900]
+        new.insert(18000, "新增记录    数量 015")
+        self.diff.set_documents_async("\n".join(old), "\n".join(new),
+                                      old_title="原始记录", new_title="修订记录")
+        self.diff.set_revert_enabled(False)
+        self._set_large_controls()
+        self._refresh_stats()
+
+    def _set_large_controls(self) -> None:
+        loading = self.diff.is_loading()
+        if loading:
+            label, tip = "取消对比", "取消载入，保留原对比"
+        elif self._large_active:
+            label, tip = "返回输入对比", "按保留的输入重新对比"
+        else:
+            label, tip = "对比 2 万行", "分批对比两份纯文本文档，可随时取消。原输入保留。"
+        self.btn_large.setText(label)
+        self.btn_large.setToolTip(tip)
+        self._inputs.setVisible(not self._large_active)
+        self._hint.setVisible(not self._large_active)
+        self.btn_update.setVisible(not self._large_active)
+        self.btn_reset.setVisible(not self._large_active)
+
+    def _large_ready(self) -> None:
+        self._large_active = True
+        self._set_large_controls()
+        self.diff.set_revert_enabled(True)
+        self._refresh_stats()
+
+    def _large_cancelled(self) -> None:
+        self._set_large_controls()
+        self.diff.set_revert_enabled(not self._pending_changes)
+        self._refresh_stats()
+
+    def _large_failed(self, message: str) -> None:
+        self._large_cancelled()
+        self.stats_label.setText(f"对比失败，{message}")
+
+    def _mark_pending(self) -> None:
+        if not self._syncing_input:
+            self.diff.cancel_load()
+        if not self._syncing_input and not self._pending_changes:
+            self._pending_changes = True
+            self.diff.set_revert_enabled(False)
+            self._refresh_stats()
+
+    def _on_revert(self, _index: int) -> None:
+        """示例负责将回滚结果写回输入区，保留用户尚未用于对比的草稿。"""
+        if not self._large_active and not self._pending_changes:
+            self._syncing_input = True
+            try:
+                cursor = self.new_edit.textCursor()
+                cursor.select(QTextCursor.Document)
+                cursor.insertText(self.diff.new_text())
+            finally:
+                self._syncing_input = False
         self._refresh_stats()
 
     def _reset_samples(self) -> None:
@@ -907,21 +1023,157 @@ class DiffDemoPage(QWidget):
         if current is None:
             current = self.diff.current_hunk()
         pos = f"，当前 {current + 1}/{n}" if 0 <= current < n else ""
-        self.stats_label.setText(f"共 {n} 处差异块{pos}")
+        if self.diff.is_loading():
+            self.stats_label.setText("正在准备 2 万行示例，原输入已保留")
+        elif self._large_active:
+            self.stats_label.setText(f"2 万行示例，共 {n} 处差异块{pos}")
+        elif self._pending_changes:
+            self.stats_label.setText("文本已更改，请更新对比")
+        else:
+            self.stats_label.setText(f"共 {n} 处差异块{pos}")
+
+
+class JsonEditorDemoPage(QWidget):
+    """JSON 编辑器演示页，数据和校验状态均由 Demo 提供。"""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.editor = JsonEditor(self._sample(), indent=2, parent=self)
+        self.editor.setMinimumHeight(T("layout.control.h.md") * 15)
+        self.status = QLabel("JSON 校验通过", self)
+        self.status.setWordWrap(True)
+        self.status.setTextFormat(Qt.PlainText)
+        set_property(self.status, "role", "secondary")
+        self.validate_button = Button("校验 JSON", size="sm", parent=self)
+        self.indent = ComboBox(["缩进 2 格", "缩进 4 格"], size="sm", parent=self)
+        self.indent.setAccessibleName("JSON 格式化缩进")
+        self.format_button = Button("格式化", size="sm", variant="primary", parent=self)
+        self.reset_button = Button("恢复示例", size="sm", parent=self)
+        self.validate_button.clicked.connect(self._validate)
+        self.format_button.clicked.connect(self._format)
+        self.reset_button.clicked.connect(self._reset)
+        self.editor.validation_changed.connect(self._on_validation)
+
+        actions = flow_row(self.indent, self.format_button, self.validate_button, self.reset_button)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(T("layout.card.gap"))
+        lay.addWidget(actions)
+        lay.addWidget(self.editor, 1)
+        lay.addWidget(self.status)
+
+    @staticmethod
+    def _sample():
+        return {
+            "workspace": "showcase",
+            "enabled": True,
+            "panels": ["navigator", "inspector", "log"],
+        }
+
+    def _validate(self) -> None:
+        self.editor.validate()
+
+    def _format(self) -> None:
+        try:
+            value = self.editor.json_value()
+        except ValueError:
+            return  # 校验信号已将错误显示在状态栏，保留原始输入。
+        self.editor.set_indent(4 if self.indent.currentIndex() == 1 else 2)
+        self.editor.set_json(value)
+
+    def _reset(self) -> None:
+        self.indent.setCurrentIndex(0)
+        self.editor.set_indent(2)
+        self.editor.set_json(self._sample())
+
+    def _on_validation(self, valid: bool, message: str) -> None:
+        self.status.setText("JSON 校验通过" if valid else f"JSON 无效：{message}")
+
+
+class MarkdownEditorDemoPage(QWidget):
+    """Markdown 源码、预览和分栏模式示例，文本由 Demo 提供。"""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.editor = MarkdownEditor(MARKDOWN_SAMPLE, mode="split", parent=self)
+        self.editor.setMinimumHeight(T("layout.control.h.md") * 15)
+        self.mode = ComboBox(["源码", "预览", "分栏"], size="sm", parent=self)
+        self.mode.setAccessibleName("Markdown 显示模式")
+        self.mode.setCurrentText("分栏")
+        self.mode.currentTextChanged.connect(self._on_mode)
+        self.reset = Button("恢复示例", size="sm", parent=self)
+        self.reset.clicked.connect(self._reset)
+        self.status = QLabel(self)
+        set_property(self.status, "role", "secondary")
+        self.editor.markdown_changed.connect(self._update_count)
+        self._update_count(self.editor.markdown())
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(T("layout.card.gap"))
+        lay.addWidget(flow_row(QLabel("模式", self), self.mode, self.reset, self.status))
+        lay.addWidget(self.editor, 1)
+
+    def _reset(self):
+        self.editor.set_markdown(MARKDOWN_SAMPLE)
+        self._update_count(MARKDOWN_SAMPLE)
+
+    def _update_count(self, text):
+        lines = text.count("\n") + 1
+        self.status.setText(f"{lines} 行    {len(text)} 个字符")
+
+    def _on_mode(self, label: str) -> None:
+        self.editor.set_mode({"源码": "source", "预览": "preview", "分栏": "split"}[label])
 
 
 # ---------------------------------------------------------------------------
 # 页面组装
 # ---------------------------------------------------------------------------
 
+def _single_editor(title, description, section_title, example):
+    section = Section(section_title)
+    section.layout().addWidget(example(parent=section))
+    return make_page(title, description, [section])
+
+
+def create_json_page():
+    """单独加载 JSON 编辑器。"""
+    return _single_editor(
+        "JsonEditor 结构化编辑", "修改下方内容，选择缩进后点击「格式化」。"
+        "可删除一个引号观察错误提示，校验失败时保留原文。",
+        "JSON 校验与格式化", JsonEditorDemoPage,
+    )
+
+
+def create_markdown_page():
+    """单独加载 Markdown 编辑器。"""
+    return _single_editor(
+        "MarkdownEditor 文档编辑", "在左侧修改标题、代码或表格，右侧同步预览。"
+        "拖动中间的分隔线调整比例。切换到源码模式后暂停预览更新。",
+        "源码与预览", MarkdownEditorDemoPage,
+    )
+
+
+def create_diff_page():
+    """单独加载文档差异对比。"""
+    return _single_editor(
+        "DiffEditor 差异对比", "使用上一个和下一个按钮逐块查看差异。"
+        "在自动模式下，宽度不足 900 像素时切换到内联显示。",
+        "文档对比", DiffDemoPage,
+    )
+
+
 def create_page():
     """构建「代码编辑器」演示页（CE_SPEC §5）。"""
     editor_demo = EditorDemoPage()
     diff_demo = DiffDemoPage()
+    json_demo = JsonEditorDemoPage()
+    markdown_demo = MarkdownEditorDemoPage()
 
     tabs = Tabs(variant="line")
     tabs.addTab(editor_demo, "编辑器演示")
     tabs.addTab(diff_demo, "Diff 对比")
+    tabs.addTab(json_demo, "JSON 编辑器")
+    tabs.addTab(markdown_demo, "Markdown 编辑器")
     tabs.setMinimumHeight(720)
 
     sec = Section("CodeEditor / DiffEditor")
@@ -929,15 +1181,17 @@ def create_page():
 
     page = make_page(
         "代码编辑器",
-        "对齐 VS Code 编辑区体验的纯 PySide6 代码编辑器：语法高亮（9 种内置语言 + "
-        "注册表扩展）、小地图、查找替换、诊断、断点、折叠、补全 / 悬停 provider、"
-        "Ctrl+D 多选批量编辑；右侧 Diff 子页演示行级对比（并排 / 内联 / 自动断点）。",
+        "支持多语言高亮、小地图、查找替换、诊断、断点和折叠。"
+        "宿主可以统一注册语法高亮、补全和悬停提示。支持 "
+        "Alt 单击多光标、Ctrl+D 同文编辑。Diff 子页提供并排和内联对比。",
         [sec],
     )
     # 供测试与集成的句柄
     page.tabs = tabs
     page.editor_demo = editor_demo
     page.diff_demo = diff_demo
+    page.json_demo = json_demo
+    page.markdown_demo = markdown_demo
     page.editor = editor_demo.editor
     page.diff = diff_demo.diff
     return page

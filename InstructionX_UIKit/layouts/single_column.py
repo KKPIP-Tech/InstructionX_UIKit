@@ -22,17 +22,20 @@
     win.show()
 """
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QPushButton,
+    QLayout,
+    QSizePolicy,
     QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
-from ..theme import T, set_property
+from ..components import Button
+from ..theme import T
 from ..tokens import Breakpoint
 from .helpers import TokenColorChip, apply_token_font, empty_placeholder
 
@@ -43,9 +46,10 @@ _MAX_CONTENT_WIDTH = 760
 
 
 def _paragraph(text):
-    """构造正文段落标签（次要色、自动换行）。"""
+    """按正文字阶创建可选择和复制的段落。"""
     label = QLabel(text)
-    label.setProperty("role", "secondary")
+    label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+    apply_token_font(label, "lg")
     label.setWordWrap(True)
     return label
 
@@ -57,8 +61,8 @@ class SingleColumn(QWidget):
         kicker: 顶部小字（留空隐藏）。
         title: 大标题（留空隐藏）。
         subtitle: 副标题（留空隐藏）。
-        cover_key: 封面色块的令牌色键；``None`` 则不显示封面。
-        paragraphs: 正文段落文本列表。
+        cover_key: 封面控件或令牌色键。传入 None 时隐藏封面。
+        paragraphs: 按顺序放入段落字符串或自定义 QWidget。
         quote: 引用卡片文本（留空则不显示引用卡片）。
         actions: 结尾操作按钮，每项为 ``(文本, variant)``；按钮保存在
             ``action_buttons`` 属性中供连接信号。
@@ -76,16 +80,18 @@ class SingleColumn(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
 
-        scroll = QScrollArea()
+        scroll = QScrollArea(self)
+        scroll.setFrameShape(QFrame.NoFrame)
         scroll.setWidgetResizable(True)
         root.addWidget(scroll)
 
-        host = QWidget()
+        host = QWidget(scroll)
         self._center = QHBoxLayout(host)
-        self._center.addStretch(1)
+        self._center.setSizeConstraint(QLayout.SetMinimumSize)
+        self._center.setSpacing(0)
+        self._center.setAlignment(Qt.AlignHCenter)
         self._center.addWidget(self._build_column(
             kicker, title, subtitle, cover_key, paragraphs, quote, actions))
-        self._center.addStretch(1)
         scroll.setWidget(host)
         self._bp = ""
         # 初始按宽屏断点设置页边距，首次 resize 时再按实际宽度修正
@@ -115,6 +121,7 @@ class SingleColumn(QWidget):
         column = QFrame()
         column.setFrameShape(QFrame.NoFrame)
         column.setMaximumWidth(_MAX_CONTENT_WIDTH)
+        column.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         lay = QVBoxLayout(column)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(T("space.4"))
@@ -140,26 +147,23 @@ class SingleColumn(QWidget):
         if subtitle:
             subtitle_label = QLabel(subtitle)
             subtitle_label.setProperty("role", "secondary")
+            apply_token_font(subtitle_label, "lg")
             subtitle_label.setWordWrap(True)
             lay.addWidget(subtitle_label)
 
-        if title or subtitle:
-            divider = QFrame()
-            divider.setFrameShape(QFrame.HLine)
-            lay.addWidget(divider)
-
-        if cover_key:
-            cover = TokenColorChip(cover_key, "radius.lg")
+        if isinstance(cover_key, QWidget):
+            lay.addWidget(cover_key)
+        elif cover_key:
+            cover = TokenColorChip(cover_key, "radius.lg", column)
             cover.setFixedHeight(T("space.16") * 3)
             lay.addWidget(cover)
-            lay.addSpacing(T("space.2"))
 
-        for text in paragraphs:
-            lay.addWidget(_paragraph(text))
+        for item in paragraphs:
+            lay.addWidget(item if isinstance(item, QWidget) else _paragraph(item))
 
         if quote:
             quote_card = QFrame()
-            quote_card.setFrameShape(QFrame.StyledPanel)
+            quote_card.setProperty("role", "code")
             quote_lay = QVBoxLayout(quote_card)
             quote_lay.setContentsMargins(T("space.4"), T("space.4"),
                                          T("space.4"), T("space.4"))
@@ -175,8 +179,7 @@ class SingleColumn(QWidget):
             action_row = QHBoxLayout()
             action_row.setSpacing(T("space.3"))
             for text, variant in actions:
-                btn = QPushButton(text)
-                set_property(btn, "variant", variant)
+                btn = Button(text, variant=variant, parent=column)
                 action_row.addWidget(btn)
                 self.action_buttons.append(btn)
             action_row.addStretch(1)

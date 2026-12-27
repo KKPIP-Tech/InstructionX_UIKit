@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """折叠面板组件（SPEC §5.2 collapse）。
 
-点击标题栏展开 / 收起内容区，展开高度以 QPropertyAnimation
+点击标题栏展开 / 收起内容区，展开高度以 QVariantAnimation
 动画过渡；支持手风琴模式（同时仅展开一个面板）。
 
 扁平化约定（与 COMPONENT-DESIGN-CONTRACT §4 对齐）：
@@ -18,7 +18,7 @@
   展开后不会出现「标题缩进、内容顶格」的错位。
 """
 
-from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRectF, Qt, Signal
+from PySide6.QtCore import QEasingCurve, QRectF, Qt, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
@@ -170,9 +170,13 @@ class _Panel(QWidget):
         area_layout.addWidget(content)
         layout.addWidget(self._content_area)
 
-        self._anim = QPropertyAnimation(self._content_area, b"maximumHeight", self)
+        self._start_height = 0
+        self._anim = QVariantAnimation(self)
+        self._anim.setStartValue(0.0)
+        self._anim.setEndValue(1.0)
         self._anim.setDuration(DURATION["normal"])
         self._anim.setEasingCurve(EASING.get("standard", QEasingCurve.OutCubic))
+        self._anim.valueChanged.connect(self._resize_content)
         self._anim.finished.connect(self._on_anim_finished)
 
         self._apply_collapsed_state(animate=False)
@@ -197,25 +201,25 @@ class _Panel(QWidget):
         self._anim.stop()
         self._header.set_expanded(self._expanded)
         area = self._content_area
-        area.layout().activate()
-        full_h = max(area.sizeHint().height(), _MIN_CONTENT_H)
+        if not animate:
+            area.setMaximumHeight(QWIDGETSIZE_MAX if self._expanded else 0)
+            area.setVisible(self._expanded)
+            return
+        # 连点反向时从屏幕上实际可见的高度接续，避免先收回到零。
+        self._start_height = 0 if area.isHidden() else area.height()
+        area.setMaximumHeight(self._start_height)
+        area.show()
+        self._anim.start()
+
+    def _resize_content(self, progress: float) -> None:
+        area = self._content_area
+        target = 0
         if self._expanded:
-            area.setVisible(True)
-            if animate:
-                self._anim.setStartValue(0)
-                self._anim.setEndValue(full_h)
-                self._anim.start()
-            else:
-                area.setMaximumHeight(QWIDGETSIZE_MAX)
-        else:
-            if animate:
-                area.setVisible(True)
-                self._anim.setStartValue(max(area.height(), 0))
-                self._anim.setEndValue(0)
-                self._anim.start()
-            else:
-                area.setMaximumHeight(0)
-                area.setVisible(False)
+            # 长文案会按当前宽度重新折行，sizeHint 的推荐宽度不一定等于实际宽度。
+            height = area.heightForWidth(self.width())
+            target = max(height if height >= 0 else area.sizeHint().height(), _MIN_CONTENT_H)
+        start = self._start_height
+        area.setMaximumHeight(round(start + (target - start) * progress))
 
     def _on_anim_finished(self) -> None:
         if self._expanded:

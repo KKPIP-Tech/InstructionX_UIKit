@@ -12,7 +12,7 @@
 无障碍使用。
 
 **本模块同时是轨道6 浮层的私有原语库**：``close_icon``（关闭图标）、
-``wrap_text``（折行助手）、``paint_soft_shadow``（柔和投影）、``overlay_color``
+``wrap_text``（折行助手）、``overlay_color``
 （遮罩色）由 ``drawer`` / ``tour`` 复用，避免同一套浮层装饰在三处各写一遍
 而逐渐漂移。
 
@@ -26,10 +26,8 @@ from PySide6.QtCore import QEvent, QRect, QRectF, Qt
 from PySide6.QtGui import (
     QColor,
     QFontMetrics,
-    QGuiApplication,
     QIcon,
     QPainter,
-    QPainterPath,
     QPen,
     QPixmap,
 )
@@ -43,8 +41,12 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from shiboken6 import isValid as _shiboken_is_valid
 
+from ..i18n import bind_default, bind_text, default_text
+from .._screen import window_screen
+from .._shadow import PathShadow, shadow_inset
+from .._window_drag import move_frameless
+from ..desktop.screen_adaptation import set_screen_adaptation
 from ..theme import T, ThemeManager, set_font, set_property
 from ..tokens import TokenState
 
@@ -72,73 +74,10 @@ _GAP = T("layout.card.gap")
 # 浮层原语（供 drawer / tour 复用）
 # ---------------------------------------------------------------------------
 
-def _connect_theme(widget, slot) -> None:
-    """连接主题 / 令牌变更信号；控件销毁时断开（shiboken 守卫双保险）。
-
-    自绘组件不走 QSS，令牌被会话级 ``set_token`` 覆盖时只有重绘才会生效，
-    因此 ``token_changed`` 与 ``theme_changed`` 同样要订阅。
-    """
-    manager = ThemeManager.instance()
-    tokens = TokenState.instance()
-    receiver = lambda *_: slot() if _shiboken_is_valid(widget) else None
-    manager.theme_changed.connect(receiver)
-    tokens.token_changed.connect(receiver)
-
-    def _cleanup(_obj=None):
-        for signal in (manager.theme_changed, tokens.token_changed):
-            try:
-                signal.disconnect(receiver)
-            except (RuntimeError, TypeError):
-                pass
-
-    widget.destroyed.connect(_cleanup)
-
-
-def shadow_margin(level: str) -> int:
-    """某投影等级所需的画布留白（四边），由令牌本身推出而非写死。
-
-    留白须不小于「模糊半径的一半 + 位移」，否则投影会被窗口边界裁掉。
-    """
-    spec = T(f"shadow.{level}")
-    dx, dy = spec["offset"]
-    return int(round(max(spec["blur"] / 2.0 + abs(dy),
-                         spec["blur"] / 2.0 + abs(dx))))
-
-
-def paint_soft_shadow(painter: QPainter, path: QPainterPath, rect: QRectF,
-                      level: str = "md", layers: int = 12,
-                      spread: float = 6.0, offset_y: float = 2.0) -> None:
-    """在 ``path`` 外缘铺一层令牌驱动的柔和投影（**仅浮层可用**）。
-
-    不用 ``QGraphicsDropShadowEffect``：无边框 + 半透明背景的窗口上它会把
-    整窗涂成不透明色块（暗色即「黑方块」）。这里用多层等比外扩叠加，
-    权重按 ``(1-t)^2`` 二次衰减近似高斯模糊；颜色 / 模糊 / 位移全部取自
-    ``shadow.<level>`` 令牌。``path`` 含箭头时整条路径一起带阴影。
-    """
-    if rect.width() <= 0 or rect.height() <= 0:
-        return
-    r, g, b, a = T(f"shadow.{level}")["color"]
-    weights = [(1.0 - (i + 0.5) / layers) ** 2 for i in range(layers)]
-    total = sum(weights)
-    cx, cy = rect.center().x(), rect.center().y()
-    painter.setPen(Qt.NoPen)
-    # 由外层画到内层：外层单层透明度低、内层高，叠加后边缘无分层感。
-    # save/restore 必须**在循环体内**：translate+scale 是对当前变换的累乘，
-    # 放外面会让 12 层的缩放连乘（1.04^12 ≈ 1.67），阴影糊满整个留白区。
-    for i in range(layers - 1, -1, -1):
-        t = (layers - i) / layers                     # 1 -> 1/layers
-        grow = t * spread
-        alpha = round(a * weights[i] / total)
-        if alpha <= 0:
-            continue
-        painter.save()
-        painter.translate(cx, cy + 0.5 + t * offset_y)
-        painter.scale((rect.width() + 2 * grow) / rect.width(),
-                      (rect.height() + 2 * grow) / rect.height())
-        painter.translate(-cx, -cy)
-        painter.setBrush(QColor(r, g, b, alpha))
-        painter.drawPath(path)
-        painter.restore()
+def _connect_theme(slot) -> None:
+    """连接控件自身的方法，Qt 在接收者销毁时自动解除主题与令牌订阅。"""
+    ThemeManager.instance().theme_changed.connect(slot)
+    TokenState.instance().token_changed.connect(slot)
 
 
 def overlay_color(alpha: float = 1.0) -> QColor:
@@ -266,9 +205,10 @@ class Dialog(QDialog):
     """
 
     def __init__(self, parent: QWidget = None, title: str = "",
-                 ok_text: str = "确定", cancel_text: str = "取消",
+                 ok_text: str = default_text("dialog.ok"), cancel_text: str = default_text("dialog.cancel"),
                  show_cancel: bool = True):
-        super().__init__(parent, Qt.FramelessWindowHint | Qt.Dialog)
+        super().__init__(parent, Qt.FramelessWindowHint | Qt.Dialog | Qt.NoDropShadowWindowHint)
+        self.setObjectName("uikDialogRoot")
         self.setAttribute(Qt.WA_TranslucentBackground)
         # 与 Popover 同理：只给 WA_TranslucentBackground 不够，Qt 仍会用
         # 窗口的系统背景刷子把整个窗口矩形填成不透明色（真机上表现为
@@ -276,16 +216,17 @@ class Dialog(QDialog):
         self.setAttribute(Qt.WA_NoSystemBackground)
         self._title_text = title
         self._raw_text = ""
-        self.setWindowTitle(title or "对话框")
-        self.setMinimumWidth(_MIN_W)
+        bind_default(self, title or default_text("dialog.title"), "windowTitle")
         self.setWindowModality(Qt.WindowModal if parent is not None
                                else Qt.ApplicationModal)
-        self._drag_offset = None
+        self._drag = None
         self._centered = False
+        set_screen_adaptation(self)
         self._text_label = None
 
         # 阴影留白：整窗比卡片大出一圈，四边透明
-        self._margin = shadow_margin(_SHADOW_LEVEL)
+        self._margin = shadow_inset(_SHADOW_LEVEL)
+        self._shadow = PathShadow(_SHADOW_LEVEL)
         root = QVBoxLayout(self)
         root.setContentsMargins(self._margin, self._margin,
                                 self._margin, self._margin)
@@ -293,6 +234,7 @@ class Dialog(QDialog):
 
         self._card = QFrame(self)
         self._card.setObjectName("uikDialogCard")
+        self._card.setMinimumWidth(_MIN_W)
         card = QVBoxLayout(self._card)
         card.setContentsMargins(0, 0, 0, 0)
         card.setSpacing(0)
@@ -314,6 +256,7 @@ class Dialog(QDialog):
         set_font(self._title, "title.sm", "semibold")
         header_layout.addWidget(self._title, 1)
         self._close = QToolButton(header)
+        bind_text(self._close, "dialog.close", "accessibleName")
         self._close.setIcon(close_icon())
         self._close.setFixedSize(_CLOSE_SIDE, _CLOSE_SIDE)
         self._close.setCursor(Qt.PointingHandCursor)
@@ -342,11 +285,13 @@ class Dialog(QDialog):
         footer_layout.setContentsMargins(_PAD_X, _GAP, _PAD_X, _GAP + T("space.05"))
         footer_layout.setSpacing(T("layout.inline.gap"))
         footer_layout.addStretch(1)
-        self._cancel = QPushButton(cancel_text, self)
+        self._cancel = QPushButton(self)
+        bind_default(self._cancel, cancel_text)
         set_property(self._cancel, "variant", "default")
         set_property(self._cancel, "size", "md")
         self._cancel.clicked.connect(self.reject)
-        self._ok = QPushButton(ok_text, self)
+        self._ok = QPushButton(self)
+        bind_default(self._ok, ok_text)
         set_property(self._ok, "variant", "primary")
         set_property(self._ok, "size", "md")
         self._ok.setDefault(True)
@@ -356,7 +301,7 @@ class Dialog(QDialog):
         self._cancel.setVisible(show_cancel)
         card.addWidget(footer)
 
-        _connect_theme(self, self._reload_style)
+        _connect_theme(self._reload_style)
         self._reload_style()
 
     # -- 公开 API ---------------------------------------------------------
@@ -364,7 +309,7 @@ class Dialog(QDialog):
         """设置标题（卡片标题区 + 窗口标题）。"""
         self._title_text = text
         self._title.setText(text)
-        self.setWindowTitle(text or "对话框")
+        bind_default(self, text or default_text("dialog.title"), "windowTitle")
 
     def title(self) -> str:
         return self._title_text
@@ -408,18 +353,25 @@ class Dialog(QDialog):
 
     def eventFilter(self, watched, event):
         """标题区拖拽：只在标题区上生效。"""
-        if watched is self._header:
+        if watched is getattr(self, "_header", None):
             et = event.type()
             if et == QEvent.Type.MouseButtonPress and event.button() == Qt.LeftButton:
-                self._drag_offset = (event.globalPosition().toPoint()
-                                     - self.frameGeometry().topLeft())
+                self._drag = None
+                handle = self.windowHandle()
+                if handle is None or not handle.startSystemMove():
+                    self._drag = (watched.mapTo(self, event.position()), self.size())
                 return True
-            if et == QEvent.Type.MouseMove and self._drag_offset is not None:
-                self.move(event.globalPosition().toPoint() - self._drag_offset)
+            if et == QEvent.Type.MouseMove and self._drag is not None:
+                if not event.buttons() & Qt.LeftButton:
+                    self._drag = None
+                    return False
+                move_frameless(self, event.globalPosition(), *self._drag)
                 return True
-            if et == QEvent.Type.MouseButtonRelease:
-                self._drag_offset = None
+            if et == QEvent.Type.MouseButtonRelease and event.button() == Qt.LeftButton:
+                self._drag = None
                 return True
+            if et in (QEvent.Hide, QEvent.UngrabMouse, QEvent.WindowDeactivate):
+                self._drag = None
         return super().eventFilter(watched, event)
 
     def resizeEvent(self, event) -> None:
@@ -445,12 +397,8 @@ class Dialog(QDialog):
         card = QRectF(m, m, self.width() - 2 * m, self.height() - 2 * m)
         if card.width() <= 0 or card.height() <= 0:
             return
-        radius = T(_CARD_RADIUS)
-        path = QPainterPath()
-        path.addRoundedRect(card, radius, radius)
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        paint_soft_shadow(painter, path, card, _SHADOW_LEVEL)
+        self._shadow.draw_panel(painter, card, T(_CARD_RADIUS))
         painter.end()
 
     def _center(self) -> None:
@@ -462,15 +410,25 @@ class Dialog(QDialog):
             if window is not None and window.isVisible():
                 area = window.frameGeometry()
         if area is None or not area.isValid():
-            screen = QGuiApplication.primaryScreen()
+            screen = window_screen(self)
             area = screen.availableGeometry() if screen is not None else QRect()
         self.move(area.x() + (area.width() - self.width()) // 2,
                   area.y() + (area.height() - self.height()) // 2)
 
     def _reload_style(self) -> None:
+        margin = shadow_inset(_SHADOW_LEVEL)
+        if self._margin != margin:
+            delta = margin - self._margin
+            outer = self.geometry().adjusted(-delta, -delta, delta, delta)
+            self._margin = margin
+            self.layout().setContentsMargins(margin, margin, margin, margin)
+            self.layout().activate()
+            if self.isVisible():
+                self.setGeometry(outer)
+        self.update()
         c = lambda k: T(f"color.{k}")  # noqa: E731
         # 暗色下 elevated 与 canvas 亮度接近，用 strong 描边拉开层次
-        border = ("border.strong" if ThemeManager.instance().mode == "dark"
+        border = ("border.strong" if ThemeManager.instance().effective_mode == "dark"
                   else "border")
         radius = T(_CARD_RADIUS)
         # 关闭按钮走实例级样式表：只影响自身，不会覆盖全局按钮变体规则
@@ -480,6 +438,7 @@ class Dialog(QDialog):
             f"QToolButton:hover {{ background-color: {c('bg.muted')}; }}"
             f"QToolButton:pressed {{ background-color: {c('border')}; }}")
         self.setStyleSheet(f"""
+QDialog#uikDialogRoot {{ background-color: transparent; }}
 QFrame#uikDialogCard {{
     background-color: {c('bg.elevated')};
     border: 1px solid {c(border)};
@@ -512,7 +471,7 @@ QLabel#uikDialogText {{
     # -- 静态便捷方法（非阻塞） ------------------------------------------
     @staticmethod
     def confirm(parent: QWidget, title: str, text: str, on_result=None,
-                ok_text: str = "确定", cancel_text: str = "取消") -> "Dialog":
+                ok_text: str = default_text("dialog.ok"), cancel_text: str = default_text("dialog.cancel")) -> "Dialog":
         """弹出确认对话框（非阻塞）。
 
         参数 ``on_result`` 为回调，签名为 ``on_result(ok: bool)``；
@@ -529,7 +488,7 @@ QLabel#uikDialogText {{
 
     @staticmethod
     def info(parent: QWidget, title: str, text: str, on_close=None,
-             ok_text: str = "知道了") -> "Dialog":
+             ok_text: str = default_text("dialog.info")) -> "Dialog":
         """弹出信息提示对话框（非阻塞，仅确认按钮）。"""
         dlg = Dialog(parent, title, ok_text, show_cancel=False)
         dlg.set_text(text)

@@ -20,24 +20,12 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
+from ..i18n import bind_anchor, watch
 from ..theme import T, ThemeManager
+from ._popup_stack import PopupStackEntry, WRAP_FLAGS
 from .alert import ICON_D, ICON_GAP, _type_icon
 from shiboken6 import isValid as _shiboken_is_valid
 
-
-def _connect_theme(widget, slot) -> None:
-    """连接主题切换信号；组件销毁时断开连接（shiboken 守卫双保险）。"""
-    manager = ThemeManager.instance()
-    receiver = lambda *_: slot() if _shiboken_is_valid(widget) else None
-    manager.theme_changed.connect(receiver)
-
-    def _cleanup(_obj=None):
-        try:
-            manager.theme_changed.disconnect(receiver)
-        except (RuntimeError, TypeError):
-            pass
-
-    widget.destroyed.connect(_cleanup)
 
 __all__ = ["Message"]
 
@@ -63,7 +51,7 @@ class Message(QWidget):
         anchor: 相对定位的父窗口控件。
         text: 提示文本。
         type: ``"info"`` / ``"success"`` / ``"warning"`` / ``"error"``。
-        duration: 自动关闭时长（毫秒）。
+        duration: 自动关闭时长（毫秒），设为 0 时保留至手动关闭。
 
     示例::
 
@@ -96,11 +84,10 @@ class Message(QWidget):
             raise ValueError(
                 f"未知提示类型: {type!r}，应为 {self.TYPES} 之一")
         self._anchor = anchor
+        bind_anchor(self, anchor)
         # 锚点销毁时同步清理：退出活动列表并关闭自身，避免后续
         # 对死包装器调用 mapToGlobal 抛 RuntimeError。
         anchor.destroyed.connect(self._on_anchor_destroyed)
-        # 自身销毁时从活动列表移除（deleteLater 直删不走 closeEvent）
-        self.destroyed.connect(self._on_destroyed)
         self._type = type
         self._text = text
         self._closing = False
@@ -120,7 +107,9 @@ class Message(QWidget):
         self._dismiss_timer.setInterval(max(0, int(duration)))
         self._dismiss_timer.timeout.connect(self.dismiss)
         # 不在构造时启动：showEvent 首次显示时再启动，隐藏期间不空转
-        _connect_theme(self, self.update)
+        self._stack_entry = PopupStackEntry(self)
+        ThemeManager.instance().theme_changed.connect(self.update)
+        watch(self, "update")
 
     # -- 静态管理器 API ---------------------------------------------------
     @staticmethod
@@ -128,8 +117,7 @@ class Message(QWidget):
              duration: int = 2000) -> "Message":
         """弹出一条轻提示并返回实例（非阻塞）。"""
         m = Message(anchor, text, type, duration)
-        Message._active.append(m)
-        m._place(entrance=True)
+        m._stack_entry.enter(QPoint(0, -_GAP - 2))
         QWidget.show(m)  # 静态 show 遮蔽了 QWidget.show，需显式调用
         return m
 
@@ -157,8 +145,7 @@ class Message(QWidget):
     def close_all() -> None:
         """立即关闭所有存活提示。"""
         # 先剔除死包装器（调用方可能已 deleteLater），再逐一关闭
-        Message._active = [m for m in Message._active
-                           if _shiboken_is_valid(m)]
+        Message._active[:] = [m for m in Message._active if _shiboken_is_valid(m)]
         for m in list(Message._active):
             m.close()
 
@@ -169,11 +156,6 @@ class Message(QWidget):
             Message._active.remove(self)
         self._dismiss_timer.stop()
         self.deleteLater()
-
-    def _on_destroyed(self, _obj=None) -> None:
-        """自身销毁（deleteLater 等不走 closeEvent 的路径）：清理活动列表。"""
-        Message._active = [m for m in Message._active
-                           if m is not self and _shiboken_is_valid(m)]
 
     def _main_color(self) -> str:
         return {"info": T("color.primary"),
@@ -194,11 +176,13 @@ class Message(QWidget):
         """
         fm = QFontMetrics(self.font())
         max_w = self._text_max_w()
-        advance = fm.horizontalAdvance(self._text)
-        if advance <= max_w:
+        lines = self._text.split("\n")
+        advance = max(fm.horizontalAdvance(line) for line in lines)
+        if len(lines) == 1 and advance <= max_w:
             return advance, fm.height(), False
-        br = fm.boundingRect(QRect(0, 0, max_w, 0), Qt.TextWordWrap, self._text)
-        return max_w, br.height(), True
+        width = max(1, min(max_w, advance))
+        br = fm.boundingRect(QRect(0, 0, width, 0), WRAP_FLAGS, self._text)
+        return width, br.height(), True
 
     def sizeHint(self) -> QSize:
         """按文本内容自适应尺寸。
@@ -230,27 +214,12 @@ class Message(QWidget):
             y += m.height() + _GAP
         return QPoint(x, y)
 
-    def _place(self, entrance: bool) -> None:
-        target = self._target_pos()
-        if entrance:
-            self.move(target + QPoint(0, -_GAP - 2))
-            self.setWindowOpacity(0.0)
-            self._slide.setStartValue(self.pos())
-            self._slide.setEndValue(target)
-            self._slide.start()
-            self._fade.finished.disconnect(self._on_fade_finished)
-            self._fade.setStartValue(0.0)
-            self._fade.setEndValue(1.0)
-            self._fade.start()
-            self._fade.finished.connect(self._on_fade_finished)
-        else:
-            self.move(target)
-
     def dismiss(self) -> None:
         """淡出并关闭。"""
         if self._closing:
             return
         self._closing = True
+        self._dismiss_timer.stop()
         self._fade.stop()
         self._fade.setStartValue(self.windowOpacity())
         self._fade.setEndValue(0.0)
@@ -261,17 +230,13 @@ class Message(QWidget):
             self.close()
 
     def closeEvent(self, event) -> None:
-        if self in Message._active:
-            Message._active.remove(self)
-        if _shiboken_is_valid(self._anchor):
-            for m in self._siblings():
-                m._place(entrance=False)
+        self._stack_entry.remove()
         super().closeEvent(event)
 
     def showEvent(self, event) -> None:
         # 自动消失定时器仅在可见时运行（隐藏期间停止，重新显示后重新计时）
         super().showEvent(event)
-        if not self._closing:
+        if not self._closing and self._dismiss_timer.interval() > 0:
             self._dismiss_timer.start()
 
     def hideEvent(self, event) -> None:
@@ -303,7 +268,7 @@ class Message(QWidget):
         # 悬在几行文字的中间。
         icon_y = _PAD_Y if wrapped else (self.height() - ICON_D) // 2
         painter.drawPixmap(_PAD_X, icon_y, _type_icon(self._type,
-                                                      self._main_color()))
+                                                      self._main_color(), context=self))
         painter.setFont(self.font())
         painter.setPen(QColor(c("text.primary")))
         # 文本区基于完整控件矩形计算（不能用上面为边框内缩 1px 的 rect），
@@ -312,6 +277,6 @@ class Message(QWidget):
         text_x = _PAD_X + ICON_D + ICON_GAP
         text_rect = self.rect().adjusted(text_x, 0, -_PAD_X, 0)
         painter.drawText(text_rect,
-                         Qt.AlignVCenter | Qt.AlignLeft | Qt.TextWordWrap,
+                         Qt.AlignVCenter | Qt.AlignLeft | WRAP_FLAGS,
                          self._text)
         painter.end()

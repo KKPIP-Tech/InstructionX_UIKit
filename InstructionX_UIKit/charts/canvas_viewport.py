@@ -4,7 +4,6 @@
 import time
 
 from PySide6.QtCanvasPainter import (
-    QCanvasLinearGradient,
     QCanvasOffscreenCanvas,
     QCanvasPainter,
     QCanvasPainterWidget,
@@ -15,6 +14,7 @@ from shiboken6 import isValid as _shiboken_is_valid
 
 from ..theme import T, ThemeManager
 from .axes import GridCoord
+from .canvas_brush import LinearGradient
 from .canvas_paths import array_painter_path, line_paths, path_from_qpainter
 from .series_cartesian import LineSeriesRenderer, _to_float, _with_alpha
 from .viewport import _ViewportMixin
@@ -137,9 +137,9 @@ class CanvasLineViewport(QCanvasPainterWidget):
                     fill.lineTo(QPointF(spine[0].x(), base_y))
                     fill.closeSubpath()
                     top = min(point.y() for point in spine)
-                    brush = QCanvasLinearGradient(QPointF(0, top), QPointF(0, base_y))
-                    brush.setStartColor(_with_alpha(self._color, 255 * opacity))
-                    brush.setEndColor(_with_alpha(self._color, 0))
+                    brush = LinearGradient(
+                        QPointF(0, top), QPointF(0, base_y),
+                        (_with_alpha(self._color, 255 * opacity), _with_alpha(self._color, 0)))
                 else:
                     fill = None
                 if fill is not None:
@@ -163,6 +163,7 @@ class CanvasLineViewport(QCanvasPainterWidget):
     def set_arrays(self, geometry):
         self._screen_geometry = geometry
         self._visible = self._renderer.visible
+        self._source_points = None
         self._points = []
         self._areas = []
         self._dashes = []
@@ -218,7 +219,7 @@ class CanvasLineViewport(QCanvasPainterWidget):
             painter.setLineCap(QCanvasPainter.LineCap.Round)
             painter.setLineJoin(QCanvasPainter.LineJoin.Round)
             for path, brush in self._areas:
-                painter.setFillStyle(brush)
+                painter.setFillStyle(brush.build() if isinstance(brush, LinearGradient) else brush)
                 painter.fill(path)
             if self._dashes:
                 painter.setFillStyle(self._color)
@@ -241,7 +242,8 @@ class CanvasLineViewport(QCanvasPainterWidget):
         if not self._capture_requested:
             return
         dpr = self.devicePixelRatioF()
-        signature = (round(self.width() * dpr), round(self.height() * dpr), dpr)
+        size = self.size() * dpr
+        signature = (size.width(), size.height(), dpr)
         if signature[0] <= 0 or signature[1] <= 0:
             return
         if self._canvas is None or self._canvas_signature != signature:
@@ -352,10 +354,16 @@ class CanvasLineChartViewport(_ViewportMixin, CanvasLineViewport):
             return False
         if renderer._line_needs_path(False):
             return False
-        arrays = renderer._numeric_arrays(self._chart.coord_for(renderer.opt), rect)
+        arrays = renderer._numeric_arrays(self._chart.coord_for(renderer.opt), rect, direct=True)
         if arrays is None:
             return False
         indices, values, geometry = arrays
+        if renderer._gpu_geometry is None:
+            # 切回数组时释放上一轮点列，让标注和悬停都不会读到旧坐标。
+            renderer._prev_points = []
+            renderer._points = []
+            renderer._entries = []
+            renderer._data_indices = None
         renderer._gpu_geometry = geometry
         renderer._gpu_entries = (indices, values)
         return True

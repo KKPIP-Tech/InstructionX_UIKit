@@ -27,11 +27,11 @@
     win.show()
 """
 
-from PySide6.QtWidgets import QGridLayout, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QGridLayout, QLayout, QVBoxLayout, QWidget
 
 from ..theme import T
 from ..tokens import Breakpoint
-from .helpers import empty_placeholder
+from .helpers import GridSurface, empty_placeholder
 
 __all__ = ["DashboardGrid", "create_dashboard_grid"]
 
@@ -62,20 +62,16 @@ class DashboardGrid(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
 
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
+        scroll = GridSurface(self)
         root.addWidget(scroll)
-
-        self._content = QWidget()
+        self._content = scroll.body
         self._grid = QGridLayout(self._content)
-        margin = T("space.4")
-        self._grid.setContentsMargins(margin, margin, margin, margin)
-        self._grid.setSpacing(T("space.4"))
+        self._grid.setSizeConstraint(QLayout.SetMinimumSize)
+        self._grid.setContentsMargins(*(T("layout.page.pad"),) * 4)
+        self._grid.setSpacing(T("layout.gutter"))
         for col in range(_GRID_COLUMNS):
             self._grid.setColumnStretch(col, 1)
-        scroll.setWidget(self._content)
-
-        self._placeholder = empty_placeholder()
+        self._placeholder = empty_placeholder(parent=self._content)
         self._cards = []
         self.set_cards(cards)
         # 初始按宽屏断点摆放，首次 resize 时再按实际宽度修正

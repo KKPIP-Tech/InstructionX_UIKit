@@ -19,6 +19,7 @@ min/max 行数约束）、最大长度限制与右下角字数统计。
 from PySide6.QtCore import QEvent, QSize, Qt
 from PySide6.QtWidgets import QLabel, QTextEdit
 
+from ..i18n import tr, watch
 from ..theme import T, set_property
 from ._mixin import QWIDGETSIZE_MAX
 
@@ -72,6 +73,7 @@ class TextArea(QTextEdit):
             self._count_label = QLabel(self)
             set_property(self._count_label, "role", "hint")
             self._count_label.raise_()
+            watch(self, "_update_count")
         self.textChanged.connect(self._on_text_changed)
         # 文档布局尺寸变化（换行 / 折行）时同步重算，覆盖字体就绪前的过期值
         self.document().documentLayout().documentSizeChanged.connect(
@@ -107,17 +109,21 @@ class TextArea(QTextEdit):
                 cursor.setPosition(min(pos, self._max_length))
                 self.setTextCursor(cursor)
                 self.blockSignals(False)
-        if self._count_label is not None:
-            if self._max_length is not None:
-                self._count_label.setText(f"{self.count()} / {self._max_length}")
-            else:
-                self._count_label.setText(f"{self.count()} 字")
-            self._count_label.adjustSize()
-            self._place_count_label()
+        self._update_count()
         if self._auto_height:
             self._adjust_height()
         else:
             self._apply_fixed_height()
+
+    def _update_count(self):
+        if self._count_label is not None:
+            if self._max_length is not None:
+                self._count_label.setText(tr(
+                    self, "text_area.limit", count=self.count(), limit=self._max_length))
+            else:
+                self._count_label.setText(tr(self, "text_area.count", count=self.count()))
+            self._count_label.adjustSize()
+            self._place_count_label()
 
     def _place_count_label(self) -> None:
         """把统计标签放到右下角（内缩取 ``inset.pad_x`` / ``space.1``）。"""

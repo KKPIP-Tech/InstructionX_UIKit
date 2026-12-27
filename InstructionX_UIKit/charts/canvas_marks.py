@@ -6,7 +6,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFontMetricsF, QPainterPath, QPainterPathStroker
 
 from ..theme import T
-from ._utils import to_float as _to_float
+from ._utils import to_float as _to_float, with_alpha
 from .axes import chart_font
 from .canvas_interactions import (
     append_interactive_components,
@@ -61,48 +61,39 @@ def _dashed(commands, start, end, color):
     commands.append(("fill", path_from_qpainter(stroker.createStroke(source)), QColor(color)))
 
 
+def _mark_label(commands, item, font):
+    if not item["label"]:
+        return
+    commands.append(("round_rect", item["box"], 3,
+                     with_alpha(QColor(T("color.bg.elevated")), 222)))
+    _text(commands, item["label"], item["box"], font, QColor(T("color.text.primary")),
+          QCanvasPainter.TextAlign.Center, QCanvasPainter.TextBaseline.Middle)
+
+
 def _mark_point(commands, component):
     if not component._marks or not component._visible():
         return
     color = component._color()
     font = chart_font(T("font.xs"))
-    fm = QFontMetricsF(font)
     for mark in component._marks:
         point = mark["pos"]
         path = QCanvasPath(2)
         path.ellipse(QRectF(point.x() - 4.2, point.y() - 4.2, 8.4, 8.4))
         commands.append(("fill", path, QColor(color)))
         _stroke(commands, path, QColor(T("color.bg.elevated")), 1.4)
-        top = QPointF(point.x(), point.y() - 14)
-        _stroke(commands, line_path([QPointF(point.x(), point.y() - 4.5), top]), color, 1.4)
-        width = fm.horizontalAdvance(mark["text"])
-        _text(commands, mark["text"],
-              QRectF(point.x() - width / 2 - 2, top.y() - fm.height() - 2,
-                     width + 4, fm.height()),
-              font, QColor(T("color.text.primary")), QCanvasPainter.TextAlign.Center,
-              QCanvasPainter.TextBaseline.Middle)
+        _stroke(commands, line_path(mark["flag"]), color, 1.4)
+        _mark_label(commands, mark, font)
 
 
 def _mark_line(commands, component):
     if not component._lines or not component._visible():
         return
-    coord = component._coord()
-    plot = coord.plot
     color = component._color()
     font = chart_font(T("font.xs"))
-    fm = QFontMetricsF(font)
     for line in component._lines:
-        if line["orient"] == "h":
-            py = coord.y_axis.map(_to_float(line["value"], 0.0), plot.bottom(), plot.top())
-            _dashed(commands, QPointF(plot.left(), py), QPointF(plot.right(), py), color)
-            _text(commands, line["text"],
-                  QRectF(plot.right() - 120, py - fm.height() - 3, 118, fm.height()),
-                  font, color, QCanvasPainter.TextAlign.Right, QCanvasPainter.TextBaseline.Middle)
-        else:
-            px = coord.x_axis.map(line["value"], plot.left(), plot.right())
-            _dashed(commands, QPointF(px, plot.top()), QPointF(px, plot.bottom()), color)
-            _text(commands, line["text"], QRectF(px + 4, plot.top() + 3, 120, fm.height()),
-                  font, color, QCanvasPainter.TextAlign.Left, QCanvasPainter.TextBaseline.Middle)
+        _dashed(commands, line["start"], line["end"], color)
+    for line in component._lines:
+        _mark_label(commands, line, font)
 
 
 def _mark_area(commands, component):

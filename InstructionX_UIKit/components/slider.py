@@ -10,11 +10,12 @@
 （全局 QSS 只有一套固定的 12px 手柄，sm 档会显得过大）。
 """
 
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QCursor
+from PySide6.QtCore import QEvent, QPoint, QRectF, Qt
+from PySide6.QtGui import QColor, QCursor, QEventPoint, QPainter
 from PySide6.QtWidgets import QSlider, QStyle, QStyleOptionSlider, QToolTip
 
-from ..theme import T, _INPUT_HEIGHTS
+from ..theme import T
+from ..tokens import DENSITY_PROFILES
 from ._mixin import SizeMixin
 
 __all__ = ["Slider"]
@@ -79,16 +80,18 @@ class Slider(SizeMixin, QSlider):
 
     #: 合法尺寸档（SizeMixin 校验用）
     _SIZES = ("sm", "md", "lg")
-    _size_label = "滑块"
+    _size_label = "control.slider"
 
     def __init__(self, orientation: Qt.Orientation = Qt.Horizontal,
                  minimum: int = 0, maximum: int = 100, value: int = 0,
                  size: str = "md", parent=None):
         super().__init__(orientation, parent)
+        self._finger = None
+        self._touch_anchor = None
         self.setRange(minimum, maximum)
         self.setValue(value)
         self._tip_enabled = True
-        self.valueChanged.connect(self._maybe_show_tip)
+        self.sliderMoved.connect(self._maybe_show_tip)
         self.sliderReleased.connect(QToolTip.hideText)
         self.set_size(size)
 
@@ -103,7 +106,11 @@ class Slider(SizeMixin, QSlider):
         真正对应「档位」的是宽度。两种方向都用固定值而非下限——滑块要
         能和输入框并排放进同一行，高度必须严格等于密度刻度。
         """
-        edge = _INPUT_HEIGHTS[size]
+        touch = self.property("density") == "touch"
+        if not touch:
+            self._finish_touch(cancel=True)
+        self.setAttribute(Qt.WA_AcceptTouchEvents, touch)
+        edge = self._control_height(size)
         if self.orientation() == Qt.Vertical:
             self.setFixedWidth(edge)
         else:
@@ -111,6 +118,120 @@ class Slider(SizeMixin, QSlider):
         qss = _size_qss(size)
         if self.styleSheet() != qss:
             self.setStyleSheet(qss)
+
+    def sliderChange(self, change):
+        super().sliderChange(change)
+        if change == self.SliderChange.SliderOrientationChange and hasattr(self, "_finger"):
+            # 原先锁定的厚度成为长度轴，连同调用方给出的长度约束一起转置。
+            self._finish_touch(cancel=True)
+            minimum, maximum = self.minimumSize(), self.maximumSize()
+            previous = self.size()
+            self.setMinimumSize(minimum.transposed())
+            self.setMaximumSize(maximum.transposed())
+            self.resize(previous.transposed())
+            self._apply_size(self.size_name())
+            self.updateGeometry()
+
+    def _refresh_direction(self):
+        # QSS 对属性选择器的结果有缓存。方向改变后需立即让轨道重新匹配。
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.update()
+
+    def setInvertedAppearance(self, invert):
+        if self.invertedAppearance() != invert:
+            super().setInvertedAppearance(invert)
+            self._refresh_direction()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.LayoutDirectionChange:
+            self._refresh_direction()
+
+    def paintEvent(self, event):
+        """焦点线叠在控件内部，滑槽、手柄和触摸命中区继续由原生样式计算。"""
+        super().paintEvent(event)
+        if not (self.hasFocus() and self.isEnabled()):
+            return
+        with QPainter(self) as painter:
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setPen(QColor(T("color.focus")))
+            painter.setBrush(Qt.NoBrush)
+            frame = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+            radius = float(T("radius.sm"))
+            painter.drawRoundedRect(frame, radius, radius)
+
+    # ------------------------------------------------------------------
+    # 触摸
+    # ------------------------------------------------------------------
+
+    def _finish_touch(self, *, cancel=False):
+        if getattr(self, "_finger", None) is None:
+            return
+        self._finger = None
+        self._touch_anchor = None
+        if cancel and not self.hasTracking():
+            self.setSliderPosition(self.value())
+        self.setSliderDown(False)
+
+    def _touch_position(self, point, *, begin=False):
+        """按样式的滑槽和手柄长度换算坐标，沿用 Qt 的反向及布局方向规则。"""
+        opt = QStyleOptionSlider()
+        self.initStyleOption(opt)
+        style = self.style()
+        knob = style.subControlRect(QStyle.CC_Slider, opt, QStyle.SC_SliderHandle, self)
+        groove = style.subControlRect(QStyle.CC_Slider, opt, QStyle.SC_SliderGroove, self)
+        if self.orientation() == Qt.Horizontal:
+            pos, start, end = point.x(), groove.left(), groove.right()
+            center, side = knob.center().x(), knob.width()
+        else:
+            pos, start, end = point.y(), groove.top(), groove.bottom()
+            center, side = knob.center().y(), knob.height()
+        span = end - start + 1 - side
+        if span <= 0:
+            return
+        if begin:
+            # 抓住扩展命中区时保持按下位置，点在远处的轨道则直接定位。
+            hit = max(side, DENSITY_PROFILES["touch"].hit_target)
+            left = max(start, min(center - hit // 2, end + 1 - hit))
+            if left <= pos < left + hit:
+                self._touch_anchor = pos, self.sliderPosition()
+        start += (side - 1) // 2
+        if self._touch_anchor is None:
+            value = QStyle.sliderValueFromPosition(
+                opt.minimum, opt.maximum, pos - start, span, opt.upsideDown)
+        else:
+            # 分别映射按下点两侧的剩余行程。原地松手保留高精度数值，
+            # 从手柄边缘起拖也可连续到达端点，避免末尾一像素突然跳变。
+            anchor, initial = self._touch_anchor
+            forward = pos >= anchor
+            endpoint = opt.maximum if forward != opt.upsideDown else opt.minimum
+            length = start + span - anchor if forward else anchor - start
+            value = QStyle.sliderValueFromPosition(
+                min(initial, endpoint), max(initial, endpoint), abs(pos - anchor),
+                max(1, length), endpoint < initial)
+        self.setSliderPosition(value)
+
+    def event(self, event):
+        kind = event.type()
+        if kind in (QEvent.TouchCancel, QEvent.Hide, QEvent.EnabledChange):
+            self._finish_touch(cancel=True)
+        if kind in (QEvent.TouchBegin, QEvent.TouchUpdate, QEvent.TouchEnd):
+            # 后到的触点可能排在列表首位，不可重置第一指及其按下偏移。
+            begin = kind == QEvent.TouchBegin and self._finger is None
+            if (begin and event.pointCount() and self.isEnabled()
+                    and self.testAttribute(Qt.WA_AcceptTouchEvents)):
+                self._finger = event.point(0).id()
+                self.setSliderDown(True)
+            if self._finger is not None:
+                event.accept()
+                point = next((p for p in event.points() if p.id() == self._finger), None)
+                if point is not None:
+                    self._touch_position(point.position().toPoint(), begin=begin)
+                if kind == QEvent.TouchEnd or (point and point.state() == QEventPoint.Released):
+                    self._finish_touch()
+                return True
+        return super().event(event)
 
     # ------------------------------------------------------------------
     # 刻度

@@ -1,188 +1,277 @@
-# InstructionX_UIKit
+# <a name="readme-top"></a>![InstructionX UIKit](docs/assets/instructionx-uikit.svg)
 
-基于 PySide6（Qt for Python）的纯桌面 UI 组件库：设计令牌 + 亮/暗双主题、59 个组件、13 个响应式布局预设、52 个动画预设、原生图表引擎、蓝图节点图编辑器与仿 VS Code 代码编辑器。
+<p align="center">
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/dynamic/regex?url=https://raw.githubusercontent.com/KKPIP-Tech/InstructionX_UIKit/dev/InstructionX_UIKit/__init__.py&amp;search=__version__%20%3D%20%22%28%5Cw%2B%29-%28v%5B0-9.%5D%2B%29&amp;replace=%241%20%242&amp;label=version" alt="InstructionX UIKit alpha v1.0.5"></a>
+  <a href="pyproject.toml"><img src="https://img.shields.io/python/required-version-toml?tomlFilePath=https://raw.githubusercontent.com/KKPIP-Tech/InstructionX_UIKit/dev/pyproject.toml&amp;logo=python" alt="Python 3.14+"></a>
+  <a href="requirements.txt"><img src="https://img.shields.io/badge/dynamic/regex?url=https://raw.githubusercontent.com/KKPIP-Tech/InstructionX_UIKit/dev/requirements.txt&amp;search=PySide6%3D%3D%28%5B0-9.%5D%2B%29&amp;replace=%241&amp;label=PySide6&amp;logo=qt" alt="PySide6 6.12.0"></a>
+  <a href="#快速上手"><img src="https://img.shields.io/static/v1?label=platform&amp;message=Windows%20%7C%20macOS%20%7C%20Linux" alt="Windows, macOS, Linux"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/KKPIP-Tech/InstructionX_UIKit" alt="GPL-3.0-only"></a>
+</p>
 
-![Python](https://img.shields.io/badge/Python-3.14%2B-3776AB?logo=python&logoColor=white)
-![PySide6](https://img.shields.io/badge/PySide6-6.11.1%2B-41CD52?logo=qt&logoColor=white)
-![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
-![Version](https://img.shields.io/badge/Version-alpha--v1.0.3-orange)
+<p align="center">
+  <strong>简体中文</strong> · <a href="README.en.md">English</a>
+</p>
 
-## 特性
+**InstructionX UIKit** 是面向 Windows、macOS 和 Linux 的 PySide6 桌面组件库。你可以给已有的 Qt 窗口加一个按钮，也可以搭建带停靠面板、实时图表和节点编辑器的工作台。组件处理显示和交互，应用提供数据、设置文案并执行业务逻辑。
 
-- **设计令牌 + 双主题**：色彩 / 字体 / 间距 / 圆角 / 阴影 / 断点 / 动效全部令牌化，`ThemeManager` 一键切换亮 / 暗主题，无需重启，全部组件实时热切换（**暗色主题目前为实验性功能**，个别组件的细节表现仍在打磨）。
-- **59 个组件**：输入 / 展示 / 反馈三大类，动态属性 + 全局 QSS 驱动，统一 sm / md / lg 尺寸体系与状态矩阵（hover / pressed / disabled / focus）。
-- **13 个响应式布局预设**：API 驱动的工厂函数（`create_card_grid(items=...)` 等），基于断点的响应式重排，空数据自动显示优雅占位。
-- **52 个动画预设**：28 个属性动画（快照覆盖层方案，规避 Qt6 + QSS + 高 DPI 下 QGraphicsEffect 失效问题）+ 24 个 QTimer 自绘动画组件。
-- **原生图表引擎**：ECharts 风格图表，不依赖 WebView / JavaScript；`set_option` 数据驱动，**21 种系列**（直角坐标 / 层级占比 / 关系流向 / 极坐标 / 日历 / 地图 / 平行坐标）、9 种组件（标题 / 图例 / tooltip / markPoint / markLine / markArea / graphic / map / toolbox），主题感知实时换肤。默认由 QPainter 生成完整快照，可选直接 Canvas 原生绘制仍在验收中。
-- **RHI 与大规模数据**：Chart 与 Blueprint 默认由 `QQuickView + Scene Graph + RHI` 承载，Qt 自动选择 Direct3D 11 / Metal / Vulkan 等平台 API，不强制 OpenGL；公共 QWidget API 与视觉设计保持不变。可选 `canvas` 后端使用局部 `QCanvasPainterWidget + QRhi` 直接绘制，不经过 QQuickWindow；其功能与视觉近似回归已通过，但真实 4K 性能门槛尚未通过，不能作为默认后端。运行时按「绘图区像素宽」自动降采样并保留逐像素列极值，紧凑存储与零拷贝摄入避免深拷贝大数组。`gpuDirect` 仅保留 option 兼容，不再创建 VBO / GLSL 管线；详见验收记录。
-- **实时数据接入**：`chart.stream()` 提供无锁环形缓冲（单写单读）+ 帧合并（不丢点）+ 定时入图；生产者在任意线程写入、界面按刷新节奏取数，滚动窗口写满丢最旧。
-- **蓝图节点图**：类 UE5 Blueprint / ComfyUI 的节点图编辑器，支持右键建节点、引脚拖线、类型校验、序列化与执行状态模拟。
-- **代码编辑器**：纯 PySide6（无 WebView）对齐 VS Code 编辑区体验——语法高亮（9 种内置语言 + 注册表扩展）、小地图、查找替换、诊断 / 断点 / 折叠、补全与悬停 provider、Ctrl+D 多选批量编辑，另含并排 / 内联 / 自动断点的 Diff 对比编辑器。
-- **完整图标库**：内置 Iconoir v7.12.1 的 1,383 Regular + 288 Solid（共 1,671 个 SVG），提供 `Icon` / `get_icon` / `get_pixmap` / `icon_svg` / `search_icons` / `icon_names` 接口，可设置尺寸、颜色与描边宽度；Demo「设计令牌 → 图标库」可搜索、过滤与预览全部图标。
-- **职责分离**：`InstructionX_UIKit/` 为纯 Kit 包（零假数据、零 Demo 逻辑，一切内容由调用方 API 传入，无内容时显示优雅空占位）；`demo/` 为独立演示程序（**11 大类、80 个演示页**，每页顶部附「用法」代码示例）。
+`InstructionX_UIKit.components` 导出 **197 个 QWidget 组件**。项目还提供 **13 个响应式布局预设**、**52 个动画预设**和独立的医疗可视化模块。随附的交互式开发手册支持试用组件、查阅接口和复制完整的 Python 脚本。
 
-## 界面预览
-
-| 亮色主题 | 暗色主题 |
-|---|---|
-| ![亮色主题](docs/screenshots/overview_light.png) | ![暗色主题](docs/screenshots/overview_dark.png) |
-
-| 原生图表引擎 | 图表 · 暗色 |
-|---|---|
-| ![图表](docs/screenshots/charts_light.png) | ![图表暗色](docs/screenshots/charts_dark.png) |
-
-| 响应式仪表盘布局 | 蓝图节点图 |
-|---|---|
-| ![仪表盘布局](docs/screenshots/layout_dashboard_light.png) | ![蓝图](docs/screenshots/blueprint_light.png) |
-
-| 代码编辑器（仿 VS Code） | |
-|---|---|
-| ![代码编辑器](docs/screenshots/code_editor_light.png) | |
-
-| 自绘动画（24 预设） | |
-|---|---|
-| ![自绘动画](docs/screenshots/anim_painted_light.png) | |
-
-## 安装
-
-```bash
-pip install -r requirements.txt
-# 官方源较慢时可用镜像：
-# pip install -r requirements.txt -i https://mirrors.aliyun.com/pypi/simple/
-```
-
-依赖：`PySide6>=6.11.1`（含 Addons）、`qrcode[pil]>=7.4`、`matplotlib>=3.11.1`（MarkdownView 的 LaTeX 公式渲染）与 `numpy>=2.0`（图表引擎大规模数据管线：紧凑存储、向量化降采样与坐标映射、分层采样金字塔），除此之外无任何第三方依赖。
+<p align="center">
+  <a href="#快速上手">快速上手</a> · <a href="#第一个组件">第一个组件</a> · <a href="#界面预览">界面预览</a> · <a href="#开发指南">开发指南</a> · <a href="#实验功能">实验功能</a> · <a href="#demo-示例数据">Demo 数据</a> · <a href="#测试与验证">测试与验证</a>
+</p>
 
 ## 快速上手
 
-```python
-import sys
-from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
-
-from InstructionX_UIKit.theme import ThemeManager
-from InstructionX_UIKit.components import Button, LineEdit, Statistic, Switch
-from InstructionX_UIKit.layouts import create_card_grid
-
-app = QApplication(sys.argv)
-ThemeManager.instance().apply(app)          # 应用全局主题（默认亮色）
-
-win = QWidget()
-lay = QVBoxLayout(win)
-
-lay.addWidget(Statistic(title="活跃用户", value=24317))
-lay.addWidget(LineEdit(placeholder="请输入关键词"))
-lay.addWidget(Button("确定", variant="primary"))
-lay.addWidget(Switch(checked=True))
-
-# 布局为 API 驱动：内容由调用方传入
-grid = create_card_grid(items=[
-    ("数据看板", "汇总关键指标。", "color.primary.subtle"),
-    ("任务中心", "展示待办与进度。", "color.success.subtle"),
-])
-lay.addWidget(grid, 1)
-
-win.resize(720, 560)
-win.show()
-sys.exit(app.exec())
-```
-
-切换暗色主题（无需重启，全部组件实时换肤；**暗色主题为实验性功能**）：
-
-```python
-tm = ThemeManager.instance()
-tm.set_mode("dark")   # 或 tm.toggle() 亮暗互切
-```
-
-## 运行 Demo
+使用 **Python 3.14+** 和 **PySide6 6.12.0**。安装 Git 和 uv 后，从 `dev` 分支启动开发手册。首次运行时，uv 会按 [uv.lock](uv.lock) 安装依赖。手册可以在没有外部示例数据时启动。
 
 ```bash
+git clone -b dev https://github.com/KKPIP-Tech/InstructionX_UIKit.git
+cd InstructionX_UIKit
+uv run --locked main.py
+```
+
+<details>
+<summary>用 pip 安装或复用现有环境</summary>
+
+CI 使用 `uv.lock` 锁定依赖。要复现相同环境，请用上面的 `uv run --locked`。`requirements.txt` 同样固定了 PySide6 和 Addons 的版本，其他依赖按兼容范围安装。请先激活 Python 3.14+ 虚拟环境。
+
+```bash
+python -m pip install -r requirements.txt
 python main.py
 ```
 
-左侧导航含：设计令牌 / 布局预设（13）/ 组件·输入 / 组件·展示 / 组件·反馈 / 动画·属性（28）/ 动画·自绘（24）/ 基础控件 / 图表（21 系列 + 巨量数据与实时滚动流演示）/ 蓝图（节点图）/ 代码编辑器（编辑器 + Diff），共 11 大类 80 页。顶栏可随时切换亮 / 暗主题（实验性）；每个演示页顶部有「用法」代码标签，看 Demo 即可学会对应 API 的调用方式。
+已有同步好的 uv 环境时，运行 `uv run --no-sync main.py` 即可跳过重复同步。
 
-**图表页的巨量数据演示**：`1,500,000` 点起（可拉到 500 万）实时重建，读数给出实际渲染点数、QPainter 参考绘制耗时与实际 RHI 后端；`benchmark()` 的 `gpu_ms` 保留兼容字段，但当前没有独立 GPU 顶点绘制计时可填。「实时滚动流」开关模拟约 1000 点/秒的传感器。单帧绘制耗时与 `frameSwapped` 都只能反映各自阶段，不能互相替代；最终性能以真实窗口验收为准。
+</details>
 
-## 项目结构
+手册有 **17 个分类**、**275 个主条目**。可以按类名、方法名或信号名搜索，也可以打开[高级组件](docs/USAGE.md#高级组件)，按用途浏览图表、蓝图、编辑器、复合输入和任务工具。
 
+1. 选择「快速开始 → 运行示例」，点击「保存」，观察按钮进入加载状态并恢复。
+2. 按 <kbd>Ctrl</kbd> + <kbd>K</kbd>，macOS 上用 <kbd>⌘</kbd> + <kbd>K</kbd>。输入 `AttachmentComposer.set_tool_widget` 后按回车，查看如何替换工具栏控件。
+3. 搜索 `CheckDraw`，调整动画时长，切到「完整脚本」并复制更新后的 Python 代码。在搜索框内按 <kbd>Esc</kbd> 可清空筛选。
+
+[导航与快捷键](docs/USAGE.md#21-使用开发手册) · [近期新增组件](docs/USAGE.md#本轮新增界面类) · [下载示例数据，复现截图](#demo-示例数据)
+
+## 第一个组件
+
+<p align="center">
+  <a href="docs/screenshots/switch_zh_idle.png"><img width="30%" src="docs/screenshots/switch_zh_idle.png" alt="等待长按切换主题"></a>
+  <a href="docs/screenshots/switch_zh_holding.png"><img width="30%" src="docs/screenshots/switch_zh_holding.png" alt="按住进度达到 55%"></a>
+  <a href="docs/screenshots/switch_zh_done.png"><img width="30%" src="docs/screenshots/switch_zh_done.png" alt="确认后切到暗色主题"></a>
+</p>
+
+把代码保存为仓库根目录下的 `first_widget.py`，然后运行 `uv run --locked first_widget.py`。如果已激活装好依赖的虚拟环境，也可以运行 `python first_widget.py`。
+
+```python
+from PySide6.QtWidgets import QApplication
+
+from InstructionX_UIKit import ThemeManager
+from InstructionX_UIKit.components import HoldToButton
+
+app = QApplication([])
+theme = ThemeManager.instance()
+theme.apply(app)
+
+button = HoldToButton(
+    "按住切换主题",
+    title="外观设置",
+    holding_text="继续按住 · {percent}%",
+    done_text="主题已切换",
+    duration=1000,
+)
+button.confirmed.connect(theme.toggle)
+button.setMinimumWidth(280)
+button.show()
+app.exec()
 ```
-项目根/
-├── InstructionX_UIKit/          # 纯 Kit 包（零假数据、零 Demo 逻辑）
-│   ├── tokens.py                # 设计令牌（唯一数值来源 + TokenState）
-│   ├── theme.py                 # ThemeManager + 全局 QSS 生成
-│   ├── icons.py                 # Iconoir SVG 图标（QtSvg 渲染 + QPainter 回退）
-│   ├── iconoir_icons.py         # Iconoir v7.12.1 完整图标资产（1,671 个，MIT）
-│   ├── components/              # 59 个组件（输入 / 展示 / 反馈）
-│   ├── layouts/                 # 13 个响应式布局预设（API 驱动）
-│   ├── anim/                    # 28 属性动画 + 24 自绘动画
-│   ├── charts/                  # 原生图表引擎（ECharts 风格）
-│   │   ├── core.py              #   ChartWidget（set_option / update_option）+ 分层渲染缓存
-│   │   ├── viewport.py          #   默认 RHI 与离屏软件视口
-│   │   ├── rhi_viewport.py      #   默认 QQuickView 容器、输入与生命周期
-│   │   ├── canvas_item_viewport.py # 可选 QCanvasPainterWidget 直接 RHI 视口
-│   │   ├── canvas_*.py          #   各系列的原生 Canvas 绘制命令
-│   │   ├── scene_snapshot.py    #   默认后端的 GUI 线程完整最终帧快照
-│   │   ├── data.py              #   紧凑存储与零拷贝摄入（大规模数据管线）
-│   │   ├── sampling.py          #   运行时降采样与「逐像素列极值一致」保真承诺
-│   │   ├── stream.py            #   实时接入：RingBuffer / FrameCoalescer / StreamSession
-│   │   ├── axes.py              #   坐标系与轴模型
-│   │   ├── series_cartesian.py  #   直角坐标 / 单轴 / 平行坐标 / 日历系列
-│   │   ├── series_hierarchy.py  #   pie / radar / gauge / tree / treemap / sankey / graph
-│   │   ├── components.py        #   图表组件（markPoint / markLine / graphic / map …）
-│   │   ├── interact.py          #   dataZoom / brush / visualMap / timeline / toolbox
-│   │   └── pyramid.py           #   分层采样金字塔（可选组件，默认不接入）
-│   ├── blueprint/               # 蓝图节点图（模型 / 画布 / 连线 / 菜单 / 执行模拟）
-│   └── code_editor/             # 仿 VS Code 代码编辑器（高亮 / 小地图 / Diff）
-├── demo/                        # 独立 Demo 程序（11 大类、80 演示页，惰性加载）
-├── docs/                        # Design.md（设计规范）/ USAGE.md（使用手册）/ screenshots/
-├── main.py                      # Demo 启动入口
-└── requirements.txt
-```
 
-## 分支与测试
+按住按钮或空格键一秒即可切换主题，提前松手会取消。按钮复位后，再按住一秒就能切回来。
 
-| 分支 | 内容 |
-|---|---|
-| `uniform_style` | UIKit、Demo、工具与文档的唯一源码修改分支，不提交 `tests/` |
-| `uniform_test` | 完整源码 + 全部离屏自测（`tests/`，含截图回归与真实性能脚本） |
-| `test` | 原测试分支，保持不动 |
+`HoldToButton` 负责显示进度、发出 `confirmed` 信号。应用决定确认后执行什么操作。你可以修改三个阶段的文案，用 `duration` 设置毫秒数，或传入 `color="success"` 等主题色。[按钮接口与示例](docs/USAGE.md#41-输入与按钮)
 
-所有工作都在仓库根目录完成，**禁止创建或使用 worktree**。源码提交后先在 `uniform_test` 合并最新实现，再运行测试：
+## 界面预览
+
+以下截图来自 Windows 下运行的开发手册，使用 PySide6 6.12.0 和 150% 显示缩放。点击图片可查看原图。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview_dark.png">
+  <img src="docs/screenshots/overview_light.png" width="100%" alt="开发手册首页，左侧可搜索分类，中间是入门示例，右侧是页内目录">
+</picture>
+
+<p align="center">
+  <a href="docs/screenshots/overview_light.png">亮色首页</a> ·
+  <a href="docs/screenshots/overview_dark.png">暗色首页</a>
+</p>
+
+### 实验功能实拍
+
+| 主飞行显示 · `B02` | 船用导航雷达 · `R02` |
+| --- | --- |
+| [![主飞行显示中的姿态、速度、高度和航向](docs/screenshots/primary_light.png)](docs/screenshots/primary_light.png) | [![船用雷达的目标、回波和量测线](docs/screenshots/radar_dark.png)](docs/screenshots/radar_dark.png) |
+| **鲨鱼全身 CT · `VolumeView`** | **225 件藏品展墙 · `SpatialView`** |
+| [![529 层鲨鱼全身 CT 体绘制、方向方片和裁剪控件](docs/screenshots/medical_volume_dark.png)](docs/screenshots/medical_volume_dark.png) | [![高斯外观工作台中单击查看全部后的 225 件藏品](docs/screenshots/gallery_dark.png)](docs/screenshots/gallery_dark.png) |
+
+还可以查看[仪表分类页的实时联动](docs/screenshots/flight_dark.png)和[同一套鲨鱼 CT 的多平面重建](docs/screenshots/medical_mpr_light.png)。仪表可直接离线运行。下排截图使用公开的 CC0 样本，见[下载与复现步骤](#demo-示例数据)和[样本来源](THIRD-PARTY.md#demo-screenshots)。
+
+### 常用组件与开发工具
+
+| 试用按钮的尺寸和状态 | 查找工具栏替换方法 |
+| --- | --- |
+| [![按钮变体、图标、尺寸与 Python 用法](docs/screenshots/button_light.png)](docs/screenshots/button_light.png) | [![从搜索结果打开附件工具栏控件替换方法](docs/screenshots/api_dark.png)](docs/screenshots/api_dark.png) |
+| **按用途浏览高级组件** | **修改组件文案** |
+| [![高级组件分类中的 SpatialView、图表、蓝图与编辑器](docs/screenshots/advanced_light.png)](docs/screenshots/advanced_light.png) | [![界面文案与国际化示例中的文本框、字数提示和空态](docs/screenshots/i18n_dark.png)](docs/screenshots/i18n_dark.png) |
+| **预览响应式仪表盘** | **查看调用链中的失败步骤** |
+| [![带宽度选择器、指标和趋势图的仪表盘](docs/screenshots/layout_dashboard_light.png)](docs/screenshots/layout_dashboard_light.png) | [![瀑布图中的嵌套调用、耗时与错误标记](docs/screenshots/trace_waterfall_dark.png)](docs/screenshots/trace_waterfall_dark.png) |
+
+<details>
+<summary>展开查看长按确认、动画、图表、蓝图和代码编辑器</summary>
+
+| 定制长按操作 | 调整对勾绘制时长 |
+| --- | --- |
+| [![同一组件用于发布和删除，按钮颜色和文案均可调整](docs/screenshots/hold_to_button_light.png)](docs/screenshots/hold_to_button_light.png) | [![CheckDraw 预览、时长滑块和示例代码](docs/screenshots/anim_painted_light.png)](docs/screenshots/anim_painted_light.png) |
+| **配置折线图** | **在暗色主题下检查同一组数据** |
+| [![折线图参数与实时更新的 Python 代码](docs/screenshots/charts_light.png)](docs/screenshots/charts_light.png) | [![暗色主题下的折线图和对应代码](docs/screenshots/charts_dark.png)](docs/screenshots/charts_dark.png) |
+| **连接节点与引脚** | **编辑代码与查看诊断** |
+| [![蓝图画布、节点连线和属性面板](docs/screenshots/blueprint_light.png)](docs/screenshots/blueprint_light.png) | [![代码编辑器的行号、语法高亮和小地图](docs/screenshots/code_editor_light.png)](docs/screenshots/code_editor_light.png) |
+
+</details>
+
+## 开发指南
+
+按任务进入[使用手册](docs/USAGE.md)中的示例，也可以在桌面手册里搜索对应的类名或方法名。
+
+### 窗口与交互
+
+- **[主题](docs/USAGE.md#3-主题系统)** · 为已有窗口设置外观，浏览 1,671 个 [Iconoir 图标](docs/USAGE.md#35-图标iconoir)，试用 `QDial` 等 33 个 Qt 原生控件。
+- **[自定义文案](docs/USAGE.md#36-国际化与界面文案)** · 用 `set_translations` 单独修改组件的按钮、占位符和动态提示。手册中搜索 `i18n` 可预览修改效果。
+- **[响应式布局](docs/USAGE.md#5-布局用法)** · 在 768 和 390 逻辑像素下预览仪表盘，用 [WorkspaceLayout](docs/USAGE.md#51-workspacelayout-布局模型) 保存标签分组和停靠位置。
+- **[动效](docs/USAGE.md#6-动画用法)** · 从 28 个属性动画和 24 个自绘动画中选择预设。可以先试 `fade_in` 和 `CheckDraw`。
+
+### 数据与编辑器
+
+- **[表格与任务](docs/USAGE.md#4-组件用法)** · 给 `DataGrid` 接入模型，用 `TraceWaterfall.append_spans` 追加调用记录，用 `DotFlow.set_progress` 更新步骤进度。
+- **[图表](docs/USAGE.md#71-快速上手)** · 27 个示例覆盖 21 种系列。用 `set_option` 配置图表，再用 [`chart.stream()`](docs/USAGE.md#83-实时数据接入) 接入实时数据。
+- **[节点图](docs/USAGE.md#91-核心概念)** · 在 `BlueprintCanvas` 上连接带类型的引脚，再[序列化节点图](docs/USAGE.md#98-序列化)。
+- **[代码编辑](docs/USAGE.md#104-查找替换)** · 接入查找替换和[诊断](docs/USAGE.md#105-诊断断点与折叠)，或在 Markdown 编辑器旁显示[实时预览](docs/USAGE.md#1010-markdowneditor-源码与预览)。
+
+### 实验功能
+
+在手册里搜索 `EXP`，可找到两个实验分类和「高级组件 → 图形与节点」下的空间视图。
+
+| 手册入口 | 可以先试什么 | 示例数据 |
+| --- | --- | --- |
+| [飞行与航行仪表（EXP）](docs/USAGE.md#44-飞行与航行仪表) · 126 个条目 | 搜索 `B01`、`B02`，暂停模拟并对照六联表与主飞行显示。用 `B03` 复现定位断流，用 `R03`、`R04` 试用雷达目标与量测工具。 | Demo 生成实时信号，地图使用[旧金山湾局部公开数据](THIRD-PARTY.md#6-demo-地理数据)。 |
+| [医疗数据可视化与HIS系统（EXP）](docs/USAGE.md#medical-demo) · 39 个组件和 1 个数据来源页 | 搜索 `PTB-XL` 切换心电导联和时间段，或打开 `VolumeView` 旋转查看鲨鱼全身 CT。 | 按[下载指南](#demo-示例数据)将所选[医疗样本](THIRD-PARTY.md#medical-data)放入 `data/medical/` 的对应子目录。 |
+| [SpatialView 空间视图（EXP）](docs/SpatialView.md) · 高级组件 | 逐站回放点云扫描，查看机器人关节与传感器，或在三维高斯展墙中选择「查看全部」。 | 按[下载指南](#demo-示例数据)将[空间样本](THIRD-PARTY.md#spatial-demo)放入 `data/spatial/`。 |
+
+实验示例仅用于界面开发与演示。实际应用自行提供图源、测量值、参考区间和告警规则。
+
+### 集成到应用
+
+将 [`InstructionX_UIKit/`](InstructionX_UIKit/) 的上级目录加入 Python 模块搜索路径。在已有项目中，复用现有的 `QApplication` 和事件循环，创建控件前调用一次 `ThemeManager.instance().apply(app)`。
+
+组件库只提供可复用的组件和接口。应用传入数据并处理信号。例如用户拖入文件时，`AttachmentComposer` 发出 `files_received`，应用负责校验路径、生成预览和上传。示例所需数据由 [`demo/`](demo/) 接入，示例业务流程也由它处理。
+
+常规控件使用 Qt Widgets、QSS 和 QPainter。图表和蓝图在真实窗口中默认使用 `QCanvasPainterWidget` 和 QRhi，由 Qt 选择平台图形接口。WebEngine 仅用于 Markdown 中的 Mermaid 图表。
+
+[设计令牌](docs/Design.md) · [组件设计规范](docs/COMPONENT-DESIGN-CONTRACT.md) · [API 弃用与迁移](docs/DEPRECATION.md) · [变更记录](CHANGELOG.md)
+
+## Demo 示例数据
+
+**[完整下载与存放指南](docs/DEMO-DATA.md)** · [English](docs/DEMO-DATA.en.md)
+
+在 `main.py` 旁新建 `data/`，按需创建下表中的目录。点击文件名下载，浏览器直接显示文本时使用「链接另存为」。在仓库根目录运行 `uv run --locked main.py`，按最后一列操作即可复现对应页面。
+
+| 想看什么 | 下载文件 | 保存目录 | 在手册中打开 |
+| --- | --- | --- | --- |
+| 十二导联心电 · 121 KB | [00001_hr.hea](https://physionet.org/files/ptb-xl/1.0.3/records500/00000/00001_hr.hea) 和 [00001_hr.dat](https://physionet.org/files/ptb-xl/1.0.3/records500/00000/00001_hr.dat)，两份都要 | `data/medical/ptb-xl/1.0.3/` | `PTB-XL` →「重新读取」 |
+| 鲨鱼 CT · 143 MB | [RMNH.PISC.34025 Halaelurus boesemani.zip](https://ndownloader.figshare.com/files/7350949)，保留原 ZIP | `data/medical/shark/v1/` | `VolumeView` 或 `MprView` →「鲨鱼全身 CT」→「读取示例」 |
+| 博物馆展墙 · 501 MB | 先试 [22860.ply](https://huggingface.co/datasets/cfahlgren1/met-splats-ply/resolve/20715946bd3db099180d3acf2a56513e64c22f8e/splats32k/22860.ply) 和 [200.ply](https://huggingface.co/datasets/cfahlgren1/met-splats-ply/resolve/20715946bd3db099180d3acf2a56513e64c22f8e/splats32k/200.ply)，或按指南批量下载[截图中的 225 件](docs/samples/spatial-gallery-225.txt) | `data/spatial/splats32k/` | `SpatialView` →「高斯外观」→「重新读取」→「展墙」→「查看全部」 |
+
+完整指南另列出点云、机器人、脑电、磁共振、口腔和 HIS 等示例的文件、解压方式和核对步骤。飞行与航行仪表无需另行下载。Git 忽略 `data/`，Demo 和测试不会自动下载样本。
+
+## 测试与验证
+
+**先选择测试分支。** 源码分支提供组件库、Demo 和文档。独立测试脚本只保存在对应测试分支的 `tests/` 目录中。
+
+| 用途 | 源码分支 | 测试分支 |
+| --- | --- | --- |
+| 使用已合入的功能、日常维护 | [`dev`](https://github.com/KKPIP-Tech/InstructionX_UIKit/tree/dev) | [`test`](https://github.com/KKPIP-Tech/InstructionX_UIKit/tree/test/tests) |
+| 开发与验证较大改动 | [`uniform_style`](https://github.com/KKPIP-Tech/InstructionX_UIKit/tree/uniform_style) | [`uniform_test`](https://github.com/KKPIP-Tech/InstructionX_UIKit/tree/uniform_test/tests) |
+
+### 本地运行
+
+如果按「快速上手」克隆了仓库，在仓库根目录切换到 `test` 即可运行全量离屏测试。每个脚本在独立进程中执行，默认按可用的逻辑 CPU 核心数并行。日志开头的「调度」一行会显示实际并行数。
+
+**Windows · PowerShell**
 
 ```powershell
-git switch uniform_test
-git merge --no-ff uniform_style
-# Windows PowerShell；offscreen 平台需指定系统字体目录，否则文本渲染为豆腐块
-$env:QT_QPA_PLATFORM="offscreen"; $env:QT_QPA_FONTDIR="C:\Windows\Fonts"
-python tests\test_core.py
+git switch test
+uv run --locked python tools/run_test_wall.py --platform offscreen --font-dir "$env:WINDIR\Fonts"
 ```
 
-测试为独立可执行脚本（无 pytest 依赖），退出码 0 即通过。真实性能脚本位于 `tests/perf/`，用法见 `docs/USAGE.md` 与 `docs/superpowers/plans/`；离屏结果不能替代真实窗口验收。
+**Linux · Bash**
+
+在 Ubuntu 上安装 [CI 列出的 Qt 运行库、字体和 Xvfb](.github/workflows/test-matrix.yml) 后执行。部分脚本会创建原生窗口，需要可用的显示服务。
+
+```bash
+git switch test
+xvfb-run -a -s "-screen 0 1920x1080x24 -nolisten tcp" \
+  uv run --locked python tools/run_test_wall.py \
+  --platform offscreen --font-dir /usr/share/fonts/truetype/dejavu
+```
+
+| 调试目标 | 用法 |
+| --- | --- |
+| 只跑 Markdown 相关脚本 | 在命令末尾加 `--pattern "test_markdown_*.py"` |
+| 限制为最多 4 路并行并输出 JSON 报告 | 加 `--jobs 4 --json` |
+| 在第一个失败处停止 | 加 `--fail-fast`，此时按顺序串行执行 |
+| 单独验证主题和设计令牌 | 直接运行 `uv run --locked python tests/test_core.py`，无需 pytest |
+
+医疗和空间测试可使用已就位的本地样本，缺少样本时仍能离线运行。[更多测试选项](docs/USAGE.md#87-独立测试墙与-ci)
+
+### GitHub Actions
+
+[UIKit test matrix](https://github.com/KKPIP-Tech/InstructionX_UIKit/actions/workflows/test-matrix.yml) 仅手动触发。运行时选择 `test` 或 `uniform_test`。工作流按 `uv.lock` 安装依赖，核对 PySide6 与 Qt 版本，在 Ubuntu 上执行静态检查，并在 Windows 和 Ubuntu 上分别运行测试。
+
+[Actions #49](https://github.com/KKPIP-Tech/InstructionX_UIKit/actions/runs/52014680491)（2026-12-26，[`test@c158a05c`](https://github.com/KKPIP-Tech/InstructionX_UIKit/commit/c158a05cd59bd9031773db1a019031ca906be948)）在两个平台上均以 4 路并行完成 **584 项检查**。每个平台 **555 项通过、29 项因离屏环境跳过、0 项失败**。本次共有 583 个脚本，其中逐页像素对照按亮暗主题分成两项，每项覆盖 275 个手册页面。
+
+**实机验证** · [Windows 混合缩放记录](docs/superpowers/reports/2026-12-21-mixed-dpi.md)、[手册实测](docs/superpowers/reports/2026-12-21-manual.md)和 [SpatialView 实显报告](docs/superpowers/reports/2026-12-26-spatial-delivery.md)分别列出测试设备与覆盖范围。macOS 和 Wayland 实体显示器之间的混合缩放仍待验证，组件库整体的[真实 4K 性能验收](docs/USAGE.md#86-rhi缩放与真实验收)尚未通过。
+
+## 参与贡献
+
+遇到问题时，请在 [Issues](https://github.com/KKPIP-Tech/InstructionX_UIKit/issues) 中提供最小复现、预期和实际结果，并附上操作系统、屏幕缩放、Python 和 PySide6 版本。涉及绘制时，请注明亮暗主题并附上截图。
+
+开发较大改动时，先在 `uniform_style` 提交组件、手册或文档，再在同一仓库合入 `uniform_test`。测试脚本只提交到测试分支。以修改 README 为例，最后一条命令会检查双语文档的相对链接，并运行两个版本的首个组件示例。
+
+```bash
+git switch uniform_test
+git merge --no-ff uniform_style
+uv run --locked python tests/test_readme.py
+```
 
 ## 许可证
 
-InstructionX_UIKit 依据 **GNU General Public License v3.0**（SPDX：`GPL-3.0-only`）发布。完整许可证全文见根目录 [LICENSE](LICENSE)。
-
-本许可证允许商业使用与收费分发；分发本项目或包含本项目的相关组合作品时，必须遵守 GPLv3 的对应源码、许可声明和下游授权义务。第三方组件仍分别遵循其原始许可证，详见 [THIRD-PARTY.md](THIRD-PARTY.md)。
+InstructionX UIKit 源码按 [GNU GPL v3.0](LICENSE)（`GPL-3.0-only`）发布。第三方代码、字体、图标及可选示例数据的来源与许可见 [THIRD-PARTY.md](THIRD-PARTY.md)。
 
 ## 致谢与第三方
 
-感谢以下开源项目与社区的工作：
+**SpatialView 空间视图（EXP）** 示例使用了以下公开资源，感谢数据作者和发布机构。
 
-- **[Iconoir](https://github.com/iconoir-icons/iconoir)**：本项目 `icons.py` 的主图标来源。Iconoir 由 Luca Burgio 创建，采用 MIT License；已内置 v7.12.1 完整图标集（1,383 Regular + 288 Solid，共 1,671 个），统一使用 Iconoir 原名，也可通过 `get_icon("iconoir:<名称>")` 显式入口；左侧「设计令牌 → 图标库」可视化全部图标，并支持调色盘实时换色。
-- **Qt for Python / PySide6**、**qrcode**、**Pillow**、**matplotlib**、**numpy**、**Mermaid** 等运行时依赖；它们让本项目的 GUI、二维码、公式、数据处理与图表渲染成为可能。
+| 示例 | 数据与模型来源 | 许可 |
+|---|---|---|
+| 点云与实测位姿 | `stairs` 楼梯扫描序列来自 [ETH Zurich 点云配准数据集](https://www.research-collection.ethz.ch/items/100a8c95-7d38-4e80-a3ce-0e211153a22b)，作者为 François Pomerleau、Ming Liu、Francis Colas 和 Roland Y. Siegwart | CC BY 4.0 |
+| 数字孪生 | ROBOTIS 的 [TurtleBot3 Description](https://github.com/ROBOTIS-GIT/turtlebot3/blob/main/turtlebot3_description/package.xml) 提供 Burger 和 Waffle Pi 的机器人描述与三维网格 | Apache 2.0 |
+| 三维高斯展墙 | cfahlgren1 发布的 [The Met in 3D](https://huggingface.co/datasets/cfahlgren1/met-splats-ply/blob/main/README.md) 使用[大都会艺术博物馆开放获取计划](https://www.metmuseum.org/hubs/open-access)的藏品照片，每件模型由单张照片重建 | CC0 1.0 |
 
-完整的来源、版本、许可证文本和维护约定见 **[THIRD-PARTY.md](THIRD-PARTY.md)**。
+这些文件由 Demo 按需从本地读取，仓库和 UIKit 安装包均不附带。查阅[下载链接、版本与使用说明](THIRD-PARTY.md#spatial-demo)。
 
-## 文档
+心电示例引用 PhysioNet 的 PTB-XL v1.0.3，影像示例引用 Figshare 的鲨鱼全身 CT 和 ImSURE 各向异性体模。口扫与牙位示例使用 Zenodo 的上下颌原始 STL 和 DenPAR 单片牙位表。多回波影像可选 OpenNeuro ds007418 v1.0.5 的 0.5 mm 四回波扫描与 ds006926 v1.0.0 的静息态时间序列。轴位视频来自 Edlow 等在 Dryad 发布的 7 T 离体脑研究。HIS 预览使用 PhysioNet 公开的 MIMIC-IV Demo 2.2。见[原始论文、数据版本及 CC0、CC BY 4.0 和 ODbL 1.0 许可](THIRD-PARTY.md#medical-data)。
 
-- [docs/Design.md](docs/Design.md) — 设计规范（令牌数值、断点、动效、状态矩阵、暗色策略）
-- [docs/USAGE.md](docs/USAGE.md) — 使用手册，共 11 章：
-  - §1–§7 安装 / 快速开始 / 主题系统 / 组件 / 布局 / 动画 / 图表用法
-  - **§8 大数据与实时渲染** — 渲染后端（RHI 与软件双视口）、自动降采样与保真承诺、实时数据接入（`chart.stream()`）、`gpuDirect` option 兼容与统一快照、同屏多图性能特征
-  - §9 蓝图模式 · §10 代码编辑器 · §11 常见问题
-- [THIRD-PARTY.md](THIRD-PARTY.md) — 第三方项目来源、许可证与致谢清单（Iconoir 等）
+**本软件使用了 MiSans 字体。** 默认界面字体 [MiSans Global](https://hyperos.mi.com/font/zh/) 由小米联合蒙纳、汉仪制作，采用[小米独立许可](https://hyperos.mi.com/font/zh/download/)。打包时请保留 `InstructionX_UIKit/resources/uikit.rcc`，并在应用的第三方声明中展示 `InstructionX_UIKit.MISANS_NOTICE`。详见[字体使用说明](THIRD-PARTY.md#5-misans-global-字体)。
 
-## 仓库
+感谢 Luca Burgio 与 [Iconoir](https://github.com/iconoir-icons/iconoir) 社区提供图标，也感谢 Qt for Python、qrcode、Pillow、Matplotlib、NumPy 和 Mermaid 的贡献者。
 
-`https://github.com/KKPIP-Tech/InstructionX_UIKit.git`
+---
+
+[返回顶部](#readme-top) · [English](README.en.md)

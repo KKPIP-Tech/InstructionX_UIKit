@@ -2,181 +2,120 @@
 """布局预设演示页：13 个布局预设，每页以实尺寸嵌入对应布局。
 
 布局本身（InstructionX_UIKit.layouts）为 API 驱动、不含假数据；
-本页负责生成示例内容（见 ``layout_samples.py``）并传入布局。
-每个演示页顶部有「用法」分区，展示该布局的单行调用示例，
-开发者照此即可用 Kit 复现相同效果。
+示例内容、交互和演示数据由 Demo 的 ``presets`` 与 ``layout_samples`` 提供。
+每页均提供实尺寸预览，手册统一附上核心用法、独立脚本和接口说明。
 """
 
-from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QFrame, QWidget
+from PySide6.QtWidgets import QWidget
 
-from InstructionX_UIKit.layouts.card_grid import create_card_grid
-from InstructionX_UIKit.layouts.centered_container import create_centered_container
-from InstructionX_UIKit.layouts.chat_conversation import create_chat_conversation
-from InstructionX_UIKit.layouts.dashboard_grid import create_dashboard_grid
-from InstructionX_UIKit.layouts.hero_section import create_hero_section
-from InstructionX_UIKit.layouts.holy_grail import create_holy_grail
-from InstructionX_UIKit.layouts.master_detail import create_master_detail
-from InstructionX_UIKit.layouts.media_left_right import create_media_left_right
-from InstructionX_UIKit.layouts.sidebar_layout import create_sidebar_layout
-from InstructionX_UIKit.layouts.single_column import create_single_column
-from InstructionX_UIKit.layouts.split_panel import create_split_panel
-from InstructionX_UIKit.layouts.top_nav_bar import create_top_nav_bar
-from InstructionX_UIKit.layouts.waterfall import create_waterfall
-
-from . import layout_samples as samples
-from .common import Section, make_page, usage_section
+from .common import make_page
+from ..manual.layout_preview import LayoutPreview
 
 
 def _build_top_nav_bar() -> QWidget:
-    return create_top_nav_bar(**samples.TOP_NAV_BAR)
+    from .presets.library import Library
+    return Library()
 
 
 def _build_holy_grail() -> QWidget:
-    return create_holy_grail(
-        **samples.HOLY_GRAIL,
-        center=samples.build_holy_grail_center(),
-        side=samples.build_holy_grail_side(),
-    )
+    from .presets.drafts import Drafts
+    return Drafts()
 
 
 def _build_card_grid() -> QWidget:
-    return create_card_grid(items=samples.CARD_GRID_ITEMS)
+    from .presets.templates import Templates
+    return Templates()
 
 
 def _build_single_column() -> QWidget:
-    return create_single_column(**samples.SINGLE_COLUMN)
+    from .presets.journal import Journal
+    return Journal()
 
 
 def _build_sidebar_layout() -> QWidget:
-    return create_sidebar_layout(
-        brand="控制台",
-        nav_items=samples.SIDEBAR_NAV_ITEMS,
-        content=samples.build_sidebar_content(),
-    )
+    from .presets.study import Study
+    return Study()
 
 
 def _build_master_detail() -> QWidget:
-    return create_master_detail(**samples.MASTER_DETAIL)
+    from .presets.review import Inbox
+    return Inbox()
 
 
 def _build_split_panel() -> QWidget:
-    return create_split_panel(
-        **samples.SPLIT_PANEL,
-        content=samples.build_split_panel_content(),
-    )
+    from .presets.reader import Reader
+    return Reader()
 
 
 def _build_dashboard_grid() -> QWidget:
-    return create_dashboard_grid(cards=samples.build_dashboard_cards())
+    from .presets.metrics import ActivityDashboard
+    return ActivityDashboard()
 
 
 def _build_hero_section() -> QWidget:
-    return create_hero_section(**samples.HERO_SECTION)
+    from .presets.layers import LayerIntro
+    return LayerIntro()
 
 
 def _build_centered_container() -> QWidget:
-    return create_centered_container(**samples.CENTERED_CONTAINER)
+    from .presets.preferences import Preferences
+    return Preferences()
 
 
 def _build_waterfall() -> QWidget:
-    return create_waterfall(items=samples.WATERFALL_ITEMS)
+    from .presets.gallery import Gallery
+    return Gallery()
 
 
 def _build_media_left_right() -> QWidget:
-    return create_media_left_right(**samples.MEDIA_LEFT_RIGHT)
+    from .presets.studio import Studio
+    return Studio()
 
 
 def _build_chat_conversation() -> QWidget:
-    """流式对话演示：提交后模拟 AI 逐 token 流式回复；气泡操作条常显，
-    演示复制 / 删除 / 编辑与重新生成 / 继续生成信号接线。"""
-    conv = create_chat_conversation(messages=samples.CHAT_MESSAGES)
-    conv.set_actions_always_visible(True)
-
-    def _stream_reply(idx, text):
-        """逐段流式输出 text 到消息 idx，结束后冻结计时。"""
-        chunks = [text[i:i + 6] for i in range(0, len(text), 6)]
-        timer = QTimer(conv)
-
-        def _tick():
-            if not chunks:
-                timer.stop()
-                timer.deleteLater()
-                conv.finish_message(idx)
-                return
-            conv.append_to_message(idx, chunks.pop(0))
-
-        timer.timeout.connect(_tick)
-        timer.start(50)
-
-    def _on_submit(text):
-        user_idx = conv.add_message("user", text)
-        conv.finish_message(user_idx)
-        idx = conv.add_message("assistant", "", info="InstructionX-Lite")
-        _stream_reply(idx, samples.CHAT_STREAM_REPLY)
-
-    def _on_regenerate(index):
-        # 演示：清空原内容后重新流式输出同一回复（真实场景由调用方重新请求模型）
-        conv.update_message(index, "")
-        _stream_reply(index, samples.CHAT_STREAM_REPLY)
-
-    def _on_continue(index):
-        conv.append_to_message(index, samples.CHAT_STREAM_CONTINUE)
-        conv.finish_message(index)
-
-    conv.messageSubmitted.connect(_on_submit)
-    conv.regenerateRequested.connect(_on_regenerate)
-    conv.continueRequested.connect(_on_continue)
-    return conv
+    from .presets.conversation import Conversation
+    return Conversation()
 
 
 # (导航键, 标题, 说明, 布局工厂, 预览高度)
 _LAYOUTS = [
-    ("top_nav_bar", "顶部导航栏", "Logo + 菜单 + 搜索 + 头像的窗口级顶部导航。",
+    ("top_nav_bar", "顶部导航栏", "按类别、标题或作者查找文档。点头像只看自己的内容，窄屏可从「菜单」进入收藏。",
      _build_top_nav_bar, 520),
-    ("holy_grail", "圣杯布局", "header / footer / 双侧栏 / 主区，QSplitter 可拖拽调整。",
+    ("holy_grail", "圣杯布局", "在左栏切换草稿，中间编辑正文，右栏核对进度。拖动分隔线可调节各栏宽度。",
      _build_holy_grail, 560),
-    ("card_grid", "卡片网格", "按断点 1 / 2 / 3 / 4 列自适应的卡片网格。",
+    ("card_grid", "卡片网格", "按缩略图查找布局。点击卡片预览或「打开」进入教程，返回后保留收藏和当前宽度。",
      _build_card_grid, 560),
-    ("single_column", "单列堆叠", "最大宽 760 居中的单列垂直节奏布局。",
+    ("single_column", "单列堆叠", "阅读一篇有封面的手记，切换正文字号并收藏。宽屏下版心最大为 760 像素。",
      _build_single_column, 560),
-    ("sidebar_layout", "侧边栏布局", "左侧导航 + 右侧内容，可折叠为图标栏。",
+    ("sidebar_layout", "侧边栏布局", "从侧栏切换学习清单，勾选已完成内容。选择「学习」打开对应教程，返回时保留进度。",
      _build_sidebar_layout, 560),
-    ("master_detail", "列表-详情", "左列表右详情，窄断点自动堆叠。",
+    ("master_detail", "列表-详情", "选择待审阅的条目、写下批注并标记完成。窄屏下列表在上，详情在下。",
      _build_master_detail, 560),
-    ("split_panel", "分栏面板", "QSplitter 2-3 栏，记忆拖拽比例。",
-     _build_split_panel, 560),
-    ("dashboard_grid", "仪表盘网格", "12 列网格，卡片跨 3 / 4 / 6 / 12 列。",
+    ("split_panel", "分栏面板", "从目录和条目进入文章，标记阅读进度。拖动分隔线，或收窄到单栏继续阅读。",
+     _build_split_panel, 456),
+    ("dashboard_grid", "仪表盘网格", "切换本周和上周的数据，悬停折线查看每天的运动时长。拖动滑块调整每周目标。",
      _build_dashboard_grid, 640),
-    ("hero_section", "英雄区", "大标题 + 副文案 + 双按钮 + 右侧插图占位。",
+    ("hero_section", "英雄区", "试用首页的主次操作。合起或展开插图，再切换配色，观察文案与图形如何重排。",
      _build_hero_section, 480),
-    ("centered_container", "居中容器", "内容限宽 960 居中展示。",
+    ("centered_container", "居中容器", "调整偏好并查看待保存的项目数。页面居中限宽 960 像素，窄屏时操作区移到标题下方。",
      _build_centered_container, 560),
-    ("waterfall", "瀑布流", "2-4 列不等高卡片瀑布流。",
+    ("waterfall", "瀑布流", "点击风景插图放大，或加入收藏。调整宽度，观察不同高度的作品如何补到较短的列。",
      _build_waterfall, 640),
-    ("media_left_right", "图文左右", "图左文右 / 图右文左交替段落。",
+    ("media_left_right", "图文左右", "按图文步骤挑选封面、调整进度、演练按住发布。窄屏下控件会移到说明上方。",
      _build_media_left_right, 640),
-    ("chat_conversation", "流式对话", "AI 对话页面：Markdown 消息气泡 + 流式追加 + 底部输入区。",
+    ("chat_conversation", "流式对话", "发送消息观看本机模拟回复，或从「插入示例」选择公式、图表和综合流式演示。点击气泡下方的按钮试用编辑、续写和重新生成。",
      _build_chat_conversation, 560),
 ]
-
-
-def _embed(key: str, factory, height: int) -> QFrame:
-    """把布局以实尺寸嵌入一个分区容器（顶部附「用法」代码标签）。"""
-    box = Section("实时预览")
-    widget = factory()
-    widget.setMinimumHeight(height)
-    box.layout().addWidget(widget)
-    return box
 
 
 def _make(key: str) -> QWidget:
     for k, title, desc, factory, height in _LAYOUTS:
         if k == key:
-            return make_page(title, desc, [
-                usage_section(samples.USAGE[key]),
-                _embed(key, factory, height),
-            ])
+            example = factory()
+            page = make_page(title, desc, [LayoutPreview(example, height)])
+            if hasattr(example, "navigate_requested"):
+                page.navigate_requested = example.navigate_requested
+            return page
     raise KeyError(f"未知布局: {key}")
 
 

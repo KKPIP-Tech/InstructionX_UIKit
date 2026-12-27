@@ -16,6 +16,8 @@ from PySide6.QtWidgets import (
 
 from shiboken6 import isValid as _shiboken_is_valid
 
+from InstructionX_UIKit._window_drag import move_frameless
+from InstructionX_UIKit.desktop import set_screen_adaptation
 from InstructionX_UIKit.theme import T, ThemeManager, set_font
 
 
@@ -54,6 +56,9 @@ class WindowGestureController(QObject):
         if not _shiboken_is_valid(self) or titlebar is None or window is None \
                 or not _shiboken_is_valid(titlebar) or not _shiboken_is_valid(window):
             return False
+        if watched is titlebar and event.type() in (QEvent.Hide, QEvent.UngrabMouse,
+                                                     QEvent.WindowDeactivate):
+            self._manual = None
         if watched is titlebar and event.type() == QEvent.MouseButtonDblClick \
                 and event.button() == Qt.MouseButton.LeftButton:
             position = event.position().toPoint()
@@ -89,6 +94,7 @@ class WindowGestureController(QObject):
                 return True
             self._manual = ("move", event.globalPosition().toPoint(),
                             window.geometry())
+            self._anchor = titlebar.mapTo(window, event.position())
             event.accept()
             return True
         return super().eventFilter(watched, event)
@@ -107,10 +113,10 @@ class WindowGestureController(QObject):
         if self._manual is None:
             return
         edges, origin, geometry = self._manual
-        delta = event.globalPosition().toPoint() - origin
         if edges == "move":
-            self._window.setGeometry(geometry.translated(delta))
+            move_frameless(self._window, event.globalPosition(), self._anchor, geometry.size())
             return
+        delta = event.globalPosition().toPoint() - origin
         rect = QRect(geometry)
         min_w, min_h = self._window.minimumSize().width(), self._window.minimumSize().height()
         if edges & Qt.LeftEdge:
@@ -138,6 +144,7 @@ class WindowHost(QMainWindow):
         self.setAutoFillBackground(False)
         self.setMinimumSize(320, 240)
         self.resize(900, 600)
+        set_screen_adaptation(self)
         central = QWidget(self)
         self.setCentralWidget(central)
         layout = QVBoxLayout(central)

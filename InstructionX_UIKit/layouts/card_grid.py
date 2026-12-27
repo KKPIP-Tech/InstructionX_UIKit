@@ -27,14 +27,14 @@
 
 from PySide6.QtWidgets import (
     QGridLayout,
-    QScrollArea,
+    QLayout,
     QVBoxLayout,
     QWidget,
 )
 
 from ..theme import T
 from ..tokens import Breakpoint
-from .helpers import content_card, empty_placeholder
+from .helpers import GridSurface, content_card, empty_placeholder
 
 __all__ = ["CardGrid", "create_card_grid"]
 
@@ -61,18 +61,14 @@ class CardGrid(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
 
-        self._scroll = QScrollArea()
-        self._scroll.setWidgetResizable(True)
+        self._scroll = GridSurface(self)
         root.addWidget(self._scroll)
-
-        self._content = QWidget()
+        self._content = self._scroll.body
         self._grid = QGridLayout(self._content)
-        margin = T("space.4")
-        self._grid.setContentsMargins(margin, margin, margin, margin)
-        self._grid.setSpacing(T("space.4"))
-        self._scroll.setWidget(self._content)
-
-        self._placeholder = empty_placeholder()
+        self._grid.setSizeConstraint(QLayout.SetMinimumSize)
+        self._grid.setContentsMargins(*(T("layout.page.pad"),) * 4)
+        self._grid.setSpacing(T("layout.gutter"))
+        self._placeholder = empty_placeholder(parent=self._content)
         self._cards = []
         self.set_items(items)
         # 初始按宽屏列数摆放，首次 resize 时再按实际宽度修正

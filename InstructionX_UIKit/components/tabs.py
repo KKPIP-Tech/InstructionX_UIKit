@@ -16,38 +16,17 @@
 ======== ==================== ====================================
 """
 
+from PySide6.QtCore import Slot
 from PySide6.QtWidgets import QStackedWidget, QTabWidget, QWidget
 
+from .._tab_bar import _TabBar, _set_tab_text, _set_tabs_closable
+from .._theme_refresh import defer_update
 from ..theme import T, ThemeManager, set_property
-from shiboken6 import isValid as _shiboken_is_valid
-
-
-def _connect_theme(widget, slot) -> None:
-    """连接主题切换信号；组件销毁时断开连接（shiboken 守卫双保险）。"""
-    manager = ThemeManager.instance()
-    receiver = lambda *_: slot() if _shiboken_is_valid(widget) else None
-    manager.theme_changed.connect(receiver)
-
-    def _cleanup(_obj=None):
-        try:
-            manager.theme_changed.disconnect(receiver)
-        except (RuntimeError, TypeError):
-            pass
-
-    widget.destroyed.connect(_cleanup)
 
 __all__ = ["Tabs"]
 
 #: QTabWidget 内部 QStackedWidget 的 objectName（Qt 内部约定）。
 _STACK_NAME = "qt_tabwidget_stackedwidget"
-
-#: 选中指示条粗细。本轨（Tabs / NavMenu / Breadcrumb / Pagination / Dropdown）
-#: 的强调条一律取 2px——与全局 QSS 里 ``QTabBar::tab:top`` 的下边框同粗，
-#: 不同组件之间的「选中」才读得出是同一套语言。
-#: TODO(shared): 建议在 tokens.py 的 ``_LAYOUT`` 补 ``layout.indicator.w = 2``，
-#:                由本轨与共享层共同引用，避免各处再写一遍魔数。
-_INDICATOR_W = 2
-
 
 class Tabs(QTabWidget):
     """标签页容器，支持 line / card / segmented 三种样式。
@@ -71,11 +50,18 @@ class Tabs(QTabWidget):
 
     def __init__(self, variant: str = "line", parent: QWidget = None):
         super().__init__(parent)
+        self.setTabBar(_TabBar(self))
         self._variant = "line"
-        _connect_theme(self, self._reload_style)
+        ThemeManager.instance().theme_changed.connect(self._on_theme_changed)
         self.set_variant(variant)
 
     # -- 公开 API ---------------------------------------------------------
+    def setTabText(self, index, text):
+        _set_tab_text(self, index, text)
+
+    def setTabsClosable(self, closable):
+        _set_tabs_closable(self, closable)
+
     def set_variant(self, variant: str) -> None:
         """设置样式变体：``line`` / ``card`` / ``segmented``。"""
         if variant not in self.VARIANTS:
@@ -113,6 +99,11 @@ class Tabs(QTabWidget):
                                 T("layout.card.pad_x"),
                                 T("layout.card.pad_bottom"))
 
+    @Slot()
+    def _on_theme_changed(self) -> None:
+        if not defer_update(self._reload_style):
+            self._reload_style()
+
     def _reload_style(self) -> None:
         """按当前主题令牌重建局部 QSS。"""
         self._sync_pane_insets()
@@ -126,8 +117,9 @@ class Tabs(QTabWidget):
         hover = f"color: {c('text.primary')};"
         selected = f"color: {c('primary')}; font-weight: {weight};"
         disabled = f"color: {c('text.disabled')};"
-        # 2px 指示条：line 变体用中性色表示悬停、primary 表示选中
-        bar = f"border-bottom: {_INDICATOR_W}px solid %s;"
+        # 选中指示条与其他导航组件共用同一令牌。
+        indicator = int(T("layout.indicator.w"))
+        bar = f"border-bottom: {indicator}px solid %s;"
         line_bar_hover = bar % c("border.strong")
         line_bar_sel = bar % c("primary")
 

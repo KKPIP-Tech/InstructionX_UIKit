@@ -5,16 +5,7 @@
 ``searchable=True`` 时变为可编辑并附带「包含匹配」的 QCompleter，
 输入即过滤候选，编辑结束时自动回退到合法选项。
 
-本轮修复（轨道 2）：
-
-- **两种模式文字左缘对齐**：可编辑模式下全局 QSS 给内嵌 ``QLineEdit``
-  加了 ``0 4px`` 内边距，导致同一控件「可编辑 / 不可编辑」两种状态的
-  文字左缘差 5px。组件按不可编辑档的左边距把内嵌编辑框内边距归零，
-  两态文字左缘严格一致（契约 §3）。
-- **弹层圆角归位**：全局 QSS 的下拉面板用了 ``radius.md``，而契约 §4
-  规定「下拉面板」用 ``radius.lg``，且与 ``QMenu``（级联选择器）不一致。
-  组件把弹层圆角改由 ``T("radius.lg")`` 驱动，与菜单 / 对话框浮层同档。
-- 文档中的高度刻度由旧的 24 / 32 / 40 更正为契约的 22 / 28 / 34。
+可编辑与不可编辑模式下文字起点一致。弹层圆角、条目间距由主题统一设置。
 """
 
 from PySide6.QtCore import Qt
@@ -27,12 +18,7 @@ __all__ = ["ComboBox"]
 
 
 def popup_radius_qss() -> str:
-    """下拉 / 补全弹层的圆角 QSS（仅覆盖圆角，其余仍走全局 QSS）。
-
-    契约 §4：浮层（Dialog / Drawer / Popover / Menu / 下拉面板）用
-    ``radius.lg``；全局 QSS 目前给下拉面板的是 ``radius.md``，与 ``QMenu``
-    不一致。组件侧以令牌覆盖，主题侧建议统一（见 deliverable 共享层需求）。
-    """
+    """补全列表是独立窗口，给它补上与下拉面板相同的圆角。"""
     return f"QAbstractItemView {{ border-radius: {int(T('radius.lg'))}px; }}"
 
 
@@ -62,7 +48,7 @@ class ComboBox(SizeMixin, QComboBox):
 
     #: 合法尺寸档（SizeMixin 校验用）
     _SIZES = ("sm", "md", "lg")
-    _size_label = "下拉框"
+    _size_label = "control.combo_box"
 
     def __init__(self, items=(), size: str = "md", searchable: bool = False,
                  placeholder: str = "", parent=None):
@@ -72,8 +58,8 @@ class ComboBox(SizeMixin, QComboBox):
         if items:
             self.addItems([str(x) for x in items])
         self.set_size(size)
-        # 弹层圆角：一次性设置（view() 首次调用即创建并缓存）
-        self.view().setStyleSheet(popup_radius_qss())
+        # 让 Qt 在控件样式就绪后创建列表。构造时给 view() 单独设置样式会
+        # 提前缓存未应用主题的行距，导致第一次展开出现条目重叠。
         if searchable:
             self.set_searchable(True, placeholder=placeholder)
         self.currentIndexChanged.connect(self._track_valid)

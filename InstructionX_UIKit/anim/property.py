@@ -28,10 +28,9 @@
 ``devicePixelRatioF`` 采样），用一个浮于目标位置的透明叠加 QWidget
 以纯 ``QPainter`` 路径施加 透明度 / 缩放 / 旋转 / 平移 / 模糊
 （预模糊级联）/ 裁剪揭示 / 辉光 / 投影；动画期间目标由
-:class:`_SnapSession` 隐藏（布局管理的目标先用同尺寸占位控件替换，
-避免隐藏触发兄弟重排），结束或 ``stop()`` 后自动还原目标可见性与
-布局位置。该路径不触碰目标的 ``pos`` / ``graphicsEffect``，在布局
-托管与绝对定位两种宿主下行为一致。
+:class:`_SnapSession` 隐藏，保留目标在布局中的位置和伸缩规则。
+结束或 ``stop()`` 后自动还原可见性和尺寸策略。动画变换只作用于
+叠加层，不替换目标的 ``graphicsEffect``。
 
 仍保留 ``QGraphicsEffect`` 的少数路径：``switch_toggle``（短促按压
 反馈，需实时反映 checked 变化）与 ``shared_element(fade=True)``；
@@ -39,6 +38,7 @@
 """
 
 import math
+import weakref
 from html import escape as _html_escape
 
 from shiboken6 import isValid as _shiboken_is_valid
@@ -55,6 +55,7 @@ from PySide6.QtCore import (
     QRect,
     QRectF,
     QSequentialAnimationGroup,
+    QSignalBlocker,
     Qt,
     QTimer,
     QVariantAnimation,
@@ -70,14 +71,17 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication,
+    QGraphicsDropShadowEffect,
     QGraphicsEffect,
     QGraphicsOpacityEffect,
     QStackedWidget,
     QWidget,
 )
 
+from .._shadow import ShadowFrames
+from .._viewport_activity import ViewportActivity
 from ..theme import T, ThemeManager
-from ..tokens import DURATION, EASING
+from ..tokens import DURATION, EASING, TokenState
 
 __all__ = [
     "fade_in",
@@ -141,10 +145,32 @@ def _ease(opts: dict, key: str = "standard") -> QEasingCurve:
     return QEasingCurve(e)
 
 
+class _AnimationLifetime(QObject):
+    """运行时由目标保活，信号分发结束后释放已停止的独立动画。"""
+
+    def __init__(self, anim):
+        super().__init__(anim)
+        anim.stateChanged.connect(self._on_state)
+        if anim.state() == QAbstractAnimation.Stopped:
+            QTimer.singleShot(0, self, self._release)
+
+    def _on_state(self, state, _old):
+        if state == QAbstractAnimation.Stopped:
+            QTimer.singleShot(0, self, self._release)
+
+    def _release(self):
+        anim = self.parent()
+        if anim is not None and anim.group() is None and anim.state() == QAbstractAnimation.Stopped:
+            anim.setParent(None)
+
+
 def _own(target: QObject, anim):
-    """防止动画对象被 GC：无 parent 时挂到 target 下，然后返回动画。"""
-    if isinstance(anim, QObject) and anim.parent() is None and isinstance(target, QObject):
-        anim.setParent(target)
+    """保留外部仍持有的动画句柄，不让停止的动画积压在控件下。"""
+    if isinstance(anim, QAbstractAnimation):
+        if anim.parent() is None and isinstance(target, QObject):
+            anim.setParent(target)
+        if not hasattr(anim, "_uik_lifetime"):
+            anim._uik_lifetime = _AnimationLifetime(anim)
     return anim
 
 
@@ -280,6 +306,7 @@ def _force_transparent(widget: QWidget) -> None:
       （实例样式表优先级高于应用程序级样式表）。
     """
     widget.setAttribute(Qt.WA_TranslucentBackground, True)
+    widget.setAttribute(Qt.WA_NoSystemBackground, True)
     widget.setAutoFillBackground(False)
     widget.setStyleSheet("background: transparent; border: none;")
 
@@ -366,8 +393,29 @@ def _grab_pixmap(target: QWidget) -> QPixmap:
     pm = QPixmap(w, h)
     pm.setDevicePixelRatio(dpr)
     pm.fill(Qt.transparent)
-    target.render(pm)
+    # 子控件快照只保留自身和子树的绘制。默认的 DrawWindowBackground
+    # 会把圆角外和自绘留空处补成窗口底色，投影也会跟着变成实心矩形。
+    flags = QWidget.DrawChildren
+    if target.isWindow():
+        flags |= QWidget.DrawWindowBackground
+    _render_snapshot(target, pm, flags)
     return pm
+
+
+def _render_snapshot(target: QWidget, pm: QPixmap, flags) -> None:
+    """属性动画和透视动画共用的控件抓取，采样倍率由调用方决定。"""
+    effect = target.graphicsEffect()
+    if isinstance(effect, QGraphicsDropShadowEffect) and effect.isEnabled():
+        # Qt 对已挂投影的目标单独 render 时可能返回全透明图像。同步抓取
+        # 本体时短暂停用投影，保留同一效果对象，避免把投影再模糊一遍。
+        with QSignalBlocker(effect):
+            effect.setEnabled(False)
+            try:
+                target.render(pm, renderFlags=flags)
+            finally:
+                effect.setEnabled(True)
+    else:
+        target.render(pm, renderFlags=flags)
 
 
 def _blur_pixmap(pm: QPixmap, radius_logical: float) -> QPixmap:
@@ -392,31 +440,35 @@ def _blur_pixmap(pm: QPixmap, radius_logical: float) -> QPixmap:
     return out
 
 
-def _tinted_pixmap(pm: QPixmap, color: QColor, pad: int = 0) -> QPixmap:
-    """保留 alpha、整体替换为单色的剪影位图（辉光 / 投影用）。
+class _LiftHitArea(QWidget):
+    """悬停时只接管卡片本体与上浮前后扫过的区域，阴影不挡相邻控件。"""
 
-    ``pad``（逻辑像素）在四周补透明边距，避免模糊光晕在边缘被裁断。
-    """
-    dpr = pm.devicePixelRatio() or 1.0
-    img = pm.toImage().convertToFormat(QImage.Format_ARGB32_Premultiplied)
-    p = int(round(pad * dpr))
-    if p > 0:
-        canvas = QImage(img.width() + 2 * p, img.height() + 2 * p,
-                        QImage.Format_ARGB32_Premultiplied)
-        canvas.fill(Qt.transparent)
-        cp = QPainter(canvas)
-        cp.drawImage(p, p, img)
-        cp.end()
-        img = canvas
-    tint = QImage(img.size(), QImage.Format_ARGB32_Premultiplied)
-    tint.fill(color)
-    tp = QPainter(tint)
-    tp.setCompositionMode(QPainter.CompositionMode_DestinationIn)
-    tp.drawImage(0, 0, img)
-    tp.end()
-    out = QPixmap.fromImage(tint)
-    out.setDevicePixelRatio(dpr)
-    return out
+    def __init__(self, overlay):
+        super().__init__(overlay.parentWidget())
+        self._overlay = overlay
+        _force_transparent(self)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setCursor(overlay.forward_to.cursor())
+        self.sync()
+        self.show()
+        self.raise_()
+
+    def sync(self) -> None:
+        # 原位置也要维持悬停，否则从底边进入会在上浮和落回之间来回触发。
+        overlay = self._overlay
+        rect = overlay.forward_to.geometry()
+        self.setGeometry(rect.united(rect.translated(round(overlay.dx), round(overlay.dy))))
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        self._overlay._notify_leave()
+        super().leaveEvent(event)
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        self._overlay._forward_mouse(event, self)
+
+    mouseMoveEvent = mousePressEvent
+    mouseReleaseEvent = mousePressEvent
+    mouseDoubleClickEvent = mousePressEvent
 
 
 class _SnapshotOverlay(QWidget):
@@ -437,7 +489,7 @@ class _SnapshotOverlay(QWidget):
     """
 
     def __init__(self, target: QWidget, pixmap: QPixmap, margin: float = 1,
-                 mouse_transparent: bool = True):
+                 mouse_transparent: bool = True, *, source: QWidget | None = None):
         parent = target.parentWidget()
         if parent is not None:
             super().__init__(parent)
@@ -456,7 +508,10 @@ class _SnapshotOverlay(QWidget):
             self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         _force_transparent(self)
         self._target_ref = target
+        # 滑入时按当前页定位，内容来自尚未切入的新页。
+        self._source = target if source is None else source
         self._pm = pixmap
+        self._hold = None
         self._margin = max(1, int(math.ceil(margin)))
         self._tw = max(1, target.width())
         self._th = max(1, target.height())
@@ -476,10 +531,12 @@ class _SnapshotOverlay(QWidget):
         self.clip_progress = 1.0
         self.on_leave = None
         self.forward_to = None
+        self._hit_area = None
         self._blur_cache = {}
-        self._tint_cache = None
-        self._tint_color = None
-        self._tint_blur_cache = {}
+        self._shadow_frames = None
+        self._shadow_dirty = False
+        self._theme_glow = False
+        self._on_shadow_change = None
         if mouse_transparent:
             self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self.setFocusPolicy(Qt.NoFocus)
@@ -491,6 +548,100 @@ class _SnapshotOverlay(QWidget):
         self.raise_()
 
     # -- 内部绘制辅助 ------------------------------------------------------
+    def watch_glow(self, animation) -> None:
+        """循环辉光按叠加层判断可见性。原控件在快照期间一直隐藏。"""
+        self._glow_clock = weakref.ref(animation)
+        self._glow_activity = ViewportActivity(self)
+        if self.isVisible():
+            self._glow_activity.attach()
+        else:
+            self._suspend()
+
+    def _suspend(self) -> None:
+        clock = self._glow_clock()
+        if clock is None or not _shiboken_is_valid(clock) or clock.group() is not None:
+            return
+        if clock._resume_on_show is None and clock.state() != QAbstractAnimation.Stopped:
+            clock._resume_on_show = clock.state() == QAbstractAnimation.Running
+            if clock._resume_on_show:
+                QAbstractAnimation.pause(clock)
+
+    def _restore(self) -> None:
+        clock = self._glow_clock()
+        if clock is not None and _shiboken_is_valid(clock):
+            resume, clock._resume_on_show = clock._resume_on_show, None
+            if resume and clock.group() is None and clock.state() == QAbstractAnimation.Paused:
+                clock.resume()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        activity = getattr(self, "_glow_activity", None)
+        if activity is not None and _shiboken_is_valid(activity) and activity.attach():
+            self._restore()
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        activity = getattr(self, "_glow_activity", None)
+        if activity is not None and _shiboken_is_valid(activity):
+            if not self.isVisible():
+                activity.detach()
+            self._suspend()
+        super().hideEvent(event)
+
+    def track_shadow(self, *, theme_glow=False, on_change=None) -> None:
+        """仅长驻辉光和悬停订阅换肤，接收者随会话销毁。"""
+        self._theme_glow = theme_glow
+        self._on_shadow_change = on_change
+        if self.parentWidget() is not None:
+            self.parentWidget().installEventFilter(self)
+        ThemeManager.instance().theme_changed.connect(self._invalidate_shadow)
+        TokenState.instance().token_changed.connect(self._invalidate_shadow)
+
+    def eventFilter(self, obj, event) -> bool:
+        # 目标隐藏期间 Qt 会推迟投递它的 Move 和 Resize。宿主完成排版时
+        # 同步位置，暂停中的光晕和已经停在最高点的上浮按钮也能跟随。
+        if event.type() in (QEvent.Resize, QEvent.LayoutRequest, QEvent.Show):
+            self._sync_shadow_geometry()
+        return False
+
+    def _sync_shadow_geometry(self) -> None:
+        target = self._target_ref
+        if not _shiboken_is_valid(target):
+            return
+        m = self._margin
+        bounds = target.geometry().adjusted(-m, -m, m, m)
+        if bounds != self.geometry():
+            self.setGeometry(bounds)
+            if self._hit_area is not None:
+                self._hit_area.sync()
+
+    def _invalidate_shadow(self, key: str) -> None:
+        if key not in ("light", "dark") and not key.startswith(
+                ("color.", "font.", "radius.", "shadow.")):
+            return
+        if self._theme_glow:
+            self.glow_color = QColor(T("color.primary"))
+        if self._on_shadow_change is not None:
+            self._on_shadow_change()
+        # 换肤期间可能连续更新多个令牌。等控件样式生效后在下一帧抓取一次。
+        if not key.startswith("shadow."):
+            self._shadow_dirty = True
+            if self._hold is not None:
+                self._hold.pixmap = None
+        self.update()
+
+    def _sync_snapshot(self) -> None:
+        target = self._target_ref
+        if not _shiboken_is_valid(target) or not _shiboken_is_valid(self._source):
+            return
+        self._sync_shadow_geometry()
+        if (self._shadow_dirty or self._pm.devicePixelRatio() != max(1.0, self._source.devicePixelRatioF())
+                or self._tw != target.width() or self._th != target.height()):
+            self._shadow_dirty = False
+            self._tw, self._th = target.width(), target.height()
+            self._pm = self._hold.snapshot() if self._hold is not None else _grab_pixmap(self._source)
+            self._shadow_frames = None
+            self._blur_cache.clear()
+
     @staticmethod
     def _draw_pm(painter: QPainter, pm: QPixmap, w: float, h: float) -> None:
         painter.drawPixmap(QRectF(0.0, 0.0, w, h), pm, QRectF(pm.rect()))
@@ -501,26 +652,16 @@ class _SnapshotOverlay(QWidget):
             self._blur_cache[key] = _blur_pixmap(self._pm, key)
         return self._blur_cache[key]
 
-    def _tint(self, color: QColor) -> QPixmap:
-        if self._tint_cache is None or self._tint_color != color:
-            self._tint_cache = _tinted_pixmap(self._pm, color, pad=self._margin)
-            self._tint_color = QColor(color)
-            self._tint_blur_cache = {}
-        return self._tint_cache
+    def _glow_image(self, radius: float, color: QColor) -> QImage:
+        if self._shadow_frames is None:
+            self._shadow_frames = ShadowFrames(self._pm, self._margin)
+        return self._shadow_frames.frame(radius, color)
 
-    def _glow_pixmap(self, radius: float, color: QColor) -> QPixmap:
-        tint = self._tint(color)
-        key = max(1, int(round(radius)))
-        if key not in self._tint_blur_cache:
-            self._tint_blur_cache[key] = _blur_pixmap(tint, key)
-        return self._tint_blur_cache[key]
-
-    def _draw_glow(self, painter: QPainter, pm: QPixmap, cx: float, cy: float,
-                   w: float, h: float) -> None:
+    def _draw_glow(self, painter: QPainter, image: QImage, cx: float, cy: float,
+                   w: float, h: float, *, covered: bool = False) -> None:
         m = float(self._margin)
-        painter.drawPixmap(QRectF(cx - w / 2.0 - m, cy - h / 2.0 - m,
-                                  w + 2 * m, h + 2 * m),
-                           pm, QRectF(pm.rect()))
+        rect = QRectF(cx - w / 2.0 - m, cy - h / 2.0 - m, w + 2 * m, h + 2 * m)
+        self._shadow_frames.draw(painter, image, rect, covered=covered)
 
     def _apply_clip(self, painter: QPainter, w: float, h: float) -> None:
         p = max(0.0, min(1.0, self.clip_progress))
@@ -560,6 +701,11 @@ class _SnapshotOverlay(QWidget):
 
     # -- Qt 虚函数 ---------------------------------------------------------
     def paintEvent(self, event) -> None:  # noqa: N802（Qt 虚函数）
+        # 跨屏不一定触发逻辑尺寸变化。在新屏首次绘制时按源控件重新采样，
+        # 不打断动画进度，连续移动期间不重复抓图。
+        if (self.glow_color is not None or self.forward_to is not None
+                or self._pm.devicePixelRatio() != max(1.0, self.devicePixelRatioF())):
+            self._sync_snapshot()
         if self._pm.isNull():
             return
         painter = QPainter(self)
@@ -570,14 +716,18 @@ class _SnapshotOverlay(QWidget):
         cx, cy = m + w / 2.0, m + h / 2.0
         # 辉光 / 投影（内容之下，跟随平移；缩放旋转仅作用于内容）
         if self.glow_radius > 0.0 and self.glow_color is not None:
-            glow = self._glow_pixmap(self.glow_radius, self.glow_color)
+            glow = self._glow_image(self.glow_radius, self.glow_color)
             painter.save()
-            painter.setOpacity(max(0.0, min(1.0, self.opacity)))
-            self._draw_glow(painter, glow, cx + self.dx, cy + self.dy, w, h)
+            # 半径从零开始时逐渐引入剪影，避免半透明边缘突然加深。
+            strength = min(1.0, self.glow_radius)
+            painter.setOpacity(max(0.0, min(1.0, self.opacity)) * strength)
+            covered = (self.opacity == 1.0 and self.angle == 0.0 and self.scale == 1.0
+                       and self.blur == 0.0 and self.clip_mode is None)
+            self._draw_glow(painter, glow, cx + self.dx, cy + self.dy, w, h, covered=covered)
             painter.restore()
         if (self.shadow_blur > 0.0 and self.shadow_color is not None
                 and self.shadow_opacity > 0.0):
-            sh = self._glow_pixmap(self.shadow_blur, self.shadow_color)
+            sh = self._glow_image(self.shadow_blur, self.shadow_color)
             painter.save()
             painter.setOpacity(max(0.0, min(1.0, self.shadow_opacity)))
             self._draw_glow(painter, sh,
@@ -597,22 +747,27 @@ class _SnapshotOverlay(QWidget):
         painter.end()
 
     def leaveEvent(self, event) -> None:  # noqa: N802（Qt 虚函数）
+        self._notify_leave()
+        super().leaveEvent(event)
+
+    def _notify_leave(self) -> None:
         if self.on_leave is not None:
             try:
                 self.on_leave()
             except RuntimeError:
                 pass
-        super().leaveEvent(event)
 
-    def _forward_mouse(self, event) -> None:
+    def _forward_mouse(self, event, source=None) -> None:
         """把鼠标事件换算坐标后转发给被覆盖的目标控件（保持可点击）。"""
         target = self.forward_to
         if target is None:
             event.ignore()
             return
         try:
-            delta = (event.position() + QPointF(self.geometry().topLeft())
-                     - QPointF(target.geometry().topLeft()))
+            pos = event.position()
+            if source is not None:
+                pos += QPointF(source.pos() - self.pos())
+            delta = pos - QPointF(self._margin + self.dx, self._margin + self.dy)
             forwarded = QMouseEvent(
                 event.type(), delta, event.globalPosition(),
                 event.button(), event.buttons(), event.modifiers())
@@ -632,132 +787,74 @@ class _SnapshotOverlay(QWidget):
 
 
 class _TargetHold:
-    """目标控件在快照动画期间的「占位隐藏」状态（多会话共享、引用计数）。
+    """同一控件上的快照会话共享一次隐藏，最后一个会话还原原始状态。
 
-    布局管理的目标先用同尺寸 spacer 经 ``QLayout.replaceWidget`` 替换，
-    避免隐藏触发布局重排（兄弟控件位移）；还原时换回原控件。
-
-    目标在动画期间被删除的兜底（三层，均幂等）：
-    1. ``destroyed`` 信号（真实事件循环下可靠）；
-    2. ``QEvent.DeferredDelete`` 哨兵（deleteLater 提前清理，目标仍存活、
-       可完整还原占位）；
-    3. spacer 上的看门狗定时器轮询 ``shiboken6.isValid(target)``——本机
-       PySide6 在裸 ``processEvents`` 泵（离屏测试框架）下前两层均不
-       触达，轮询是唯一可靠路径；目标死亡后仅摘除 spacer，不改引用
-       计数（会话稍后 release 时幂等）。
+    目标保留在原布局里，Qt 仍按它的拉伸系数、跨行列和高度约束排版。
+    这样窗口缩放时能取得实际几何，目标被删除后布局也能直接回收位置。
     """
 
     def __init__(self, target: QWidget):
         self.target = target
         self.was_hidden = target.isHidden()
-        self.pixmap = _grab_pixmap(target)
-        self.spacer = None
+        self._key = None
+        self.pixmap = None
+        self.snapshot()  # 在隐藏前抓取首帧
         self.count = 0
-        # 缓存父对象 / 布局引用：目标在动画期间被删除后，release() 的
-        # spacer 清理不能依赖 target（target.parentWidget() 会抛
-        # RuntimeError，被 except 吞掉后 spacer.deleteLater() 永不执行，
-        # 布局里残留幽灵占位）
-        self._parent = None
-        self._layout = None
-        self._watch = None
+        self._retained = False
         parent = target.parentWidget()
-        if parent is not None:
-            lay = parent.layout()
-            if lay is not None and lay.indexOf(target) >= 0:
-                spacer = QWidget(parent)
-                # spacer 只是透明占位：全局 QSS 基座规则会把普通 QWidget
-                # 刷成不透明底色块，必须压制（否则动画期间出现实心矩形）。
-                _force_transparent(spacer)
-                spacer.setFixedSize(target.size())
-                spacer.setSizePolicy(target.sizePolicy())
-                spacer.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-                if lay.replaceWidget(target, spacer) is not None:
-                    self.spacer = spacer
-                    self._parent = parent
-                    self._layout = lay
-                    spacer.show()
-                    # 看门狗：随 spacer 一同销毁，无独立生命周期负担
-                    self._watch = QTimer(spacer)
-                    self._watch.setInterval(100)
-                    self._watch.timeout.connect(self._poll_target)
-                    self._watch.start()
-                else:
-                    spacer.deleteLater()
-        target.setVisible(False)
+        if not self.was_hidden and parent is not None and parent.layout() is not None:
+            policy = target.sizePolicy()
+            if not policy.retainSizeWhenHidden():
+                policy.setRetainSizeWhenHidden(True)
+                target.setSizePolicy(policy)
+                self._retained = True
+        target.hide()
 
-    def _poll_target(self) -> None:
-        """看门狗：目标已销毁则摘除 spacer（不触碰引用计数）。"""
-        if _shiboken_is_valid(self.target):
-            return
-        if self._watch is not None:
-            self._watch.stop()
-            self._watch = None
-        spacer, self.spacer = self.spacer, None
-        if spacer is not None:
-            lay = self._layout
-            if lay is not None:
-                try:
-                    lay.removeWidget(spacer)
-                except RuntimeError:
-                    pass
-            spacer.deleteLater()
+    def snapshot(self) -> QPixmap:
+        """已有辉光和新加入的动画共用最新快照，尺寸、缩放或主题改变时再抓图。"""
+        target = self.target
+        key = (target.size(), target.devicePixelRatioF(), ThemeManager.instance().effective_mode)
+        if self.pixmap is None or self._key != key:
+            self.pixmap = _grab_pixmap(target)
+            self._key = key
+        return self.pixmap
 
     def release(self, end_hidden=None) -> None:
-        """引用计数减一；归零时还原目标可见性与布局占位。"""
+        """只恢复本次修改的占位标志，保留调用方在动画期间调整的其他策略。"""
         self.count -= 1
         if end_hidden is not None:
             self.was_hidden = bool(end_hidden)
-        if self.count > 0:
-            return
-        if self._watch is not None:
-            self._watch.stop()
-            self._watch = None
         target = self.target
-        try:
-            target._uik_snap_hold = None
-        except RuntimeError:
-            pass  # 目标已销毁：仅清理内部标记，余下工作只涉及 spacer 与布局
-        spacer, self.spacer = self.spacer, None
-        if spacer is not None:
-            lay = self._layout
-            if lay is not None:
-                try:
-                    lay.replaceWidget(spacer, target)
-                except RuntimeError:
-                    # 目标已销毁无法换回：仅把 spacer 摘出布局再销毁，
-                    # 保证布局不残留幽灵占位
-                    try:
-                        lay.removeWidget(spacer)
-                    except RuntimeError:
-                        pass
-            spacer.deleteLater()
-        try:
-            target.setHidden(self.was_hidden)
-        except RuntimeError:
-            pass
+        if self.count:
+            return
+        # 目标先于句柄销毁时，C++ 已释放，调用方仍可能保留 Python 句柄。
+        # 最后一个会话负责放开共享图像，不能依赖句柄被回收。
+        self.pixmap = None
+        if not _shiboken_is_valid(target):
+            return
+        target._uik_snap_hold = None
+        if self._retained:
+            policy = target.sizePolicy()
+            policy.setRetainSizeWhenHidden(False)
+            target.setSizePolicy(policy)
+        target.setHidden(self.was_hidden)
 
 
 class _DeleteGuard(QObject):
-    """目标控件的删除哨兵：捕获 ``QEvent.DeferredDelete`` 提前执行清理。
-
-    真实事件循环下 ``deleteLater()`` 的 DeferredDelete 事件经 sendEvent
-    派发、必经事件过滤器（实测确认）；此时目标仍存活，可以完整还原
-    占位（replaceWidget 换回原控件）后再删除——比 ``destroyed`` 信号
-    的清理更干净。哨兵 parent 到目标控件，随目标一同销毁，无额外
-    生命周期负担。
-    """
+    """在对象销毁时释放会话和同级叠加层，延迟删除时提前清理。"""
 
     def __init__(self, parent):
         super().__init__(parent)
         self.callback = None
 
-    def eventFilter(self, obj, event) -> bool:  # noqa: N802
-        if event.type() == QEvent.DeferredDelete and self.callback is not None:
+    def cleanup(self) -> None:
+        if getattr(self, "callback", None) is not None:
             cb, self.callback = self.callback, None
-            try:
-                cb()
-            except RuntimeError:
-                pass
+            cb()
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.DeferredDelete:
+            self.cleanup()
         return False
 
 
@@ -781,17 +878,18 @@ class _SnapSession:
             target._uik_snap_hold = hold
         hold.count += 1
         self.hold = hold
-        self.overlay = _SnapshotOverlay(target, hold.pixmap, margin,
+        self.overlay = _SnapshotOverlay(target, hold.snapshot(), margin,
                                         mouse_transparent)
+        self.overlay._hold = hold
         self._done = False
         guard = _DeleteGuard(target)
         guard.callback = self.abort
         target.installEventFilter(guard)
         self._guard = guard
         try:
-            target.destroyed.connect(self.abort)
+            self._connection = target.destroyed.connect(self.abort)
         except (RuntimeError, TypeError):
-            pass
+            self._connection = None
 
     def _clear_guard(self) -> None:
         """释放删除哨兵回调：目标存活期间不持有会话引用。"""
@@ -799,6 +897,13 @@ class _SnapSession:
         if guard is not None:
             guard.callback = None
             self._guard = None
+            if _shiboken_is_valid(guard):
+                if _shiboken_is_valid(self.target):
+                    self.target.removeEventFilter(guard)
+                guard.deleteLater()
+        if self._connection is not None and _shiboken_is_valid(self.target):
+            QObject.disconnect(self._connection)
+        self._connection = None
 
     def finish(self, end_hidden=None) -> None:
         if self._done:
@@ -822,6 +927,16 @@ class _SnapSession:
         overlay, self.overlay = self.overlay, None
         if overlay is not None:
             try:
+                if overlay.parentWidget() is not None:
+                    overlay.parentWidget().removeEventFilter(overlay)
+                overlay._on_shadow_change = None
+                overlay._hold = None
+                overlay._shadow_frames = None
+                overlay.on_leave = None
+                hit, overlay._hit_area = overlay._hit_area, None
+                if hit is not None and _shiboken_is_valid(hit):
+                    hit.hide()
+                    hit.deleteLater()
                 overlay.hide()
                 overlay.deleteLater()
             except RuntimeError:
@@ -848,15 +963,21 @@ class _SnapAnimation(QVariantAnimation):
         self._overlays = list(overlays)
         self._end_hidden = end_hidden
         self.on_finalize = None
+        self._frame_connection = None
         self._finished = False
         self.finished.connect(self._on_finished)
         self.stateChanged.connect(self._on_state_changed)
-        self.destroyed.connect(self._on_destroyed)
-        # 句柄被 deleteLater / 随目标销毁时 destroyed 在本机 PySide6 不
-        # 保证触达 Python 接收方：加 DeferredDelete 哨兵兜底还原目标
+        # 直接销毁时句柄自身的槽可能已失效。由仍然存活的子对象接收
+        # destroyed，和 DeferredDelete 共用同一个一次性清理回调。
         guard = _DeleteGuard(self)
-        guard.callback = lambda: self._teardown(final=False)
+        guard.callback = self._on_destroyed
+        self.destroyed.connect(guard.cleanup)
+        self._guard = guard
         self.installEventFilter(guard)
+
+    def _bind_frame(self, callback) -> None:
+        """只在本轮动画内持有绘制回调，结束时释放闭包引用的快照和会话。"""
+        self._frame_connection = self.valueChanged.connect(callback)
 
     # -- 结束处理 ----------------------------------------------------------
     def _on_finished(self) -> None:
@@ -867,11 +988,11 @@ class _SnapAnimation(QVariantAnimation):
         if new == QAbstractAnimation.Stopped and not self._finished:
             # 自然结束时 stateChanged 与 finished 同步连续发射；
             # 延迟一拍即可区分手动停止（abort）与自然结束（final）
-            QTimer.singleShot(0, self._abort_if_unfinished)
+            QTimer.singleShot(0, self, self._abort_if_unfinished)
 
     def _abort_if_unfinished(self) -> None:
         try:
-            if not self._finished:
+            if not self._finished and self.state() == QAbstractAnimation.Stopped:
                 self._teardown(final=False)
         except RuntimeError:
             pass
@@ -880,6 +1001,10 @@ class _SnapAnimation(QVariantAnimation):
         self._teardown(final=False)
 
     def _teardown(self, final: bool) -> None:
+        self._guard.callback = None
+        if self._frame_connection is not None:
+            QObject.disconnect(self._frame_connection)
+            self._frame_connection = None
         sessions, self._sessions = self._sessions, []
         overlays, self._overlays = self._overlays, []
         if final and self.on_finalize is not None:
@@ -887,7 +1012,7 @@ class _SnapAnimation(QVariantAnimation):
                 self.on_finalize()
             except RuntimeError:
                 pass
-            self.on_finalize = None
+        self.on_finalize = None
         for session in sessions:
             if final:
                 session.finish(self._end_hidden)
@@ -923,37 +1048,105 @@ class _SnapAnimation(QVariantAnimation):
         super().stop()
         self._abort_if_unfinished()
 
+    def setLoopCount(self, loopCount: int) -> None:  # noqa: N802
+        # Qt 在次数为零时会忽略状态切换。先清理快照，空句柄也要释放销毁回调。
+        if loopCount == 0:
+            self.stop()
+        super().setLoopCount(loopCount)
+
     def restore(self) -> None:
         """``stop()`` 的语义别名，便于「应用 ↔ 还原」式调用。"""
         self.stop()
 
 
+class _LoopGlow(_SnapAnimation):
+    """页面不可见时冻结独立循环，保留调用方的暂停和恢复意图。"""
+
+    # None 表示由 Qt 正常计时，隐藏期间的布尔值表示再次显示时是否继续。
+    _resume_on_show = None
+
+    def __init__(self, session, parent, **kwargs):
+        super().__init__(session, parent, **kwargs)
+        parent.installEventFilter(self)
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.ChildRemoved and event.child() is self:
+            obj.removeEventFilter(self)
+            group = self.group()
+            if group is not None and self.state() != QAbstractAnimation.Stopped:
+                # Qt 接管运行中的无限动画时会先停止它，并同步发出 finished。
+                # 提前交还时钟，避免误结束动画组或提前拆掉快照。
+                self._resume_on_show = None
+                with QSignalBlocker(self):
+                    QAbstractAnimation.stop(self)
+                self._group_state = group.stateChanged.connect(self._on_group_state)
+                self._target_gone = obj.destroyed.connect(self.stop)
+        return False
+
+    def _on_group_state(self, state, _old):
+        # 顺序组可能在尚未播放到辉光时被停止。
+        if state == QAbstractAnimation.Stopped and self.group() is self.sender():
+            self._abort_if_unfinished()
+
+    def _teardown(self, final):
+        if getattr(self, "_group_state", None) is not None:
+            QObject.disconnect(self._group_state)
+            QObject.disconnect(self._target_gone)
+            self._group_state = self._target_gone = None
+        super()._teardown(final)
+
+    def start(self, policy=QAbstractAnimation.DeletionPolicy.KeepWhenStopped):
+        super().start(policy)
+        if self._resume_on_show is not None and self.group() is None and self._sessions:
+            self._resume_on_show = True
+            super().pause()
+
+    def pause(self) -> None:
+        self.setPaused(True)
+
+    def resume(self) -> None:
+        self.setPaused(False)
+
+    def setPaused(self, paused: bool) -> None:  # noqa: N802
+        if (self._resume_on_show is not None and self.group() is None
+                and self.state() == QAbstractAnimation.Paused):
+            self._resume_on_show = not paused
+            return
+        super().setPaused(paused)
+
+
 def _start_snap(target, duration, mapper, *, margin=1, easing=None, loops=1,
-                end_hidden=None, mouse_transparent=True):
+                end_hidden=None, mouse_transparent=True, pause_hidden=False):
     """创建快照会话 + 驱动动画并启动，返回 :class:`_SnapAnimation`。
 
     ``mapper(overlay, t)``：t ∈ [0,1]（已按 easing 缓动，除非 easing 传
     Linear 自行分段），负责设置叠加层属性；每帧调用后自动 ``update()``。
     """
-    session = _SnapSession(target, margin, mouse_transparent)
-    anim = _SnapAnimation(session, target, end_hidden=end_hidden)
+    # 零次播放不触发 finished，不能创建会隐藏目标的快照会话。
+    session = _SnapSession(target, margin, mouse_transparent) if loops else ()
+    animation_type = _LoopGlow if pause_hidden else _SnapAnimation
+    anim = animation_type(session, target, end_hidden=end_hidden)
     anim.setDuration(max(1, int(duration)))
     anim.setStartValue(0.0)
     anim.setEndValue(1.0)
     anim.setEasingCurve(easing if easing is not None
                         else QEasingCurve(QEasingCurve.Linear))
     anim.setLoopCount(int(loops))
-    overlay = session.overlay
+    if not loops:
+        return _own(target, anim)
 
     def _apply(value):
-        if session.overlay is None:  # 已还原（中途 stop），忽略尾帧
+        overlay = session.overlay
+        if overlay is None:  # 已还原（中途 stop），忽略尾帧
             return
         mapper(overlay, float(value))
         overlay.update()
 
-    anim.valueChanged.connect(_apply)
+    anim._bind_frame(_apply)
     _apply(0.0)
     anim.start()
+    if pause_hidden:
+        session.overlay.watch_glow(anim)
     return _own(target, anim)
 
 
@@ -973,7 +1166,7 @@ def _interp_keys(keys, t: float) -> float:
 
 def _shadow_spec(level: str) -> dict:
     """读取主题阴影令牌（``shadow.sm/md/lg``）。"""
-    return ThemeManager.instance().tokens[f"shadow.{level}"]
+    return T(f"shadow.{level}")
 
 
 # ---------------------------------------------------------------------------
@@ -1245,7 +1438,7 @@ def stagger_in(target, **opts):
             ov.opacity = e_std.valueForProgress(local)
             ov.update()
 
-    anim.valueChanged.connect(_apply)
+    anim._bind_frame(_apply)
     _apply(0.0)
     anim.start()
     return _own(target, anim)
@@ -1339,8 +1532,8 @@ class _HoverLiftFilter(QObject):
         self._duration = duration
         self._easing = easing
         self._use_shadow = use_shadow
-        self._shadow_from = _shadow_spec(shadow_from) if use_shadow else None
-        self._shadow_to = _shadow_spec(shadow_to) if use_shadow else None
+        self._shadow_from = shadow_from
+        self._shadow_to = shadow_to
         self._session = None
         self._anim = None
         self._k = 0.0  # 当前抬升进度 0~1
@@ -1364,6 +1557,10 @@ class _HoverLiftFilter(QObject):
             self._session.abort()
             self._session = None
         self._k = 0.0
+        if getattr(self._target, "_uik_hover_filter", None) is self:
+            del self._target._uik_hover_filter
+        if _shiboken_is_valid(self):
+            self.setParent(None)
 
     # ParamCard 等统一按 stop() 清理句柄
     stop = uninstall
@@ -1375,43 +1572,67 @@ class _HoverLiftFilter(QObject):
         if ov is None:
             return
         ov.dy = -self._dy * k
+        if ov._hit_area is not None:
+            ov._hit_area.sync()
         if self._use_shadow:
-            sf, st = self._shadow_from, self._shadow_to
+            sf, st = _shadow_spec(self._shadow_from), _shadow_spec(self._shadow_to)
+            k = min(1.0, max(0.0, k))
             ov.shadow_blur = sf["blur"] + (st["blur"] - sf["blur"]) * k
-            oy = sf["offset"][1] + (st["offset"][1] - sf["offset"][1]) * k
-            ov.shadow_offset = (0.0, oy)
-            r, g, b, a = st["color"]
-            ov.shadow_color = QColor(r, g, b)
-            ov.shadow_opacity = (a / 255.0) * k
+            ov.shadow_offset = tuple(a + (b - a) * k
+                                     for a, b in zip(sf["offset"], st["offset"]))
+            ov.shadow_color = _lerp_color(QColor(*sf["color"]), QColor(*st["color"]), k)
+            ov.shadow_opacity = k
         ov.update()
+
+    def _margin(self) -> int:
+        # 两端都可能是较宽的投影，且令牌可沿任意方向偏移。
+        extent = 0.0
+        if self._use_shadow:
+            for level in (self._shadow_from, self._shadow_to):
+                spec = _shadow_spec(level)
+                extent = max(extent, spec["blur"] + max(map(abs, spec["offset"])))
+        return math.ceil(extent + abs(self._dy)) + 4
+
+    def _refresh_shadow(self) -> None:
+        ov = self.overlay
+        if ov is None:
+            return
+        margin = self._margin()
+        if ov._margin != margin:
+            ov._margin = margin
+            ov._shadow_frames = None
+            ov._sync_shadow_geometry()
+        self._apply(self._k)
 
     def _lift(self) -> None:
         if self._session is not None:
             return
-        margin = self._dy + 6
-        if self._use_shadow:
-            margin += int(self._shadow_to["blur"] + abs(self._shadow_to["offset"][1]))
-        session = _SnapSession(self._target, margin=margin,
-                               mouse_transparent=False)
+        child = self._target.parentWidget() is not None
+        session = _SnapSession(self._target, margin=self._margin(),
+                               mouse_transparent=child)
         ov = session.overlay
         ov.forward_to = self._target
         ov.on_leave = self._settle
+        ov.track_shadow(on_change=self._refresh_shadow)
         self._session = session
         self._k = 0.0
+        if child:
+            ov._hit_area = _LiftHitArea(ov)
 
         anim = _SnapAnimation((), self._target)  # 不接管会话（落回动画负责还原）
         anim.setDuration(self._duration)
         anim.setStartValue(0.0)
         anim.setEndValue(1.0)
         anim.setEasingCurve(self._easing)
-        anim.valueChanged.connect(lambda v: self._apply(float(v)))
+        anim._bind_frame(lambda v: self._apply(float(v)))
         anim.start()
-        self._anim = anim
+        self._anim = _own(self._target, anim)
 
     def _settle(self, *_args) -> None:
-        session, self._session = self._session, None
-        if session is None:
+        if self.overlay is None or self.overlay.on_leave is None:
             return
+        self.overlay.on_leave = None
+        session, self._session = self._session, None
         if self._anim is not None:
             self._anim.stop()  # 抬升动画不接管会话，仅停止插值
             self._anim = None
@@ -1426,10 +1647,10 @@ class _HoverLiftFilter(QObject):
         anim.setStartValue(0.0)
         anim.setEndValue(1.0)
         anim.setEasingCurve(self._easing)
-        anim.valueChanged.connect(lambda v: self._apply(start_k * (1.0 - float(v))))
+        anim._bind_frame(lambda v: self._apply(start_k * (1.0 - float(v))))
         anim.finished.connect(self._clear)
         anim.start()
-        self._anim = anim
+        self._anim = _own(self._target, anim)
 
     def _clear(self, *_args) -> None:
         self._session = None
@@ -1480,6 +1701,9 @@ def hover_lift(target, **opts):
             # 口径与 theme.apply_shadow 一致（非法值不落到令牌字典的裸 KeyError）
             raise ValueError(f"未知阴影级别: {level!r}，应为 sm/md/lg 之一")
     use_shadow = bool(opts.get("use_shadow", True))
+    existing = getattr(target, "_uik_hover_filter", None)
+    if existing is not None and _shiboken_is_valid(existing):
+        existing.uninstall()
     filt = _HoverLiftFilter(target, dy, duration, easing,
                             shadow_from, shadow_to, use_shadow)
     target.installEventFilter(filt)
@@ -1556,7 +1780,7 @@ def button_morph_loading(button, **opts):
             overlay.opacity = 1.0 - 0.45 * math.sin(math.pi * float(value))
             overlay.update()
 
-        pulse_anim.valueChanged.connect(_breathe)
+        pulse_anim._bind_frame(_breathe)
         _breathe(0.0)
 
     pulse_anim.stateChanged.connect(_begin_pulse)
@@ -1618,7 +1842,7 @@ class _RippleFilter(QObject):
         )
         anim.finished.connect(self.overlay.clear)
         anim.start()
-        self._anim = anim
+        self._anim = _own(self.overlay, anim)
         return anim
 
 
@@ -1653,7 +1877,7 @@ def ripple(target, **opts):
     color = opts.get("color")
     if color is None:
         variant = target.property("variant")
-        color = "#FFFFFF" if variant in ("primary", "danger", "success") else T("color.primary")
+        color = T("color.on.primary" if variant in ("primary", "danger", "success") else "color.primary")
     overlay = _Overlay(target, QColor(color), float(opts.get("corner", T("radius.md"))))
     filt = _RippleFilter(target, overlay, _dur(opts, "slow"), _ease(opts),
                          float(opts.get("max_opacity", 0.35)))
@@ -1701,6 +1925,9 @@ def clear_ripple(target):
         delattr(target, "_uik_ripple")
     except (RuntimeError, AttributeError):
         pass
+    if _shiboken_is_valid(filt):
+        filt._anim = None
+        filt.setParent(None)
 
 
 def switch_toggle(switch, **opts):
@@ -1878,6 +2105,21 @@ def shake(target, **opts):
                        loops=int(opts.get("loops", 1)))
 
 
+class _HighlightOverlay(_Overlay):
+    """以覆盖层本身接收动画信号，目标先销毁时由 Qt 同步断开。"""
+
+    def __init__(self, target, color, radius, opacity):
+        super().__init__(target, color, radius)
+        self._maximum_opacity = opacity
+
+    def set_phase(self, value):
+        self.set_fill(self._maximum_opacity * float(value))
+
+    def on_state(self, state, _old):
+        if state == QAbstractAnimation.Stopped:
+            self.deleteLater()
+
+
 def flash_highlight(target, **opts):
     """高亮闪烁：叠加层整面填充主题色并迅速淡出（可多次闪烁）。
 
@@ -1898,8 +2140,8 @@ def flash_highlight(target, **opts):
         flash_highlight(updated_row, times=2)
     """
     color = QColor(opts.get("color", T("color.warning")))
-    overlay = _Overlay(target, color, float(opts.get("corner", T("radius.md"))))
-    max_opacity = float(opts.get("max_opacity", 0.45))
+    overlay = _HighlightOverlay(target, color, float(opts.get("corner", T("radius.md"))),
+                                float(opts.get("max_opacity", 0.45)))
 
     # 动画 parent 到 target 而非 overlay：finished 时 overlay 先 deleteLater，
     # 若动画挂在 overlay 下会连同返回句柄一起被销毁。
@@ -1909,27 +2151,10 @@ def flash_highlight(target, **opts):
     anim.setEndValue(0.0)
     anim.setEasingCurve(_ease(opts))
     anim.setLoopCount(int(opts.get("times", 1)))
-    anim.valueChanged.connect(lambda p: overlay.set_fill(max_opacity * float(p)))
-
-    # 覆盖层清理三路兜底：自然结束（finished）/ 手动 stop（stateChanged
-    # 转 Stopped 但 finished 不发射——旧实现仅挂 finished 导致 stop 后
-    # 半透明色块永久残留）/ 动画随目标销毁（destroyed）。幂等。
-    cleaned = {"done": False}
-
-    def _cleanup():
-        if cleaned["done"]:
-            return
-        cleaned["done"] = True
-        try:
-            overlay.deleteLater()
-        except RuntimeError:
-            pass
-
-    anim.finished.connect(_cleanup)
-    anim.stateChanged.connect(
-        lambda new, _old: QTimer.singleShot(0, _cleanup)
-        if new == QAbstractAnimation.Stopped else None)
-    anim.destroyed.connect(_cleanup)
+    # 自然结束和手动停止都会进入 Stopped。若动画先被删除则单独清理覆盖层。
+    anim.valueChanged.connect(overlay.set_phase)
+    anim.stateChanged.connect(overlay.on_state)
+    anim.destroyed.connect(overlay.deleteLater)
     anim.start()
     return _own(target, anim)
 
@@ -1976,7 +2201,7 @@ def pulse_glow(target, **opts):
     """辉光呼吸：剪影光晕模糊半径在 min_blur ↔ max_blur 间呼吸。
 
     用途:
-        主行动按钮、重点卡片的持续吸引注意。
+        提示标记、头像或只读卡片的持续强调。
     参数:
         target: 目标 QWidget（布局托管 / 绝对定位均可）。
         color: 辉光颜色，默认主题 ``color.primary``。
@@ -1989,28 +2214,36 @@ def pulse_glow(target, **opts):
     实现说明:
         旧实现挂 QGraphicsDropShadowEffect（真机可能整片不绘制）；
         现改为叠加层在内容快照之下绘制「保留 alpha 的单色剪影」
-        预模糊位图并呼吸其半径，平台无关。
+        预模糊位图并呼吸其半径，平台无关。独立无限循环在页面隐藏或窗口
+        最小化时暂停，恢复显示后从原进度继续，手动暂停优先。
 
     警告（重要）:
-        无限循环期间目标全程隐藏、以静态快照显示：**不可点击、内容
-        更新不显示**。请勿用于需要交互的控件（如主行动按钮本身）；
+        无限循环期间目标全程隐藏，主题或设备像素比变化时刷新快照。**不可
+        点击、不逐帧捕获内容更新**。请勿用于需要交互的控件（如主行动按钮本身）；
         保持交互的发光效果请改用 :func:`hover_lift` 阴影插值，或在
         交互前自行 ``glow.stop()`` 还原目标。
     示例::
 
-        glow = pulse_glow(cta_button)   # glow.stop() 停止
+        glow = pulse_glow(avatar)   # glow.stop() 停止
     """
-    color = QColor(opts.get("color", T("color.primary")))
-    mn = float(opts.get("min_blur", 8))
-    mx = float(opts.get("max_blur", 28))
+    color = QColor(opts["color"]) if "color" in opts else None
+    mn, mx = sorted((max(0.0, float(opts.get("min_blur", 8))),
+                     max(0.0, float(opts.get("max_blur", 28)))))
+    duration = max(1, int(opts.get("duration", 1600)))
 
     def mapper(ov, t):
-        ov.glow_color = color
-        ov.glow_radius = mn + (mx - mn) * (0.5 - 0.5 * math.cos(2.0 * math.pi * t))
+        if ov.glow_color is None:
+            ov.track_shadow(theme_glow=color is None)
+            ov.glow_color = QColor(T("color.primary")) if color is None else color
+        # 对称时刻走同一次余弦取值，避免 1/4 和 3/4 周期的浮点尾差
+        # 在分数缩放下恰好落到 Qt 混合透明度的不同量化档。
+        elapsed = round(t * duration)
+        phase = min(elapsed, duration - elapsed) / duration
+        ov.glow_radius = mn + (mx - mn) * (0.5 - 0.5 * math.cos(2.0 * math.pi * phase))
 
-    return _start_snap(target, int(opts.get("duration", 1600)), mapper,
-                       margin=int(math.ceil(mx)) + 4,
-                       loops=int(opts.get("loops", -1)))
+    loops = int(opts.get("loops", -1))
+    return _start_snap(target, duration, mapper, loops=loops,
+                       margin=int(math.ceil(mx)) + 4, pause_hidden=loops < 0)
 
 
 def breathing(target, **opts):
@@ -2253,7 +2486,7 @@ def cross_fade(target, **opts):
                 overlay.opacity = 1.0 - float(value)
                 overlay.update()
 
-        anim.valueChanged.connect(_fade)
+        anim._bind_frame(_fade)
         _fade(0.0)
         anim.start()
         return _own(target, anim)
@@ -2291,7 +2524,7 @@ def cross_fade(target, **opts):
             ov_b.opacity = k
             ov_b.update()
 
-    anim.valueChanged.connect(_apply)
+    anim._bind_frame(_apply)
     _apply(0.0)
     anim.start()
     return _own(target, anim)
@@ -2346,7 +2579,7 @@ def page_transition(stacked, index, kind="fade", **opts):
     # 自然结束先切页（on_finalize，新页与叠加层末帧像素一致、无跳变）
     # 再移除叠加层；中途 stop() 不切页、仅移除叠加层。
     margin = max(abs(in_offset.x()), abs(in_offset.y())) + 2
-    overlay = _SnapshotOverlay(current, _grab_pixmap(new_page), margin=margin)
+    overlay = _SnapshotOverlay(current, _grab_pixmap(new_page), margin=margin, source=new_page)
     anim = _SnapAnimation((), stacked, overlays=[overlay])
     anim.on_finalize = lambda: stacked.setCurrentIndex(int(index))
     anim.setDuration(duration)
@@ -2361,7 +2594,7 @@ def page_transition(stacked, index, kind="fade", **opts):
         overlay.dy = in_offset.y() * k
         overlay.update()
 
-    anim.valueChanged.connect(_apply)
+    anim._bind_frame(_apply)
     _apply(0.0)
     anim.start()
     return _own(stacked, anim)
@@ -2446,7 +2679,7 @@ def slide_transition(target, **opts):
             ov_b.dy = offset.y() * k
             ov_b.update()
 
-    anim.valueChanged.connect(_apply)
+    anim._bind_frame(_apply)
     _apply(0.0)
     anim.start()
     return _own(target, anim)
@@ -2497,12 +2730,25 @@ def container_morph(target, **opts):
         "min_h": target.minimumHeight(),
         "max_h": target.maximumHeight(),
         "sheet": target.styleSheet(),
+        "styled": target.testAttribute(Qt.WA_StyledBackground),
+        "marker": target.property("_uikMorph"),
     }
-    base_sheet = orig["sheet"]
+    base_sheet = orig["sheet"].rstrip()
+    selector = ""
     if end_radius is not None:
         target.setAttribute(Qt.WA_StyledBackground, True)
         if not base_sheet:
             base_sheet = "background: palette(base);"  # 保证圆角可见的最简背景
+        elif "{" in base_sheet:
+            # 规则表后只能追加规则，且不能把父容器的圆角套到所有后代。
+            marker = str(id(target))
+            target.setProperty("_uikMorph", marker)
+            name = target.objectName()
+            suffix = f"#{name}" if name.replace("-", "_").isidentifier() else ""
+            selector = f'QWidget{suffix}[_uikMorph="{marker}"]'
+        elif not base_sheet.endswith(";"):
+            # Qt 允许省略最后一条声明的分号，继续追加前必须补齐。
+            base_sheet += ";"
 
     anim = QVariantAnimation(target)
     anim.setDuration(_dur(opts, "slow"))
@@ -2526,7 +2772,10 @@ def container_morph(target, **opts):
             r = int(round(start_radius + (end_radius - start_radius) * t))
             if r != radius_state["r"]:
                 radius_state["r"] = r
-                target.setStyleSheet(f"{base_sheet} border-radius: {r}px;")
+                rule = f"border-radius: {r}px;"
+                if selector:
+                    rule = f"{selector} {{ {rule} }}"
+                target.setStyleSheet(f"{base_sheet}\n{rule}")
 
     anim.valueChanged.connect(apply)
 
@@ -2535,7 +2784,11 @@ def container_morph(target, **opts):
         anim.stop()
         target.setMinimumSize(orig["min_w"], orig["min_h"])
         target.setMaximumSize(orig["max_w"], orig["max_h"])
-        target.setStyleSheet(orig["sheet"])
+        if end_radius is not None:
+            if selector:
+                target.setProperty("_uikMorph", orig["marker"])
+            target.setStyleSheet(orig["sheet"])
+            target.setAttribute(Qt.WA_StyledBackground, orig["styled"])
 
     anim.restore = restore
     if not opts.get("keep", True):

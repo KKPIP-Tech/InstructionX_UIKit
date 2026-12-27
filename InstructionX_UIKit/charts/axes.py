@@ -21,13 +21,16 @@
 
 import math
 from datetime import date, timedelta
+from numbers import Real
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
 
+from ..i18n import tr
 from ..theme import T
-from ..tokens import FONT_FAMILY
+from ..tokens import _ui_font
 from ._utils import to_float as _utils_to_float
+from .data import NumericBuffer, _data_sequence, _finite_value, _is_data_row
 
 try:  # pragma: no cover - 环境相关分支（无 numpy 时走纯 Python 逐点路径）
     import numpy as _np
@@ -51,26 +54,9 @@ __all__ = [
 # 工具：字体 / 数值格式化 / nice ticks
 # ---------------------------------------------------------------------------
 
-def _font_families() -> list:
-    """把 FONT_FAMILY 字符串解析为字族列表（剔除 generic 族）。"""
-    generic = {"sans-serif", "serif", "monospace", "cursive", "fantasy"}
-    result = []
-    for item in FONT_FAMILY.split(","):
-        name = item.strip().strip('"').strip("'")
-        if name and name.lower() not in generic:
-            result.append(name)
-    return result
-
-
 def chart_font(px: int = None, weight: int = None) -> QFont:
-    """构造图表用字体（FONT_FAMILY 字族；px 默认 font.xs）。"""
-    font = QFont()
-    font.setFamilies(_font_families())
-    font.setStyleHint(QFont.SansSerif)
-    font.setPixelSize(int(px if px else T("font.xs")))
-    if weight:
-        font.setWeight(QFont.Weight(int(weight)))
-    return font
+    """构造图表用字体，默认采用界面的 font.xs 字阶。"""
+    return _ui_font(px or T("font.xs"), weight or None)
 
 
 def format_value(v) -> str:
@@ -79,8 +65,8 @@ def format_value(v) -> str:
         return ""
     if isinstance(v, bool):
         return str(v)
-    if isinstance(v, (int, float)):
-        if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):
+    if isinstance(v, Real):
+        if not math.isfinite(v):
             return ""
         if float(v).is_integer() and abs(v) < 1e15:
             return str(int(v))
@@ -150,9 +136,7 @@ class Coord:
     #: 供 ChartWidget.coord_for 按 series.coordinateSystem 匹配。
     kind = ""
 
-    #: 轴范围重算计数（``set_series`` 每次执行自增）。
-    #: 静态层（坐标轴/网格/刻度文字）的缓存键用它判断「轴相关的东西是否变了」：
-    #: 若沿用 option 版本号，纯数据更新也会让整幅静态位图重建（实测 8.15 ms/帧）。
+    #: 轴范围重算计数。重算结果可能相同，静态层单独核对解析后的轴与刻度。
     data_extent_version = 0
 
     def __init__(self, chart=None, option: dict = None):
@@ -192,65 +176,22 @@ class Coord:
 # 轴模型
 # ---------------------------------------------------------------------------
 
-def _iter_data_values(data):
-    """从系列 data 中迭代全部数值（支持 number / [x, y] / {"value": v}）。"""
-    for item in data or []:
-        if item is None:
-            continue
-        v = item
-        if isinstance(item, dict):
-            v = item.get("value")
-        if isinstance(v, (list, tuple)):
-            for sub in v:
-                if isinstance(sub, (int, float)) and not isinstance(sub, bool):
-                    yield float(sub)
-        elif isinstance(v, (int, float)) and not isinstance(v, bool):
-            yield float(v)
-
-
-#: 数据对象标识 → (min, max) 的极值缓存。
-#: 轴范围只取决于 series 数据本身（不含 dataZoom 窗口），而 ``ChartWidget._rebuild``
-#: 在**每次缩放 / 平移 / 数据更新**时都会重算——百万点逐点扫描要 400 ms 以上，
-#: 是缩放卡顿的真正来源。按数据对象身份缓存后，缩放时零成本。
-_EXTENT_CACHE: dict = {}
-_EXTENT_CACHE_LIMIT = 64
-
-
-def _numeric_extent(data):
-    """数值序列的 (min, max)；非数值序列或空序列返回 ``None``。
-
-    快路径：``NumericBuffer`` / ndarray 直接走 numpy 的 min/max（微秒级），
-    避免对百万级数据做 Python 逐点迭代。
-    """
-    n = 0
+def _numeric_extent(column):
+    """数组按列取有限范围。全无效的列不贡献量程，也不展开为 Python 列表。"""
+    if not column.size:
+        return None
     try:
-        n = len(data)
-    except TypeError:
+        values = _np.asarray(column, dtype=_np.float64)
+    except (TypeError, ValueError, OverflowError):
         return None
-    if n == 0:
+    finite = _np.isfinite(values)
+    if finite.all():
+        return float(values.min()), float(values.max())
+    if not finite.any():
         return None
-    if _np is not None:
-        raw = data.raw if hasattr(data, "raw") else data
-        if isinstance(raw, _np.ndarray):
-            try:
-                arr = _np.asarray(raw, dtype=_np.float64)
-            except (TypeError, ValueError):
-                return None
-            if arr.size == 0 or not _np.isfinite(arr).any():
-                return None
-            return float(_np.nanmin(arr)), float(_np.nanmax(arr))
-    if isinstance(data, (list, tuple)):
-        lo = hi = None
-        for v in data:
-            if isinstance(v, bool) or not isinstance(v, (int, float)):
-                return None
-            fv = float(v)
-            if lo is None or fv < lo:
-                lo = fv
-            if hi is None or fv > hi:
-                hi = fv
-        return (lo, hi) if lo is not None else None
-    return None
+    # nanmin/nanmax 仍会保留正负无穷，使整条轴回落到默认范围。
+    return (float(values.min(where=finite, initial=_np.inf)),
+            float(values.max(where=finite, initial=-_np.inf)))
 
 
 #: 类别标签之间的最小净距（px）
@@ -290,144 +231,33 @@ _MARKER_AXIS_PAD = 0.03
 
 
 def _series_extent(data, key):
-    """带缓存的系列极值。
-
-    ``key`` 为目标轴：``"y"`` 取 y 值，``"x"`` 取自带 x 值。**标量数据没有
-    自带 x**（渲染器按下标取值），此时 ``"x"`` 返回 ``None``，由调用方改用
-    ``[0, n-1]`` 的下标范围。
-
-    缓存键用数据对象的 ``id`` 与长度，并**同时持有该对象的强引用**——否则
-    对象被回收后 ``id`` 可能被复用，造成把别的数据的极值当成自己的。
-    """
-    ck = (id(data), len(data) if hasattr(data, "__len__") else 0, key)
-    hit = _EXTENT_CACHE.get(ck)
-    if hit is not None and hit[0] is data:
-        return hit[1]
-    if key == "y":
-        ext = _numeric_extent(data)
-        if ext is None:
-            ext = _structured_extent(data, 1)
-    else:
-        ext = _x_extent(data)
-    if len(_EXTENT_CACHE) >= _EXTENT_CACHE_LIMIT:
-        _EXTENT_CACHE.clear()
-    _EXTENT_CACHE[ck] = (data, ext)
-    return ext
-
-
-def _x_extent(data):
-    """自带 x 值序列的 (min, max)；标量数据返回 ``None``。"""
-    n = 0
-    try:
-        n = len(data)
-    except TypeError:
-        return None
-    if n == 0:
-        return None
-    # 抽样判别：只有 [x, y] 这类结构型数据才自带 x
-    step = max(1, n // 32)
-    probe = list(range(0, min(n, 24))) + list(range(0, n, step)) \
-        + list(range(max(0, n - 24), n))
-    is_pair = False
-    for i in probe:
-        item = data[i]
-        if isinstance(item, dict):
-            v = item.get("value")
-            if isinstance(v, (list, tuple)) and len(v) >= 2:
-                is_pair = True
-                break
+    """只取目标维度的有限值。标量没有显式 x，由调用方按原始长度补下标。"""
+    if isinstance(data, NumericBuffer):
+        if key == "x":
+            return None
+        data = data.raw
+    if _np is not None and isinstance(data, _np.ndarray):
+        if data.ndim == 2:
+            column = 1 if key == "y" else 0
+            return _numeric_extent(data[:, column]) if data.shape[1] > column else None
+        return _numeric_extent(data) if data.ndim == 1 and key == "y" else None
+    # 混合空项、字典和坐标对时也逐行按列读取。纵轴缺值不能用横坐标或点径填充。
+    low = high = None
+    datum = _datum_y if key == "y" else _datum_x
+    for item in _data_sequence(data):
+        value = datum(item)
+        if value is None:
             continue
-        if isinstance(item, (list, tuple)) and len(item) >= 2:
-            is_pair = True
-            break
-        if isinstance(item, bool) or not isinstance(item, (int, float)):
-            return None
-    if not is_pair:
-        return None
-    if _np is not None:
-        raw = data.raw if hasattr(data, "raw") else data
-        if isinstance(raw, _np.ndarray) and raw.ndim == 2:
-            try:
-                col = _np.asarray(raw[:, 0], dtype=_np.float64)
-            except (TypeError, ValueError):
-                return None
-            if col.size == 0:
-                return None
-            return float(_np.nanmin(col)), float(_np.nanmax(col))
-    xs = []
-    for item in data:
-        if isinstance(item, dict):
-            item = item.get("value")
-        if isinstance(item, (list, tuple)) and item:
-            x = item[0]
-            if isinstance(x, (int, float)) and not isinstance(x, bool):
-                xs.append(float(x))
-    if not xs:
-        return None
-    return min(xs), max(xs)
-
-
-def _structured_extent(data, idx: int):
-    """``[x, y, ...]`` 结构型数据第 ``idx`` 维的 (min, max)。
-
-    与 :func:`_x_extent` 同源，只是取第 ``idx`` 维（y = 1）。
-
-    此前 y 方向**没有**对应的实现：``_series_extent(data, "y")`` 直接走
-    ``_numeric_extent``，而后者只认扁平标量列表，遇到 ``[x, y]`` / ``[x, y, z]``
-    一律返回 None，于是回退到 ``_iter_data_values`` —— 那会把**所有维度
-    展平**后求极值。散点带第三维（[气温, 湿度, AQI]）时 AQI 的 180 就把 y 轴
-    撑到 0~200，而湿度实际只在 25~95，六成绘图区空着。
-    """
-    n = 0
-    try:
-        n = len(data)
-    except TypeError:
-        return None
-    if n == 0:
-        return None
-    step = max(1, n // 64)
-    probe = list(range(0, min(n, 24))) + list(range(0, n, step)) \
-        + list(range(max(0, n - 24), n))
-    structured = False
-    for i in probe:
-        item = data[i]
-        if isinstance(item, dict):
-            item = item.get("value")
-        if isinstance(item, (list, tuple)) and len(item) > idx:
-            structured = True
-            break
-        if isinstance(item, bool) or not isinstance(item, (int, float)):
-            return None
-    if not structured:
-        return None
-    if _np is not None:
-        raw = data.raw if hasattr(data, "raw") else data
-        if isinstance(raw, _np.ndarray) and raw.ndim == 2 and raw.shape[1] > idx:
-            try:
-                col = _np.asarray(raw[:, idx], dtype=_np.float64)
-            except (TypeError, ValueError):
-                return None
-            if col.size == 0:
-                return None
-            return float(_np.nanmin(col)), float(_np.nanmax(col))
-    ys = []
-    for item in data:
-        if isinstance(item, dict):
-            item = item.get("value")
-        if isinstance(item, (list, tuple)) and len(item) > idx:
-            y = item[idx]
-            if isinstance(y, (int, float)) and not isinstance(y, bool):
-                ys.append(float(y))
-    if not ys:
-        return None
-    return min(ys), max(ys)
+        low = value if low is None else min(value, low)
+        high = value if high is None else max(value, high)
+    return (low, high) if low is not None else None
 
 
 def _lines_extent(data, key):
     """线图 ``coords`` 起终点的 x/y 极值；无有效坐标对时返回 ``None``。"""
     index = 0 if key == "x" else 1
     values = []
-    for item in data or []:
+    for item in _data_sequence(data):
         if not isinstance(item, dict):
             continue
         coords = item.get("coords")
@@ -437,10 +267,61 @@ def _lines_extent(data, key):
             if not isinstance(point, (list, tuple)) or len(point) <= index:
                 continue
             value = point[index]
-            if isinstance(value, (int, float)) and not isinstance(value, bool) \
+            if isinstance(value, Real) and not isinstance(value, bool) \
                     and math.isfinite(value):
                 values.append(float(value))
     return (min(values), max(values)) if values else None
+
+
+def _financial_extent(data, width):
+    """K 线与箱线按完整记录取极值，记录内没有独立的横坐标。"""
+    low = high = None
+    for item in _data_sequence(data):
+        row = item.get("value") if isinstance(item, dict) else item
+        if not _is_data_row(row) or len(row) < width:
+            continue
+        values = [_utils_to_float(v, None) for v in row[:width]]
+        if None in values:
+            continue
+        lo, hi = min(values), max(values)
+        low = lo if low is None else min(low, lo)
+        high = hi if high is None else max(high, hi)
+    return (low, high) if low is not None else None
+
+
+def _grid_value_extent(series):
+    """在布局任一系列之前合并数值范围，同组柱按原始下标分正负累加。"""
+    limits = []
+    stacks = {}
+    for option in series:
+        kind = option.get("type")
+        data = option.get("data")
+        if kind == "bar" and option.get("stack"):
+            name = str(option["stack"])
+            for index, item in enumerate(_data_sequence(data)):
+                y = _datum_y(item)
+                if y is not None:
+                    key = (name, index, y >= 0)
+                    stacks[key] = stacks.get(key, 0.0) + y
+            continue
+        if kind in ("candlestick", "boxplot"):
+            extent = _financial_extent(data, 4 if kind == "candlestick" else 5)
+        elif kind == "lines":
+            extent = _lines_extent(data, "y")
+        else:
+            extent = _series_extent(data, "y")
+        if extent is not None:
+            limits.extend(extent)
+    if stacks:
+        limits.extend((min(stacks.values()), max(stacks.values())))
+    if not limits:
+        return 0.0, 1.0
+    low, high = min(limits), max(limits)
+    if high > low and any(s.get("type") in _MARKER_SERIES for s in series):
+        pad = (high - low) * _MARKER_AXIS_PAD
+        low -= pad
+        high += pad
+    return low, high
 
 
 class AxisModel:
@@ -458,10 +339,12 @@ class AxisModel:
         self.opt = opt
         self.type = str(opt.get("type") or default_type)
         self.name = str(opt.get("name") or "")
-        self.categories = [str(c) for c in (opt.get("data") or [])]
+        self.categories = [str(c) for c in _data_sequence(opt.get("data"))]
         #: dataZoom 全量类别缓存：``categories`` 可能被窗口替换（interact.py
         #: 幂等重放），本属性始终保留完整列表，供窗外类别映射与窗口偏移换算
         self._all_categories = list(self.categories)
+        self._window_categories = None
+        self._window_start = 0
         self.min = opt.get("min")
         self.max = opt.get("max")
         # value 轴：布局前由 set_extent 填充
@@ -470,6 +353,9 @@ class AxisModel:
         self._ticks = [0.0, 1.0]
 
     # -- 范围 ------------------------------------------------------------
+    def _fixed_range(self) -> bool:
+        return (_opt_bound(self.min) is not None and _opt_bound(self.max) is not None)
+
     def set_extent(self, data_min: float = None, data_max: float = None,
                    segments: int = 5) -> None:
         """按数据范围计算 value 轴 nice ticks（min/max 可覆盖端点）。
@@ -502,22 +388,24 @@ class AxisModel:
             self.vmax = user_hi
 
     def ticks(self) -> list:
-        """刻度列表：category 返回类别字符串，value 返回数值列表。"""
+        """只画当前轴范围内的刻度，避免取整后的外侧网格越过绘图区。"""
         if self.type == "category":
             return list(self.categories)
-        return list(self._ticks)
+        lo, hi = sorted((self.vmin, self.vmax))
+        left, right = math.nextafter(lo, -math.inf), math.nextafter(hi, math.inf)
+        return [max(lo, min(hi, tick)) for tick in self._ticks if left <= tick <= right]
 
     # -- 映射（一维：start→end 像素区间） ----------------------------------
     def local_index(self, value) -> int:
         """category 轴数据值 → 窗口内下标（dataZoom 窗口外返回越界下标）。
 
         数据语义：数字为**全量**下标（经 ``window_offset`` 换算）；名字在
-        窗口内 → 局部下标，在全量列表但窗外 → 全量下标（越界），未知名字
+        窗口内 → 局部下标，在全量列表但窗外 → 相对窗口的越界下标，未知名字
         → 0（历史行为）。value 轴不适用（原样返回）。
         """
         if self.type != "category":
             return value
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if isinstance(value, Real) and not isinstance(value, bool):
             return int(value) - self.window_offset()
         return self.category_index(value)
 
@@ -529,32 +417,24 @@ class AxisModel:
         ``local=True`` 表示 value 已是窗口内下标（轴刻度绘制用）。
         """
         if self.type == "category":
-            if local and isinstance(value, (int, float)) \
+            if local and isinstance(value, Real) \
                     and not isinstance(value, bool):
                 idx = int(value)
             else:
                 idx = self.local_index(value)
-            n = len(self.categories)
+            n = self._band_count()
             if n <= 0:
-                # 空类目兜底：``{"type": "category", "data": []}`` 是流式入图的
-                # 标准写法（见 docs/USAGE.md §8.3）——类目随数据增长，创建图表
-                # 时还是空的。此时不能拿 ``max(1, 0) = 1`` 当 band 数：那会把整幅
-                # 绘图区当成一个 band，每个下标都算成「第 0.5 个类目」，屏幕 x
-                # 变成 idx×(绘图区宽)，200 个点里最后一个落到 x≈165000（绘图区
-                # 右边界才 872），整幅图看起来只剩一条压在边缘的平线。
-                # 故改由 x 轴的隐式下标范围（set_series 按各系列长度推导）定
-                # band 数；轴范围不可用时退回「x 即像素值」的原行为。
-                span = float(self.vmax) - float(self.vmin)
-                if span > 1e-9:
-                    band = (end - start) / span
-                    return start + band * (self.local_index(value) + 0.5)
-                return start + self.local_index(value) - self.vmin
+                return start + idx
             band = (end - start) / n
             return start + band * (idx + 0.5)
         v = _to_float(value, self.vmin)
         span = self.vmax - self.vmin
         frac = 0.0 if span == 0 else (v - self.vmin) / span
         return start + (end - start) * frac
+
+    def _band_count(self):
+        """隐式类别仅持有半开下标范围，大数组无需分配类别字符串。"""
+        return len(self.categories) if self.categories else max(0, int(self.vmax - self.vmin))
 
     def band_width(self, start: float, end: float) -> float:
         """category 轴单个 band 的像素宽度（value 轴返回 0）。
@@ -564,10 +444,8 @@ class AxisModel:
         """
         if self.type != "category":
             return 0.0
-        if self.categories:
-            return abs(end - start) / len(self.categories)
-        span = float(self.vmax) - float(self.vmin)
-        return abs(end - start) / span if span > 1e-9 else 0.0
+        bands = self._band_count()
+        return abs(end - start) / bands if bands else 0.0
 
     def category_index(self, value) -> int:
         """类别值（名字或序号）→ 下标（不 clamp）。
@@ -576,15 +454,23 @@ class AxisModel:
         配合 ``map`` 由 clipRect 裁剪；数字下标原样返回，不再钳到边缘。
         完全未知的名字仍返回 0（历史行为）。
         """
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if isinstance(value, Real) and not isinstance(value, bool):
             return int(value)
         s = str(value)
         if s in self.categories:
             return self.categories.index(s)
         all_cats = getattr(self, "_all_categories", None) or []
         if s in all_cats:
-            return all_cats.index(s)  # 窗外类别：全量下标（越界）
+            return all_cats.index(s) - self.window_offset()
         return 0
+
+    def _set_category_window(self, first: int, end: int) -> None:
+        """保存真实切片起点，类别同名时不能从首项文字反推位置。"""
+        if (self.categories is self._window_categories and self._window_start == first
+                and len(self.categories) == end - first):
+            return
+        self._window_start = first
+        self.categories = self._window_categories = self._all_categories[first:end]
 
     def window_offset(self) -> int:
         """dataZoom 类别窗口在全量类别中的起始下标（无窗口 / 全窗口时为 0）。
@@ -592,6 +478,10 @@ class AxisModel:
         供 tooltip axis 触发：``invert`` 返回窗口内下标，系列 ``value_at_index``
         经本偏移换算回全量数据下标。
         """
+        if self.categories is self._window_categories:
+            return self._window_start
+        if self.type == "category" and not self.categories:
+            return int(self.vmin)
         all_cats = getattr(self, "_all_categories", None) or []
         if self.categories and all_cats:
             try:
@@ -613,13 +503,8 @@ class AxisModel:
                     position = nearest  # 映射往返的浮点误差不能造成相邻项偏移
                 return min(max(int(position), 0), max(0, math.ceil(bands) - 1))
 
-            if self.categories:
-                return band_index(len(self.categories))
-            # 流式空 category 与 map() 共用隐式下标范围，不能固定取第 0 项。
-            span = float(self.vmax) - float(self.vmin)
-            if span > 1e-9:
-                return band_index(span)
-            return 0
+            bands = self._band_count()
+            return band_index(bands) if bands else 0
         return self.vmin + frac * (self.vmax - self.vmin)
 
     # -- 外观 ------------------------------------------------------------
@@ -696,9 +581,12 @@ class GridCoord(Coord):
         super().__init__(chart, option)
         xopt = dict(self.option.get("xAxis") or {})
         yopt = dict(self.option.get("yAxis") or {})
-        x_default = "category" if xopt.get("data") else "value"
+        x_default = "category" if len(_data_sequence(xopt.get("data"))) else "value"
         self.x_axis = AxisModel(xopt, x_default)
+        self._full_x_range = (self.x_axis.vmin, self.x_axis.vmax)
         self.y_axis = AxisModel(yopt, "value")
+        self._horizontal_bars = False
+        self._stream_y_range = None
         grid = dict(self.option.get("grid") or {})
         self._m_left = _parse_margin(grid.get("left"), 48)
         self._m_right = _parse_margin(grid.get("right"), 24)
@@ -706,6 +594,16 @@ class GridCoord(Coord):
         self._m_bottom = _parse_margin(grid.get("bottom"), 36)
         self.m_left = self.m_right = self.m_top = self.m_bottom = 0.0
         self.plot = QRectF()  # 绘图区（扣除边距）
+        self._compact_margins = None
+
+    def _reserve_labels(self, toolbar_height: float) -> float:
+        """有相邻组件时，给轴名、刻度和至少两段绘图区保留实际字高。"""
+        h = QFontMetricsF(self.x_axis.label_font()).height()
+        top = max(toolbar_height, h / 2 + (h + 4 if self.y_axis.name else 0))
+        bottom = 4 + h * (2 if self.x_axis.name else 1)
+        plot = 2 * (h + 2)
+        self._compact_margins = top, bottom, plot
+        return top + bottom + plot
 
     # -- 数据范围 ---------------------------------------------------------
     def set_series(self, series_opts: list) -> None:
@@ -714,39 +612,26 @@ class GridCoord(Coord):
                        if isinstance(s, dict)
                        and s.get("coordinateSystem") in (None, "cartesian2d",
                                                         "grid")]
-        # y 范围：数值序列走 numpy / 缓存快路径；结构型数据回退逐点迭代。
-        # 轴范围只取决于数据本身（与 dataZoom 窗口无关），而 _rebuild 在每次
-        # 缩放 / 平移时都会调用本方法——百万点逐点扫描要 400 ms 以上，是缩放
-        # 卡顿的真正来源，故必须缓存。
-        y_lo = y_hi = None
-        for s in grid_series:
-            if s.get("type") == "lines":
-                ext = _lines_extent(s.get("data"), "y")
-                if ext is None:
-                    continue
+        self._horizontal_bars = self.y_axis.type == "category" and any(
+            s.get("type") in ("bar", "pictorialBar") for s in grid_series)
+        value_axis = self.x_axis if self._horizontal_bars else self.y_axis
+        if value_axis.type == "value":
+            if value_axis._fixed_range():
+                value_axis.set_extent()
+            elif self._stream_y_range is not None and value_axis is self.y_axis:
+                low, high = self._stream_y_range
+                value_axis.vmin, value_axis.vmax = low, high
+                _, _, value_axis._ticks = nice_ticks(low, high)
             else:
-                ext = _series_extent(s.get("data"), "y")
-            if ext is None:
-                vals = list(_iter_data_values(s.get("data")))
-                if not vals:
-                    continue
-                ext = (min(vals), max(vals))
-            if y_lo is None or ext[0] < y_lo:
-                y_lo = ext[0]
-            if y_hi is None or ext[1] > y_hi:
-                y_hi = ext[1]
-        # 带可见圆点标记的系列：极值点若正好压在轴范围端点上，绘制时的
-        # setClipRect(coord.plot) 会把它切掉一半（实测最左 / 最右各缺半个圆）。
-        # 数值轴按跨度的固定比例两端各留一点余量。
-        if any(s.get("type") in _MARKER_SERIES for s in grid_series):
-            if y_lo is not None and y_hi is not None and y_hi > y_lo:
-                pad = (y_hi - y_lo) * _MARKER_AXIS_PAD
-                y_lo -= pad
-                y_hi += pad
-        if y_lo is None:
-            self.y_axis.set_extent(0.0, 1.0)
-        else:
-            self.y_axis.set_extent(y_lo, y_hi)
+                value_axis.set_extent(*_grid_value_extent(grid_series))
+        if self._horizontal_bars:
+            # 水平条的值在 x 轴，必须在 dataZoom 保存并裁剪完整范围前确定。
+            if not self.y_axis.categories:
+                count = max((len(_data_sequence(s.get("data"))) for s in grid_series),
+                            default=0)
+                self.y_axis.vmin, self.y_axis.vmax = 0, count
+            self._full_x_range = (self.x_axis.vmin, self.x_axis.vmax)
+            return
         if self.x_axis.type == "value" or not self.x_axis.categories:
             # 需要补「隐式下标范围」的两种情形：
             # - value 轴：标量数据（``data: [y, ...]``）没有自带 x，各渲染器按
@@ -778,6 +663,8 @@ class GridCoord(Coord):
                     ext_x = _lines_extent(data, "x")
                     if ext_x is None:
                         continue
+                elif s.get("type") in ("candlestick", "boxplot"):
+                    ext_x = None
                 else:
                     ext_x = _series_extent(data, "x")
                 if ext_x is not None:
@@ -790,7 +677,15 @@ class GridCoord(Coord):
             if scalar_max is not None:
                 xs.append(0.0)
                 xs.append(scalar_max)
-            if xs:
+            if self.x_axis.type == "category":
+                # 下标 0..n-1 占 n 个完整的 band；末点中心需落在绘图区内。
+                low, high = _opt_bound(self.x_axis.min), _opt_bound(self.x_axis.max)
+                if low is None:
+                    low = _to_float(min(xs, default=0), 0)
+                if high is None:
+                    high = _to_float(max(xs, default=-1), -1)
+                self.x_axis.vmin, self.x_axis.vmax = int(low), int(high) + 1
+            elif xs:
                 lo_x, hi_x = min(xs), max(xs)
                 if any(s.get("type") in _MARKER_SERIES for s in grid_series) \
                         and hi_x > lo_x:
@@ -804,6 +699,8 @@ class GridCoord(Coord):
                 self.x_axis.vmax = hi_x if user_hi is None else user_hi
             elif self.x_axis.type == "value":
                 self.x_axis.set_extent(0.0, 1.0)
+        # 数据更新后保留新的全量范围。缩放只改可视边界，不以旧窗口反推全量。
+        self._full_x_range = (self.x_axis.vmin, self.x_axis.vmax)
 
     # -- 协议 -------------------------------------------------------------
     def layout(self, rect: QRectF) -> None:
@@ -813,6 +710,11 @@ class GridCoord(Coord):
         self.m_right = _margin_px(self._m_right, rect.width())
         self.m_top = _margin_px(self._m_top, rect.height())
         self.m_bottom = _margin_px(self._m_bottom, rect.height())
+        if self._compact_margins:
+            top, bottom, plot = self._compact_margins
+            # 空间紧张时先让出边距里的空白，刻度不能落到下方按钮上。
+            self.m_bottom = max(bottom, min(self.m_bottom, rect.height() - plot - top))
+            self.m_top = max(top, min(self.m_top, rect.height() - plot - self.m_bottom))
         self.plot = QRectF(
             rect.left() + self.m_left,
             rect.top() + self.m_top,
@@ -828,6 +730,15 @@ class GridCoord(Coord):
     def invert_x(self, pos: QPointF):
         return self.x_axis.invert(pos.x(), self.plot.left(), self.plot.right())
 
+    def _y_ticks(self):
+        """水平条从上到下排布，其余坐标保持从下到上，重复名称按位置区分。"""
+        start, end = self.plot.bottom(), self.plot.top()
+        if self._horizontal_bars:
+            start, end = end, start
+        for i, tick in enumerate(self.y_axis.ticks()):
+            value = i if self.y_axis.type == "category" else tick
+            yield tick, self.y_axis.map(value, start, end, local=True)
+
     def paint_axes(self, p: QPainter) -> None:
         p.save()
         font = self.x_axis.label_font()
@@ -839,8 +750,7 @@ class GridCoord(Coord):
         c_name = QColor(T("color.text.tertiary"))
 
         # y 轴：水平网格线 + 刻度标签
-        for tv in self.y_axis.ticks():
-            py = self.y_axis.map(tv, self.plot.bottom(), self.plot.top())
+        for tv, py in self._y_ticks():
             p.setPen(QPen(c_grid, 1))
             p.drawLine(QPointF(self.plot.left(), py), QPointF(self.plot.right(), py))
             p.setPen(c_text)
@@ -904,28 +814,20 @@ class GridCoord(Coord):
 
 
 def _datum_y(item):
-    """取数据项的 y 值：number / [x, y] / {"value": ...}。"""
-    if item is None:
-        return None
-    v = item.get("value") if isinstance(item, dict) else item
-    if isinstance(v, (list, tuple)):
-        if len(v) >= 2 and isinstance(v[1], (int, float)):
-            return float(v[1])
-        if len(v) == 1 and isinstance(v[0], (int, float)):
-            return float(v[0])
-        return None
-    if isinstance(v, (int, float)) and not isinstance(v, bool):
-        return float(v)
-    return None
+    """取标量或坐标记录的有限纵坐标。"""
+    value = item.get("value") if isinstance(item, dict) else item
+    if _is_data_row(value):
+        if not len(value):
+            return None
+        value = value[1] if len(value) > 1 else value[0]
+    return _finite_value(value)
 
 
 def _datum_x(item):
-    """取数据项的 x 值（无则 None，调用方用下标代替）。"""
-    if item is None:
-        return None
+    """取显式有限横坐标，标量序列保留隐式下标范围。"""
     v = item.get("value") if isinstance(item, dict) else item
-    if isinstance(v, (list, tuple)) and v:
-        return v[0]
+    if _is_data_row(v) and len(v) >= 2:
+        return _finite_value(v[0])
     return None
 
 
@@ -948,7 +850,7 @@ class PolarCoord(Coord):
         polar = dict(self.option.get("polar") or {})
         self.shape = str(polar.get("shape") or "polygon")
         aopt = dict(self.option.get("angleAxis") or {})
-        a_default = "category" if aopt.get("data") else "value"
+        a_default = "category" if len(_data_sequence(aopt.get("data"))) else "value"
         self.angle_axis = AxisModel(aopt, a_default)
         self.radius_axis = AxisModel(dict(self.option.get("radiusAxis") or {}), "value")
         self.center = QPointF()
@@ -960,7 +862,7 @@ class PolarCoord(Coord):
         for s in series_opts or []:
             if not isinstance(s, dict) or s.get("coordinateSystem") != "polar":
                 continue
-            for item in s.get("data") or []:
+            for item in _data_sequence(s.get("data")):
                 r = _datum_y(item)
                 if r is not None:
                     rs.append(r)
@@ -1093,6 +995,7 @@ class SingleAxisCoord(Coord):
         self._m_bottom = _parse_margin(sopt.get("bottom"), None)
         self.m_left = self.m_right = self.m_top = self.m_bottom = 0.0
         self.line_y = 0.0
+        self.label_y = 0.0
         self.plot = QRectF()
 
     def set_series(self, series_opts: list) -> None:
@@ -1101,7 +1004,10 @@ class SingleAxisCoord(Coord):
         for s in series_opts or []:
             if not isinstance(s, dict) or s.get("coordinateSystem") != "singleAxis":
                 continue
-            vs.extend(_iter_data_values(s.get("data")))
+            # 单轴只用标量或第二维作轴值，第三维点径不能把轴范围撑大。
+            extent = _series_extent(s.get("data"), "y")
+            if extent is not None:
+                vs.extend(extent)
         if vs:
             self.axis.set_extent(min(vs), max(vs))
         else:
@@ -1123,6 +1029,20 @@ class SingleAxisCoord(Coord):
             y = rect.center().y()
         self.line_y = y
         self.plot = QRectF(left, y, max(10.0, right - left), 0.0)
+        self._label_gap = 0.0
+        self._reserve_symbol_radius(0)
+
+    def _reserve_symbol_radius(self, radius):
+        """多系列取实际最大外半径。轴下方不足一行时把刻度移到上方。"""
+        gap = max(6.0, radius + 4)
+        if gap <= self._label_gap:
+            return
+        self._label_gap = gap
+        height = QFontMetricsF(self.axis.label_font()).height()
+        above = self.line_y - gap - height
+        self.label_y = self.line_y + gap
+        if self.label_y + height > self.rect.bottom() and above >= self.rect.top():
+            self.label_y = above
 
     def map_point(self, x, y=None) -> QPointF:
         px = self.axis.map(x, self.plot.left(), self.plot.right())
@@ -1147,7 +1067,7 @@ class SingleAxisCoord(Coord):
             p.setPen(QPen(c_grid, 1))
             p.drawLine(QPointF(px, self.line_y - 4), QPointF(px, self.line_y + 4))
             p.setPen(c_text)
-            p.drawText(QRectF(px - 40, self.line_y + 6, 80, fm.height()),
+            p.drawText(QRectF(px - 40, self.label_y, 80, fm.height()),
                        Qt.AlignHCenter | Qt.AlignTop, format_value(tv))
         if self.axis.name:
             p.setPen(QColor(T("color.text.tertiary")))
@@ -1172,15 +1092,15 @@ class SingleAxisCoord(Coord):
 # 日历坐标系
 # ---------------------------------------------------------------------------
 
-_WEEKDAY_LABELS = {0: "周一", 2: "周三", 4: "周五"}  # 行下标 -> 标签
-_MONTH_LABELS = ["1月", "2月", "3月", "4月", "5月", "6月",
-                 "7月", "8月", "9月", "10月", "11月", "12月"]
+_WEEKDAY_KEYS = {0: "chart.monday", 2: "chart.wednesday", 4: "chart.friday"}
+_MONTH_KEYS = tuple(f"chart.month_{index}" for index in range(1, 13))
 
 
 class CalendarCoord(Coord):
     """日历坐标系：GitHub 式 周(列)×星期(行) 年历网格。
 
     option 键：``calendar`` {"year": int, "cellSize": px 或 "auto",
+    "wrap": True（可选，按整周换行，数字格宽作为上限，默认不换行），
     "range": ["YYYY-MM-DD", "YYYY-MM-DD"]（可选，默认全年；支持跨年 range，
     月份标签逐月遍历）}。``year`` 非法（如 "abc"）降级为当前年份，不崩溃。
     行 = 星期（0=周一 … 6=周日），列 = 周序（首列为 start 所在周的周一）。
@@ -1212,6 +1132,9 @@ class CalendarCoord(Coord):
         self._cell = 14.0
         self._origin = QPointF()  # 第一列（周）左上角
         self._weeks = 1
+        self._columns = 1
+        self._bands = 1
+        self._pitch = 0.0
 
     # -- 日期工具 ---------------------------------------------------------
     @staticmethod
@@ -1241,6 +1164,8 @@ class CalendarCoord(Coord):
         d = date(self.start.year, self.start.month, 1)
         while d <= self.end:
             out.append(d)
+            if d.year == self.end.year and d.month == self.end.month:
+                break
             if d.month == 12:
                 d = date(d.year + 1, 1, 1)
             else:
@@ -1250,23 +1175,42 @@ class CalendarCoord(Coord):
     # -- 协议 -------------------------------------------------------------
     def layout(self, rect: QRectF) -> None:
         super().layout(rect)
-        label_top = 16.0   # 月份标签高度
-        label_left = 28.0  # 星期标签宽度
+        fm = QFontMetricsF(chart_font(T("font.xs")))
+        label_top = max(16.0, fm.height() + 2)
+        label_left = max(28.0, max(fm.horizontalAdvance(v) for v in self._weekday_labels().values()) + 4)
         first = self._first_monday()
         self._weeks = max(1, (self.end - first).days // 7 + 1)
         avail_w = max(20.0, rect.width() - label_left - 4)
-        avail_h = max(20.0, rect.height() - label_top - 4)
-        if str(self.cell_size_opt).lower() == "auto":
-            self._cell = max(3.0, min(avail_w / self._weeks, avail_h / 7.0))
-        else:
-            self._cell = max(3.0, _to_float(self.cell_size_opt, 14.0))
-        # 水平居中
-        grid_w = self._cell * self._weeks
+        avail_h = max(20.0, rect.height() - 4)
+        gap = 6.0
+        auto = str(self.cell_size_opt).lower() == "auto"
+        requested = math.inf if auto else max(3.0, _to_float(self.cell_size_opt, 14.0))
+        self._columns = self._weeks
+        self._bands = 1
+        self._cell = min(avail_w / self._weeks, (avail_h - label_top) / 7.0)
+        if self.cal_opt.get("wrap"):
+            # 从单行开始，优先保留指定尺寸。空间不足时取可容纳全部周的最大格宽。
+            limit = min(self._weeks, int((avail_h + gap) / (label_top + 7 * 3 + gap)))
+            for bands in range(2, limit + 1):
+                if self._cell >= requested:
+                    break
+                columns = math.ceil(self._weeks / bands)
+                room = ((avail_h + gap) / bands - label_top - gap) / 7.0
+                if room <= self._cell:
+                    break
+                fit = min(avail_w / columns, room)
+                if fit > self._cell:
+                    self._cell = fit
+                    self._columns = columns
+                    self._bands = math.ceil(self._weeks / columns)
+            self._cell = min(requested, self._cell)
+        elif not auto:
+            self._cell = requested
+        self._cell = max(3.0, self._cell)
+        self._pitch = self._cell * 7 + label_top + gap
+        grid_w = self._cell * self._columns
         ox = rect.left() + label_left + max(0.0, (avail_w - grid_w) / 2)
-        # 纵向同样居中。cellSize="auto" 时格子边长被**宽度**卡住
-        # （53 周摊在约 600px 上 → 约 11.5px），7 行只有 80px 高，而可用高度
-        # 有 300px 以上；不居中的话整块年历死死贴在顶部，下面四分之三全是空白。
-        grid_h = self._cell * 7.0
+        grid_h = self._bands * self._pitch - gap
         oy = rect.top() + label_top + max(0.0, (avail_h - grid_h) / 2)
         self._origin = QPointF(ox, oy)
 
@@ -1277,10 +1221,10 @@ class CalendarCoord(Coord):
             return QRectF()
         first = self._first_monday()
         delta = (d - first).days
-        col = delta // 7
+        band, col = divmod(delta // 7, self._columns)
         row = d.weekday()
         return QRectF(self._origin.x() + col * self._cell,
-                      self._origin.y() + row * self._cell,
+                      self._origin.y() + band * self._pitch + row * self._cell,
                       self._cell, self._cell)
 
     def map_point(self, x, y=None) -> QPointF:
@@ -1298,35 +1242,49 @@ class CalendarCoord(Coord):
         """总列数（周数）。"""
         return self._weeks
 
+    def _weekday_labels(self):
+        return {row: tr(self.chart, key) for row, key in _WEEKDAY_KEYS.items()}
+
+    def _axis_labels(self, fm):
+        """按换行后的周序生成两条绘制路径共用的标签，避开跨行空隙。"""
+        height = fm.height()
+        first = self._first_monday()
+        weekdays = self._weekday_labels()
+        for band in range(self._bands):
+            top = self._origin.y() + band * self._pitch
+            previous = -math.inf
+            for row, label in weekdays.items():
+                if not label:
+                    continue
+                y = top + (row + 0.5) * self._cell - height / 2
+                if y < previous:
+                    continue
+                previous = y + height
+                width = max(8.0, self._origin.x() - self.rect.left() - 4)
+                yield label, QRectF(self.rect.left(), y, width, height), True
+        last_band, previous = -1, -math.inf
+        for day in self._month_dates():
+            anchor = max(day, self.start)
+            band, col = divmod((anchor - first).days // 7, self._columns)
+            label = tr(self.chart, _MONTH_KEYS[day.month - 1])
+            if not label:
+                continue
+            width = fm.horizontalAdvance(label) + 2
+            x = min(self._origin.x() + col * self._cell, self.rect.right() - width)
+            if band == last_band and x < previous:
+                continue
+            last_band, previous = band, x + width
+            y = self._origin.y() + band * self._pitch - height - 2
+            yield label, QRectF(x, y, width, height), False
+
     def paint_axes(self, p: QPainter) -> None:
         p.save()
-        c_text = QColor(T("color.text.tertiary"))
         font = chart_font(T("font.xs"))
         p.setFont(font)
-        fm = QFontMetricsF(font)
-        p.setPen(c_text)
-        # 星期标签（Mon/Wed/Fri 三行）
-        for row, label in _WEEKDAY_LABELS.items():
-            y = self._origin.y() + row * self._cell
-            p.drawText(QRectF(self.rect.left(), y,
-                              max(8.0, self._origin.x() - self.rect.left() - 4),
-                              self._cell),
-                       Qt.AlignRight | Qt.AlignVCenter, label)
-        # 月份标签：每月 1 日所在列（去重，避免相邻列重复绘制；跨年逐月遍历）
-        # 纵向跟着网格走（_origin.y），不能钉在 rect.top()——网格在可用高度里
-        # 居中后，钉在顶部会与网格之间裂开一大片空白。
-        label_y = self._origin.y() - fm.height() - 2
-        first = self._first_monday()
-        last_col = -1
-        for d in self._month_dates():
-            anchor = d if d >= self.start else self.start
-            col = (anchor - first).days // 7
-            if col == last_col:
-                continue
-            last_col = col
-            x = self._origin.x() + col * self._cell
-            p.drawText(QRectF(x, label_y, 40, fm.height()),
-                       Qt.AlignLeft | Qt.AlignVCenter, _MONTH_LABELS[d.month - 1])
+        p.setPen(QColor(T("color.text.tertiary")))
+        for label, box, right in self._axis_labels(QFontMetricsF(font)):
+            align = Qt.AlignRight if right else Qt.AlignLeft
+            p.drawText(box, align | Qt.AlignVCenter, label)
         p.restore()
 
     def paint_tooltip_marker(self, p: QPainter, pos: QPointF) -> None:
@@ -1344,11 +1302,14 @@ class CalendarCoord(Coord):
         """像素 → 日期（网格外返回 None）。"""
         if self._cell <= 0:
             return None
-        col = int((pos.x() - self._origin.x()) // self._cell)
-        row = int((pos.y() - self._origin.y()) // self._cell)
-        if col < 0 or col >= self._weeks or row < 0 or row > 6:
+        col = math.floor((pos.x() - self._origin.x()) / self._cell)
+        dy = pos.y() - self._origin.y()
+        band = math.floor(dy / self._pitch) if self._pitch else 0
+        row = math.floor((dy - band * self._pitch) / self._cell)
+        if not (0 <= band < self._bands and 0 <= col < self._columns and 0 <= row < 7):
             return None
-        d = self._first_monday() + timedelta(days=col * 7 + row)
-        if d < self.start or d > self.end:
+        delta = (band * self._columns + col) * 7 + row
+        first = self._first_monday()
+        if not (self.start - first).days <= delta <= (self.end - first).days:
             return None
-        return d
+        return first + timedelta(days=delta)

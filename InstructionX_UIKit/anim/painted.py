@@ -62,10 +62,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import default_text, resolve, tr, watch
 from .._draw import draw_arc
+from .._viewport_activity import ViewportActivity
 from ..theme import T, ThemeManager
-from ..tokens import DURATION, EASING
-from .property import _SnapshotOverlay, _grab_pixmap
+from ..tokens import DARK, DURATION, EASING, TokenState
+from .property import _SnapshotOverlay, _grab_pixmap, _render_snapshot
 
 __all__ = [
     "SpinnerArc",
@@ -159,10 +161,40 @@ def _is_dark() -> bool:
     return ThemeManager.instance().mode == "dark"
 
 
-def _drop_anim(owner, anim) -> None:
-    anims = getattr(owner, "_uik_anims", None)
-    if anims is not None and anim in anims:
-        anims.remove(anim)
+class _PaintedAnimation(QVariantAnimation):
+    """运行期间归控件所有，停止后解除控件和回调引用，保留外部可查询的句柄。"""
+
+    def __init__(self, owner, on_value, on_finish):
+        super().__init__(owner)
+        self._apply = on_value
+        self._finish = on_finish
+        self.valueChanged.connect(self._on_value)
+        self.finished.connect(self._on_finished)
+        self.stateChanged.connect(self._on_state)
+
+    def _on_value(self, value):
+        if self._apply is not None:
+            self._apply(float(value))
+
+    def _on_finished(self):
+        if self._finish is not None:
+            self._finish()
+
+    def _on_state(self, state, _old):
+        if state != QAbstractAnimation.Stopped:
+            return
+        # 自然完成的 finished 紧跟在 Stopped 之后，手动停止则只有 Stopped。
+        # 等本次信号分发完再解绑，避免最后一个引用在 Qt 通知途中释放。
+        anims = getattr(self.parent(), "_uik_anims", ())
+        if self in anims:
+            anims.remove(self)
+        QTimer.singleShot(0, self, self._release)
+
+    def _release(self):
+        if self.state() == QAbstractAnimation.Stopped:
+            self._apply = self._finish = None
+            if self.group() is None:
+                self.setParent(None)
 
 
 def _run_anim(owner, duration, easing, on_value, on_finish=None):
@@ -170,7 +202,7 @@ def _run_anim(owner, duration, easing, on_value, on_finish=None):
 
     动画挂在 ``owner`` 下并保存引用，结束后自动释放，便于中途 ``stop()``。
     """
-    anim = QVariantAnimation(owner)
+    anim = _PaintedAnimation(owner, on_value, on_finish)
     anim.setStartValue(0.0)
     anim.setEndValue(1.0)
     anim.setDuration(max(1, int(duration)))
@@ -178,22 +210,41 @@ def _run_anim(owner, duration, easing, on_value, on_finish=None):
         anim.setEasingCurve(QEasingCurve(easing))
     elif isinstance(easing, QEasingCurve):
         anim.setEasingCurve(easing)
-    anim.valueChanged.connect(lambda v: on_value(float(v)))
-    if on_finish is not None:
-        anim.finished.connect(on_finish)
-    anim.finished.connect(lambda: _drop_anim(owner, anim))
-    # 手动 stop() 不发射 finished：捕获 Stopped 状态同步清理句柄，
-    # 否则反复 start/stop 时 _uik_anims 死句柄无限累积（_drop_anim 幂等）
-    anim.stateChanged.connect(
-        lambda new, _old, a=anim, o=owner: _drop_anim(o, a)
-        if new == QAbstractAnimation.Stopped else None)
     anims = getattr(owner, "_uik_anims", None)
     if anims is None:
         anims = []
         owner._uik_anims = anims
     anims.append(anim)
     anim.start()
+    if isinstance(owner, _HiddenPauseMixin) and not owner._can_animate():
+        owner._pause_handle(anim)
     return anim
+
+
+class _MotionTimer(QTimer):
+    """分开记录调用方的启动意图和实际计时状态，切页期间仍接受显式停止。"""
+
+    def __init__(self, owner):
+        super().__init__(owner)
+        self._requested = False
+
+    def start(self, interval=None):
+        if interval is not None:
+            self.setInterval(interval)
+        self._requested = True
+        if self.parent()._can_animate():
+            super().start()
+
+    def stop(self):
+        self._requested = False
+        super().stop()
+
+    def suspend(self):
+        super().stop()
+
+    def restore(self):
+        if self._requested and not self.isActive():
+            super().start()
 
 
 class _Ticker:
@@ -205,7 +256,7 @@ class _Ticker:
     """
 
     def __init__(self, owner, callback, interval=16):
-        self._timer = QTimer(owner)
+        self._timer = _MotionTimer(owner)
         self._timer.setInterval(max(5, int(interval)))
         self._elapsed = 0
         self._callback = callback
@@ -219,10 +270,20 @@ class _Ticker:
         self._callback(self._elapsed, dt)
 
     def start(self):
-        self._timer.start()
+        if not self.isActive():
+            self._stopwatch.restart()
+            self._timer.start()
 
     def stop(self):
         self._timer.stop()
+
+    def suspend(self):
+        self._timer.suspend()
+
+    def restore(self):
+        if not self.isActive():
+            self._stopwatch.restart()
+            self._timer.restore()
 
     def isActive(self) -> bool:
         return self._timer.isActive()
@@ -237,48 +298,54 @@ class _Ticker:
 
 
 class _HiddenPauseMixin:
-    """自绘动画控件混入：隐藏时暂停动画源、重新显示时恢复（§7.2 约定）。
+    """切页或最小化时冻结各自的动画源，恢复时保留原句柄和已有进度。"""
 
-    隐藏控件定时器空转不仅耗电，TypewriterLabel 等回调还会继续推进
-    状态。约定动画源成员名：``_ticker``（_Ticker）/ ``_timer``（QTimer）
-    / ``_auto``（QTimer 自动轮播）/ ``_anim``（QVariantAnimation）。
-    hideEvent 记录并暂停在跑的源；showEvent 调用 ``_resume_anim()``
-    恢复（默认重调 ``start()``，子类按需覆写，如无 start() 的类）。
-    """
+    def _can_animate(self):
+        return self.isVisible() and not self.window().isMinimized()
 
-    def _anim_sources(self):
-        """生成 (名称, 在跑的动画源) 对。"""
-        for name in ("_ticker", "_timer", "_auto"):
+    def _timers(self):
+        for name in ("_ticker", "_timer", "_blink_timer", "_auto"):
             src = getattr(self, name, None)
-            if src is not None and src.isActive():
-                yield name, src
-        anim = getattr(self, "_anim", None)
-        if anim is not None and anim.state() == QAbstractAnimation.Running:
-            yield "_anim", anim
+            if src is not None:
+                yield src
 
-    def _anim_active(self) -> bool:
-        return any(True for _ in self._anim_sources())
+    @staticmethod
+    def _pause_handle(anim):
+        if anim.state() == QAbstractAnimation.Running:
+            anim._paused_by_view = True
+            anim.pause()
 
-    def _pause_anim(self) -> None:
-        for _name, src in self._anim_sources():
-            src.stop()
+    def _suspend(self):
+        for timer in self._timers():
+            timer.suspend()
+        for anim in tuple(getattr(self, "_uik_anims", ())):
+            self._pause_handle(anim)
 
-    def _resume_anim(self) -> None:
-        start = getattr(self, "start", None)
-        if callable(start):
-            start()
+    def _restore(self):
+        if not self._can_animate():
+            return
+        for timer in self._timers():
+            timer.restore()
+        for anim in tuple(getattr(self, "_uik_anims", ())):
+            if getattr(anim, "_paused_by_view", False):
+                anim._paused_by_view = False
+                if anim.state() == QAbstractAnimation.Paused:
+                    anim.resume()
 
     def hideEvent(self, event):
-        self._uik_was_animating = self._anim_active()
-        if self._uik_was_animating:
-            self._pause_anim()
+        activity = getattr(self, "_motion_activity", None)
+        if activity is not None and _shiboken_is_valid(activity):
+            if not self.isVisible():
+                activity.detach()
+            self._suspend()
         super().hideEvent(event)
 
     def showEvent(self, event):
         super().showEvent(event)
-        if getattr(self, "_uik_was_animating", False):
-            self._uik_was_animating = False
-            self._resume_anim()
+        if not hasattr(self, "_motion_activity"):
+            self._motion_activity = ViewportActivity(self)
+        if self._motion_activity.attach():
+            self._restore()
 
 
 def _snapshot_ratio(widget) -> float:
@@ -305,7 +372,7 @@ def _grab_widget(widget, ratio=None) -> QPixmap:
     pm = QPixmap(w, h)
     pm.setDevicePixelRatio(ratio)
     pm.fill(Qt.transparent)
-    widget.render(pm)
+    _render_snapshot(widget, pm, QWidget.DrawChildren | QWidget.DrawWindowBackground)
     return pm
 
 
@@ -315,6 +382,15 @@ def _rot_y(deg: float, persp: float) -> QTransform:
     c, s = math.cos(rad), math.sin(rad)
     d = max(1.0, float(persp))
     return QTransform(c, 0.0, s / d, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+
+
+def _project_card(half_width, angle, persp, scale=1.0) -> QTransform:
+    """在以卡片中心为原点的坐标系投影，最近的竖边也不超出原高度。"""
+    distance = max(1.0, float(persp))
+    depth = half_width * abs(math.sin(math.radians(angle)))
+    # 先缩放再透视，避免宽卡片或短视距下近边穿过投影平面。
+    fit = min(scale, distance / (distance + depth))
+    return QTransform.fromScale(fit, fit) * _rot_y(angle, distance)
 
 
 def _rot_x(deg: float, persp: float) -> QTransform:
@@ -395,7 +471,7 @@ def _face_pixmap(size: QSize, title: str, subtitle: str = "",
 
 
 def _cached_face_snapshot(holder, widget, text, subtitle, idx=0) -> QPixmap:
-    """按 (序号, 尺寸, 内容控件, 文本, 主题模式) 缓存伪 3D 组件的内容快照。
+    """每个面只保留当前尺寸、采样倍率、内容与生效主题的快照。
 
     paintEvent 每帧对内容 ``render()`` 不低于 3x 超采样位图代价高
     （大控件时 CPU / 内存峰值明显）；缓存后仅在尺寸变化（resizeEvent
@@ -404,17 +480,18 @@ def _cached_face_snapshot(holder, widget, text, subtitle, idx=0) -> QPixmap:
     必须经 render() 才能按新令牌重绘）。会话级 ``set_token`` 覆盖不
     换模式，缓存不感知（覆盖键仅作用于绘制时取色，属可接受边角）。
     """
-    key = (idx, holder.width(), holder.height(), widget, text,
-           ThemeManager.instance().mode)
-    pm = holder._snap_cache.get(key)
-    if pm is None:
+    ratio = _snapshot_ratio(holder)
+    key = (holder.width(), holder.height(), ratio, widget, text, subtitle,
+           ThemeManager.instance().effective_mode)
+    cached = holder._snap_cache.get(idx)
+    if cached is None or cached[0] != key:
+        pm = None
         if widget is not None:
-            pm = _grab_widget(widget)
+            pm = _grab_widget(widget, ratio)
         if pm is None or pm.isNull():
-            pm = _face_pixmap(holder.size(), text, subtitle,
-                              ratio=_snapshot_ratio(holder))
-        holder._snap_cache[key] = pm
-    return pm
+            pm = _face_pixmap(holder.size(), text, subtitle, ratio=ratio)
+        cached = holder._snap_cache[idx] = (key, pm)
+    return cached[1]
 
 
 # ---------------------------------------------------------------------------
@@ -571,6 +648,7 @@ class CheckDraw(_HiddenPauseMixin, QWidget):
         """从头播放描绘动画，返回动画句柄。"""
         if self._anim is not None:
             self._anim.stop()
+        self._set_progress(0.0)
         self._anim = _run_anim(self, self._duration, EASING["emphasis"],
                                self._set_progress)
         return self._anim
@@ -585,6 +663,9 @@ class CheckDraw(_HiddenPauseMixin, QWidget):
 
     def setProgress(self, value: float):
         """直接设置进度 0~1（供外部时间线驱动）。"""
+        if self._anim is not None:
+            self._anim.stop()
+            self._anim = None
         self._set_progress(value)
 
     def progress(self) -> float:
@@ -715,10 +796,6 @@ class LikeBurstButton(_HiddenPauseMixin, QAbstractButton):
         60fps 空转至控件销毁。"""
         self._scale_anim = None
         self._ticker.start()  # 唤醒 ticker 走一次停机判定
-
-    def _resume_anim(self):
-        # 无公共 start()：恢复时重启动 ticker（_tick 空闲判定会自动停机）
-        self._ticker.start()
 
     def _spawn(self):
         now = self._ticker.elapsed
@@ -924,10 +1001,6 @@ class MagneticButton(_HiddenPauseMixin, QAbstractButton):
             nx = QPointF(self._target)
         self._offset = nx
         self.update()
-
-    def _resume_anim(self):
-        # 无公共 start()：恢复跟踪 ticker（_track 空闲判定会自动停机）
-        self._ticker.start()
 
     # -- 绘制 -----------------------------------------------------------
     def paintEvent(self, _event):
@@ -1377,10 +1450,10 @@ class TypewriterLabel(_HiddenPauseMixin, QLabel):
         self._shown = 0
         self._cursor = bool(cursor)
         self._blink = True
-        self._timer = QTimer(self)
+        self._timer = _MotionTimer(self)
         self._timer.setInterval(max(10, int(interval)))
         self._timer.timeout.connect(self._step)
-        self._blink_timer = QTimer(self)
+        self._blink_timer = _MotionTimer(self)
         self._blink_timer.setInterval(460)
         self._blink_timer.timeout.connect(self._toggle_blink)
         _theme_refresh(self)
@@ -1461,8 +1534,7 @@ class TextDecodeLabel(_HiddenPauseMixin, QLabel):
     finished = Signal()
 
     #: 乱码字符池（英文 + 数字 + 常见汉字）
-    POOL = ("abcdefghijklmnopqrstuvwxyz0123456789"
-            "的一是在不了有和人这中大为上个国我以要他时来用们生到作地于出")
+    POOL = default_text("anim.decode_pool")
 
     def __init__(self, text="", step=45, span=4, interval=30, parent=None):
         super().__init__("", parent)
@@ -1471,7 +1543,7 @@ class TextDecodeLabel(_HiddenPauseMixin, QLabel):
         self._span = max(1, int(span))
         self._interval = max(10, int(interval))
         self._elapsed = 0
-        self._timer = QTimer(self)
+        self._timer = _MotionTimer(self)
         self._timer.setInterval(self._interval)
         self._timer.timeout.connect(self._tick)
         _theme_refresh(self)
@@ -1510,12 +1582,13 @@ class TextDecodeLabel(_HiddenPauseMixin, QLabel):
 
     def _render(self):
         head = self._elapsed // self._step
+        pool = resolve(self, self.POOL)
         out = []
         for i, ch in enumerate(self._full):
             if i < head - self._span:
                 out.append(ch)
             elif i < head:
-                out.append(ch if ch.isspace() else random.choice(self.POOL))
+                out.append(ch if ch.isspace() or not pool else random.choice(pool))
             else:
                 break
         super().setText("".join(out))
@@ -1811,6 +1884,8 @@ class ScrollReveal(QScrollArea):
         self._threshold = float(threshold)
         self._revealed = set()
         self._pre_hidden = {}   # 被预隐藏的子控件 → 原 QSizePolicy
+        self._fades = {}
+        self._scanning = False
         self._scan_retries = 0
         self._scan_timer = QTimer(self)
         self._scan_timer.setSingleShot(True)
@@ -1822,11 +1897,9 @@ class ScrollReveal(QScrollArea):
 
     def setContent(self, content: QWidget):
         """设置内容控件并对其直接子控件启用渐显。"""
-        for child in self._pre_hidden:
-            try:
-                child.show()
-            except RuntimeError:
-                pass
+        self._scan_timer.stop()
+        for child in tuple(self._pre_hidden):
+            self._restore_child(child)
         self._revealed.clear()
         self._pre_hidden.clear()
         self._scan_retries = 0
@@ -1848,10 +1921,12 @@ class ScrollReveal(QScrollArea):
 
     def hideEvent(self, event):
         self._scan_timer.stop()
+        for child in tuple(self._fades):
+            self._restore_child(child)
         super().hideEvent(event)
 
     def _scan(self):
-        if not _shiboken_is_valid(self):
+        if not _shiboken_is_valid(self) or self._scanning:
             return
         content = self.widget()
         if content is None or not self.isVisible():
@@ -1864,23 +1939,33 @@ class ScrollReveal(QScrollArea):
                 self._scan_timer.start(30)
             return
         self._scan_retries = 0
+        self._scanning = True
+        try:
+            self._scan_children(content, viewport)
+        finally:
+            self._scanning = False
+
+    def _scan_children(self, content, viewport):
         vh = max(1, viewport.height())
         sb = self.verticalScrollBar()
         # 已滚到底（或不可滚动）时，视口内的子控件一律渐显——否则顶边
         # 永远到不了阈值线的矮块会卡在 opacity=0（不渲染）。
         at_end = sb.value() >= sb.maximum()
-        for child in content.findChildren(QWidget, options=Qt.FindDirectChildrenOnly):
-            if child in self._revealed:
+        children = [child for child in content.findChildren(QWidget, options=Qt.FindDirectChildrenOnly)
+                    if not isinstance(child, _SnapshotOverlay) and not child.isWindow()]
+        self._revealed.intersection_update(children)
+        for removed in self._pre_hidden.keys() - set(children):
+            self._restore_child(removed)
+        for child in children:
+            if child in self._revealed or (child.isHidden() and child not in self._pre_hidden):
                 continue
             # 视口判定统一用 mapTo(viewport) 的视口坐标系
             top = child.mapTo(viewport, QPoint(0, 0)).y()
             bottom = top + child.height()
             if bottom <= 0:
                 # 已滚过视口上方：直接置为可见（无需再播动画）
-                self._revealed.add(child)
                 self._reveal(child, instant=True)
             elif top < vh and (top < vh * self._threshold or at_end):
-                self._revealed.add(child)
                 self._reveal(child)
             else:
                 self._pre_hide(child)
@@ -1891,12 +1976,27 @@ class ScrollReveal(QScrollArea):
             return
         if child.isHidden():
             return  # 外部已隐藏的控件不接管
-        sp = QSizePolicy(child.sizePolicy())
+        self._pre_hidden[child] = child.sizePolicy()
+        sp = QSizePolicy(self._pre_hidden[child])
         if not sp.retainSizeWhenHidden():
             sp.setRetainSizeWhenHidden(True)
             child.setSizePolicy(sp)
         child.hide()
-        self._pre_hidden[child] = sp
+
+    def _restore_child(self, child):
+        fade = self._fades.pop(child, None)
+        if fade is not None:
+            overlay, anim = fade
+            if _shiboken_is_valid(anim):
+                anim.stop()
+            if _shiboken_is_valid(overlay):
+                overlay.hide()
+                overlay.deleteLater()
+        policy = self._pre_hidden.pop(child, None)
+        if policy is not None and _shiboken_is_valid(child):
+            child.setSizePolicy(policy)
+            if child.parentWidget() is self.widget():
+                child.show()
 
     def _reveal(self, child, instant=False):
         """渐显一个子控件；``instant=True`` 时直接显示（已滚过视口的情况）。
@@ -1905,46 +2005,24 @@ class ScrollReveal(QScrollArea):
         结束换回原控件——快照抓取对隐藏控件同样有效，全程无
         QGraphicsOpacityEffect。
         """
-        orig_policy = self._pre_hidden.pop(child, None)
+        if not instant:
+            self._pre_hide(child)
+        self._revealed.add(child)
         if instant:
-            if orig_policy is not None:
-                child.setSizePolicy(orig_policy)
-            child.show()
+            self._restore_child(child)
             return
-        if orig_policy is None and not child.isHidden():
-            # 直接进入视口（从未被预隐藏）：先隐藏再快照淡入
-            sp = QSizePolicy(child.sizePolicy())
-            if not sp.retainSizeWhenHidden():
-                sp.setRetainSizeWhenHidden(True)
-                child.setSizePolicy(sp)
-            child.hide()
-            orig_policy = sp  # 结束后还原用户原策略
         pixmap = _grab_pixmap(child)
         overlay = _SnapshotOverlay(child, pixmap, margin=1)
         overlay.opacity = 0.0
 
-        def _finish(c=child, o=overlay, p=orig_policy):
-            if p is not None:
-                try:
-                    c.setSizePolicy(p)
-                except RuntimeError:
-                    pass
-            try:
-                c.show()
-            except RuntimeError:
-                pass
-            try:
-                o.hide()
-                o.deleteLater()
-            except RuntimeError:
-                pass
+        def _fade(v):
+            if _shiboken_is_valid(overlay):
+                overlay.opacity = float(v)
+                overlay.update()
 
-        def _fade(v, o=overlay):
-            o.opacity = float(v)
-            o.update()  # opacity 是普通属性，须显式触发逐帧重绘
-
-        _run_anim(self, DURATION["normal"], EASING["standard"],
-                  _fade, on_finish=_finish)
+        anim = _run_anim(self, DURATION["normal"], EASING["standard"],
+                         _fade, on_finish=lambda: self._restore_child(child))
+        self._fades[child] = (overlay, anim)
 
 
 # ---------------------------------------------------------------------------
@@ -1960,7 +2038,7 @@ class HorizontalScrollStrip(_HiddenPauseMixin, QScrollArea):
         items: 字符串序列（自动生成胶囊标签）或 QWidget 序列；
         step: 每帧像素步进，默认 1.5；interval: 帧间隔（ms），默认 30；
         autoplay: 是否自动滚动，默认 True。
-    说明：字符串条目自动复制一份实现无缝循环（valueChanged 驱动回卷）。
+    说明：纯字符串超出视口时无缝循环，含控件时只排布一份并在末尾回卷。
     示例::
 
         strip = HorizontalScrollStrip(["设计", "令牌", "组件", "动画", "布局"])
@@ -1974,11 +2052,12 @@ class HorizontalScrollStrip(_HiddenPauseMixin, QScrollArea):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._step = float(step)
+        self._remainder = 0.0
         self._items = list(items)
         self._chips = []
         self._copy_span = 0
         self._paused = False
-        self._container = QWidget()
+        self._container = QWidget(self)
         self._layout = QHBoxLayout(self._container)
         self._layout.setContentsMargins(12, 6, 12, 6)
         self._layout.setSpacing(int(T("space.3")))
@@ -1989,7 +2068,7 @@ class HorizontalScrollStrip(_HiddenPauseMixin, QScrollArea):
         self._ticker = _Ticker(self, self._advance, interval)
         sb = self.horizontalScrollBar()
         sb.valueChanged.connect(self._wrap)
-        sb.rangeChanged.connect(lambda *_: self._measure())
+        sb.rangeChanged.connect(self._queue_measure)
         _theme_refresh(self)
         ThemeManager.instance().theme_changed.connect(self._restyle)
         self._rebuild()
@@ -2006,7 +2085,7 @@ class HorizontalScrollStrip(_HiddenPauseMixin, QScrollArea):
         return len(self._items)
 
     def _make_chip(self, text: str) -> QLabel:
-        chip = QLabel(text)
+        chip = QLabel(text, self._container)
         chip.setProperty("uik_chip", True)
         self._style_chip(chip)
         self._chips.append(chip)
@@ -2022,31 +2101,51 @@ class HorizontalScrollStrip(_HiddenPauseMixin, QScrollArea):
     def _restyle(self):
         for chip in self._chips:
             self._style_chip(chip)
+        self._queue_measure()
 
     def _rebuild(self):
-        self._chips = []
+        self._copy_span = 0
+        self._remainder = 0.0
         while self._layout.count():
-            item = self._layout.takeAt(0)
-            w = item.widget()
-            if w is not None:
-                w.setParent(None)
-                w.deleteLater()
-        for _copy in range(2):
-            for entry in self._items:
-                if isinstance(entry, str):
-                    self._layout.addWidget(self._make_chip(entry))
-                elif isinstance(entry, QWidget):
-                    if _copy == 0:
-                        self._layout.addWidget(entry)
-        self._container.adjustSize()
+            self._layout.takeAt(0)
+        # 只释放内部创建的标签。调用方的控件会再次加入布局。
+        for chip in self._chips:
+            chip.hide()
+            chip.deleteLater()
+        self._chips.clear()
+        for entry in self._items:
+            if isinstance(entry, str):
+                self._layout.addWidget(self._make_chip(entry))
+            elif isinstance(entry, QWidget):
+                self._layout.addWidget(entry)
+        self._copies = []
+        if len(self._items) == len(self._chips):
+            for text in self._items:
+                chip = self._make_chip(text)
+                self._layout.addWidget(chip)
+                self._copies.append(chip)
+        self._queue_measure()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._queue_measure()
+
+    def _queue_measure(self):
         self._measure_timer.start(0)
 
     def _measure(self):
+        if not self._copies:
+            return
         margins = self._layout.contentsMargins()
         spacing = self._layout.spacing()
-        self._copy_span = max(
-            0, (self._container.width() - margins.left() - margins.right()
-                + spacing) // 2)
+        original = self._chips[:len(self._items)]
+        span = sum(chip.minimumSizeHint().width() + spacing for chip in original)
+        overflow = span - spacing + margins.left() + margins.right() > self.viewport().width()
+        self._copy_span = span if overflow else 0
+        for chip in self._copies:
+            chip.setVisible(overflow)
+        self._layout.activate()
+        self._wrap(self.horizontalScrollBar().value())
 
     # -- 滚动 -----------------------------------------------------------
     def start(self):
@@ -2071,11 +2170,16 @@ class HorizontalScrollStrip(_HiddenPauseMixin, QScrollArea):
         sb = self.horizontalScrollBar()
         if sb.maximum() <= 0:
             return
-        sb.setValue(sb.value() + self._step)
+        # 滚动条只接受整数，逐帧保留不足一个像素的位移。
+        self._remainder += self._step
+        delta = int(self._remainder)
+        self._remainder -= delta
+        period = self._copy_span or (sb.maximum() + 1)
+        sb.setValue((sb.value() + delta) % period)
 
     def _wrap(self, value):
         if self._copy_span > 0 and value >= self._copy_span:
-            self.horizontalScrollBar().setValue(int(value - self._copy_span))
+            self.horizontalScrollBar().setValue(value % self._copy_span)
 
 
 # ---------------------------------------------------------------------------
@@ -2182,6 +2286,7 @@ class ScrollProgressBar(QWidget):
         self._value = 0.0
         self._range = (0, 0)
         self._sb = None
+        self._links = ()
         self.setFixedHeight(int(height))
         self.setMinimumWidth(60)
         _theme_refresh(self)
@@ -2191,10 +2296,21 @@ class ScrollProgressBar(QWidget):
     def attach(self, area: QScrollArea):
         """挂载到一个 QScrollArea（垂直滚动条）。"""
         sb = area.verticalScrollBar()
-        self._sb = sb
-        sb.valueChanged.connect(self._on_scroll)
-        sb.rangeChanged.connect(self._on_range)
+        if sb is not self._sb:
+            if self._sb is not None and _shiboken_is_valid(self._sb):
+                for connection in self._links:
+                    self._sb.disconnect(connection)
+            self._sb = sb
+            self._links = (sb.valueChanged.connect(self._on_scroll),
+                           sb.rangeChanged.connect(self._on_range),
+                           sb.destroyed.connect(self._detach))
         self._on_range(sb.minimum(), sb.maximum())
+
+    def _detach(self):
+        self._sb = None
+        self._links = ()
+        self._range = (0, 0)
+        self.setValue(0)
 
     def value(self) -> float:
         """当前进度 0~1。"""
@@ -2226,8 +2342,9 @@ class ScrollProgressBar(QWidget):
         p.drawRoundedRect(QRectF(0, 0, w, h), radius, radius)
         if self._value > 0.0:
             p.setBrush(_qcolor("primary"))
-            p.drawRoundedRect(QRectF(0, 0, max(h, w * self._value), h),
-                              radius, radius)
+            width = w * self._value
+            x = w - width if self.layoutDirection() == Qt.RightToLeft else 0.0
+            p.drawRoundedRect(QRectF(x, 0, width, h), min(radius, width / 2), radius)
         p.end()
 
 
@@ -2506,6 +2623,12 @@ class ScrollStoryArea(QScrollArea):
 # ---------------------------------------------------------------------------
 
 
+def _refresh_faces(self):
+    """换语言后连同隐藏子控件的快照一起失效，不打断进行中的旋转。"""
+    self._snap_cache.clear()
+    self.update()
+
+
 class CardTilt(_HiddenPauseMixin, QWidget):
     """卡片倾斜：鼠标在卡片上移动时产生伪 3D 透视倾斜，离开弹回。
 
@@ -2521,6 +2644,7 @@ class CardTilt(_HiddenPauseMixin, QWidget):
     示例::
 
         tilt = CardTilt(QLabel("封面内容"))
+        tilt.set_shadow("md")
         tilt.resize(260, 170)
         tilt.show()
     """
@@ -2532,14 +2656,29 @@ class CardTilt(_HiddenPauseMixin, QWidget):
         self._persp = float(persp)
         self._rx = 0.0
         self._ry = 0.0
+        self._shadow_level = "classic"
         self._anim = None
         self._margin_cache = {}
         self._snap_cache = {}     # 内容快照缓存（键含尺寸 / 内容 / 主题）
+        watch(self, "_refresh_faces")
         self.setMouseTracking(True)
         self.setMinimumSize(220, 150)
         _theme_refresh(self)
+        TokenState.instance().token_changed.connect(self._on_shadow_token)
         if content is not None:
             self.setContent(content)
+
+    def set_shadow(self, level: str | None) -> None:
+        """设置底部柔影档位 sm、md、lg，None 关闭，classic 恢复原始椭圆。"""
+        if level not in (None, "sm", "md", "lg", "classic"):
+            raise ValueError(f"未知投影等级 {level!r}")
+        if self._shadow_level != level:
+            self._shadow_level = level
+            self.update()
+
+    def _on_shadow_token(self, key: str) -> None:
+        if key == f"shadow.{self._shadow_level}":
+            self.update()
 
     def setContent(self, widget: QWidget):
         """设置内容控件（其快照随倾斜渲染）。"""
@@ -2592,9 +2731,11 @@ class CardTilt(_HiddenPauseMixin, QWidget):
         self._rx, self._ry = rx, ry
         self.update()
 
+    _refresh_faces = _refresh_faces
+
     def _content_pixmap(self) -> QPixmap:
         return _cached_face_snapshot(
-            self, self._content, "CardTilt", "移动鼠标查看倾斜")
+            self, self._content, tr(self, "anim.tilt_title"), tr(self, "anim.tilt_hint"))
 
     def _tilt_margin(self, w: int, h: int) -> float:
         """最大倾角下四角透视外扩的最大像素量（+2 安全余量），按尺寸缓存。"""
@@ -2621,24 +2762,65 @@ class CardTilt(_HiddenPauseMixin, QWidget):
         self._margin_cache[key] = margin
         return margin
 
+    def _card_target(self, w, h) -> QRectF:
+        """短视距下等比收缩，保证透视分母为正，避免卡片被大额留白压扁。"""
+        if self._shadow_level == "classic":
+            m = self._tilt_margin(w, h)
+            if m < min(w, h) / 4:
+                return QRectF(m, m, w - 2 * m, h - 2 * m)
+        # 角点深度的绝对值不超过两条半边长之和乘最大倾角正弦。
+        # 在最靠近观察者的一角留足空间，也给底部接触阴影预留柔化范围。
+        sine = math.sin(math.radians(min(90.0, abs(self._max_angle))))
+        depth = (w + h) * 0.5 * sine / max(1.0, self._persp)
+        pad = min(0.24, 2.0 * T("space.3") / min(w, h))
+        scale = (1 - pad) / (1 + (1 - pad) * depth)
+        return QRectF(w * (1 - scale) / 2, h * (1 - scale) / 2, w * scale, h * scale)
+
+    def _draw_contact_shadow(self, p, target, transform):
+        level = self._shadow_level
+        if level is None:
+            return
+        p.setPen(Qt.NoPen)
+        if level == "classic":
+            # 兼容原有卡片的底面轮廓和亮暗强度。
+            color = QColor(*DARK["shadow.sm"]["color"])
+            p.setBrush(_with_alpha(color, round(T("shadow.lg")["color"][3] / 2)))
+            x = self.width() * 0.12 + self._ry * 0.6
+            p.drawEllipse(QRectF(x, self.height() - 13.0, self.width() * 0.76, 9.0))
+            return
+        spec = T(f"shadow.{level}")
+        color = QColor(*spec["color"])
+        dx, dy = spec["offset"]
+        left = transform.map(target.bottomLeft())
+        right = transform.map(target.bottomRight())
+        # 接触影跟随投影后的底边中心与宽度，外沿渐隐至透明。
+        mid = (left + right) / 2
+        rx = min(self.width() / 2 - 1, abs(right.x() - left.x()) * 0.46)
+        ry = min(self.height() / 4, 3.0 + max(0, spec["blur"]) * 0.32)
+        x = min(self.width() - rx - 1, max(rx + 1, mid.x() + dx))
+        y = min(self.height() - ry - 1, max(ry + 1, mid.y() + dy))
+        shade = QRadialGradient(QPointF(), 1.0)
+        shade.setColorAt(0.0, color)
+        shade.setColorAt(0.45, _with_alpha(color, color.alpha() * 0.58))
+        shade.setColorAt(0.82, _with_alpha(color, color.alpha() * 0.09))
+        shade.setColorAt(1.0, _with_alpha(color, 0))
+        p.save()
+        p.translate(x, y)
+        p.scale(rx, ry)
+        p.setBrush(shade)
+        p.drawEllipse(QPointF(), 1.0, 1.0)
+        p.restore()
+
     def paintEvent(self, _event):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         w, h = self.width(), self.height()
-        cx, cy = w / 2.0, h / 2.0
         pm = self._content_pixmap()
-        # 底部软影（随倾斜轻微偏移）
-        shadow_alpha = 46 if not _is_dark() else 90
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(0, 0, 0, shadow_alpha))
-        off = self._ry * 0.6
-        p.drawEllipse(QRectF(w * 0.12 + off, h - 13.0, w * 0.76, 9.0))
-        # 伪 3D 变换绘制内容：绕控件中心倾转；目标区域按最大倾角
-        # 预先内缩，四角在任意倾角下都不会被自身 rect 裁剪
-        m = self._tilt_margin(w, h)
-        target = QRectF(m, m, w - 2.0 * m, h - 2.0 * m)
-        p.setTransform(_tilt_transform(cx, cy, self._rx, self._ry, self._persp))
+        target = self._card_target(w, h)
+        transform = _tilt_transform(w / 2, h / 2, self._rx, self._ry, self._persp)
+        self._draw_contact_shadow(p, target, transform)
+        p.setTransform(transform)
         p.drawPixmap(target, pm, QRectF(pm.rect()))
         p.end()
 
@@ -2655,7 +2837,7 @@ class CubeRotator(_HiddenPauseMixin, QWidget):
     主要参数：
         front / side: 两个面的文本（也可用 setFrontWidget / setSideWidget
         传入控件）；persp: 透视距离，默认 520；
-        rotate(): 旋转 180° 切换到另一面；时长取 ``DURATION["slower"]``。
+        rotate(): 转过一个直角切换到相邻面；时长取 ``DURATION["slower"]``。
     示例::
 
         cube = CubeRotator("正面", "侧面")
@@ -2663,17 +2845,19 @@ class CubeRotator(_HiddenPauseMixin, QWidget):
         cube.startAuto(2400)   # 自动轮流旋转
     """
 
-    def __init__(self, front="正面", side="侧面", persp=520.0, parent=None):
+    def __init__(self, front=default_text("anim.cube_front"),
+                 side=default_text("anim.cube_side"), persp=520.0, parent=None):
         super().__init__(parent)
-        self._texts = [str(front), str(side)]
+        self._texts = [front, side]
         self._widgets = [None, None]
         self._face = 0
-        self._angle = 0.0        # 动画进行中的角度 0~180
+        self._angle = 0.0        # 沿用 0~180 的切换进度，相邻面各转过 90 度
         self._anim = None
         self._persp = float(persp)
         self._snap_cache = {}    # 面快照缓存（键含面序号 / 尺寸 / 内容 / 主题）
+        watch(self, "_refresh_faces")
         self.setMinimumSize(240, 160)
-        self._auto = QTimer(self)
+        self._auto = _MotionTimer(self)
         self._auto.timeout.connect(self.rotate)
         _theme_refresh(self)
 
@@ -2708,21 +2892,20 @@ class CubeRotator(_HiddenPauseMixin, QWidget):
         """旋转到另一面；动画进行中调用无效，返回动画句柄或 None。
 
         句柄被外部 ``stop()``（如演示卡重放停止旧句柄）时 ``on_finish``
-        不触发、``_anim`` 不复位会导致之后调用全部失效，且角度可能停在
-        90°（侧棱朝前、画面全空）；这里检测残留句柄自动解锁并吸附到
-        就近一面。
+        不触发、``_anim`` 不复位会导致之后调用全部失效。检测到残留
+        句柄时自动解锁并吸附到就近一面。
         """
         if self._anim is not None:
-            if self._anim.state() == QAbstractAnimation.Running:
+            if self._anim.state() != QAbstractAnimation.Stopped:
                 return None
             # 过半则视为已翻到另一面（angle 归 0，与 _finish 同构），
-            # 未过半则回到当前面——角度复位保证画面不卡在侧棱空帧
+            # 未过半则回到当前面。
             if self._angle >= 90.0:
                 self._face = 1 - self._face
             self._anim = None
             self._angle = 0.0
             self.update()
-        # InOutSine：同 FlipCard，避免起步段即冲到侧棱空帧
+        # 起步时逐渐加速，结束时逐渐减速。
         self._anim = _run_anim(
             self, duration if duration else DURATION["slower"],
             QEasingCurve(QEasingCurve.InOutSine),
@@ -2738,10 +2921,6 @@ class CubeRotator(_HiddenPauseMixin, QWidget):
         """停止自动旋转。"""
         self._auto.stop()
 
-    def _resume_anim(self):
-        # 无公共 start()：恢复自动轮播定时器（隐藏前在跑才被调用）
-        self._auto.start()
-
     def _set_angle(self, deg):
         self._angle = deg
         self.update()
@@ -2752,10 +2931,12 @@ class CubeRotator(_HiddenPauseMixin, QWidget):
         self._anim = None
         self.update()
 
+    _refresh_faces = _refresh_faces
+
     def _face_pixmap(self, idx) -> QPixmap:
         return _cached_face_snapshot(
-            self, self._widgets[idx], self._texts[idx],
-            "rotate() 切换到另一面", idx)
+            self, self._widgets[idx], str(resolve(self, self._texts[idx])),
+            tr(self, "anim.cube_hint"), idx)
 
     def paintEvent(self, _event):
         p = QPainter(self)
@@ -2763,18 +2944,25 @@ class CubeRotator(_HiddenPauseMixin, QWidget):
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         w, h = self.width(), self.height()
         cx, cy = w / 2.0, h / 2.0
-        angle = self._angle
-        if angle < 90.0:
-            shown, face_angle = self._face, angle
-        else:
-            shown, face_angle = 1 - self._face, angle - 180.0
-        pm = self._face_pixmap(shown)
-        transform = QTransform()
-        transform.translate(cx, cy)
-        transform = transform * _rot_y(face_angle, self._persp)
-        transform.translate(-cx, -cy)
-        p.setTransform(transform)
-        p.drawPixmap(QRectF(0.0, 0.0, float(w), float(h)), pm, QRectF(pm.rect()))
+        # 两面以共同的竖棱为局部原点。远离棱的两端向后退，投影后再
+        # 一起居中，避免把立方体画成中途消失的单张翻转卡片。
+        angle = self._angle / 2.0
+        left = _rot_y(-angle, self._persp)
+        right = _rot_y(90.0 - angle, self._persp)
+        lw = -left.map(QPointF(-w, 0.0)).x()
+        rw = right.map(QPointF(w, 0.0)).x()
+        scale = min(1.0, w / max(1.0, lw + rw))
+        seam = cx + (lw - rw) * scale / 2.0
+        place = QTransform.fromScale(scale, scale) * QTransform.fromTranslate(seam, cy)
+        for idx, offset, projection, width in (
+            (self._face, -w, left, lw),
+            (1 - self._face, 0, right, rw),
+        ):
+            if width < 0.01:
+                continue
+            pm = self._face_pixmap(idx)
+            p.setTransform(QTransform.fromTranslate(offset, -cy) * projection * place)
+            p.drawPixmap(QRectF(0.0, 0.0, float(w), float(h)), pm, QRectF(pm.rect()))
         p.end()
 
 
@@ -2800,15 +2988,17 @@ class FlipCard(_HiddenPauseMixin, QWidget):
 
     flipped = Signal(bool)
 
-    def __init__(self, front="正面", back="背面", persp=640.0, parent=None):
+    def __init__(self, front=default_text("anim.flip_front"),
+                 back=default_text("anim.flip_back"), persp=640.0, parent=None):
         super().__init__(parent)
-        self._texts = [str(front), str(back)]
+        self._texts = [front, back]
         self._widgets = [None, None]
         self._flipped = False
         self._angle = 0.0
         self._anim = None
         self._persp = float(persp)
         self._snap_cache = {}    # 面快照缓存（键含面序号 / 尺寸 / 内容 / 主题）
+        watch(self, "_refresh_faces")
         self.setMinimumSize(220, 140)
         self.setCursor(Qt.PointingHandCursor)
         _theme_refresh(self)
@@ -2844,11 +3034,11 @@ class FlipCard(_HiddenPauseMixin, QWidget):
 
         动画句柄若被外部 ``stop()``（如演示卡重放停止旧句柄），
         ``on_finish`` 不会触发、``_anim`` 不复位会导致之后点击 /
-        调用全部失效；这里检测「非 Running 的残留句柄」并自动解锁，
+        调用全部失效；这里检测已停止的残留句柄并自动解锁，
         角度取就近一面吸附。
         """
         if self._anim is not None:
-            if self._anim.state() == QAbstractAnimation.Running:
+            if self._anim.state() != QAbstractAnimation.Stopped:
                 return None
             # 被外部停止的残留句柄：解锁并吸附到就近一面
             self._anim = None
@@ -2889,9 +3079,12 @@ class FlipCard(_HiddenPauseMixin, QWidget):
             return
         super().mouseReleaseEvent(event)
 
+    _refresh_faces = _refresh_faces
+
     def _face_pixmap(self, idx) -> QPixmap:
         return _cached_face_snapshot(
-            self, self._widgets[idx], self._texts[idx], "点击翻转", idx)
+            self, self._widgets[idx], str(resolve(self, self._texts[idx])),
+            tr(self, "anim.flip_hint"), idx)
 
     def paintEvent(self, _event):
         p = QPainter(self)
@@ -2907,11 +3100,10 @@ class FlipCard(_HiddenPauseMixin, QWidget):
             shown = 1
             face_angle = angle - 180.0
         pm = self._face_pixmap(shown)
-        transform = QTransform()
-        transform.translate(cx, cy)
-        transform = transform * _rot_y(face_angle, self._persp)
-        transform.translate(-cx, -cy)
-        p.setTransform(transform)
+        # QTransform 按行向量顺序复合，先将卡片移到原点，再投影并移回。
+        p.setTransform(QTransform.fromTranslate(-cx, -cy)
+                       * _project_card(cx, face_angle, self._persp)
+                       * QTransform.fromTranslate(cx, cy))
         p.drawPixmap(QRectF(0.0, 0.0, float(w), float(h)), pm, QRectF(pm.rect()))
         p.end()
 
@@ -2922,9 +3114,6 @@ class FlipCard(_HiddenPauseMixin, QWidget):
 
 
 class CoverFlow(QWidget):
-    # 注意：不混入 _HiddenPauseMixin——slideTo 对「_anim 非 None」直接
-    # 返回 None 且无解锁逻辑，隐藏停机会让后续导航永久失效；其切换
-    # 动画仅 slow(320) 且非定时器空转，隐藏期间短时运行可接受。
     """立体轮播：3~5 项卡片以伪 3D 透视堆叠，居中聚焦、两侧旋转退后。
 
     用途：专辑封面、商品推荐、图片精选等强调当前项的横向浏览。
@@ -2947,10 +3136,37 @@ class CoverFlow(QWidget):
         self._titles = [str(t) for t in items]
         self._pos = 0.0
         self._anim = None
+        self._activity = ViewportActivity(self)
         self._persp = float(persp)
         self.setMinimumSize(520, 280)
+        watch(self, "update")
         self.setFocusPolicy(Qt.StrongFocus)
         _theme_refresh(self)
+
+    def _suspend(self):
+        if self._anim is not None:
+            _HiddenPauseMixin._pause_handle(self._anim)
+
+    def _restore(self):
+        anim = self._anim
+        if (self.isVisible() and not self.window().isMinimized() and anim is not None
+                and getattr(anim, "_paused_by_view", False)):
+            anim._paused_by_view = False
+            if anim.state() == QAbstractAnimation.Paused:
+                anim.resume()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._activity.attach():
+            self._restore()
+
+    def hideEvent(self, event):
+        activity = getattr(self, "_activity", None)
+        if activity is not None and _shiboken_is_valid(activity):
+            if not self.isVisible():
+                activity.detach()
+            self._suspend()
+        super().hideEvent(event)
 
     def setItems(self, items):
         """重置条目并回到第一项。"""
@@ -2979,7 +3195,9 @@ class CoverFlow(QWidget):
 
     def slideTo(self, index: int, duration=None):
         """切换到指定项，返回动画句柄（无变化或动画中返回 None）。"""
-        if not self._titles or self._anim is not None:
+        if not self._titles:
+            return None
+        if self._anim is not None and self._anim.state() != QAbstractAnimation.Stopped:
             return None
         target = max(0, min(len(self._titles) - 1, int(index)))
         if abs(target - self._pos) < 1e-3:
@@ -2989,6 +3207,8 @@ class CoverFlow(QWidget):
             self, duration if duration else DURATION["slow"], EASING["standard"],
             lambda v: self._set_pos(start + (target - start) * v),
             on_finish=lambda: self._finish(target))
+        if not self.isVisible() or self.window().isMinimized():
+            self._suspend()
         return self._anim
 
     def _set_pos(self, v):
@@ -3036,14 +3256,14 @@ class CoverFlow(QWidget):
         n = len(self._titles)
         if n == 0:
             p.setPen(_qcolor("text.tertiary"))
-            p.drawText(self.rect(), Qt.AlignCenter, "（空）setItems() 添加条目")
+            p.drawText(self.rect(), Qt.AlignCenter, tr(self, "anim.cover_empty"))
             p.end()
             return
         cw = min(220.0, w * 0.34)
         ch = min(240.0, h * 0.72)
         cx, cy = w / 2.0, h / 2.0
         order = sorted(range(n), key=lambda i: -abs(i - self._pos))
-        dim_color = QColor(0, 0, 0) if _is_dark() else QColor(255, 255, 255)
+        dim_color = _qcolor("bg.base")
         for i in order:
             d = i - self._pos
             if abs(d) > 2.6:
@@ -3051,14 +3271,12 @@ class CoverFlow(QWidget):
             xoff = d * cw * 0.74
             scale = max(0.5, 1.0 - 0.16 * abs(d))
             ry = -52.0 * max(-1.0, min(1.0, d))
-            transform = QTransform()
-            transform.translate(cx + xoff, cy)
-            transform = transform * _rot_y(ry, self._persp)
-            transform.scale(scale, scale)
-            p.setTransform(transform)
+            # 每张卡片自有局部原点，水平排布的偏移不参与透视。
+            p.setTransform(_project_card(cw / 2.0, ry, self._persp, scale)
+                           * QTransform.fromTranslate(cx + xoff, cy))
             card = QRectF(-cw / 2.0, -ch / 2.0, cw, ch)
             # 卡面：纵向渐变 + 序号 + 标题
-            top = _mix(self._card_color(i), QColor(255, 255, 255), 0.18)
+            top = _mix(self._card_color(i), _qcolor("on.primary"), 0.18)
             bottom = self._card_color(i)
             grad = QLinearGradient(card.topLeft(), card.bottomLeft())
             grad.setColorAt(0.0, top)
@@ -3073,7 +3291,7 @@ class CoverFlow(QWidget):
             font.setWeight(QFont.Bold)
             p.setFont(font)
             p.drawText(QRectF(card.x(), card.y() + ch * 0.16, cw, ch * 0.4),
-                       Qt.AlignCenter, str(i + 1))
+                       Qt.AlignCenter, tr(self, "anim.cover_index", index=i + 1))
             font.setPixelSize(int(T("font.title.sm")))
             font.setWeight(QFont.DemiBold)
             p.setFont(font)

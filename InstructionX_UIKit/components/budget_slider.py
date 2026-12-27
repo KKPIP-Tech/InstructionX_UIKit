@@ -29,15 +29,18 @@ N 条滑块共享一个合计上限：每条轨道画满自身量程，组内剩
 """
 
 from dataclasses import dataclass
+from decimal import Decimal
+from html import escape
+import math
 from typing import List, Optional, Sequence
 
 from PySide6.QtCore import (
-    Property, QEasingCurve, QPointF, QPropertyAnimation, QRectF, QSize, Qt,
-    Signal,
+    Property, QEasingCurve, QEvent, QPointF, QPropertyAnimation, QRectF, QSize, Qt,
+    Signal, Slot,
 )
 from PySide6.QtGui import (
     QColor, QFont, QFontMetrics, QFontMetricsF, QLinearGradient, QPainter,
-    QPainterPath, QPen,
+    QPainterPath, QPen, QRadialGradient,
 )
 from PySide6.QtWidgets import (
     QAbstractSlider, QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout,
@@ -45,6 +48,8 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid as _shiboken_is_valid
 
+from ..i18n import bind_default, bind_text, default_text, tr, watch
+from .._theme_refresh import defer_update
 from ..theme import T, ThemeManager, _INPUT_HEIGHTS
 from ..tokens import TokenState
 
@@ -76,6 +81,7 @@ _ROW_MARGIN_L = _DOT_CENTER_X + _DOT_RADIUS + _pad_gutter  # 22（令牌推导�
 # 可读性，同时让两者落在同一刻度上。
 _TRACK_H = 6             # 轨道高（= Slider lg 档槽厚）
 _HANDLE_D = 14           # 手柄直径（= Slider lg 档手柄）
+_HANDLE_MARGIN = T("space.1") + T("space.05")
 _ROW_GAP = _pad_gutter   # 行间距
 _LABEL_W = 104           # 行首标签列宽默认值
 _VALUE_W = 92            # 数值读数列宽下限
@@ -102,14 +108,6 @@ _PILL_HEIGHT = _INPUT_HEIGHTS["md"]
 _PILL_PAD_X = _pad_gutter
 #: rebalance 收敛轮数上限（夹取→再分配，实测数轮内收敛）
 _REBALANCE_ROUNDS = 8
-
-#: 固定文案（蓝本 BudgetStrings 的通用化默认值）
-_STR_SUB = "{count} 项 · 合计上限 {cap}"
-_STR_REMAINING = "剩余 {value}"
-_STR_TIP_CURRENT = "当前 {value} / 上限 {maximum}"
-_STR_TIP_MORE = "还能再加 {room}{suffix}"
-_STR_TIP_MAX = "已达该项自身上限"
-_STR_TIP_EMPTY = "合计已达上限，无法再增加"
 
 
 # ---------------------------------------------------------------------------
@@ -251,10 +249,6 @@ class _Theme:
         return T("color.primary")
 
     @property
-    def handle_shadow(self) -> str:
-        return T("color.text.primary")
-
-    @property
     def handle_locked(self) -> str:
         return T("color.text.disabled")
 
@@ -290,28 +284,6 @@ class _Theme:
     @property
     def fs_caption(self) -> int:
         return int(T("font.xs"))
-
-
-def _connect_theme_signals(widget, slot) -> None:
-    """连接主题 / 令牌切换信号；组件销毁时断开（shiboken 守卫双保险）。"""
-    manager = ThemeManager.instance()
-    state = TokenState.instance()
-
-    def _receiver(*_args):
-        if _shiboken_is_valid(widget):
-            slot()
-
-    manager.theme_changed.connect(_receiver)
-    state.token_changed.connect(_receiver)
-
-    def _cleanup(_obj=None):
-        for sig in (manager.theme_changed, state.token_changed):
-            try:
-                sig.disconnect(_receiver)
-            except (RuntimeError, TypeError):
-                pass
-
-    widget.destroyed.connect(_cleanup)
 
 
 def _font(theme: _Theme, size: int,
@@ -369,7 +341,7 @@ class _BudgetSlider(QAbstractSlider):
         self.setSingleStep(max(1, int(round(spec.step * self._scale))))
         self.setPageStep(max(1, int(round(spec.page_step * self._scale))))
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setMinimumHeight(theme.handle_d + 8)
+        self.setMinimumHeight(theme.handle_d + 2 * _HANDLE_MARGIN)
         self.setSizePolicy(QSizePolicy.Policy.Expanding,
                            QSizePolicy.Policy.Fixed)
 
@@ -377,7 +349,8 @@ class _BudgetSlider(QAbstractSlider):
         self._settled = self.minimum()
         self._pulse = 0.0
         self._internal = False
-        self._dragging = False
+        self._drag_offset = 0.0
+        self._at_limit = False
 
         self._anim = QPropertyAnimation(self, b"pulseLevel", self)
         self._anim.setDuration(_FLASH_DURATION_MS)
@@ -477,17 +450,18 @@ class _BudgetSlider(QAbstractSlider):
         """原始值变化：越墙则夹回并报 limitReached，否则落定。"""
         if self._internal:
             return
-        limit = self._limit_from(self._settled)
-        if self.value() > limit:
-            self._internal = True
-            self.setValue(limit)
-            self._internal = False
-            self.limitReached.emit(limit / self._scale)
-        self._settled = self.value()
-        self.valueSettled.emit(self.real_value)
+        previous = self._settled
+        clamped = self._reclamp()
+        value = self.real_value
+        if self._settled != previous:
+            self.valueSettled.emit(value)
+        if clamped and _shiboken_is_valid(self):
+            self.limitReached.emit(value)
 
     def flash(self) -> None:
-        """撞墙提示：色块闪一下白光。"""
+        """撞墙提示在可见时播放。"""
+        if not self.isVisible():
+            return
         self._anim.stop()
         self._anim.setStartValue(1.0)
         self._anim.setEndValue(0.0)
@@ -499,7 +473,8 @@ class _BudgetSlider(QAbstractSlider):
         """轨道矩形（两端为手柄各留半个手柄的内缩）。"""
         width = self.width()
         height = self._theme.track_h
-        inset = self._theme.handle_d / 2 + 1
+        # 即使在端点，放大的手柄、阴影和键盘焦点环也要留在绘制区域内。
+        inset = self._theme.handle_d / 2 + _HANDLE_MARGIN
         return QRectF(inset, (self.height() - height) / 2.0,
                       max(1.0, width - inset * 2), height)
 
@@ -528,47 +503,63 @@ class _BudgetSlider(QAbstractSlider):
 
     # ---------------- 鼠标：按本组件轨道映射，而非 style groove ----------------
 
+    def _drag_to(self, x: float) -> None:
+        target = self._value_at(x - self._drag_offset)
+        limit = self.wall_units()
+        reached = target > limit
+        notify = reached and not self._at_limit
+        self._at_limit = reached
+        self.setSliderPosition(min(target, limit))
+        if notify and _shiboken_is_valid(self):
+            self.limitReached.emit(limit / self._scale)
+
+    def event(self, event):
+        if event.type() in (QEvent.Hide, QEvent.EnabledChange, QEvent.UngrabMouse,
+                            QEvent.WindowDeactivate):
+            if self.isSliderDown():
+                if not self.hasTracking():
+                    self.setSliderPosition(self.value())
+                self.setSliderDown(False)
+            if event.type() in (QEvent.Hide, QEvent.EnabledChange) and hasattr(self, "_anim"):
+                self._anim.stop()
+                self.set_pulse_level(0.0)
+        return super().event(event)
+
     def mousePressEvent(self, event) -> None:  # noqa: N802
-        """左键按下：开始拖拽并把值设到点击处。"""
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._dragging = True
-            self.setValue(self._value_at(event.position().x()))
+        """抓手柄时保留指针偏移，点击远处的轨道时直接跳转。"""
+        if event.button() == Qt.MouseButton.LeftButton and self.isEnabled():
+            x = event.position().x()
+            offset = x - self._pos(self.value())
+            self._drag_offset = offset if abs(offset) <= self._theme.handle_d / 2 else 0.0
+            self._at_limit = False
             event.accept()
+            self.setSliderDown(True)
+            if _shiboken_is_valid(self) and self.isSliderDown():
+                self._drag_to(x)
             return
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802
-        """拖拽移动：跟随指针设值（夹取在 _on_raw_value）。"""
-        if self._dragging:
-            self.setValue(self._value_at(event.position().x()))
+        """拖动中只预览或提交预算范围内的位置。"""
+        if self.isSliderDown() and event.buttons() & Qt.MouseButton.LeftButton:
             event.accept()
+            self._drag_to(event.position().x())
             return
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         """左键抬起：结束拖拽。"""
-        if self._dragging and event.button() == Qt.MouseButton.LeftButton:
-            self._dragging = False
-            self.setValue(self._value_at(event.position().x()))
+        if self.isSliderDown() and event.button() == Qt.MouseButton.LeftButton:
             event.accept()
+            self._drag_to(event.position().x())
+            if _shiboken_is_valid(self):
+                self.setSliderDown(False)
             return
         super().mouseReleaseEvent(event)
 
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
         """双击：跳值（与单击一致）。"""
-        self.setValue(self._value_at(event.position().x()))
-        event.accept()
-
-    def keyPressEvent(self, event) -> None:  # noqa: N802
-        """键盘步进前后各报一次落定（组预算即时重算）。"""
-        self.valueSettled.emit(self.real_value)
-        super().keyPressEvent(event)
-        self.valueSettled.emit(self.real_value)
-
-    def wheelEvent(self, event) -> None:  # noqa: N802
-        """滚轮步进后报一次落定。"""
-        super().wheelEvent(event)
-        self.valueSettled.emit(self.real_value)
+        self.mousePressEvent(event)
 
     # ---------------- 绘制 ----------------
 
@@ -584,7 +575,7 @@ class _BudgetSlider(QAbstractSlider):
         radius = track.height() / 2.0
 
         p_min = self._pos(self.minimum())
-        p_val = self._pos(self.value())
+        p_val = self._pos(min(self.sliderPosition(), self.wall_units()))
         p_max = self._pos(self.maximum())
         p_wall = self._pos(self.wall_units())
 
@@ -594,8 +585,7 @@ class _BudgetSlider(QAbstractSlider):
         self._paint_allocation(painter, track, radius, p_min, p_val)
         self._paint_pulse(painter, track, radius, p_val, p_wall)
         self._paint_wall(painter, track, p_wall, p_max)
-        self._paint_handle(painter, p_val, track.center().y(),
-                           radius, p_wall < p_max - 1.0)
+        self._paint_handle(painter, p_val, track.center().y())
         painter.end()
 
     def _paint_track(self, painter: QPainter, track: QRectF,
@@ -651,9 +641,11 @@ class _BudgetSlider(QAbstractSlider):
     def _paint_pulse(self, painter: QPainter, track: QRectF, radius: float,
                      p_val: float, p_wall: float) -> None:
         """5. 撞墙闪光：色块上扫一道白光（动画驱动）。"""
-        if self._pulse <= 0.01 or p_wall <= p_val:
+        if self._pulse <= 0.01:
             return
-        area = QRectF(p_val, track.top(), p_wall - p_val, track.height())
+        # 撞墙时剩余宽度恰好为零，改在上限线内侧显示提示。
+        start = max(track.left(), p_wall - self._theme.handle_d * 2)
+        area = QRectF(start, track.top(), p_wall - start, track.height())
         # 闪光取 on.primary（主色之上的前景色），而非写死的纯白 RGB——
         # 暗色主题下纯白会过曝，改用令牌后两种主题表现一致
         glow = QColor(T("color.on.primary"))
@@ -683,32 +675,47 @@ class _BudgetSlider(QAbstractSlider):
         path.addRoundedRect(rect, radius, radius)
         return path
 
-    def _paint_handle(self, painter: QPainter, x: float, y: float,
-                      radius: float, constrained: bool) -> None:
+    def _paint_handle(self, painter: QPainter, x: float, y: float) -> None:
         """7. 手柄：预算耗尽变灰；撞墙时随闪光脉冲放大；焦点环保留。"""
         theme = self._theme
-        handle_r = theme.handle_d / 2.0
+        radius = theme.handle_d / 2.0 * (1.0 + 0.22 * min(1.0, max(0.0, self._pulse)))
         locked = self._remaining_units <= 0
-        pulse = 1.0 + 0.22 * self._pulse
-
-        shadow = QColor(theme.handle_shadow)
-        shadow.setAlpha(70)
+        # 保留轨道和命中位置。按手柄可用留白约束偏移与扩散，避免脉冲
+        # 放大后投影在轨道端点被切断。
+        spec = T("shadow.sm")
+        shadow = QColor(*spec["color"])
+        room = theme.handle_d / 2 + _HANDLE_MARGIN - radius - 0.5
+        dx, dy = spec["offset"]
+        feather = max(0, spec["blur"]) / 2
+        extent = max(abs(dx), abs(dy)) + feather
+        factor = room / extent if extent > room else 1.0
+        center = QPointF(x + dx * factor, y + dy * factor)
+        feather *= factor
+        outer = radius + feather
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(shadow)
-        painter.drawEllipse(QPointF(x, y + 1.6),
-                            handle_r * pulse, handle_r * pulse)
+        if feather > 0:
+            shade = QRadialGradient(center, outer)
+            shade.setColorAt(max(0.0, (radius - feather) / outer), shadow)
+            edge_color = QColor(shadow)
+            edge_color.setAlpha(shadow.alpha() // 2)
+            shade.setColorAt(radius / outer, edge_color)
+            edge_color.setAlpha(0)
+            shade.setColorAt(1.0, edge_color)
+            painter.setBrush(shade)
+        else:
+            painter.setBrush(shadow)
+        painter.drawEllipse(center, outer, outer)
 
         fill = QColor(theme.handle_locked if locked else theme.handle)
         edge = QColor(theme.handle_locked_dark if locked else theme.handle_edge)
         painter.setBrush(fill)
         painter.setPen(QPen(edge, 1.4))
-        painter.drawEllipse(QPointF(x, y), handle_r * pulse, handle_r * pulse)
+        painter.drawEllipse(QPointF(x, y), radius, radius)
 
         if self.hasFocus():
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.setPen(QPen(QColor(theme.accent), 2.0))
-            painter.drawEllipse(QPointF(x, y),
-                                handle_r * pulse + 3.2, handle_r * pulse + 3.2)
+            painter.setPen(QPen(QColor(T("color.focus")), 2.0))
+            painter.drawEllipse(QPointF(x, y), radius + 3.2, radius + 3.2)
 
 
 # ---------------------------------------------------------------------------
@@ -783,6 +790,7 @@ class _BudgetRow(QWidget):
     def set_row_color(self, color: str) -> None:
         """换身份色（色点 + 堆叠条分段取这里）。"""
         self._row_color = QColor(color)
+        self.slider.set_row_color(color)
         self.update()
 
     @property
@@ -834,11 +842,14 @@ class _BudgetRow(QWidget):
         need = (QFontMetricsF(value_font).horizontalAdvance(maximum)
                 + int(T("space.1"))
                 + QFontMetricsF(caption_font).horizontalAdvance(
-                    f"/ {maximum}{self._suffix}")
+                    self._limit_text(maximum))
                 + int(T("space.05")))
         want = max(theme.value_w, int(need))
         if self.value_label.width() != want:
             self.value_label.setFixedWidth(want)
+
+    def _limit_text(self, maximum):
+        return tr(self, "budget.row_limit", maximum=maximum, suffix=self._suffix)
 
     def _paint_value(self) -> None:
         """读数：当前值主色加粗 + 上限弱化。"""
@@ -848,7 +859,7 @@ class _BudgetRow(QWidget):
         self.value_label.setText(
             f'<span style="color:{theme.text}; font-weight:700;">{value}</span>'
             f'<span style="color:{theme.text_faint};">'
-            f"  / {maximum}{self._suffix}</span>")
+            f"  {escape(self._limit_text(maximum))}</span>")
 
     def _on_settled(self, value: float) -> None:
         """值落定：重画读数与 tooltip，转发宿主。"""
@@ -862,18 +873,14 @@ class _BudgetRow(QWidget):
         room = (slider.wall_units() - slider.value()) / slider._scale
         room_text = self._num_text(room)
         if room <= 1e-9:
-            tail = (_STR_TIP_MAX
-                    if slider.real_value >= slider.real_maximum()
-                    else _STR_TIP_EMPTY)
+            tail = tr(self, "budget.maximum" if slider.real_value >= slider.real_maximum()
+                      else "budget.exhausted")
         else:
-            tail = _STR_TIP_MORE.format(room=room_text, suffix=self._suffix)
-        text = (f"{self._label_text}\n"
-                + _STR_TIP_CURRENT.format(
-                    value=slider.text_for(slider.value()),
-                    maximum=slider.text_for(slider.maximum()))
-                + f"\n{tail}")
-        if self._spec.tooltip:
-            text += f"\n{self._spec.tooltip}"
+            tail = tr(self, "budget.more", room=room_text, suffix=self._suffix)
+        current = tr(self, "budget.current", value=slider.text_for(slider.value()),
+                     maximum=slider.text_for(slider.maximum()))
+        parts = (self._label_text, current, tail, self._spec.tooltip)
+        text = "\n".join(part for part in parts if part)
         for widget in (self, slider):
             widget.setToolTip(text)
 
@@ -1116,7 +1123,7 @@ class _BudgetSummary(QFrame):
         self.total_label = QLabel("0")
         self.total_label.setFont(
             _font(theme, theme.fs_display, QFont.Weight.Bold))
-        self.cap_label = QLabel("/ 0")
+        self.cap_label = QLabel(self)
         self.cap_label.setFont(_font(theme, theme.fs_label))
         self.cap_label.setProperty("role", "secondary")
         self.cap_label.setAlignment(
@@ -1160,16 +1167,17 @@ class _BudgetSummary(QFrame):
         self.total_label.setText(format_number(total))
         self.total_label.setStyleSheet(
             f"color:{number_color};background:transparent;")
-        self.cap_label.setText(f"/ {format_number(cap)}")
+        self.cap_label.setText(tr(self, "budget.cap", cap=format_number(cap)))
         self.pill.set_state(
-            _STR_REMAINING.format(value=format_number(remaining)),
+            tr(self, "budget.remaining", value=format_number(remaining)),
             state_color)
-        self.sub_label.setText(_STR_SUB.format(
-            count=len(rows), cap=format_number(cap)))
+        self.sub_label.setText(tr(self, "budget.summary", count=len(rows), cap=format_number(cap)))
         if cap > 0:
             segments = [(row.row_color_hex, max(0.0, row.value) / cap)
                         for row in rows]
             self.bar.set_data(segments, max(0.0, (cap - total) / cap))
+        else:
+            self.bar.set_data([], 0.0)
         self.bar.update()
 
     @staticmethod
@@ -1206,7 +1214,7 @@ class BudgetSliderGroup(QFrame):
     budgetChanged = Signal(float, float, float)
     limitReached = Signal(int)
 
-    def __init__(self, title: str = "预算分配",
+    def __init__(self, title: str = default_text("budget.title"),
                  specs: Optional[Sequence[BudgetSpec]] = None,
                  cap: Optional[float] = None, framed: bool = True,
                  parent: Optional[QWidget] = None) -> None:
@@ -1218,6 +1226,7 @@ class BudgetSliderGroup(QFrame):
         self._busy = False
         self._dirty = False
         self._suspend = False
+        self._revision = 0
         self._placeholder: Optional[QLabel] = None
 
         layout = QVBoxLayout(self)
@@ -1232,7 +1241,8 @@ class BudgetSliderGroup(QFrame):
 
         self._title_label: Optional[QLabel] = None
         if title:
-            self._title_label = QLabel(title, self)
+            self._title_label = QLabel(self)
+            bind_default(self._title_label, title)
             self._title_label.setContentsMargins(_pad_card, _pad_card_top,
                                                   _pad_card, int(T("space.05")))
             self._apply_title_font()
@@ -1252,7 +1262,8 @@ class BudgetSliderGroup(QFrame):
         layout.addWidget(self._rows_host)
 
         self._apply_frame_style()
-        _connect_theme_signals(self, self._on_theme_changed)
+        ThemeManager.instance().theme_changed.connect(self._on_theme_changed)
+        TokenState.instance().token_changed.connect(self._on_theme_changed)
 
         if specs:
             self.set_specs(specs)
@@ -1261,42 +1272,70 @@ class BudgetSliderGroup(QFrame):
         self._update_placeholder()
         self._recompute()
 
+        watch(self)
+
+    def _retranslate(self):
+        # 仅刷新读数和提示，不在语言切换时重分配各行预算。
+        for row in self._rows:
+            row._restyle()
+            row._update_tooltip()
+        self.summary.update_state(self.total, self.cap, self.remaining, self._rows, self._precision())
+
     # ---------------- 构建 ----------------
 
     def set_specs(self, specs: Sequence[BudgetSpec]) -> None:
         """一次性重建全部行。"""
+        specs = list(specs)
         for spec in specs:
             if not isinstance(spec, BudgetSpec):
                 raise ValueError(
                     f"set_specs: 元素必须是 BudgetSpec，收到 {type(spec).__name__}")
+        cap = self._cap_override
+        self._check_minima(specs, cap)
         self.clear()
         for spec in specs:
             self.add_slider(spec)
+        if cap is not None:
+            self._cap_override = cap
+            self._recompute()
+
+    @staticmethod
+    def _check_minima(specs, cap):
+        """按滑块实际精度检查下限，重建失败时保留先前的行与读数。"""
+        if cap is None:
+            return
+        floor = Decimal(0)
+        for spec in specs:
+            scale = 10 ** int(spec.decimals)
+            floor += Decimal(round(spec.minimum * scale)) / scale
+        if Decimal(str(cap)) < floor:
+            raise ValueError(f"合计上限不能低于各行最小值之和 {floor}")
 
     def add_slider(self, spec: BudgetSpec) -> _BudgetRow:
         """追加一行（未显式给色时按五色轮自动分配身份色）。"""
         if not isinstance(spec, BudgetSpec):
             raise ValueError(
                 f"add_slider: 参数必须是 BudgetSpec，收到 {type(spec).__name__}")
+        if self._cap_override is not None:
+            self._check_minima([*(row.spec for row in self._rows), spec], self._cap_override)
         index = len(self._rows)
         auto_color = spec.color is None
         color = spec.color or self._theme.row_color(index)
-        spec.color = color
         row = _BudgetRow(spec, self._theme, index, self._rows_host)
         row._auto_color = auto_color
         row.set_row_color(color)
-        row.valueChanged.connect(
-            lambda value, i=index: self._on_row_value(i, value))
-        row.limitReached.connect(lambda i=index: self._on_row_limit(i))
+        row.valueChanged.connect(self._on_row_value)
+        row.limitReached.connect(self._on_row_limit)
         self._rows_layout.addWidget(row)
         self._rows.append(row)
-        self._cap_override = None
+        self._revision += 1
         self._update_placeholder()
         self._recompute()
         return row
 
     def clear(self) -> None:
         """清空所有行（空组显示空占位）。"""
+        self._revision += 1
         while self._rows_layout.count():
             item = self._rows_layout.takeAt(0)
             widget = item.widget()
@@ -1323,7 +1362,8 @@ class BudgetSliderGroup(QFrame):
     @property
     def auto_cap(self) -> float:
         """各行 maximum 之和（与生效 cap 分离，便于对比）。"""
-        return sum(row.slider.real_maximum() for row in self._rows)
+        return round(math.fsum(row.slider.real_maximum() for row in self._rows),
+                     self._row_decimals())
 
     @property
     def cap(self) -> float:
@@ -1335,19 +1375,33 @@ class BudgetSliderGroup(QFrame):
     @property
     def total(self) -> float:
         """当前合计。"""
-        return sum(row.value for row in self._rows)
+        return round(math.fsum(row.value for row in self._rows), self._row_decimals())
 
     @property
     def remaining(self) -> float:
         """剩余预算（不为负）。"""
-        return max(0.0, self.cap - self.total)
+        return max(0.0, round(self.cap - self.total, self._precision()))
+
+    def _row_decimals(self) -> int:
+        return max((row.slider.decimals for row in self._rows), default=0)
+
+    def _precision(self) -> int:
+        """汇总同时保留各行量程精度与上限的小数位，去掉浮点运算尾差。"""
+        decimals = self._row_decimals()
+        if self._cap_override is not None:
+            cap = Decimal(str(self._cap_override)).normalize()
+            decimals = max(decimals, -cap.as_tuple().exponent)
+        return decimals
 
     def set_cap(self, cap: Optional[float]) -> None:
         """收紧（或 None 回到 Σmax）合计上限。"""
-        if cap is not None and float(cap) < 0:
-            raise ValueError(f"set_cap: 合计上限不能为负，收到 {cap}")
+        if cap is not None and (not math.isfinite(float(cap)) or float(cap) < 0):
+            raise ValueError(f"set_cap: 合计上限必须为有限非负数，收到 {cap}")
+        self._check_minima((row.spec for row in self._rows), cap)
+        before, old_cap = self.values(), self.cap
         self._cap_override = None if cap is None else float(cap)
         self._recompute()
+        self._notify_changes(before, old_cap != self.cap)
 
     def values(self) -> List[float]:
         """各行当前值。"""
@@ -1364,20 +1418,24 @@ class BudgetSliderGroup(QFrame):
         if len(values) != len(self._rows):
             raise ValueError(
                 f"set_values: 期望 {len(self._rows)} 个值，收到 {len(values)} 个")
+        values = [float(v) for v in values]
+        if not all(math.isfinite(v) for v in values):
+            raise ValueError("set_values: 各行数值必须为有限数")
+        before = self.values()
         self._suspend = True
         try:
             for row in self._rows:
-                row.slider._remaining_units = row.slider.maximum()
+                row.slider._remaining_units = row.slider.maximum() - row.slider.minimum()
             for row, value in zip(self._rows, values):
-                row.setValue(float(value))
+                row.setValue(value)
         finally:
             self._suspend = False
-        self._recompute()
+            self._recompute()
+        self._notify_changes(before)
 
     def set_value(self, index: int, value: float) -> None:
         """单行写入。"""
         self._rows[index].setValue(float(value))
-        self._recompute()
 
     def set_label_width(self, width: int) -> None:
         """重设行首标签列宽（px）。"""
@@ -1391,8 +1449,11 @@ class BudgetSliderGroup(QFrame):
 
     # ---------------- 主题 ----------------
 
+    @Slot()
     def _on_theme_changed(self) -> None:
-        """主题 / 令牌变化：重烤烘焙处，自动身份色强制按新令牌重取。"""
+        """按当前主题和令牌更新显式样式与自动配色。"""
+        if defer_update(self._on_theme_changed):
+            return
         theme = self._theme
         for index, row in enumerate(self._rows):
             if row._auto_color:
@@ -1436,7 +1497,8 @@ class BudgetSliderGroup(QFrame):
                 self._placeholder.deleteLater()
                 self._placeholder = None
         elif self._placeholder is None:
-            placeholder = QLabel("暂无滑块项", self._rows_host)
+            placeholder = QLabel(self._rows_host)
+            bind_text(placeholder, "budget.empty")
             placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
             placeholder.setProperty("role", "tertiary")
             placeholder.setFont(
@@ -1447,50 +1509,71 @@ class BudgetSliderGroup(QFrame):
 
     # ---------------- 内部 ----------------
 
-    def _on_row_value(self, index: int, value: float) -> None:
+    def _on_row_value(self, _value: float) -> None:
         """行值落定：重算预算；非簿记期间转发三组信号。"""
+        row = self.sender()
+        if self._suspend or row not in self._rows:
+            return
         was_busy = self._busy
         self._recompute()
-        if was_busy:
-            return          # 内部簿记，非用户编辑
-        self.valueChanged.emit(index, value)
-        self.valuesChanged.emit(self.values())
+        if not was_busy:
+            self._publish([self._rows.index(row)])
+
+    def _notify_changes(self, before: List[float], cap_changed: bool = False) -> None:
+        """批量操作仅在重算结束后通知一次，避免宿主读到超额的中间值。"""
+        changed = [i for i, (old, new) in enumerate(zip(before, self.values())) if old != new]
+        if changed or cap_changed:
+            self._publish(changed)
+
+    def _publish(self, changed: List[int]) -> None:
+        self._revision += 1
+        revision = self._revision
+        for index in changed:
+            self.valueChanged.emit(index, self._rows[index].value)
+            if not _shiboken_is_valid(self) or self._revision != revision:
+                return
+        if changed:
+            self.valuesChanged.emit(self.values())
+            if not _shiboken_is_valid(self) or self._revision != revision:
+                return
         self.budgetChanged.emit(self.total, self.cap, self.remaining)
 
-    def _on_row_limit(self, index: int) -> None:
+    def _on_row_limit(self) -> None:
         """行撞墙：非簿记期间转发。"""
-        if not self._busy:
-            self.limitReached.emit(index)
+        row = self.sender()
+        if not self._busy and not self._suspend and row in self._rows:
+            self.limitReached.emit(self._rows.index(row))
 
     def _rebalance_once(self) -> None:
-        """合计超 cap 时按比例削回（幂等）。"""
-        cap = self.cap
-        over = self.total - cap
-        if over <= 1e-9:
+        """把不同小数位换算成同一整数单位，按各行可削空间分配。"""
+        if self.total <= self.cap:
             return
-        # 各行可削空间（到下界为止）
-        pool = [(row, max(0.0, row.value - row.slider.real_minimum()))
-                for row in self._rows]
-        total_pool = sum(space for _row, space in pool)
-        if total_pool <= 0:
+        scale = 10 ** self._row_decimals()
+        units = [scale // row.slider._scale for row in self._rows]
+        minima = [row.slider.minimum() for row in self._rows]
+        space = [row.slider.value() - low for row, low in zip(self._rows, minima)]
+        pool = sum(n * unit for n, unit in zip(space, units))
+        if pool <= 0:
             return
-        for row, space in pool:
-            if space <= 0:
-                continue
-            take = over * (space / total_pool)
-            if take > 0:
-                row.setValue(max(row.slider.real_minimum(), row.value - take))
+        budget = int(Decimal(str(self.cap)) * scale)
+        available = max(0, budget - sum(low * unit for low, unit in zip(minima, units)))
+        # 每行先向下取整，再按余数从大到小补齐可支付的一格。
+        parts = [divmod(n * available, pool) for n in space]
+        allocated = [whole for whole, _ in parts]
+        left = available - sum(n * unit for n, unit in zip(allocated, units))
+        for i in sorted(range(len(parts)), key=lambda i: parts[i][1], reverse=True):
+            if allocated[i] < space[i] and left >= units[i]:
+                allocated[i] += 1
+                left -= units[i]
+        # 整数行无法使用的小数余额，可由有余量的小数行承接。
+        for i in sorted(range(len(parts)), key=units.__getitem__, reverse=True):
+            extra = min(space[i] - allocated[i], left // units[i])
+            allocated[i] += extra
+            left -= extra * units[i]
+        for row, low, amount in zip(self._rows, minima, allocated):
+            if row.slider.value() != low + amount:
+                row.slider.setValue(low + amount)
                 self._dirty = True
-        # 第二遍兜底浮点残差
-        residue = self.total - cap
-        if residue > 1e-9:
-            for row, space in pool:
-                if space <= 0 or row.value <= row.slider.real_minimum():
-                    continue
-                row.setValue(max(row.slider.real_minimum(),
-                                 row.value - residue))
-                self._dirty = True
-                break
 
     def _recompute(self) -> None:
         """预算重算入口（挂起 / 重入保护，收敛轮数封顶）。"""
@@ -1511,10 +1594,11 @@ class BudgetSliderGroup(QFrame):
     def _recompute_once(self) -> None:
         """把剩余预算推进各行轨道并刷新头卡。"""
         cap = self.cap
-        total = sum(row.value for row in self._rows)
-        remaining = max(0.0, cap - total)
+        total, remaining = self.total, self.remaining
+        decimals = self._precision()
+        scale = 10 ** decimals
+        balance = int(Decimal(str(remaining)) * scale)
         for row in self._rows:
-            units = int(round(remaining * row.slider._scale))
+            units = balance // (scale // row.slider._scale)
             row.slider.set_budget(units)
-        decimals = self._rows[0].slider.decimals if self._rows else 0
         self.summary.update_state(total, cap, remaining, self._rows, decimals)

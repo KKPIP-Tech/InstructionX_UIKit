@@ -58,6 +58,18 @@ class CanvasMapView(_CanvasHierarchyView):
 class CanvasComponentsChartViewport(CanvasNetworkChartViewport):
     """支持地图及全部既有系列的共享 Scene Graph 视口。"""
 
+    _prepare_on_paint = True
+
+    def paintEvent(self, event):  # noqa: N802
+        # 流式入图不改变 option 版本，常规同步和真正开画之间也可能有新数据。
+        # 换肤后恢复的第一次绘制可能早于页面激活，先保证场景和尺寸有效。
+        if (self._ready and self._view is not None
+                and ((self._sync_dirty and self._chart._ui_active) or self._static_scene is None
+                     or self._prepared_size != self._chart.size()
+                     or self._prepared_version != self._chart._opt_version)):
+            self._sync_chart_scene(painting=True)
+        super().paintEvent(event)
+
     @staticmethod
     def _line_models(renderers):
         existing = [renderer for renderer in renderers
