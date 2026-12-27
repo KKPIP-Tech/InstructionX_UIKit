@@ -147,7 +147,7 @@ class _Jobs(QWidget):
         self.cancel.setVisible(not job.terminal)
         self.cancel.setEnabled(self.current not in queue.cancelling)
         self.retry.setVisible(job.state == "failed")
-        self.retry.setEnabled(not queue.checking and not queue.pending)
+        self.retry.setEnabled(not queue.checking and not queue.pending and len(queue.jobs) < queue.capacity)
         self.log.setVisible(bool(job.log))
         self.locate.setVisible(job.state == "completed" and bool(job.file))
         details = [s for s in (job.phase, job.reason, job.file) if s]
@@ -635,7 +635,7 @@ class ExportPanel(QWidget):
             self._note(tr(self, "media.exportChecking" if queue.checking else "media.exportAwaiting"))
         elif len(queue.jobs) == queue.capacity:
             self._note(tr(self, "media.exportCapacity"))
-        self._jobs.retry.setEnabled(not waiting)
+        self._jobs.retry.setEnabled(not waiting and len(queue.jobs) < queue.capacity)
 
     def _enqueue_job(self):
         self.submit("queue")
@@ -710,16 +710,25 @@ class ExportPanel(QWidget):
         return dict(self._queue.jobs)
 
     def set_jobs(self, jobs):
+        """按条应用宿主回执。返回实际接受数，超容量或过期的行不妨碍同批其余任务。"""
         count = 0
         for job in jobs:
             old = self._queue.jobs.get(job.id)
             request = self._queue.pending
-            if not self._queue.put(job):
+            try:
+                if not self._queue.put(job):
+                    continue
+            except EditConflict as exc:
+                if exc.code != "capacity":
+                    raise
                 continue
             count += 1
+            job = self._queue.jobs[job.id]
             if request and not self._queue.pending:
                 self._timeout.stop()
-                self._changed()
+                self._changed(keep_check=True)
+            elif not old and len(self._queue.jobs) == self._queue.capacity:
+                self._availability()
             if not old:
                 self._jobs.current = job.id
             if not old or job.state != old.state or job.phase != old.phase:

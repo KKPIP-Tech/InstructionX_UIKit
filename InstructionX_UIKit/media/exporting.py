@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """输出快照与任务回执。所有文件、编码器和队列操作由宿主执行。"""
 
-from dataclasses import dataclass, field
+from collections import deque
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from math import ceil, isfinite
 
@@ -271,6 +272,7 @@ class ExportJob:
                 or self.state not in ("queued", "running", "completed", "failed", "cancelled")
                 or self.progress is not None and not 0 <= self.progress <= 1
                 or self.remaining is not None and (not isfinite(self.remaining) or self.remaining < 0)
+                or self.operation_id is not None and (not isinstance(self.operation_id, str) or not self.operation_id)
                 or not isinstance(self.spec, ExportSpec)):
             raise EditConflict("job", self.id)
 
@@ -288,7 +290,10 @@ class ExportQueue:
         self.capacity = capacity
         self.jobs, self.cancelling = {}, set()
         self.checking = self.pending = None
-        self._retry_ids = {}
+        self._bound = {}
+        # 只保留最近被拒绝或归档的凭证。永久历史由宿主保存。
+        self._closed_operations = deque(maxlen=capacity)
+        self._archived = deque(maxlen=capacity)
 
     def check(self, spec, *, retry_of=None):
         if self.checking or self.pending or len(self.jobs) >= self.capacity:
@@ -303,15 +308,13 @@ class ExportQueue:
     def checked(self, request, *, writable, exists, available, services, allow_overwrite=False):
         if not request or request != self.checking:
             raise EditConflict("stale")
+        for failed, code in ((not available, "unavailable"), (not services, "service"),
+                             (not writable, "directory"),
+                             (exists and not (request.spec.overwrite and allow_overwrite), "exists")):
+            if failed:
+                self.reject(request.operation_id)
+                raise EditConflict(code)
         self.checking = None
-        if not available:
-            raise EditConflict("unavailable")
-        if not services:
-            raise EditConflict("service")
-        if not writable:
-            raise EditConflict("directory")
-        if exists and not (request.spec.overwrite and allow_overwrite):
-            raise EditConflict("exists")
         self.pending = request
         return request
 
@@ -320,23 +323,40 @@ class ExportQueue:
             current = getattr(self, key)
             if current and current.operation_id == operation_id:
                 setattr(self, key, None)
+                self._closed_operations.append(operation_id)
                 return True
         return False
 
     def put(self, job):
+        """允许导入外部任务。预检中的操作不能被当成已经启动的导出。"""
+        operation = job.operation_id
         previous = self.jobs.get(job.id)
+        if operation and (operation in self._closed_operations
+                          or self.checking and operation == self.checking.operation_id
+                          or self._bound.get(operation, job.id) != job.id):
+            return False
+        if previous and previous.operation_id:
+            if operation is not None and operation != previous.operation_id:
+                return False
+            if operation is None:
+                job = replace(job, operation_id=previous.operation_id)
+        if job.id in self._archived:
+            return False
         if previous and (previous.terminal or job.version <= previous.version or previous.spec != job.spec
                          or previous.state == "running" and job.state == "queued"):
             return False
-        if len(self.jobs) >= self.capacity and not previous:
-            raise EditConflict("capacity")
-        if self.pending and self.pending.operation_id == job.operation_id:
-            if previous or self.pending.spec != job.spec or self.pending.retry_of == job.id:
+        request = self.pending
+        if request and request.operation_id == operation:
+            if previous or request.spec != job.spec or request.retry_of == job.id:
                 return False
-            self._retry_ids[job.operation_id] = job.id
             self.pending = None
-        elif job.operation_id and job.operation_id in self._retry_ids and self._retry_ids[job.operation_id] != job.id:
-            return False
+        elif not previous:
+            # 外部队列刷新不能拿走已通过或正在等待预检的最后一个名额。
+            reserved = int(bool(self.pending or self.checking))
+            if len(self.jobs)+reserved >= self.capacity:
+                raise EditConflict("capacity")
+        if operation:
+            self._bound[operation] = job.id
         self.jobs[job.id] = job
         if job.terminal:
             self.cancelling.discard(job.id)
@@ -350,8 +370,14 @@ class ExportQueue:
         return job.version
 
     def forget(self, job_id):
+        request = self.pending or self.checking
+        if request and request.retry_of == job_id:
+            return False
         if job_id in self.jobs and self.jobs[job_id].terminal:
-            del self.jobs[job_id]
-            self._retry_ids = {op: key for op, key in self._retry_ids.items() if key != job_id}
+            job = self.jobs.pop(job_id)
+            self._archived.append(job_id)
+            if job.operation_id:
+                self._bound.pop(job.operation_id, None)
+                self._closed_operations.append(job.operation_id)
             return True
         return False
