@@ -176,6 +176,7 @@ class PairPanel(QWidget):
             self.pinned, self.pending, self.offline = False, None, False
         self.pair = pair
         if not self.enabled:
+            self.v._single = self.v._frame, self.v._state
             self.views = (self.v.view, self.v.view)
         self.enabled = True
         self.v.set_tool("compare")

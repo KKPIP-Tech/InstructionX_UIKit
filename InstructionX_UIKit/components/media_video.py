@@ -224,13 +224,14 @@ class VideoViewer(QWidget):
             frame = MediaFrame(frame, **metadata)
         elif not isinstance(frame, MediaFrame) or metadata:
             raise TypeError("请传入 MediaFrame、NV12 或 QImage")
-        if self.tool == "compare":
-            self.set_tool("pick")
-        prev = self._frame
+        # 对比模式中 _frame 暂指向比较侧。迟到的播放结果不能先退出对比再判断世代。
+        prev = self._single[0] if self.tool == "compare" else self._frame
         if ((self._source is not None and self._source != (frame.source_id, frame.epoch))
                 or (prev and prev.source_id == frame.source_id and frame.epoch < prev.epoch)):
             self._discarded += 1
             return False
+        if self.tool == "compare":
+            self.set_tool("pick")
         if prev and (prev.source_id, prev.epoch, prev.clip_id) != (
                 frame.source_id, frame.epoch, frame.clip_id):
             self.viewport().cancel()
@@ -307,8 +308,6 @@ class VideoViewer(QWidget):
 
     def set_pair(self, a, b, *, request_id=None):
         """进入对比模式。两侧为 ComparisonFrame 或 MediaFrame，缺少一侧可传 None。"""
-        if self.tool != "compare":
-            self._single = self._frame, self._state
         return self._pair_panel().set_pair(a, b, request_id)
 
     def set_mode(self, mode):
