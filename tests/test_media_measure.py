@@ -9,7 +9,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tests.perf.media_capture import measure, times
+from tests.perf.media_capture import lost_events, measure, times
 
 
 class DisplayAccounting(unittest.TestCase):
@@ -29,6 +29,19 @@ class DisplayAccounting(unittest.TestCase):
         state = measure(events, rows, 100, 200, "other")
         self.assertEqual(state["unassigned"], 3)
         self.assertEqual(state["new_frames"], 0)
+
+    def test_loss(self):
+        before = dict(session="PMService", consumers=1, pid=832, frequency=10_000_000, qpc=1100,
+                      events=120, lost=17)
+        after = dict(before, qpc=1200, events=150)
+        clock = dict(qpc_hz=10_000_000, start_ns=110000, stop_ns=120000)
+        self.assertEqual(lost_events(before, after, clock), 0)
+        self.assertEqual(lost_events(before, dict(after, lost=20), clock), 3)
+        for bad in ({}, {"error": "拒绝访问"}, *[dict(after, **{key: value}) for key, value in
+                    (("pid", 932), ("frequency", 1000), ("session", "其他"), ("events", 120),
+                     ("lost", None), ("lost", 0), ("consumers", 0), ("qpc", 1199))]):
+            self.assertIsNone(lost_events(before, bad, clock))
+        self.assertIsNone(lost_events(dict(before, qpc=1101), after, clock))
 
     def test_incomplete(self):
         result = measure([], [], 10, 20, "video")

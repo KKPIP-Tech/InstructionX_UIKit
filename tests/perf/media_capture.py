@@ -115,6 +115,50 @@ def measure(events, rows, start, stop, target):
                 first_ns=unique[0]-start if unique else None, tail_ns=stop-unique[-1] if unique else None)
 
 
+def session_count():
+    """只读本机既有 PresentMon 服务的 ETW 计数器，不启动或调整系统采集器。"""
+    if os.name != "nt":
+        return {"error": "当前平台没有 Windows ETW"}
+    import json
+    import shutil
+    import subprocess
+    command = """
+$ErrorActionPreference='Stop'
+$s=Get-CimInstance Win32_Service -Filter "Name='PresentMonSharedService' AND State='Running'"
+$c=Get-CimInstance Win32_PerfRawData_Counters_EventTracingforWindowsSession -Filter "Name='PMService'"
+if(-not $s -or -not $c -or $s.PathName -notmatch 'PresentMonService[.]exe"?$'){throw 'Unknown ETW session'}
+[ordered]@{pid=$s.ProcessId;session=$c.Name;consumers=$c.NumberofRealTimeConsumers;
+qpc=$c.Timestamp_PerfTime;frequency=$c.Frequency_PerfTime;events=$c.EventsLoggedpersec;
+lost=$c.EventsLost} | ConvertTo-Json -Compress
+"""
+    try:
+        shell = shutil.which("pwsh.exe") or "powershell.exe"
+        result = subprocess.check_output([shell, "-NoProfile", "-NonInteractive", "-Command", command],
+                                         timeout=15, stderr=subprocess.DEVNULL,
+                                         creationflags=subprocess.CREATE_NO_WINDOW)
+        return json.loads(result)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        return {"error": type(exc).__name__}
+
+
+def lost_events(before, after, clock):
+    """两端必须是同一活动会话且覆盖测量窗。重启、计数回绕与缺证据均返回未知。"""
+    for sample in (before, after):
+        if sample.get("session") != "PMService":
+            return None
+        for key in ("pid", "consumers", "qpc", "frequency", "events", "lost"):
+            if type(sample.get(key)) is not int or sample[key] < (0 if key == "lost" else 1):
+                return None
+    if (before["pid"] != after["pid"] or before["frequency"] != after["frequency"]
+            or before["frequency"] != clock["qpc_hz"] or before["events"] >= after["events"]
+            or before["lost"] > after["lost"]):
+        return None
+    if (before["qpc"]*NS > clock["start_ns"]*clock["qpc_hz"]
+            or after["qpc"]*NS < clock["stop_ns"]*clock["qpc_hz"]):
+        return None
+    return after["lost"]-before["lost"]
+
+
 def observe(app, scene, folder, warmup, duration, *, external=True):
     """按独立时钟限定测量区间。外部采集只使用用户机器上已经安装的服务。"""
     folder.mkdir(parents=True, exist_ok=False)
@@ -127,6 +171,8 @@ def observe(app, scene, folder, warmup, duration, *, external=True):
     end.timeout.connect(loop.quit)
     resources = Resources()
     rows, events, issues = [], [], []
+    counter = session_count() if external else {}
+    loss = None
     app.scene, app.window, app.errors = scene, win, []
     app.tasks, app.slow = array("Q"), []
     old_hook = sys.excepthook
@@ -168,6 +214,16 @@ def observe(app, scene, folder, warmup, duration, *, external=True):
         sys.excepthook = old_hook
         samples = resources.finish()
         app.scene = app.window = None
+    if external:
+        after = session_count()
+        save(folder/"collector.json", dict(before=counter, after=after))
+        # 应用侧使用可增长数组且记录完整区间。采集异常或未匹配的目标提交单独判为缺证据。
+        if not issues and not app.errors and finished >= stop:
+            loss = lost_events(counter, after, clock)
+        if loss is None:
+            issues.append("无法确认系统与应用采集器的丢失计数")
+        elif loss:
+            issues.append(f"系统 ETW 会话丢失 {loss} 条记录")
     final = capture(win, folder/"after.png")
     for shot in (initial, final):
         if shot["physical"] != UHD or shot["std"] < 1 or shot["black"] > .99:
@@ -196,7 +252,6 @@ def observe(app, scene, folder, warmup, duration, *, external=True):
                              for k in ("working_set", "private_bytes", "dedicated_bytes", "shared_bytes",
                                        "handles", "gdi_objects", "user_objects", "threads")},
                   images=(initial, final), issues=sorted(set(issues)), scene=scene.result(),
-                  warmup_ns=warmup, duration_ns=duration, collector_loss=None)
-    # 该服务接口不公开系统采集丢失计数。无法以“未发现未匹配提交”推定为 0。
+                  warmup_ns=warmup, duration_ns=duration, collector_loss=loss)
     save(folder/"report.json", report)
     return report
