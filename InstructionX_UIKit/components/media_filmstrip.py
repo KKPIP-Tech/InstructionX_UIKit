@@ -2,6 +2,7 @@
 """胶片源监看、帧级选段及交给宿主的插入请求。"""
 
 from bisect import bisect_left
+from itertools import pairwise
 from math import ceil, floor
 
 from PySide6.QtCore import QEvent, QRectF, Qt, QTimer, Signal
@@ -35,13 +36,16 @@ class _Film(Surface):
         return QRectF(16, 52, max(1, self.width()-32), self.owner._height())
 
     def x(self, frame):
+        return self._project(self.owner._source.at(frame))
+
+    def _project(self, pts):
         r = self.film()
-        return r.left()+float(self.owner._window.x(frame, r.width()))
+        return r.left()+float(self.owner._window.x(pts, r.width()))
 
     def at(self, x):
         r, v = self.film(), self.owner
-        t = floor(v._window.at(x-r.left(), r.width()))
-        return max(v._source.start, min(v._source.end-1, t))
+        t = v._window.at(x-r.left(), r.width())
+        return min(v._source.end-1, v._source.frame_at(t))
 
     def _cells(self, r):
         v = self.owner
@@ -49,21 +53,24 @@ class _Film(Surface):
         if v._cuts:
             points = v._cuts
             start = max(0, bisect_left(points, w.start)-1)
-            for a, b in zip(points[start:], points[start+1:]):
+            for i in range(start, len(points)-1):
+                a, b = points[i], points[i+1]
                 if a >= w.end:
                     break
                 if b > w.start:
                     yield max(w.start, a), min(b, w.end), 0
             return
-        count = max(1, min(ceil(w.duration), round(r.width()/96)))
+        last = source.frame_at(w.end)
+        visible = last-source.frame_at(w.start)+int(source.at(last) < w.end)
+        count = max(1, min(visible, round(r.width()/96)))
         step = w.duration/count
         for i in range(count):
             yield w.start+i*step, w.start+(i+1)*step, 0
         start = w.end if v._forward else w.start-step
         for i in range(ceil(count/2)):
             a = start+i*step*(1 if v._forward else -1)
-            if source.start <= a < source.end:
-                yield a, min(source.end, a+step), 1
+            if source.at(source.start) <= a < source.at(source.end):
+                yield a, min(source.at(source.end), a+step), 1
 
     def _draw(self, p):
         v, r = self.owner, self.film()
@@ -77,7 +84,7 @@ class _Film(Surface):
         count = max(1, int(r.width()//112))
         for i in range(count+1):
             x = r.left()+r.width()*i/count
-            t = floor(v._window.at(i, count))
+            t = asset.frame_at(v._window.at(i, count))
             label = asset.clock.timecode(t)
             px = max(r.left(), min(x-46, r.right()-92))
             p.text(QRectF(px, 4, 92, 24), label, "text.secondary", "center")
@@ -85,9 +92,9 @@ class _Film(Surface):
         p.line(r.left(), 46, r.right(), 46, "border.strong")
         with p.clip(r):
             for a, b, priority in self._cells(r):
-                frame = min(asset.end-1, floor((a+b)/2))
-                x = self.x(a)
-                rect = QRectF(x, r.y(), max(1, self.x(b)-x), r.height())
+                frame = min(asset.end-1, asset.frame_at((a+b)/2))
+                x = self._project(a)
+                rect = QRectF(x, r.y(), max(1, self._project(b)-x), r.height())
                 size = max(1, round(min(256, rect.width())*dpr)), round(r.height()*dpr)
                 req = ThumbnailRequest.for_asset(asset, frame, size, priority)
                 requested.append(req)
@@ -120,8 +127,8 @@ class _Film(Surface):
             if v._wave:
                 block = v._wave
                 total = asset.at(asset.end)-asset.at(asset.start)
-                low = (asset.at(floor(v._window.start))-asset.at(asset.start))/total
-                high = (asset.at(ceil(v._window.end))-asset.at(asset.start))/total
+                low = (v._window.start-asset.at(asset.start))/total
+                high = (v._window.end-asset.at(asset.start))/total
                 a = floor(block.start+(block.end-block.start)*low)
                 b = ceil(block.start+(block.end-block.start)*high)
                 _envelope(p, wave, block.columns(a, b, int(r.width()*dpr)), dpr, 1., "primary")
@@ -190,8 +197,8 @@ class _Film(Surface):
     def _pan(self):
         v, r = self.owner, self.film()
         direction = -1 if self.cursor_pos.x() < r.left() else 1
-        w = v._window.moved(direction*max(1, v._window.duration/40))
-        v.set_window(w.start, w.end)
+        w = v._window.moved(direction*max(v._step, v._window.duration/40))
+        v._set_times(w)
         self._preview()
 
     def mouseReleaseEvent(self, event):
@@ -228,9 +235,9 @@ class _Film(Surface):
         if not v._source or self.gesture:
             return
         r = self.film()
-        factor = min(v._window.duration, 1.25 if event.angleDelta().y() > 0 else .8)
+        factor = min(v._window.duration/v._step, 1.25 if event.angleDelta().y() > 0 else .8)
         w = v._window.zoom(factor, event.position().x()-r.left(), r.width())
-        v.set_window(w.start, w.end)
+        v._set_times(w)
         event.accept()
 
     def event(self, event):
@@ -330,9 +337,14 @@ class Filmstrip(QWidget):
         self._source, self._selection, self._wave = asset, None, waveform
         self._cuts = ()
         if asset:
-            self._window = MediaWindow(asset.start, asset.end)
+            self._window = MediaWindow(asset.at(asset.start), asset.at(asset.end))
+            self._step = 1/asset.frame_rate
+            if asset.pts:
+                self._step = min(asset.end_pts-asset.pts[-1],
+                                 min((b-a for a, b in pairwise(asset.pts)), default=self._window.duration))
             if cuts:
-                self._cuts = tuple(sorted({asset.start, asset.end, *(i for i in cuts if asset.start < i < asset.end)}))
+                boundaries = {asset.start, asset.end, *(i for i in cuts if asset.start < i < asset.end)}
+                self._cuts = tuple(asset.at(i) for i in sorted(boundaries))
         self._refresh()
         return True
 
@@ -342,10 +354,22 @@ class Filmstrip(QWidget):
         w = MediaWindow(start, end)
         if w.duration < 1:
             raise ValueError("视窗不能短于一帧")
-        self._forward = w.start >= self._window.start
-        self._window = w.bounded(MediaWindow(self._source.start, self._source.end))
-        self._view.redraw()
+        src = self._source
+        w = w.bounded(MediaWindow(src.start, src.end))
+
+        def presentation(t):
+            frame = floor(t)
+            a = src.at(frame)
+            return a if frame == t else a+(t-frame)*(src.at(frame+1)-a)
+
+        self._set_times(MediaWindow(presentation(w.start), presentation(w.end)))
         return True
+
+    def _set_times(self, w):
+        src = self._source
+        self._forward = w.start >= self._window.start
+        self._window = w.bounded(MediaWindow(src.at(src.start), src.at(src.end)))
+        self._view.redraw()
 
     def set_selection(self, span):
         if span is not None:

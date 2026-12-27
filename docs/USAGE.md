@@ -6011,7 +6011,7 @@ bucket、low_index、high_index 和最后一个有效样本之后的 end。缺�
 
 `set_source(MediaAsset(...), cuts=..., waveform=...)` 装载源时间范围和可选的镜头边界、波形摘要。
 `set_window(start, end)` 与 `set_selection((start, end))` 都接受源帧号。带时间戳表的素材需传入
-`pts` 和末帧排除端 `end_pts`。内置紧凑、标准、展开三档密度。
+`pts` 和末帧排除端 `end_pts`。窗口按呈现时间分配格宽。`MediaAsset.frame_at(seconds)` 将时刻换回源帧号，包含非零起点，末端返回排除端。内置紧凑、标准、展开三档密度。
 
 订阅 `thumbnail_requested`，按请求中的 `size` 提供物理像素图像。
 `put_thumbnail(request, image, actual_pts=...)` 仅接受当前订阅的结果，图像传 `None` 表示读取失败。
