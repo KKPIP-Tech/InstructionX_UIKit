@@ -388,14 +388,21 @@ class SpatialAudioPanner(QWidget):
         gesture = self._room.drag
         if not self._session.sync(revision, operation_id=operation_id, reset=reset):
             return False
-        self.cancel_edit()
+        rebuild = (reset or tuple(self._objects) != tuple(by_id)
+                   or any(o.name != self._objects[o.id].name for o in items))
+        self._room.drag = None
+        self._session.cancel()
         self._objects, self._readonly = by_id, readonly
-        self._room._overlap.hide()
-        selection = tuple(k for k in self._selection if k in by_id) if not reset else ()
-        self._list.clear()
-        for o in items:
-            self._list.addItem(f"{o.id}   {o.name}", o.id)
-        self.select(selection, self._primary if self._primary in selection else None)
+        if rebuild:
+            self._room._overlap.hide()
+            selection = tuple(k for k in self._selection if k in by_id) if not reset else ()
+            with QSignalBlocker(self._list):
+                self._list.clear()
+                for o in items:
+                    self._list.addItem(f"{o.id}   {o.name}", o.id)
+            self.select(selection, self._primary if self._primary in selection else None)
+        else:
+            self._refresh()
         if gesture:
             self._note(tr(self, "media.panConflict"))
         return True
@@ -463,9 +470,10 @@ class SpatialAudioPanner(QWidget):
         if any(k not in self._objects for k in ids) or (primary is not None and primary not in ids):
             raise EditConflict("selection")
         was = self.selection()
-        self.cancel_edit()
+        self._room.drag = None
+        self._session.cancel()
         self._selection, self._primary = ids, primary
-        self._list.setCurrentIndex(self._list.findData(primary))
+        self._list.setCurrentIndex(self._list.findData(primary) if primary is not None else -1)
         self._refresh()
         if was != self.selection():
             self.selection_changed.emit(ids, primary)
@@ -529,13 +537,15 @@ class SpatialAudioPanner(QWidget):
         item = next((o for o in self.display_objects() if o.id == self._primary), None)
         values = (*item.xyz, item.spread*100, item.gain_db) if item else (0.,)*5
         for w, value in zip(self._fields, values):
-            with QSignalBlocker(w):
-                w.setValue(value)
+            if w.value() != value:
+                with QSignalBlocker(w):
+                    w.setValue(value)
         self._room.redraw()
 
     def _note(self, text):
-        self._status.setText(text)
-        self._status.setToolTip(text)
+        if self._status.text() != text:
+            self._status.setText(text)
+            self._status.setToolTip(text)
 
     def _feedback(self):
         pieces = [self._layout.name] if self._layout.name else []
@@ -557,8 +567,9 @@ class SpatialAudioPanner(QWidget):
         self._note("   ·   ".join(pieces))
 
     def _refresh(self):
+        enabled = bool(self._editable())
         for field in (*self._fields, self._home):
-            field.setEnabled(bool(self._editable()))
+            field.setEnabled(enabled)
         self._refresh_values()
         self._feedback()
 
