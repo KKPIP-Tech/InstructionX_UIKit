@@ -24,7 +24,7 @@ class Lanes:
         self.timer = QTimer(view)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self._preview)
-        self.fold = set()
+        self.audio_part = None
         self.expanded = set()
         self.content = self.review = self.curves = None
 
@@ -73,6 +73,8 @@ class Lanes:
             p.text(QRectF(left, top, width, height-top), tr(v, "media.emptySequence"),
                    "text.secondary", "center")
             return
+        if self.content:
+            self.content.begin()
         rows = [(lane, self._row_height(seq.track_map[lane[0]])) for lane in idx.lanes
                 if not seq.track_map[lane[0]].hidden and (not lane[1] or lane[0] not in self.tools.collapsed)]
         self.maximum = max(0, sum(h for _, h in rows) - max(1, height-top))
@@ -132,6 +134,8 @@ class Lanes:
                             self.handles.append((QRectF(x-6, src-6, 12, 12), c))
                 if self.ghost:
                     self._draw_preview(p, row_y)
+        if self.content:
+            self.content.finish()
         if self.maximum:
             h = height-top
             knob = max(16, h*h/(h+self.maximum))
@@ -171,8 +175,12 @@ class Lanes:
             row = self.tools.index.row_for.get(key, (c.track_id, 0))
             y = centers.get((c.track_id, row[1]), centers.get((c.track_id, 0)))
             if y is not None:
-                x = self.x(c.start)
-                p.box(QRectF(x, y-12, max(1, self.x(c.end)-x), 24),
+                if self.ghost.kind == "audio" and c.audio:
+                    a, b = c.audio[0].project_span(c, self.ghost.after.frame_rate)
+                else:
+                    a, b = c.start, c.end
+                x = self.x(a)
+                p.box(QRectF(x, y-12, max(1, self.x(b)-x), 24),
                       ink("primary", .25), T("radius.sm"), border="primary", width=2)
         if "snapped" in self.ghost.context:
             x = self.x(self.ghost.context["snapped"])
@@ -200,6 +208,11 @@ class Lanes:
                 if pos.x() < T("layout.gutter"):
                     self.owner.set_track_collapsed(lane[0], lane[0] not in tools.collapsed)
             return True
+        if self.content:
+            for box, c, part, kind in self.content.grips[::-1]:
+                if box.contains(pos):
+                    self.audio_part = part
+                    return self._begin(kind, c, pos)
         for box, c in self.handles[::-1]:
             if box.contains(pos):
                 return self._begin("connect", c, pos)
@@ -234,6 +247,9 @@ class Lanes:
             return None
         delta = self.view.frame_at(pos.x(), endpoint=True)-self.view.frame_at(start.x(), endpoint=True)
         kwargs = {}
+        if kind in ("audio_in", "audio_out"):
+            return self.tools.compute("audio", c.id, operation_id=operation,
+                                      value=self.content.change(self.audio_part, kind, delta))
         if kind == "connect":
             parent = next((clip for box, clip in reversed(self.hits) if box.contains(pos) and clip.id != c.id), None)
             if parent is None:
@@ -287,7 +303,7 @@ class Lanes:
         self.timer.stop()
         if self.review:
             self.review.cancel()
-        self.press_state = self.ghost = self.last = None
+        self.press_state = self.ghost = self.last = self.audio_part = None
         self.tools.session.cancel()
         self.tools.describe()
 

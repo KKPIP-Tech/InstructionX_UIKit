@@ -2,6 +2,20 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "media.expandAudio": ("展开或收起声道", "Expand or fold audio"),
+    "media.audioIn": ("调整原声入点", "Adjust audio in"),
+    "media.audioOut": ("调整原声出点", "Adjust audio out"),
+    "media.audioDetach": ("分离到目标音轨", "Detach to audio track"),
+    "media.audioLink": ("链接或解除原声", "Toggle audio link"),
+    "media.audioSync": ("重新同步", "Resync"),
+    "media.audioCollect": ("收回原声", "Collect audio"),
+    "media.audioGain": ("原声增益", "Source gain"),
+    "media.audioOffset": ("同步偏移（采样）", "Sync offset (samples)"),
+    "media.audioMute": ("切换原声静音", "Toggle source mute"),
+    "media.audioGroup": ("原声组", "Source group"),
+    "media.audioFixed": ("已分离", "Detached"),
+    "media.audioLinked": ("保持链接", "Linked"),
+    "media.sync": ("原声偏移或重新链接不兼容", "Incompatible audio offset or link"),
     "media.dropPreview": ("{count} 帧  ·  插入位置 {time}  ·  {groups} 个声道组", "{count} frames  ·  Insert at {time}  ·  {groups} audio groups"),
     "media.all": ("全部", "All"),
     "media.allMedia": ("全部素材", "All media"),
