@@ -20,6 +20,7 @@ from .parameters import ClipParameter
 from .peaks import PeakBlock, PeakRequest, SourceRange
 from .planes import NV12
 from .planning import EditPolicy, plan_edit
+from .routing import GainRange, OutputSummary, RouteChange, RouteMap, RoutePorts
 from .scopes import AnalysisKey, ScopeFrame, SignalRange, scope_region
 from .sequence import EditConflict, MediaClip, MediaMarker, MediaSequence, MediaTrack, SequenceIndex
 from .source_audio import AudioChange, SourceAudio
@@ -38,6 +39,7 @@ __all__ = [
     "ColorContext", "ColorLut", "ColorWheel", "GradeLayer", "GradePreview", "GradeStack",
     "LutPreset", "LutRequest", "TonePoint",
     "LoudnessSession", "LoudnessMetrics", "LoudnessSeries", "LoudnessRequest",
+    "RoutePorts", "GainRange", "RouteChange", "OutputSummary", "RouteMap",
     "Channel", "ChannelLayout", "LevelInbox", "LevelReading", "MeterBlock", "PeakReset",
     "MediaAsset", "MediaDrop", "MediaImport", "ThumbnailRequest",
     "PeakBlock", "PeakRequest", "SourceRange",

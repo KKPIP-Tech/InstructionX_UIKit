@@ -20,6 +20,7 @@ from .primitives import Link, Rule, column, icon, ink, label
 
 _NEW = ("新增", "本轮新增", "新增组件")
 _ALIASES = {
+    "channel_matrix": ("M11", "声道发送", "通道路由", "混音",),
     "loudness_history": ("M10", "LUFS", "真峰值", "响度范围", "响度复测",),
     "spectrum_analyzer": ("M09", "FFT", "频谱分析", "瀑布图",),
     "spatial_audio_panner": ("M07", "7.1.4", "空间点位", "扬声器", "声对象",),

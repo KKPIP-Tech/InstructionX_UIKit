@@ -1507,3 +1507,39 @@ def loudness_history():
             self.timer.start()
 
     return Example()
+
+
+def channel_matrix():
+    """将模拟的八路输入折到六路输出，检查两路 −3 dB 发送草稿和叠加提示。
+
+    单击交叉点切换连接，双击输入增益。框选多个单元后统一设值。还原或应用路由，观察实际连接数。
+
+    设备权限、允许的端口对、增益范围和最终确认来自示例宿主。同相上界只是对照值，不会自动改变增益。
+    """
+    from InstructionX_UIKit.components import ChannelMatrix
+    from InstructionX_UIKit.media import Channel, GainRange, RoutePorts
+
+    class Example(ChannelMatrix):
+        def __init__(self):
+            super().__init__()
+            self.setMinimumHeight(448)
+            roles = ("L", "R", "C", "LFE", "Ls", "Rs", "Lrs", "Rrs")
+            inputs = tuple(Channel(i, name, name) for i, name in enumerate(roles))
+            outputs = tuple(Channel(j+100, name, name) for j, name in enumerate(roles[:6]))
+            allowed = {(a.id, b.id): "" for a in inputs for b in outputs}
+            self.set_ports(RoutePorts(1, inputs, outputs, GainRange(-60, 12, .5), allowed))
+            self.set_routes({(n, n+100): 0. for n in range(6)}, 1)
+            self.edit_routes(((6, 104), (7, 105)), -3.)
+            self.focus_cell(6, 104)
+            self.routes_requested.connect(self.apply)
+
+        def apply(self, event):
+            routes = self.routes()
+            for change in event.after:
+                if change.after is None:
+                    routes.pop(change.pair, None)
+                else:
+                    routes[change.pair] = change.after
+            self.set_routes(routes, event.base_revision+1, operation_id=event.operation_id)
+
+    return Example()
