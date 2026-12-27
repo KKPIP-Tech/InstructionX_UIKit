@@ -126,12 +126,17 @@ class MediaMapping:
     """一帧的视图快照。局部原点位于画面子视口左上角，DPR 只影响原大倍率。"""
 
     def __init__(self, frame: MediaFrame, viewport, view=MediaView(), *, dpr=1.0,
-                 revision=0, side="A"):
+                 revision=0, side="A", composition=None, editing=False):
         self.frame, self.view = frame, view
         self.revision, self.side = revision, side
         self.viewport = vw, vh = _positive_pair(viewport)
         if dpr <= 0 or not isfinite(dpr):
             raise ValueError("无效的屏幕密度")
+        self.composition = composition
+        visible = QRectF(*frame.crop)
+        if composition and not editing:
+            visible = visible.intersected(QRectF(*composition.bounds))
+        self.crop = visible.getRect()
         x, y, cw, ch = frame.crop
         w, h = cw*float(frame.sar), ch
         if frame.rotation in (90, 270):
@@ -148,9 +153,11 @@ class MediaMapping:
         t.rotate(frame.rotation)
         t.scale(float(frame.sar), 1)
         t.translate(-x-cw/2, -y-ch/2)
+        if composition is not None:
+            t = QTransform(*composition.matrix) * t
         self.forward = t
         self.inverse, self.valid = t.inverted()
-        self.source_rect = QRectF(*frame.crop)
+        self.source_rect = visible
         self.bounds = t.mapRect(self.source_rect)
 
     def project(self, x, y):
@@ -176,7 +183,7 @@ class MediaMapping:
             return None
         sx, sy = point
         f = self.frame
-        l, t, w, h = f.crop
+        l, t, w, h = self.crop
         if not (l <= sx < l+w and t <= sy < t+h):
             return None
         sw, sh = f.source_size

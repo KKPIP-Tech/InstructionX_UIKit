@@ -6085,3 +6085,16 @@ meter.push_levels(MeterBlock(1, 0, 2, (1.0, .5), (1., .25), (True, False)))
 宿主用 `set_candidates(job, cues)` 回填独立候选。失败用 `error` 说明原因。
 取消、音源重连或项目版本更新都会隔离旧回执。候选需要勾选并确认才产生字幕编辑请求。
 调用 `show_batch_review()` 可直接打开校对窗口。
+
+#### VideoViewer 构图与裁切
+
+`set_tool("crop")` 在画面上编辑源像素框。`MediaTransform(bounds, matrix, pivot_uv)`
+将左闭右开源框、源到项目的仿射变换与框内归一化转轴保存在一起。矩阵支持六个 Qt 系数或按行书写的
+3×3 列向量仿射矩阵。可调用 `around(rotate=..., scale=(...), flip_x=...)` 复合变换。
+`set_constraints(CropConstraints(minimum=(100, 100), size_step=(2, 2), ratio=(16, 9)))`
+启用对齐和比例限制。同路径被其他检查器占用时传 `busy=True`。
+
+设定 `set_transform(value, revision=...)` 或 `set_bounds((x, y, w, h))` 后，用
+`preview_transform(value)` 或拖动调整草稿。`reset_transform()` 只复位当前草稿。
+监听 `transform_previewed` 与 `transform_requested`，在后者回填新修订与原 operation_id。
+离开工具后源图和蒙版都按确认后的框取样，界面缩放、手柄移动不会重新编码原帧。

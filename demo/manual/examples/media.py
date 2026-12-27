@@ -5,7 +5,7 @@
 def video_viewer():
     """向检视器提交带时间戳的视频帧，读取原始素材坐标。
 
-    点击画面查看像素、UV、帧号和时间。滚轮围绕指针缩放，中键拖动平移。选择蒙版节点可拖动路径，支持打开本地图片取样。
+    点击画面查看像素、UV、帧号和时间。滚轮围绕指针缩放，中键拖动平移。选择蒙版节点可拖动路径，也可打开裁切变换调整构图。
 
     演示由宿主绘制逐帧编号的测试源。播放时若按下与释放之间换帧，请暂停后重新取点。"""
     from fractions import Fraction
@@ -16,7 +16,7 @@ def video_viewer():
     from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QVBoxLayout, QWidget
     from InstructionX_UIKit import LIGHT, T, set_font
     from InstructionX_UIKit.components import Button, ComboBox, VideoViewer, DoubleSpinBox, CheckBox
-    from InstructionX_UIKit.media import MediaFrame, MediaTime, MediaMask
+    from InstructionX_UIKit.media import MediaFrame, MediaTime, MediaMask, MediaTransform
 
     class Preview(QWidget):
         def __init__(self):
@@ -58,7 +58,7 @@ def video_viewer():
             layout.addWidget(self.readout)
             tools = QHBoxLayout()
             tools.setSpacing(T("layout.inline.gap"))
-            self.tools = ComboBox(["指针取样", "蒙版节点", "钢笔", "矩形", "椭圆", "平移"], parent=self)
+            self.tools = ComboBox(["指针取样", "蒙版节点", "钢笔", "矩形", "椭圆", "平移", "裁切变换"], parent=self)
             self.tools.setAccessibleName("画面工具")
             self.commit = Button("提交路径", variant="primary", parent=self)
             self.cancel = Button("取消", parent=self)
@@ -92,6 +92,8 @@ def video_viewer():
             self.feather.editingFinished.connect(self.update_mask)
             self.invert.clicked.connect(self.update_mask)
             self.combine.activated.connect(self.update_mask)
+            self.transform_history = []
+            self.viewer.transform_requested.connect(self.apply_transform)
             self.viewer.mask_edit_requested.connect(self.apply_mask)
             self.viewer.mask_selection_changed.connect(self.selected_mask)
             self.viewer.mask_previewed.connect(self.preview_mask)
@@ -105,7 +107,7 @@ def video_viewer():
             self.present()
 
         def select_tool(self, index):
-            tool = ("pick", "mask", "pen", "rectangle", "ellipse", "pan")[index]
+            tool = ("pick", "mask", "pen", "rectangle", "ellipse", "pan", "crop")[index]
             if self.playing:
                 self.toggle()
             editing = tool not in ("pick", "pan")
@@ -113,6 +115,18 @@ def video_viewer():
             self.play.setEnabled(not editing and current is not None and current.source_id == "mountains")
             self.step.setEnabled(self.play.isEnabled())
             self.viewer.set_tool(tool)
+            if tool == "crop":
+                self.viewer.set_title("素材变换")
+                self.viewer.set_mask_options(visible=False)
+                self.mask_options.hide()
+                self.commit.hide()
+                self.cancel.show()
+                self.undo.setEnabled(bool(self.transform_history))
+                self.readout.setText("拖动角点、锚点和旋转柄，点击应用后切回指针取样查看裁切结果。")
+                if not self.transform_history and current and current.source_id == "mountains":
+                    self.viewer.preview_transform(MediaTransform((500, 196, 3072, 1728)))
+                return
+            self.undo.setEnabled(bool(self.history))
             self.viewer.set_mask_options(visible=editing)
             self.viewer.set_controls(True, inspector=not editing)
             self.mask_options.setVisible(editing)
@@ -164,7 +178,20 @@ def video_viewer():
             self.undo.setEnabled(True)
             self.readout.setText(f"已提交第 {self.revision} 次编辑，共 {len(paths)} 条路径。")
 
+        def apply_transform(self, edit):
+            if self.viewer.set_transform(edit.after, revision=edit.base_revision+1,
+                                         operation_id=edit.operation_id):
+                self.transform_history.append(edit.before)
+                del self.transform_history[:-32]
+                self.undo.setEnabled(True)
+                self.readout.setText("构图已应用，可切换到指针取样或蒙版节点。")
+
         def undo_mask(self):
+            if self.viewer.tool == "crop":
+                if self.transform_history:
+                    self.viewer.set_transform(self.transform_history.pop(), reset=True)
+                    self.undo.setEnabled(bool(self.transform_history))
+                return
             if self.history:
                 self.revision += 1
                 paths = self.history.pop()
@@ -252,6 +279,8 @@ def video_viewer():
             self.tools.setCurrentIndex(0)
             self.history.clear()
             self.revision = 0
+            self.transform_history.clear()
+            self.viewer.clear()
             self.viewer.set_masks((), reset=True)
             self.undo.setEnabled(False)
             self.viewer.set_view(fit="contain", zoom=1, pan=(0, 0))

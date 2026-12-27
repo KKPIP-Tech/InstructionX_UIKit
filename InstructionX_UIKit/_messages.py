@@ -2,6 +2,23 @@
 """UIKit 自带的界面文案。每项依次为简体中文和英文，键供应用覆盖。"""
 
 MESSAGES = {
+    "media.composition": ("素材变换", "Transform"),
+    "media.cropBounds": ("裁切边界", "Crop bounds"),
+    "media.cropWidth": ("宽度", "Width"),
+    "media.cropHeight": ("高度", "Height"),
+    "media.rotation": ("旋转", "Rotation"),
+    "media.pivot": ("锚点", "Pivot"),
+    "media.mirrorX": ("水平镜像", "Flip X"),
+    "media.mirrorY": ("垂直镜像", "Flip Y"),
+    "media.freeCrop": ("自由", "Free"),
+    "media.originalCrop": ("原始比例", "Source"),
+    "media.cropMinimum": ("宽高下限为 {w} × {h} px", "Minimum size {w} × {h} px"),
+    "media.cropAdjusted": ("{before} → {after}  ·  再次应用确认", "{before} → {after}  ·  Apply again to confirm"),
+    "media.cropMatrix": ("变换不可逆，请复位", "Non-invertible transform. Reset to continue."),
+    "media.cropRemaining": ("右侧 {r} px  ·  底部 {b} px", "Right {r} px  ·  Bottom {b} px"),
+    "media.cropRatio": ("限制宽高比", "Lock aspect ratio"),
+    "media.cropBusy": ("请先结束其他面板的编辑", "Finish the other edit first"),
+    "media.cropCancel": ("恢复已确认值", "Revert to confirmed"),
     "media.cueBatch": ("批量处理", "Batch review"),
     "media.cueTask": ("语言任务", "Language task"),
     "media.cueMatch": ("查找字词", "Find text"),

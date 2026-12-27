@@ -4,6 +4,7 @@
 from .assets import MediaAsset, MediaDrop, MediaImport, ThumbnailRequest
 from .captions import (CaptionCue, CaptionPolicy, CaptionProblem, CaptionSource, CaptionTask,
                        CaptionTrack, grapheme_boundaries)
+from .composition import CropConstraints, MediaTransform
 from .curves import KeyCurve, Keyframe
 from .edits import MediaEdit
 from .levels import Channel, ChannelLayout, LevelInbox, LevelReading, MeterBlock, PeakReset
@@ -19,6 +20,7 @@ from .timing import FrameClock, MediaCommand, MediaSpan, MediaTime, MediaWindow,
 
 __all__ = [
     "CaptionSource", "CaptionTask", "CaptionCue", "CaptionPolicy", "CaptionProblem", "CaptionTrack", "grapheme_boundaries",
+    "CropConstraints", "MediaTransform",
     "KeyCurve", "Keyframe",
     "Channel", "ChannelLayout", "LevelInbox", "LevelReading", "MeterBlock", "PeakReset",
     "MediaAsset", "MediaDrop", "MediaImport", "ThumbnailRequest",
