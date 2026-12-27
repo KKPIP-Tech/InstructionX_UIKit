@@ -179,8 +179,11 @@ class PairPanel(QWidget):
             return False
         if request_id is not None:
             self.pinned, self.pending, self.offline = False, None, False
+        if pair != self.pair:
+            self.drag = None
         self.pair = pair
         if not self.enabled:
+            self.v._wait_for_textures(())
             self.v._stop_delivery()
             self.v._single = self.v._frame, self.v._state
             self.views = (self.v.view, self.v.view)
@@ -196,6 +199,13 @@ class PairPanel(QWidget):
         s = self.pair[0] or self.pair[1]
         self.v._frame = s.frame if s else None
         self.v._state = "ready" if s else "loading"
+        if self.v._missing_textures:
+            self.v._wait_for_textures(tuple(
+                item for item in self.v._missing_textures
+                if (side := self.pair[int(item[0] == "B")]) and side.frame is item[1]))
+        if not s:
+            self.v._shown = self.v._confirmed = None
+            self.v._show_probe(None)
         self.v._revision += 1
         self.v._refresh()
 

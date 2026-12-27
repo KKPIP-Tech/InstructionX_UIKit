@@ -54,7 +54,7 @@ class VideoViewer(QWidget):
             raise ValueError("backend 须为 auto、rhi 或 raster")
         self._frame = self._shown = self._hit = None
         self._revision = 0
-        self._missing_textures = ()
+        self._missing_textures = self._sent_textures = ()
         self._replacement = QTimer(self)
         self._replacement.setSingleShot(True)
         self._replacement.timeout.connect(self._request_textures)
@@ -260,8 +260,7 @@ class VideoViewer(QWidget):
         if self._crop:
             self._crop.clear()
         self._frame = self._shown = self._confirmed = None
-        self._missing_textures = ()
-        self._replacement.stop()
+        self._wait_for_textures(())
         self._state = "loading"
         self._resize_view()
 
@@ -319,6 +318,8 @@ class VideoViewer(QWidget):
             self._discarded += 1
         reset_crop = prev and (frame.source_id, frame.clip_id, frame.source_size) != (
             prev.source_id, prev.clip_id, prev.source_size)
+        if self._missing_textures and self._frame is not frame:
+            self._wait_for_textures(())
         self._frame = frame
         if self._crop and (reset_crop or self._crop.base is None):
             self._crop.clear()
@@ -368,6 +369,7 @@ class VideoViewer(QWidget):
         old, self._tool = self.tool, tool
         if old == "compare" and tool != old:
             self._compare.close_mode()
+            self._wait_for_textures(())
             self._frame, self._state = self._single
             self._single = self._shown = self._confirmed = None
         if tool == "crop":
@@ -675,21 +677,29 @@ class VideoViewer(QWidget):
             if self._frame is not requested:
                 return False
             self._frame = replace(requested, image=image)
+            self._wait_for_textures(())
             self._picture.refresh_frame()
         return True
 
+    def _wait_for_textures(self, pending):
+        """每侧只记录当前凭证。发送回调可以同步补图、撤下另一侧或切换来源。"""
+        if self._missing_textures == pending:
+            return
+        self._missing_textures = pending
+        self._sent_textures = tuple(item for item in self._sent_textures if item in pending)
+        if self._active and len(self._sent_textures) < len(pending):
+            self._replacement.start(0)
+        else:
+            self._replacement.stop()
+
     def _request_textures(self):
-        pending = self._missing_textures
-        for side, frame, reason in pending:
-            if not self._active or pending is not self._missing_textures:
+        for item in self._missing_textures:
+            if not self._active:
                 return
-            if self.tool == "compare":
-                ref = self._compare.pair[int(side == "B")]
-                if ref is None or ref.frame is not frame:
-                    continue
-            elif self._frame is not frame:
+            if item not in self._missing_textures or item in self._sent_textures:
                 continue
-            self.texture_requested.emit(side, frame, reason)
+            self._sent_textures += (item,)
+            self.texture_requested.emit(*item)
 
     def _painted(self, mapping):
         self._draws += 1
@@ -698,16 +708,14 @@ class VideoViewer(QWidget):
         missing = getattr(mapping, "unavailable", ())
         if missing:
             if self._missing_textures != missing:
-                self._missing_textures = missing
+                self._wait_for_textures(missing)
                 self._shown = self._confirmed = None
                 self.viewport().cancel()
                 self._masks.invalidate_frame()
                 self._show_probe(None)
-                self._replacement.start(0)
             return
         if self._missing_textures:
-            self._missing_textures = ()
-            self._replacement.stop()
+            self._wait_for_textures(())
         if self._shown and self._shown.frame is mapping.frame and self._shown.revision == self._revision:
             return
         last = self._shown
@@ -806,6 +814,8 @@ class VideoViewer(QWidget):
     def on_ui_deactivated(self):
         if self._active:
             self._active = False
+            self._replacement.stop()
+            self._sent_textures = ()
             if self._relay is not None:
                 self._relay.activate(False)
             self.viewport().cancel()
