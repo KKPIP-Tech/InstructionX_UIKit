@@ -5859,7 +5859,11 @@ app.exec()
 - `area(mapping)` 可选，返回逻辑像素的 QRectF。空矩形不绘制。缺省覆盖整个视口。GPU 只为可见范围的外接矩形分配图层，按真实物理尺寸上传。软件回退用相同的逻辑坐标和裁剪范围。
 - `key(mapping)` 可选，返回可比较的不可变内容版本，例如字幕 ID、文本和样式版本组成的元组。省略或返回 None 时每帧重绘。宿主提供相同版本表示像素可复用。设备、几何或主题变化会重新绘制。停帧时调用 `refresh_frame_layers()` 主动刷新，`remove_frame_layer(paint)` 移除指定回调。
 
-视频视口默认由 QRhiWidget 选择平台图形后端，支持 RGBA8 以及 `NV12(width, height, y, uv, y_stride, uv_stride, limited=True, matrix="bt709")`。宽高为正偶数，两个平面按各自的整行字节跨度提供，色度顺序为 UV。矩阵支持 bt601、bt709 和 bt2020 系数，按 full 或 limited 范围转换，未提供 HDR 显示变换。传 `backend="raster"` 可显式使用软件路径。离屏、设备初始化或上传失败可通过 `render_stats()` 查询 backend、reason、uploads、upload_bytes、submitted 等可用字段。帧提交数不能代表实显帧率。着色器使用锁定的 PySide6 工具离线重建，命令为 `python tools/build_line_shaders.py media`。
+视频视口默认由 QRhiWidget 选择平台图形后端，支持 RGBA8 以及 `NV12(width, height, y, uv, y_stride, uv_stride, limited=True, matrix="bt709")`。宽高为正偶数，两个平面按各自的整行字节跨度提供，色度顺序为 UV。矩阵支持 bt601、bt709 和 bt2020 系数，按 full 或 limited 范围转换，未提供 HDR 显示变换。传 `backend="raster"` 可显式使用软件路径。离屏、设备初始化或上传失败可通过 `render_stats()` 查询 backend、reason、uploads、upload_bytes、submitted 等可用字段。帧提交数不能代表实显帧率。
+
+运行时如遇纹理或设备问题，`backend_changed` 报告切换到 `raster`。可点击“重试 GPU”或在 GUI 线程调用 `retry_backend()` 在原位置重建设备资源。返回 True 只表示已发起，`render_stats()["retrying"]` 表示尚未收到首次提交。以 `backend_changed("rhi")` 确认恢复。显式软件和离屏平台不会尝试升级。
+
+着色器使用锁定的 PySide6 工具离线重建，命令为 `python tools/build_line_shaders.py media`。
 
 #### VideoInbox 后台送帧
 

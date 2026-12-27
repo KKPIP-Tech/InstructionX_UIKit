@@ -75,6 +75,7 @@ def video_viewer():
             self.undo.clicked.connect(self.undo_mask)
             self.transform_history = []
             self.viewer.transform_requested.connect(self.apply_transform)
+            self.viewer.backend_changed.connect(self.backend_changed)
             self.viewer.reference_requested.connect(self.release_reference)
             self.viewer.sample_requested.connect(self.sample_pair)
             self.viewer.mask_edit_requested.connect(self.apply_mask)
@@ -176,6 +177,9 @@ def video_viewer():
 
         def sample_pair(self, side, hits):
             self.readout.setText("    ".join(f"{hit.side}  原片像素 {hit.pixel}" for hit in hits))
+
+        def backend_changed(self, backend):
+            self.readout.setText("已恢复 GPU 画面。" if backend == "rhi" else "当前使用软件绘制，可点击重试 GPU。")
 
         def apply_transform(self, edit):
             if self.viewer.set_transform(edit.after, revision=edit.base_revision+1,

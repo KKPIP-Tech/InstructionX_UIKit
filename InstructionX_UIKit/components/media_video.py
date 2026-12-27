@@ -4,7 +4,7 @@
 from dataclasses import replace
 from math import isfinite
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, QSize, Qt, Signal, Slot
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, Signal, Slot
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
@@ -14,6 +14,7 @@ from ..media._mask_tool import MaskTool
 from ..media.inbox import FrameRelay
 from ..media._viewer import Picture, Probe
 from ..theme import T, ThemeManager, set_font, set_property
+from .button import Button
 from ._media_crop import CropPanel
 from ._media_pair import PairPanel
 from .segmented import SegmentedControl
@@ -90,12 +91,15 @@ class VideoViewer(QWidget):
         row.addWidget(self._title)
         row.addWidget(self._info, 1)
         row.addWidget(self._mode)
+        self._retry = None
         layout.addWidget(self._bar)
         self._crop = self._compare = self._single = self._mask_panel = None
         body = self._body = QHBoxLayout()
         body.setSpacing(T("layout.gutter"))
         self._masks = MaskTool(self)
         self._picture = Picture(self)
+        self.backend_changed.connect(self._backend_status)
+        self._backend_status()
         self._probe = Probe(self)
         self._probe.copy.clicked.connect(self.copy_coordinates)
         body.addWidget(self._picture, 1)
@@ -112,6 +116,12 @@ class VideoViewer(QWidget):
         watch(self)
         self._retranslate()
         ThemeManager.instance().theme_changed.connect(self._refresh)
+
+    def event(self, event):
+        # 宿主可直接 deleteLater()。在 C++ 开始析构前先完成子控件的隐藏与暂停。
+        if event.type() == QEvent.DeferredDelete and not self.isHidden():
+            self.hide()
+        return super().event(event)
 
     def sizeHint(self):
         return QSize(960, 510)
@@ -735,8 +745,25 @@ class VideoViewer(QWidget):
             self.viewport().cancel()
             self.activity_changed.emit(False)
 
+    def _backend_status(self):
+        available = self._picture.can_accelerate and self._backend == "raster"
+        if available and self._retry is None:
+            self._retry = Button(parent=self._bar, size="sm")
+            bind_text(self._retry, "media.retryGpu")
+            bind_text(self._retry, "media.softwareReason", "toolTip")
+            self._retry.clicked.connect(self.retry_backend)
+            self._bar.layout().addWidget(self._retry)
+        if self._retry is not None:
+            self._retry.setVisible(available)
+
+    def retry_backend(self):
+        """原生视口异常回退后由宿主显式重试。返回 True 仅表示已发起重建。"""
+        started = self._picture.retry()
+        self._backend_status()
+        return started
+
     def render_stats(self):
         extra = getattr(self._picture.surface, "stats", {})
-        return dict(**extra, backend=self._backend, reason=self._reason,
+        return dict(**extra, backend=self._backend, reason=self._reason, retrying=self._picture.retrying,
                     draws=self._draws, discarded=self._discarded,
                     active=self._active, pending=int(self._frame is not self.displayed_frame))
