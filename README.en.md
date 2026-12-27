@@ -14,7 +14,7 @@
 
 **InstructionX UIKit** is a PySide6 toolkit for desktop apps on Windows, macOS and Linux. Add a single control to an existing Qt window or build a workspace with dockable panels, live charts and a node editor. Widgets handle rendering and interaction. Your application supplies the data, labels and business logic.
 
-`InstructionX_UIKit.components` exports **197 QWidget components**. The project also includes **13 responsive layouts**, **52 animation presets** and a separate medical visualization module. The interactive guide lets you try examples, look up APIs and copy complete Python scripts.
+`InstructionX_UIKit.components` exports **198 QWidget components**. The project also includes **13 responsive layouts**, **52 animation presets** and a separate medical visualization module. The interactive guide lets you try examples, look up APIs and copy complete Python scripts.
 
 <p align="center">
   <a href="#quick-start">Quick start</a> · <a href="#first-widget">First widget</a> · <a href="#gallery">Gallery</a> · <a href="#guides">Guides</a> · <a href="#experimental-features">Experimental features</a> · <a href="#demo-data">Demo data</a> · <a href="#testing-and-validation">Testing</a>
@@ -44,7 +44,7 @@ If uv has already synced this environment, `uv run --no-sync main.py` starts the
 
 </details>
 
-The guide covers **275 topics in 17 categories**. The interface is in Chinese, and search accepts English class, method and signal names. Search for `advanced` to browse [advanced components](docs/USAGE.md#高级组件), including charts, node graphs, editors, composite inputs and task tools.
+The guide covers **276 topics in 18 categories**. The interface is in Chinese, and search accepts English class, method and signal names. Search for `advanced` to browse [advanced components](docs/USAGE.md#高级组件), including charts, node graphs, editors, composite inputs and task tools.
 
 1. Select **快速开始** (Quick start), then **运行示例** (Run example). Click **保存** (Save) to see the button enter and leave its loading state.
 2. Press <kbd>Ctrl</kbd> + <kbd>K</kbd> or <kbd>⌘</kbd> + <kbd>K</kbd> on macOS. Search for `AttachmentComposer.set_tool_widget` and press Enter to see how to replace a toolbar control.
@@ -156,10 +156,11 @@ The [API guide](docs/USAGE.md) and design documents are in Chinese. The links be
 
 ### Experimental features
 
-Search for `EXP` in the guide to find two experimental categories and SpatialView under **高级组件 → 图形与节点** (Advanced Components → Graphics and Nodes).
+Search for `EXP` in the guide to find three experimental categories and SpatialView under **高级组件 → 图形与节点** (Advanced Components → Graphics and Nodes).
 
 | Guide entry | Try it | Sample data |
 | --- | --- | --- |
+| [Media components (EXP)](docs/USAGE.md#媒体组件exp) | Pause `VideoViewer`, pick a source pixel and zoom around the pointer. | The demo generates numbered proxy frames or opens a local image. |
 | [Flight and marine instruments (EXP)](docs/USAGE.md#44-飞行与航行仪表) · 126 topics | Pause the simulation to compare the six-pack (`B01`) with the primary flight display (`B02`). Try a positioning outage in `B03` or radar targets and measurement tools in `R03` and `R04`. | The demo simulates live inputs and uses [open data for part of San Francisco Bay](THIRD-PARTY.md#6-demo-地理数据). |
 | [Medical data visualization and HIS (EXP)](docs/USAGE.md#medical-demo) · 39 components and one data source page | Search for `PTB-XL` to switch ECG leads and time ranges, or open `VolumeView` to rotate a whole-body shark CT scan. | Follow the [setup guide](#demo-data) to place [medical samples](THIRD-PARTY.md#medical-data) in the appropriate subdirectories of `data/medical/`. |
 | [SpatialView (EXP)](docs/SpatialView.en.md) · Advanced Components | Step through point cloud scans, inspect robot joints and sensors, or select **查看全部** (Show all) in the 3D Gaussian gallery. | Follow the [setup guide](#demo-data) to save [spatial assets](THIRD-PARTY.md#spatial-demo) in `data/spatial/`. |
