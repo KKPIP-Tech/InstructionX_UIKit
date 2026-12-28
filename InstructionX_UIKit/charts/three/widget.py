@@ -16,7 +16,8 @@ from ..core import default_palette
 from ..model import _deep_merge
 from ..schema import validate_option_schema
 from .camera import ChartCamera, Gesture, Pose, Projection
-from .geometry import REGISTRY, build_object, grid_batch, union
+from .geometry import REGISTRY, build_object, union
+from .grid import BoxGrid
 from .navigator import ChartViewNavigator, handle_key
 from .overlay import Overlay, annotations, reference
 from .picking import pick
@@ -328,7 +329,7 @@ class Chart3DWidget(QWidget):
             box = np.array([[-1.]*3, [1.]*3])
         if not np.array_equal(box, self._bounds) or self._grid is None:
             self._bounds = np.array(box, dtype=float)
-            self._grid = grid_batch(self._bounds)
+            self._grid = BoxGrid(self._bounds)
         self._geometry_version += 1
         self._request()
 
@@ -349,9 +350,9 @@ class Chart3DWidget(QWidget):
         return Projection(self.camera.pose, rect, self._bounds,
                           scale=self._option.get("grid3D", {}).get("scale", (1., 1., 1.)))
 
-    def _draw_batches(self):
+    def _draw_batches(self, *, resident=False):
         if self._grid and self._option.get("grid3D", {}).get("show", True):
-            yield (-1, 0), self._grid
+            yield from self._grid.batches(self.projection(), resident)
         for obj in self._visible():
             for i, batch in enumerate(obj.batches):
                 yield (obj.index, i), batch

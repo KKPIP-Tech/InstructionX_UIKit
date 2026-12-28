@@ -211,7 +211,13 @@ class Surface(QRhiWidget):
         active, draws = set(), []
         stats["lastVolumeBytes"] = stats["lastMaskBytes"] = 0
         sources, materials = set(), set()
-        for key, batch in owner._draw_batches():
+        grid = getattr(owner, "_grid", None)
+        if grid is not None:
+            planes = set(grid.active(q))
+            batches = owner._draw_batches(resident=True)
+        else:
+            batches = owner._draw_batches()
+        for key, batch in batches:
             if not len(batch.vertices):
                 continue
             active.add(key)
@@ -219,6 +225,8 @@ class Surface(QRhiWidget):
                 r.batches[key] = _GpuBatch()
             record = r.batches[key]
             record.upload(r.device, update, batch, r.origin, stats)
+            if grid is not None and key[0]==-1 and batch.meta["plane"] not in planes:
+                continue
             bindings = r.bindings
             signature = batch.kind, record.transparent
             section = batch.meta.get("slice")
