@@ -91,6 +91,8 @@ class _SeriesMarkBase:
             if d is s:
                 idx = i
                 break
+        if idx is not None and chart._option.get("chartStyle"):
+            return next((r for r in chart.series_renderers if r._series_index==idx),None)
         name = str(s.get("name") or (f"series{idx}" if idx is not None else ""))
         for r in chart.series_renderers:
             if r.name == name:
@@ -174,18 +176,35 @@ class MarkPointComponent(_SeriesMarkBase):
         coord = self._coord()
         if coord is None:
             return
-        pts = self._points()
         data = self.opt.get("data")
         if not isinstance(data, list):
             return
+        extended = bool(self.chart._option.get("chartStyle"))
+        source = self._renderer().data_view() if extended else self._renderer().data()
+        points = None
         for item in data:
             if not isinstance(item, dict):
                 continue
-            x = y = None
+            x = y = index = None
             typ = item.get("type")
-            if typ in ("max", "min") and pts:
-                key = (lambda p: p[1])
-                x, y = (max if typ == "max" else min)(pts, key=key)
+            if typ in ("max","min") or extended and typ=="firstAtLeast":
+                if points is None:
+                    points = [(i,x,y) for i,row in enumerate(source)
+                              for x,y in [parse_data_point(row,i)] if y is not None]
+                if not points:
+                    continue
+                if typ=="firstAtLeast":
+                    level = _to_float(item.get("value"),None)
+                    point = next((p for p in points if level is not None and p[2]>=level),None)
+                    if point is None:
+                        continue
+                    index,x,y = point
+                else:
+                    index,x,y = (max if typ=="max" else min)(points,key=lambda p:p[2])
+            elif extended and type(item.get("dataIndex")) is int:
+                index = item["dataIndex"]
+                if 0 <= index < len(source):
+                    x,y = parse_data_point(source[index],index)
             elif isinstance(item.get("coord"), (list, tuple)) \
                     and len(item["coord"]) >= 2:
                 x = item["coord"][0]
@@ -202,7 +221,7 @@ class MarkPointComponent(_SeriesMarkBase):
                 continue
             label = item.get("name")
             if label is None:
-                label = format_value(_to_float(item.get("value"), y))
+                label = format_value(y if typ=="firstAtLeast" else _to_float(item.get("value"), y))
             bounds = coord.plot if isinstance(coord, GridCoord) else rect
             shown, width, height = self._label(str(label), bounds)
             left = max(bounds.left(), min(pos.x() - width / 2, bounds.right() - width))
@@ -217,7 +236,7 @@ class MarkPointComponent(_SeriesMarkBase):
                 continue
             flag = (QPointF(pos.x(), pos.y() + (4.5 if down else -4.5)),
                     QPointF(pos.x(), pos.y() + (14 if down else -14)))
-            self._marks.append({"pos": pos, "text": str(label), "x": x, "y": y,
+            self._marks.append({"pos": pos, "text": str(label), "x": x, "y": y, "dataIndex": index,
                                 "label": shown, "box": box, "flag": flag})
 
     def paint(self, p: QPainter, anim_t: float = 1.0) -> None:
@@ -242,8 +261,11 @@ class MarkPointComponent(_SeriesMarkBase):
             mp = m["pos"]
             if m["box"].contains(pos) or (mp.x() - pos.x()) ** 2 + (mp.y() - pos.y()) ** 2 <= 64:
                 r = self._renderer()
-                return {"name": m["text"], "value": m["y"],
-                        "series": r.name if r is not None else "markPoint"}
+                hit = {"name": m["text"], "value": m["y"],
+                       "series": r.name if r is not None else "markPoint"}
+                if self.chart._option.get("chartStyle"):
+                    hit.update(dataIndex=m["dataIndex"],x=m["x"],component="markPoint")
+                return hit
         return None
 
 
