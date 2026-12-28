@@ -20,8 +20,19 @@ def ordinal(value, label, minimum=0):
     return int(value)
 
 
+_IMMUTABLE = frozenset((type(None),bool,int,float,str,bytes,complex,np.float64,np.float32,
+                        np.int32,np.int64,np.uint32,np.uint64,np.bool_))
+
+
 def owned(value):
     """接收自己的数据副本。矩阵保持轴序，禁止后续原地修改。"""
+    kind = type(value)
+    if kind in _IMMUTABLE:
+        return value
+    if kind is dict:
+        return {k:owned(v) for k,v in value.items()}
+    if kind is list or kind is tuple:
+        return [owned(v) for v in value]
     if isinstance(value, np.ndarray):
         if value.dtype.hasobject:
             raise TypeError("数组不能包含 Python 对象")
