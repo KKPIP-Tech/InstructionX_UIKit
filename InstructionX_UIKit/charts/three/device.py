@@ -4,7 +4,7 @@
 import numpy as np
 from PySide6.QtCore import Signal, Qt
 from PySide6.QtGui import (
-    QColor, QRhi, QRhiBuffer, QRhiDepthStencilClearValue, QRhiGraphicsPipeline as Pipeline,
+    QColor, QRhi, QRhiBuffer, QRhiCommandBuffer, QRhiDepthStencilClearValue, QRhiGraphicsPipeline as Pipeline,
     QRhiShaderResourceBinding as Binding, QRhiShaderStage as Stage, QRhiVertexInputAttribute as Attr,
     QRhiVertexInputBinding as Stream, QRhiVertexInputLayout, QRhiScissor, QRhiViewport,
 )
@@ -13,7 +13,8 @@ from shiboken6 import isValid
 
 from ...theme import T
 from ..composition import ChartActivity
-from .buffers import FORMATS, PROGRAMS, QUAD, dirty, pack, shader
+from .buffers import FORMATS, PROGRAMS, QUAD, dirty, pack, pack_indexed, shader
+from .geometry import IndexedFaces
 
 
 def _release(resource):
@@ -21,8 +22,10 @@ def _release(resource):
         resource.deleteLater()
 
 
-def _buffer(device, size, *, uniform=False):
+def _buffer(device, size, *, uniform=False, index=False):
     usage = QRhiBuffer.UsageFlag.UniformBuffer if uniform else QRhiBuffer.UsageFlag.VertexBuffer
+    if index:
+        usage = QRhiBuffer.UsageFlag.IndexBuffer
     buf = device.newBuffer(QRhiBuffer.Type.Dynamic, usage, size)
     if not buf.create():
         raise RuntimeError("三维图形缓冲分配失败")
@@ -97,20 +100,31 @@ class _GpuBatch:
     def upload(self, device, update, batch, origin, stats):
         if self.key is batch:
             return
-        for i, array in enumerate(pack(batch, origin)):
+        indexed = isinstance(batch, IndexedFaces) and device.isFeatureSupported(QRhi.Feature.ElementIndexUint)
+        if indexed and len(self.buffers) == 2:
+            self.buffers.append(None)
+            self.previous.append(None)
+        elif not indexed and len(self.buffers) == 3:
+            _release(self.buffers.pop())
+            self.previous.pop()
+        arrays = pack_indexed(batch, origin) if indexed else pack(batch, origin)
+        for i, array in enumerate(arrays):
             buffer = self.buffers[i]
             if buffer is None or buffer.size() < array.nbytes:
                 _release(buffer)
                 size = 1 << (array.nbytes-1).bit_length()
-                self.buffers[i] = buffer = _buffer(device, size)
+                self.buffers[i] = buffer = _buffer(device, size, index=i == 2)
                 self.previous[i] = None
             for start, stop in dirty(self.previous[i], array):
                 update.updateDynamicBuffer(buffer, start, bytes(memoryview(array).cast("B")[start:stop]))
                 stats["geometryBytes"] += stop-start
                 stats["lastGeometryBytes"] += stop-start
+                if i == 2:
+                    stats["lastIndexBytes"] += stop-start
                 stats["regions"] += 1
             self.previous[i] = array
-        self.transparent = bool((batch.colors[..., 3] < .9999).any())
+        colors = batch.rgba if indexed else batch.colors
+        self.transparent = bool((colors[..., 3] < .9999).any())
         self.key = batch
 
 
@@ -236,7 +250,7 @@ class Surface(QRhiWidget):
         q = owner.projection()
         r = self._resources
         stats = self.stats
-        stats["lastGeometryBytes"] = 0
+        stats["lastGeometryBytes"] = stats["lastIndexBytes"] = 0
         stats["plotScissor"] = _scissor(q.plot,owner.size(),target.pixelSize())
         if r.origin is None or np.linalg.norm(q.origin - r.origin) > q.radius*64:
             r.origin = q.origin.copy()
@@ -277,7 +291,7 @@ class Surface(QRhiWidget):
         else:
             batches = owner._draw_batches()
         for key, batch in batches:
-            if not len(batch.vertices):
+            if not len(batch.ids):
                 continue
             active.add(key)
             if key not in r.batches:
@@ -364,8 +378,12 @@ class Surface(QRhiWidget):
                     cb.setViewport(QRhiViewport(0, 0, w, h))
                     cb.setScissor(clip)
                     cb.setShaderResources(bindings)
-                    n = len(record.key.vertices)
-                    if record.key.kind == "triangle":
+                    n = len(record.key.ids)
+                    if len(record.buffers) == 3:
+                        cb.setVertexInput(0, [(b, 0) for b in record.buffers[:2]], record.buffers[2], 0,
+                                          QRhiCommandBuffer.IndexFormat.IndexUInt32)
+                        cb.drawIndexed(3*n)
+                    elif record.key.kind == "triangle":
                         cb.setVertexInput(0, [(b, 0) for b in record.buffers])
                         cb.draw(3*n)
                     else:

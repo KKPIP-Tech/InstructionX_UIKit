@@ -9,7 +9,7 @@ from ..field_data import Field, finite_array
 from ..intensity import Scale
 from ..primitives import ink
 from ..triangles import Triangles, area_vectors
-from .geometry import Batch, series_type
+from .geometry import Batch, IndexedFaces, series_type
 
 
 def unit(a):
@@ -54,24 +54,27 @@ def faces(obj, opt, palette, vertices, indices, values, valid, rows, *, cells=Fa
     obj.meta.update(normals=vertex_n, indices=indices)
     if opt.get("wireframe") and not opt.get("hiddenLine"):
         return
-    attr = values[rows] if cells else values[indices]
+    shared = (not cells and not opt.get("flatShading") and valid.all()
+              and len(vertices) <= len(indices)*3 and len(vertices) < 2**32)
     if opt.get("wireframe") or "color" in opt and "colorScale" not in opt:
         c = ink(T("color.bg.elevated") if opt.get("wireframe") else opt["color"],
                 opacity=opt.get("opacity", 1.))
-        rgba = np.tile(c.getRgbF(), (len(indices), 3, 1)).astype(np.float32)
+        shape = (len(vertices),4) if shared else (len(indices),3,4)
+        rgba = np.empty(shape, np.float32)
+        rgba[...] = c.getRgbF()
     else:
         scale = Scale(opt, values, valid, palette)
         obj.scale = scale
         colors = scale.rgba(values, valid).astype(np.float32)/255
-        rgba = np.repeat(colors[rows, None], 3, axis=1) if cells else colors[indices]
+        rgba = colors if shared else (np.repeat(colors[rows, None], 3, axis=1) if cells else colors[indices])
     if opt.get("shading", True) and not opt.get("wireframe"):
         light = finite_array(opt.get("light", [-.4, -.5, .78]), "light", 1)
         if light.shape != (3,) or not np.any(light):
             raise ValueError("光照方向必须为非零三维向量")
-        n = face_n[:, None] if opt.get("flatShading") else vertex_n[indices]
-        intensity = n @ unit(light)
+        n = vertex_n if shared else (face_n[:, None] if opt.get("flatShading") else vertex_n[indices])
+        intensity = np.einsum("...j,j->...",n,unit(light))
         diffuse = abs(intensity) if opt.get("doubleSided", True) else np.maximum(intensity, 0.)
-        rgba[:, :, :3] *= (.62+.38*diffuse)[:, :, None]
+        rgba[..., :3] *= (.62+.38*diffuse)[..., None]
     columns = {"faceIndex": rows, "vertices": indices, **(attributes or {})}
     meta = {"rows": rows, "constant": cells, "attributes": columns}
     if (opt.get("showEdges", obj.kind in ("surface3D","deformation3D") or opt.get("mode")=="ribbon")
@@ -79,8 +82,12 @@ def faces(obj, opt, palette, vertices, indices, values, valid, rows, *, cells=Fa
         meta["overlayEdges"] = True
     if original is not None:
         meta["source"] = original[indices]
-    obj.batches.append(Batch("triangle", vertices[indices], rgba, rows if ids is None else ids,
-                             values=attr, meta=meta))
+    keys = rows if ids is None else ids
+    if shared:
+        obj.batches.append(IndexedFaces(vertices, rgba, values, indices, keys, meta))
+    else:
+        attr = values[rows] if cells else values[indices]
+        obj.batches.append(Batch("triangle", vertices[indices], rgba, keys, values=attr, meta=meta))
 
 
 def grid_indices(shape, valid, *, closed=(False, False)):
