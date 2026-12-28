@@ -1154,7 +1154,7 @@ class LineSeriesRenderer(_XYSeriesRenderer):
         found = self._stroke_hit(pos, coord)
         return found[1] if found else None
 
-    def _stroke_hit(self, pos, coord):
+    def _stroke_hit(self, pos, coord, *, axis=False):
         from .stroke import Stroke
         plot = coord.plot if isinstance(coord, GridCoord) else None
         if plot is not None and not plot.contains(pos):
@@ -1172,7 +1172,8 @@ class LineSeriesRenderer(_XYSeriesRenderer):
         size = _to_float(self.opt.get("symbolSize"), 6.) if self.opt.get("showSymbol", True) else 0.
         if width <= 0 and size <= 0:
             return None
-        nearest = stroke.nearest(pos, plot, max(10., width*.5, size*.5), line=width>0)
+        radius = max(10., width*.5, size*.5)
+        nearest = stroke.nearest(pos, plot, float("inf") if axis else radius, line=width>0)
         if nearest is None:
             return None
         distance, best = nearest
@@ -1405,7 +1406,8 @@ class ScatterSeriesRenderer(_XYSeriesRenderer):
         best = None
         best_d = 1e9
         index = getattr(self,"_dot_index",None)
-        if index and not self.chart.coord_for(self.opt).plot.contains(pos):
+        coord = self.chart.coord_for(self.opt)
+        if (index or isinstance(coord, GridCoord)) and not coord.plot.contains(pos):
             return None
         for d in index.near(pos) if index else self._dots:
             if d["r"] <= 0 or "color" in d and not d["color"].alpha():

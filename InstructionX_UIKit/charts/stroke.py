@@ -88,6 +88,7 @@ class Stroke:
         best = len(distances)-1-int(distances[::-1].argmin())
         d = distances[best]
         if line and d > 0 and len(self.px)>1:
+            radius = min(radius, float(d)**.5)
             ax, ay = self.px[:-1], self.py[:-1]
             bx, by = self.px[1:], self.py[1:]
             # 先按包围盒筛去离指针较远的笔画，避免逐点进入 Python。

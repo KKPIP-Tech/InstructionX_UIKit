@@ -79,11 +79,11 @@ def point_distance(pos, hit):
     return (pt.x() - pos.x())**2 + (pt.y() - pos.y())**2
 
 
-def measured_hit(view, r, pos):
+def measured_hit(view, r, pos, *, axis=False):
     from .series_cartesian import LineSeriesRenderer, ScatterSeriesRenderer
     from .template_path import Profile
     if type(r) in (LineSeriesRenderer, Profile):
-        return r._stroke_hit(pos, view.coord_for(r.opt))
+        return r._stroke_hit(pos, view.coord_for(r.opt), axis=axis)
     hit = r.hit_test(pos)
     if hit:
         if isinstance(r, ScatterSeriesRenderer):
