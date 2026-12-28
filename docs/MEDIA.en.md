@@ -93,7 +93,7 @@ Applications with Qt RHI textures can lend a pair of NV12 planes or one RGBA8 te
 
 Call `set_target(key)` on the scope panel to specify the frame and region. Respond to `analysis_requested` with `set_scope_frame` for existing counts or `set_planes` for raw integer planes. The latter uses a compute shader on supported devices. Listen for `scope_frame_changed` to get the finished result. Check `analysis_stats()` for the path used. The host specifies the color conversion, signal range and analysis version.
 
-Try a procedurally drawn coast, color bars or a grayscale step chart in Video Scopes. Flip the whole frame vertically and the waveform stays the same because each column still contains the same samples. Use Waveform settings to adjust trace intensity or switch between RGB parade and overlay. Call `set_mode("rgb_overlay")` to inspect overlapping channels and `set_trace_gain(2)` to double display gain. Both preserve source values and counts.
+Try a procedurally drawn coast, color bars or a grayscale step chart in Video Scopes. Flip the whole frame vertically and the waveform stays the same because each column still contains the same samples. Use Waveform settings to adjust trace intensity or switch between RGB parade and overlay. Call `set_mode("rgb_overlay")` to inspect overlapping channels and `set_trace_gain(2)` to double display gain. The peak envelope highlights the highest and lowest occupied levels in each column of the current frame. Use `set_envelope(False)` for density alone. These display options preserve the source values and counts.
 
 ### Masks and tracking
 

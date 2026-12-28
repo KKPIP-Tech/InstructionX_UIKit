@@ -1263,7 +1263,7 @@ def _scope_values(img, key):
 def video_scopes():
     """观察同一画面的亮度分布和 RGB 信号。横向对应源列，纵向对应电平，同一位置的样本越集中，迹线越亮。
 
-    对照海岸插画、八色色条与灰阶。点击「上下翻转」比较波形。在波形设置中切换 RGB 并排与叠加、调整迹线亮度。选择区域后在画面框选。
+    对照海岸插画、八色色条与灰阶。点击「上下翻转」比较波形。在波形设置中切换峰值轮廓、RGB 并排与叠加，调整迹线亮度。选择区域后在画面框选。
 
     示例采用 BT.709 亮度系数与全量程 8 位 RGB。上下翻转整幅画面后，每列含有的电平不变。选区只统计框内像素。已有分析服务可直接回填 ScopeFrame。
     """
@@ -1297,7 +1297,8 @@ def video_scopes():
             col.addLayout(controls)
             self.scopes = VideoScopes(self)
             self.scopes.setMinimumHeight(318)
-            self.scopes.set_trace_gain(1.)
+            self.scopes.set_trace_gain(.65)
+            self.scopes.set_envelope(True)
             self.scopes.attach(self.viewer)
             self.scopes.analysis_requested.connect(self.analyze)
             col.addWidget(self.scopes, 3)
