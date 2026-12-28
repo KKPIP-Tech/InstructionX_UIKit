@@ -88,8 +88,16 @@ def _revised_groups(data,begin,end,columns,c,cell):
         highs = np.maximum.reduceat(data.high[begin:end],offsets)[active].tolist()
     x,plot = c.x_axis,c.plot
     left,right = plot.left(),plot.right()
+    if x.type=="category" and x._band_count():
+        origin = x.window_offset()
+        step = (right-left)/x._band_count()
+    else:
+        step = None
     for k,(a,b) in enumerate(zip(starts,ends)):
-        x1,x2 = x.map(a,left,right),x.map(b-1,left,right)
+        if step is None:
+            x1,x2 = x.map(a,left,right),x.map(b-1,left,right)
+        else:
+            x1,x2 = left+step*(a-origin+.5),left+step*(b-origin-.5)
         first,last = data[a],data[b-1]
         if data.quantity:
             up = (last["close"]>=first["open"] if "open" in first and "close" in last
@@ -249,7 +257,17 @@ def quote_layer(r,g,*,quantity):
     r._quote_groups = ready if ready is not None else list(groups(r,c,quantity=quantity))
     if quantity:
         r._prepared_amount = None
-    for part in r._quote_groups:
+    if len(r._quote_groups) >= 64:
+        from .quote_batches import assemble
+        assemble(r,g,quantity)
+        return
+    r._quote_batches = None
+    build_rows(r,g,r._quote_groups,r._hits,quantity)
+
+
+def build_rows(r,g,groups,hits,quantity):
+    c = r._coord
+    for part in groups:
         x,band = part["cx"],part["band"]
         if quantity:
             y = c.y_axis.map(part["value"],g.plot.bottom(),g.plot.top())
@@ -263,4 +281,4 @@ def quote_layer(r,g,*,quantity):
         else:
             part["w"] = min(r.opt.get("bodyWidth",20.),band*.65)
             rect = candle(g,c,part,r.opt,1.,ticks=r.opt.get("ticks",True))
-        r._hits.append((rectangle(rect),make_info(r,c,part)))
+        hits.append((rectangle(rect),make_info(r,c,part)))
