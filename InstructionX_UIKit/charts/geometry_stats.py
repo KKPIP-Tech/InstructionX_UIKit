@@ -26,7 +26,7 @@ def _raw(kind, data):
     """矩阵以采样点为一行，关系数据以节点和边为行，嵌套树计入子节点。"""
     if isinstance(data, Mapping):
         if "nodes" in data:
-            return _count(data["nodes"])+_count(data.get("links"))
+            return _count(data["nodes"])+_count(data.get("links",data.get("edges")))
         if "stations" in data:
             return _count(data["stations"])
         if kind=="meshField":
@@ -36,15 +36,23 @@ def _raw(kind, data):
             return _count(data)*(_count(data[0]) if _count(data) else 0)
         return int(bool(data))
     if kind in ("tree","treemap","sunburst","icicle") and isinstance(data,(list,tuple)):
-        todo, count = [iter(data)], 0
+        # 只记录当前祖先。多处引用的同一子树各自计数，循环引用不进入无限遍历。
+        todo = [(id(data), iter(data))]
+        path, count = {id(data)}, 0
         while todo:
-            for row in todo[-1]:
+            for row in todo[-1][1]:
                 count += 1
-                if isinstance(row,dict) and isinstance(row.get("children"),(list,tuple)) and row["children"]:
-                    todo.append(iter(row["children"]))
-                    break
+                children = row.get("children") if isinstance(row, Mapping) else None
+                if not isinstance(children, (list, tuple)) or not children:
+                    continue
+                key = id(children)
+                if key in path:
+                    raise ValueError("树数据包含循环引用")
+                path.add(key)
+                todo.append((key, iter(children)))
+                break
             else:
-                todo.pop()
+                path.remove(todo.pop()[0])
         return count
     if kind in ("scalarField","contour") or (kind in ("vectorField","tensorField") and
                                                getattr(data,"ndim",0)==3):
