@@ -129,8 +129,8 @@ app.exec()
 | 定制长按操作 | 调整对勾绘制时长 |
 | --- | --- |
 | [![同一组件用于发布和删除，按钮颜色和文案均可调整](docs/screenshots/hold_to_button_light.png)](docs/screenshots/hold_to_button_light.png) | [![CheckDraw 预览、时长滑块和示例代码](docs/screenshots/anim_painted_light.png)](docs/screenshots/anim_painted_light.png) |
-| **配置折线图** | **在暗色主题下检查同一组数据** |
-| [![折线图参数与实时更新的 Python 代码](docs/screenshots/charts_light.png)](docs/screenshots/charts_light.png) | [![暗色主题下的折线图和对应代码](docs/screenshots/charts_dark.png)](docs/screenshots/charts_dark.png) |
+| **按用途查找图表** | **旋转曲面与切换投影** |
+| [![图表图鉴按用途筛选并显示预览](docs/screenshots/chart_atlas_light.png)](docs/screenshots/chart_atlas_light.png) | [![三维曲面的暗色预览、视角导航器与播放控件](docs/screenshots/chart_surface_dark.png)](docs/screenshots/chart_surface_dark.png) |
 | **连接节点与引脚** | **编辑代码与查看诊断** |
 | [![蓝图画布、节点连线和属性面板](docs/screenshots/blueprint_light.png)](docs/screenshots/blueprint_light.png) | [![代码编辑器的行号、语法高亮和小地图](docs/screenshots/code_editor_light.png)](docs/screenshots/code_editor_light.png) |
 
@@ -150,7 +150,7 @@ app.exec()
 ### 数据与编辑器
 
 - **[表格与任务](docs/USAGE.md#4-组件用法)** · 给 `DataGrid` 接入模型，用 `TraceWaterfall.append_spans` 追加调用记录，用 `DotFlow.set_progress` 更新步骤进度。
-- **[图表](docs/USAGE.md#71-快速上手)** · 27 个示例覆盖 21 种系列。用 `set_option` 配置图表，再用 [`chart.stream()`](docs/USAGE.md#83-实时数据接入) 接入实时数据。
+- **[图表](docs/CHARTS.md)** · 按 12 个类别查找 120 项示例，在 5 个工作台里试用量价联动、频谱游标和曲面剖切。每项都能查看数据、播放变化并复制 Python 脚本。原有 27 个示例仍在「参数演示」中。[快速上手](docs/USAGE.md#71-快速上手) · [实时数据](docs/USAGE.md#83-实时数据接入) · [English](docs/CHARTS.en.md)
 - **[节点图](docs/USAGE.md#91-核心概念)** · 在 `BlueprintCanvas` 上连接带类型的引脚，再[序列化节点图](docs/USAGE.md#98-序列化)。
 - **[代码编辑](docs/USAGE.md#104-查找替换)** · 接入查找替换和[诊断](docs/USAGE.md#105-诊断断点与折叠)，或在 Markdown 编辑器旁显示[实时预览](docs/USAGE.md#1010-markdowneditor-源码与预览)。
 
