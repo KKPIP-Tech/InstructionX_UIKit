@@ -1,0 +1,225 @@
+# -*- coding: utf-8 -*-
+"""图鉴 062 至 082。沿用原有二维系列和公开配置语法。"""
+
+import numpy as np
+
+from .analysis import _one, _option
+
+
+def line(frame):
+    """同时比较园区负荷计划与实测，时间单位为小时。"""
+    x = np.linspace(0,24,97)
+    plan = 32.+15.*np.sin((x-7.)*.26)+8.*np.cos((x-9.)*.52)
+    actual = plan+3.6*np.sin(x*1.4+frame*.22)+1.7*np.sin(x*3.3+frame*.35)
+    return _option(dict(type="line",name="计划",data=np.column_stack((x,plan)),showSymbol=False,
+                        lineStyle=dict(type="dashed",width=2.)),
+                   dict(type="line",name="实测",data=np.column_stack((x,actual)),showSymbol=False,
+                        lineStyle=dict(width=2.6)),
+                   x=dict(type="value",name="h",min=0.,max=24.),y=dict(name="MW"),
+                   tooltip=dict(trigger="axis"))
+
+
+def bar(frame):
+    """两季度签约额使用共同的地区顺序。"""
+    a = [73,51,97,115,82,56]
+    b = [round(v*(1.13+.25*np.sin(i+frame*.25))) for i,v in enumerate(a)]
+    return _option(dict(type="bar",name="一季度",data=a),dict(type="bar",name="二季度",data=b),
+                   x=["北区","东区","中区","南区","西区","新区"],y=dict(min=0,max=170,name="万元"),
+                   tooltip=dict(trigger="axis"))
+
+
+def pictorialBar(frame):
+    """仓位占用量。重复绘制的小矩形表示仓区相对容量。"""
+    n = [round(67+26*np.sin(i+frame*.22)) for i in range(7)]
+    return _one("pictorialBar","货位",n,x=[f"{s} 区" for s in "ABCDEFG"],y=dict(min=0,max=100),
+                symbol="rect",symbolRepeat=True,symbolSize=[36,12])
+
+
+def scatter(frame):
+    """两个模具各一批测量。第三列为样本点径。"""
+    rng = np.random.default_rng(240)
+    parts = []
+    for i,shape in enumerate(("circle","diamond")):
+        x = rng.normal(69.+12*i,6.,68)
+        y = 42.-.26*x+3.6*i+rng.normal(size=len(x))+1.5*np.sin(frame*.19+i)
+        parts.append(dict(type="scatter",name=["模具 A","模具 B"][i],symbol=shape,
+                          data=np.column_stack([x,y,rng.uniform(6.,17.,len(x))]).tolist()))
+    return _option(*parts,x=dict(type="value",min=45,max=105,name="°C"),
+                   y=dict(min=12,max=38,name="s"),brush={"show":True})
+
+
+def effectScatter(frame):
+    """告警点仍使用站点的物理位置。每帧展示当前告警集合。"""
+    coords = [[18.,22.],[72.,48.],[35.,61.],[84.,15.],[56.,33.],[12.,52.],[48.,11.],[91.,62.]]
+    current = [coords[(frame+i)%len(coords)] for i in range(5)]
+    return _one("effectScatter","泵站",current,x=dict(type="value",min=0,max=100,name="m"),
+                y=dict(min=0,max=75,name="m"),symbolSize=15,rippleEffect=dict(period=3.5,scale=3.))
+
+
+def _prices(frame,n=20):
+    days = [f"{i+1:02d}" for i in range(n)]
+    x = np.arange(n+1)
+    price = 26.+.32*x+1.74*np.sin(x*.82+.2*frame)+.63*np.cos(x*1.78)
+    out = []
+    for i,(a,b) in enumerate(zip(price,price[1:])):
+        lo = min(a,b)-.48-.33*np.cos(2.*i)
+        hi = max(a,b)+.7+.4*np.sin(3.*i)
+        out.append([round(v,2) for v in (a,b,lo,hi)])
+    return days,out
+
+
+def candlestick(frame):
+    """每根蜡烛依次传入开、收、低、高。"""
+    days,data = _prices(frame)
+    return _one("candlestick","交易日",data,x=days,y=dict(min=21,max=37,name="元"))
+
+
+def boxplot(frame):
+    """每个接口传入最小值、上下四分位、中位数和最大值。"""
+    rng = np.random.default_rng(76)
+    data = [np.percentile(rng.lognormal(4.+.28*np.sin(frame*.18+i),.35,80),
+                          [0,25,50,75,100]).round(2).tolist() for i in range(6)]
+    return _one("boxplot","延迟",data,x=["认证","列表","详情","检索","提交","同步"],
+                y=dict(name="ms",min=0,max=225))
+
+
+def heatmap(frame):
+    """按周和小时汇总进店人数，星期与时段由两个类目轴标定。"""
+    times = [f"{i:02d}" for i in range(8,22)]
+    days = list("一二三四五六日")
+    data = []
+    for j in range(7):
+        for i in range(len(times)):
+            u = np.exp(-.35*(i-4.2-j*.12)**2)+.82*np.exp(-.24*(i-10.-np.cos(.22*frame))**2)
+            data.append([i,j,round((1.+.45*(j>=5))*(15.+75.*u))])
+    return _one("heatmap","客流量",data,x=times,y=[f"周{v}" for v in days])
+
+
+def parallel(frame):
+    """按原始维度顺序提交评分，所有维度采用相同的百分制刻度。"""
+    rng = np.random.default_rng(5)
+    scores = rng.uniform(50.,94.,(11,5))+5*np.sin(.17*frame+np.arange(5))
+    opt = _one("parallel","设备方案",scores.round(1).tolist())
+    opt["parallelAxis"] = [dict(name=v,min=40,max=100) for v in ("吞吐","能效","容量","稳定性","价格")]
+    return opt
+
+
+def themeRiver(frame):
+    """同一周的工单按主题拆分。每个主题在每个时段均提供明确数值。"""
+    labels = ["安装","升级","咨询","维修"]
+    data = [[f"W{i+1:02d}",round(35.+19.*np.sin(.64*i+j*2.+frame*.13)+8.*np.cos(.71*i)),label]
+            for i in range(16) for j,label in enumerate(labels)]
+    return _one("themeRiver","工单",data)
+
+
+def _parts(names,frame):
+    return [dict(name=name,value=round(270.+155.*np.sin(i+frame*.21))) for i,name in enumerate(names)]
+
+
+def pie(frame):
+    """环形图显示各车间用电构成，读数保留原始用电量。"""
+    return _one("pie","用电量",_parts(["一车间","二车间","三车间","仓储","办公"],frame),
+                radius=["43%","72%"],label=dict(show=True,position="outside"))
+
+
+def radar(frame):
+    """六项供应商评分。每个维度的量程由宿主固定在 0 到 100。"""
+    indicators = [dict(name=v,max=100) for v in ("质量","交期","服务","产能","价格","响应")]
+    current = [round(79+16*np.sin(i+frame*.22)) for i in range(6)]
+    rows = [dict(name="上季度",value=[63,86,70,91,75,68]),dict(name="本季度",value=current)]
+    return _one("radar","评估",rows,indicator=indicators,shape="polygon",splitNumber=5,
+                areaStyle=dict(opacity=.24))
+
+
+def gauge(frame):
+    """计算节点的当前负载。指针和进度弧使用相同读数。"""
+    value = round(53.+31.*np.sin(frame*.14)+8.*np.cos(frame*.43),1)
+    return _one("gauge","处理器", [dict(name="负载 %",value=value)],min=0,max=100,
+                pointer=dict(show=True,length="62%"),anchor=dict(show=True),
+                progress=dict(show=True,width=12),title=dict(show=True),detail=dict(show=True))
+
+
+def funnel(frame):
+    """按流程原序显示人数，后续各步骤由前一步转化而来。"""
+    data = []
+    n = 12000
+    for i,label in enumerate(("访问","浏览","加入购物车","下单","完成")):
+        data.append(dict(name=label,value=n))
+        n = round(n*(.69+.11*np.sin(i+frame*.18)))
+    return _one("funnel","下单转化",data,sort="none",gap=5,label=dict(show=True))
+
+
+def sunburst(frame):
+    """以部门和团队分两层展示人员分布。"""
+    data = []
+    for i,(dept,teams) in enumerate((("研发",["平台","终端","算法"]),("设计",["体验","视觉"]),
+                                    ("运营",["内容","产品","服务"]))):
+        data.append(dict(name=dept,children=_parts(teams,frame+9*i)))
+    return _one("sunburst","人员",data,label=dict(show=True))
+
+
+def treemap(frame):
+    """项目文件夹按实际容量分配面积。"""
+    data = []
+    for i,(dept,teams) in enumerate((("构建",["安装包","调试","符号"]),("文档",["手册","设计图"]),
+                                    ("源文件",["资源","组件","测试"]))):
+        data.append(dict(name=dept,children=_parts(teams,frame+7*i)))
+    return _one("treemap","文件",data,breadcrumb=dict(show=True),label=dict(show=True))
+
+
+def tree(frame):
+    """树形服务拓扑。节点保留标识，标签展示当前实例数。"""
+    data = []
+    for i,(label,names) in enumerate((("接入",["认证","网关"]),("计算",["队列","任务","检索"]),
+                                     ("存储",["缓存","归档"]))):
+        leaves = [dict(id=key,name=f"{key} × {1+(frame+i+j)%8}") for j,key in enumerate(names)]
+        data.append(dict(name=label,id=label,children=leaves))
+    root = dict(name="服务",id="root",children=data)
+    return _one("tree","架构",[root],orient="LR",edge="curve",symbolSize=12,label=dict(show=True))
+
+
+def sankey(frame):
+    """电源到负载的出入流量在一份关系快照中更新。"""
+    labels = ["电网","光伏","储能","车间","办公","充电","损耗"]
+    nodes = [dict(name=k,id=i) for i,k in enumerate(labels)]
+    links = []
+    for i in range(3):
+        for j in range(3,7):
+            amount = round((52.-i*11)*(1.+.54*np.sin(j+frame*.23+i*2))/(j-2))
+            links.append(dict(id=f"{i}-{j}",source=i,target=j,value=amount))
+    return _one("sankey","能量",dict(nodes=nodes,links=links),relationFrame=True,
+                nodeWidth=18,nodeGap=24,label=dict(show=True))
+
+
+def graph(frame):
+    """数据服务的十二个节点。位置采用环形布局，点径随当前工作量改变。"""
+    labels = ["接入","认证","校验","聚合","队列","存储","索引","查询","缓存","调度","统计","报表"]
+    nodes = [dict(id=i,name=k,symbolSize=round(23+11*np.sin(frame*.27+i))) for i,k in enumerate(labels)]
+    edges = [(i,i+1) for i in range(11)]+[(0,4),(2,5),(6,9),(3,10),(5,8)]
+    links = [dict(id=k,source=i,target=j) for k,(i,j) in enumerate(edges)]
+    return _one("graph","依赖",dict(nodes=nodes,links=links),relationFrame=True,
+                layout="circular",label=dict(show=True))
+
+
+def lines(frame):
+    """配送中心到仓站的路线。坐标为合成平面距离，不引用地理底图。"""
+    routes = [[4,5],[6,22],[16,30],[21,13],[27,4],[32,25],[41,11],[45,30],[48,18]]
+    data = [dict(name=f"仓站 {i+1}",coords=[[24.,18.],pt]) for i,pt in enumerate(routes)
+            if (i+frame)%4]
+    return _one("lines","配送",data,x=dict(type="value",min=0,max=52,name="km"),
+                y=dict(min=0,max=34,name="km"),lineStyle=dict(width=2.6,curveness=.27),
+                trailEffect=dict(show=True,period=3.5,symbolSize=7))
+
+
+def map(frame):
+    """虚构园区的七块相邻分区，仅演示宿主传入多边形与按名称匹配数值。"""
+    regions = {"北区":[[0,3],[2,3.2],[3,5],[1,5.6],[-.4,4]],
+               "西区":[[0,3],[-.4,4],[-1.3,2.4],[-.4,.6],[1,1],[1,2]],
+               "中心":[[0,3],[1,2],[2.5,1.7],[3.2,3.1],[2,3.2]],
+               "东区":[[2,3.2],[3.2,3.1],[5,3.8],[4.6,5],[3,5]],
+               "新区":[[3.2,3.1],[2.5,1.7],[3.9,.6],[5,1.4],[5,3.8]],
+               "南区":[[1,2],[1,1],[1.9,-.2],[3.9,.6],[2.5,1.7]],
+               "港区":[[-.4,.6],[.56,-.6],[1.9,-.2],[1,1]]}
+    opt = _one("map","充电站",_parts(regions,frame),map="campus")
+    opt.update(geo=dict(regions=regions),visualMap=dict(min=100,max=450))
+    return opt
