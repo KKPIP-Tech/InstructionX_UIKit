@@ -39,6 +39,10 @@ def _config(option):
     if "labels" in grid and (not isinstance(grid["labels"],(tuple,list)) or
                              not all(isinstance(s,str) for s in grid["labels"])):
         raise ValueError("grid3D.labels 需要由轴名组成的列表")
+    if "axisUnits" in grid and (not isinstance(grid["axisUnits"], (tuple, list))
+                                or len(grid["axisUnits"]) != 3
+                                or not all(isinstance(s, str) for s in grid["axisUnits"])):
+        raise ValueError("grid3D.axisUnits 需要三个轴单位")
     if "showTicks" in grid and type(grid["showTicks"]) is not bool:
         raise ValueError("grid3D.showTicks 需要布尔值")
     if "bounds" in grid:
@@ -536,6 +540,8 @@ class Chart3DWidget(QWidget):
             hit.update(sourceGeneration=self._frames.source_generation(obj.meta.get("sourceIndex",obj.index)),
                        cameraRevision=self.camera.revision, geometryRevision=self._geometry_version,
                        unit=self._option.get("grid3D", {}).get("unit", ""))
+            if "axisUnits" in self._option.get("grid3D", {}):
+                hit.setdefault("axisUnits", list(self._option["grid3D"]["axisUnits"]))
         return hit
 
     def points_in_rect(self, rect, *, through=False, series=None):

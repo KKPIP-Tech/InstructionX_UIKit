@@ -112,8 +112,9 @@ class FieldSliceWidget(QWidget):
                     tooltip={"trigger": "axis"})
         self.field_chart.set_option(dict(base, series=[dict(type="scalarField", name=name,
                                          colorScale=dict(color_scale or {}))]))
-        self.profile_chart.set_option(dict(base, xAxis=dict(type="value", name=distance_unit),
+        self.profile_chart.set_option(dict(base, xAxis=dict(type="value", name=distance_unit, unit=distance_unit),
                                          series=[dict(type="line", name=name, showSymbol=False,
+                                                      unit=(color_scale or {}).get("unit"),
                                                       lineStyle=dict(line_style or {}))]))
         self.profile_chart.cursor_changed.connect(self._cursor)
 
