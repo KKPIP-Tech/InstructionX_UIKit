@@ -28,6 +28,9 @@ class Gallery(QWidget):
         self.directory.requested.connect(self.request)
         self.reader.requested.connect(self.request)
         self.setFixedHeight(T("breakpoint.sm"))
+        # 在整页挂到已显示的手册窗口前创建首张真图。Qt 在挂载子树时
+        # 识别 QRhiWidget，等到首个 showEvent 才创建会错过顶层的合成初始化。
+        self.reader.locate("atlas/line")
 
     def attach(self, page):
         self.page = page
@@ -59,13 +62,9 @@ class Gallery(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         self._fit()
-        if not self.directory.route:
-            self.reader.locate("atlas/line")
 
     def locate(self, location):
         if not location:
-            if not self.directory.route:
-                self.reader.locate("atlas/line")
             return True
         if not self.reader.locate(location):
             return False
