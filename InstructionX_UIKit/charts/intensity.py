@@ -66,15 +66,20 @@ class Scale:
         self.lut = np.stack([np.interp(np.linspace(0, 1, 1024), offset, col)
                              for col in self._colors.T], axis=-1).round().astype(np.uint8)
 
+    def thresholds(self):
+        """首尾与量程相等时，它们只定义区间边界。"""
+        cuts = self.levels
+        if len(cuts)>1 and (cuts[0],cuts[-1])==self.domain:
+            return cuts[1:-1]
+        return cuts
+
     def normalize(self, values):
         lo, hi = self.domain
         a = np.asarray(values, dtype=float)
         if self.mode == "log":
             return np.log(np.maximum(lo, a) / lo) / np.log(hi / lo)
         if self.mode == "piecewise":
-            cuts = self.levels
-            if len(cuts) > 1 and cuts[0] == lo and cuts[-1] == hi:
-                cuts = cuts[1:-1]
+            cuts = self.thresholds()
             return np.searchsorted(cuts, a, side="right") / max(1, len(cuts))
         return (a - lo) / (hi - lo)
 

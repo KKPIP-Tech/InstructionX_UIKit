@@ -17,6 +17,9 @@ from shiboken6 import isValid
 
 from ..theme import T
 from .primitives import ink
+from .field_plane import MAX_CUTS
+
+_PARAM_BYTES = 128+MAX_CUTS*4
 
 _QUAD = np.array([[-1,-1],[1,-1],[1,1],[1,1],[-1,1],[-1,-1]],np.float32)
 
@@ -75,23 +78,33 @@ def _upload(update,texture,old,new,stats,key):
         update.uploadTexture(texture,desc)
 
 
-def _params(device,plane):
-    scale = plane.scale
+def _color_params(device,scale):
+    """规则网格和三角形复用同一设备色标，分段数为负表示连续模式。"""
     def rgba(key,default=None):
         arg = scale.opt.get(key)
         if arg is None and default is None:
             return [0.,0.,0.,-1.]
         return ink(arg,default).getRgbF()
-    params = np.empty((8,4),np.float32)
-    params[0] = plane.region()
+    params = np.zeros((_PARAM_BYTES//16,4),np.float32)
     # QRhi 的纹理原点与图像原点不一定相同，D3D / Metal / Vulkan 使用各自的裁剪空间。
     sign = -1 if device.isYUpInNDC()!=device.isYUpInFramebuffer() else 1
     params[1] = *scale.domain,scale.mode=="log",sign
-    params[2] = plane.smooth,plane.renormalize,scale.opacity,0.
+    params[2,2:] = scale.opacity,-1.
+    if scale.mode=="piecewise":
+        cuts = scale.thresholds()
+        params[2,3] = len(cuts)
+        params[8:].flat[:len(cuts)] = cuts
     params[3] = rgba("missingColor",QColor(Qt.transparent))
     params[4] = rgba("under")
     params[5] = rgba("over")
     params[6] = rgba("nonPositive",T("color.border"))
+    return params
+
+
+def _params(device,plane):
+    params = _color_params(device,plane.scale)
+    params[0] = plane.region()
+    params[2,:2] = plane.smooth,plane.renormalize
     params[7] = len(plane.field.x)-1,len(plane.field.y)-1,0.,0.
     return params.tobytes()
 
@@ -133,7 +146,7 @@ class _Pass:
         nearest,clamp = Sampler.Filter.Nearest,Sampler.AddressMode.ClampToEdge
         self.sampler = _create(device.newSampler(nearest,nearest,Sampler.Filter.None_,clamp,clamp,clamp))
         self.vertex = _create(device.newBuffer(QRhiBuffer.Type.Dynamic,QRhiBuffer.UsageFlag.VertexBuffer,_QUAD.nbytes))
-        self.uniform = _create(device.newBuffer(QRhiBuffer.Type.Dynamic,QRhiBuffer.UsageFlag.UniformBuffer,128))
+        self.uniform = _create(device.newBuffer(QRhiBuffer.Type.Dynamic,QRhiBuffer.UsageFlag.UniformBuffer,_PARAM_BYTES))
         frag = Binding.StageFlag.FragmentStage
         self.bindings = device.newShaderResourceBindings()
         self.bindings.setBindings([Binding.uniformBuffer(0,frag,self.uniform),

@@ -49,9 +49,6 @@ def sampled(field,scale,size,bounds,smooth,renormalize):
 
 
 def compatible(f,scale):
-    """单精度不能区分输入量程时保留双精度参考路径。"""
-    if scale.mode not in ("linear","log","diverging"):
-        return False
     if not np.array_equal(f.direction,np.eye(2)):
         return False
     for a in (f.x,f.y):
@@ -59,6 +56,16 @@ def compatible(f,scale):
         step = (a[-1]-a[0])/(len(a)-1)
         if not np.allclose(a,np.linspace(a[0],a[-1],len(a)),rtol=0.,atol=abs(step)*.0005):
             return False
+    return numeric_range(f.values, f.valid, scale)
+
+
+MAX_CUTS = 64
+
+
+def numeric_range(values,valid,scale):
+    """单精度不能区分输入量程时保留双精度参考路径。"""
+    if scale.mode not in ("linear","log","diverging","piecewise"):
+        return False
     lo,hi = scale.domain
     precision = np.finfo(np.float32)
     if (not precision.tiny < hi-lo < float(precision.max)
@@ -66,7 +73,19 @@ def compatible(f,scale):
         return False
     if scale.mode=="log" and (lo < np.finfo(np.float32).tiny or hi/lo>1.e30):
         return False
-    if f.values.dtype.kind == "f" and f.values.dtype.itemsize > 4:
-        if np.any(f.valid & (np.abs(f.values)>np.finfo(np.float32).max)):
+    if values.dtype.itemsize>4 and np.any(valid & (np.abs(values)>precision.max)):
+        return False
+    if scale.mode=="piecewise":
+        cuts = scale.thresholds()
+        if len(cuts)>MAX_CUTS or np.any(np.abs(cuts)>precision.max):
             return False
+        edges = cuts.astype(np.float32)
+        if np.any(edges[1:]<=edges[:-1]):
+            return False
+        if len(cuts) and values.dtype.itemsize>4:
+            # 样点处的分段归属不能因降低精度而改变。
+            z = values[valid]
+            if not np.array_equal(np.searchsorted(cuts,z,side="right"),
+                                  np.searchsorted(edges,z.astype(np.float32),side="right")):
+                return False
     return True
