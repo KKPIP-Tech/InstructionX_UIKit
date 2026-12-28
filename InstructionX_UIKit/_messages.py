@@ -634,6 +634,7 @@ MESSAGES = {
     "media.paused": ("已暂停", "Paused"),
     "media.noSeek": ("无法定位", "Seeking unavailable"),
     "media.frameCount": ("第 {index} 帧  /  共 {count} 帧", "Frame {index}  /  {count} frames"),
+    "media.fpsDrop": ("{rate} 帧/秒  ·  丢帧时码", "{rate} fps  ·  DF"),
     "media.fps": ("{rate} 帧/秒  ·  非丢帧", "{rate} fps  ·  NDF"),
     "media.clockTarget": ("正在定位到 {time}", "Seeking to {time}"),
     "media.clockAction": ("等待确认{action}", "Awaiting confirmation to {action}"),

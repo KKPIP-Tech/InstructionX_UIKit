@@ -54,7 +54,7 @@ class MediaTimeline(QWidget):
         self._clock = FrameClock(1)
         self._valid = False
         self._sample_rate = None
-        self._origin = self._window_revision = 0
+        self._window_revision = 0
         self._unit = "tc"
         self._window = MediaWindow(0, 1)
         self._bounds = self._loop = None
@@ -137,14 +137,14 @@ class MediaTimeline(QWidget):
         self._units_view.set_current(self._units.index(self._unit), animate=False, emit=False)
         self._refresh()
 
-    def set_timebase(self, frame_rate, *, sample_rate=None, offset=0, epoch=None, playback_id=None):
+    def set_timebase(self, frame_rate, *, sample_rate=None, offset=0, epoch=None, playback_id=None, drop_frame=False):
         """设置正有理帧率、可选采样率与时码帧偏移。时基变更撤销未确认的旧手势。"""
         if epoch is not None and epoch < self._queue.epoch:
             return False
         try:
-            clock = FrameClock(frame_rate)
+            clock = FrameClock(frame_rate, offset=offset, drop_frame=drop_frame)
             sample_rate = None if sample_rate is None else rational(sample_rate)
-            if type(offset) is not int or (sample_rate is not None and sample_rate <= 0):
+            if sample_rate is not None and sample_rate <= 0:
                 raise ValueError
         except (ValueError, TypeError, ZeroDivisionError, OverflowError):
             self._valid = False
@@ -153,7 +153,7 @@ class MediaTimeline(QWidget):
             return False
         self._queue.reset(self._queue.epoch+1 if epoch is None else epoch, playback_id)
         self._view.cancel()
-        self._clock, self._sample_rate, self._origin = clock, sample_rate, offset
+        self._clock, self._sample_rate = clock, sample_rate
         self._valid = True
         self._loop = None
         if self._unit == "samples" and not sample_rate:
@@ -248,7 +248,7 @@ class MediaTimeline(QWidget):
         if self._unit == "samples":
             return str(floor(seconds*self._sample_rate))
         frame = self._clock.frame_at(seconds)
-        return self._clock.timecode(frame+self._origin) if self._unit == "tc" else str(frame)
+        return self._clock.timecode(frame) if self._unit == "tc" else str(frame)
 
     def _start_frame(self):
         return floor(self._bounds.start*self._clock.rate)
@@ -375,7 +375,8 @@ class MediaTimeline(QWidget):
         self._units_view.set_item_enabled(2, self._sample_rate is not None)
         self._clear.setEnabled(enabled and self._loop is not None)
         self._locate.setText(tr(self, "media.head" if self._bounds else "media.goLive"))
-        self._rate.setText(tr(self, "media.fps", rate=str(clock.rate)) if self._valid else "")
+        rate_key = "media.fpsDrop" if clock.drop_frame else "media.fps"
+        self._rate.setText(tr(self, rate_key, rate=str(clock.rate)) if self._valid else "")
         length = ceil(w.end*clock.rate)-floor(w.start*clock.rate)
         for field, value in zip(self._fields, (clock.frame_at(w.start), length, self.position())):
             field.setEnabled(enabled)
@@ -427,7 +428,8 @@ class MediaTimeline(QWidget):
             self._view.setMinimumHeight(self._view.top()+T("layout.control.h.md")*6)
         self._view.lanes.effect_drop = None
         if reset or not old or old.frame_rate != sequence.frame_rate:
-            self.set_timebase(sequence.frame_rate, sample_rate=self._sample_rate, offset=self._origin)
+            self.set_timebase(sequence.frame_rate, sample_rate=self._sample_rate, offset=self._clock.offset,
+                              drop_frame=self._clock.drop_frame and sequence.frame_rate == self._clock.rate)
         start = sequence.start/sequence.frame_rate
         end = max(sequence.start+1, sequence.visible_end)/sequence.frame_rate
         self.set_bounds(start, end)

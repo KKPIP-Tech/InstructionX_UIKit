@@ -81,6 +81,8 @@ Assign a distinct `playback_id` to each source or program monitor with `set_stat
 
 Use `MediaTransport.scrubbed` for preview frames. On release, handle the seek from `command_requested` and acknowledge the frame the player actually reached. Bind your own cancel action to `cancel_scrub()`. When `scrub_cancelled` fires, dismiss the preview and read the last confirmed position. Playback continues in its current state.
 
+Pass an integer frame `offset` to the transport or timeline to set the timecode origin. To use drop-frame numbering, pass an exact rate such as `Fraction(30000, 1001)` and set `drop_frame=True`. The counter follows [FFmpeg’s timecode convention](https://ffmpeg.org/doxygen/trunk/timecode_8c_source.html). Frame indices, timestamps and sample positions stay unchanged.
+
 ### GPU frames and video scopes
 
 Applications with Qt RHI textures can lend a pair of NV12 planes or one RGBA8 texture through [VideoTexture](USAGE.md#直接从宿主的-qrhi-纹理取帧). The viewer records a device-local copy and keeps its own texture for subsequent draws. The provider must return the same content if a device change requires a second acquisition. If a CPU fallback is unavailable, pass the side and the exact frame received through `texture_requested` to `supply_texture`. Replacing a missing A frame preserves the reference lock.
