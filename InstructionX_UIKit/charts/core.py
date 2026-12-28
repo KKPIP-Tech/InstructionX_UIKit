@@ -1712,6 +1712,7 @@ class ChartWidget(QWidget):
             if isinstance(r, _AnimatedSeries):
                 r._on_visible_changed()
 
+        self._volume_series = tuple(r for r in self._series if getattr(type(r), "_quote_volume", False))
         # 组件（C4 协议：类属性 option_key + 构造 (chart, opt)）
         # 即使新配置没有时间轴，也要回收旧的自动播放定时器。
         timer = getattr(self, "_timeline_timer", None)
@@ -2138,6 +2139,9 @@ class ChartWidget(QWidget):
                 c.layout(content)
         # 先确定可视窗口，避免首帧和流式刷新按旧坐标放点、再按新坐标画轴。
         self._prepare_axes()
+        if getattr(self, "_volume_series", ()):
+            from .financial import prepare_volume
+            prepare_volume(self, content)
         for r in self._series:
             try:
                 r.layout(content)
