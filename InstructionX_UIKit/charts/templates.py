@@ -84,8 +84,8 @@ def population(data, *, names, gap=0, width="76%"):
                    yAxis=dict(type="category", data=categories))
 
 
-def pareto(data, *, names, target=.8, line_style=None):
-    """返回频数和累计占比两个配置。稳定排序，同值保留输入次序。"""
+def pareto(data, *, names, target=.8, line_style=None, dual_axis=False):
+    """默认返回两张独立配置。dual_axis=True 在同一面板绘制频数和累计百分比。"""
     if not 0 <= target <= 1:
         raise ValueError("target 需要在 0 至 1 之间")
     ordered = sorted(enumerate(data), key=lambda pair: -pair[1][1])
@@ -100,6 +100,16 @@ def pareto(data, *, names, target=.8, line_style=None):
     bar = dict(type="bar", name=names[0], data=freq, sourceIndices=source)
     line = dict(type="line", name=names[1], data=cumulative, sourceIndices=source,
                 lineStyle=dict(line_style or {}), firstCrossing=first)
+    if dual_axis:
+        if total:
+            cumulative[-1] = 100.
+        line.update(yAxisIndex=1, showSymbol=True, unit="%",
+                    markPoint=dict(data=[dict(type="firstAtLeast", value=target*100)]),
+                    markLine=dict(data=[dict(yAxis=target*100)], lineStyle=dict(type="dashed")))
+        # 稳定排序后的两列须同帧刷新，避免曲线对应上一批频数。
+        line["frameGroup"] = bar["frameGroup"] = "pareto"
+        return _option([bar, line], labels, preset="report",
+                       yAxis=[dict(min=0), dict(min=0, max=100, name="%", position="right")])
     series = [line]
     if first is not None:
         series.append(dict(type="scatter", symbolSize=10, data=[[first, cumulative[first]]],
