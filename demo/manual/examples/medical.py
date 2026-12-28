@@ -1237,7 +1237,8 @@ def _scan_files(source, token, cancel):
         if is_dicom(source.read(length=132,cancel=cancel)):
             doc = read_dicom(source,cancel=cancel)
             return (read_encapsulated_model(doc,token,cancel=cancel).mesh,)
-    return (read_mesh(source, token, cancel=cancel, materials=True),)
+    # 示例只展示几何与顶点颜色，避免读取模型引用的外部照片。
+    return (read_mesh(source, token, cancel=cancel),)
 
 
 def medical_mesh(parent=None, *, root=None):
@@ -1245,7 +1246,7 @@ def medical_mesh(parent=None, *, root=None):
 
     中键拖动旋转，Shift 或 Ctrl 加中键平移，滚轮围绕光标缩放。旋转工具也可用左键，右键始终平移。着色加网格只在所选层叠加线框。剖切模式下左键左右拖动改变位置。
 
-    上下颌的间距只为展示方便，未声明共同标定。自选文件支持 STL、PLY、OBJ 和 DICOM 封装 STL / OBJ。封装对象不加载外部材质。确认模型目录已获授权，OBJ 同目录及子目录内的 MTL 和贴图可随模型载入。单击右上方材质按钮切换。
+    上下颌的间距只为展示方便，未声明共同标定。自选文件支持 STL、PLY、OBJ 和 DICOM 封装 STL / OBJ。示例只展示几何与顶点颜色，不加载模型引用的外部贴图。
     """
     from InstructionX_UIKit.medical import MeshView
 
@@ -1258,7 +1259,7 @@ def medical_mesh(parent=None, *, root=None):
         else:
             view.set_document(meshes)
 
-    return _file_example(parent, MeshView, _scan_files, apply, prompt="打开模型及同包材质",
+    return _file_example(parent, MeshView, _scan_files, apply, prompt="打开模型",
                          sample=_tanner(root), gpu=True)
 
 
@@ -1267,7 +1268,7 @@ def medical_surface_measure(parent=None, *, root=None):
 
     点选两处创建路径，拖动端点调整。角度和剖面各需三点，点云只支持顶点量测。中键拖动旋转，Shift 或 Ctrl 加中键平移，右键也可平移。
 
-    Shift 加方向键移动键盘光标，回车选点。按 Esc 取消，Ctrl 加 Z 撤销，翻页键切换记录。模型未提供标尺时只显示模型单位。打开 OBJ 前请确认同目录及其子目录内的材质和贴图已授权。切换材质时保留原来的量测锚点。
+    Shift 加方向键移动键盘光标，回车选点。按 Esc 取消，Ctrl 加 Z 撤销，翻页键切换记录。模型未提供标尺时只显示模型单位。示例只载入几何与顶点颜色，不加载外部贴图。
     """
     from InstructionX_UIKit.medical import MeshView, SurfaceMeasureLayer
 
@@ -1292,7 +1293,7 @@ def medical_surface_measure(parent=None, *, root=None):
             return "沿网格边求近似路径，原始 STL 未提供物理标尺。"
         view.set_document(meshes)
 
-    return _file_example(parent, build, _scan_files, apply, prompt="打开模型及同包材质",
+    return _file_example(parent, build, _scan_files, apply, prompt="打开模型",
                          sample=_tanner(root), gpu=True)
 
 
@@ -2875,7 +2876,7 @@ def medical_fusion(parent=None, *, root=None):
 
 
 def _tooth_masks(source, token, cancel):
-    """原片与无损标注逐像素核对，只在相同发布版本或宿主明确指定的图像对上使用。"""
+    """只从校验通过的牙片发布包读取同一版本的原片和标注。"""
     from io import BytesIO
     from zipfile import ZipFile
     import numpy as np
@@ -2883,25 +2884,19 @@ def _tooth_masks(source, token, cancel):
         SourceSet, FrameRef, Segment, Segmentation, DocumentRef, read_photo,
     )
 
-    if token.source_id == "denpar":
-        with ZipFile(BytesIO(_denpar_bytes(source, cancel))) as archive:
-            files = {"image.jpg": archive.read("Dataset/Training/Images/503.jpg")}
-            for i in range(1, 6):
-                name = f"mask{i}.png"
-                files[name] = archive.read("Dataset/Training/Masks (Tooth-wise)/503/"+name)
-        source = SourceSet(files)
-    names = [key for key in ("image.jpg", "image.png") if key in source.names]
-    if len(names) != 1:
-        raise ValueError("请选择有且仅有一个原片的目录")
-    frame = read_photo(source, token, key="image", name=names[0], cancel=cancel)
+    with ZipFile(BytesIO(_denpar_bytes(source, cancel))) as archive:
+        files = {"image.jpg": archive.read("Dataset/Training/Images/503.jpg")}
+        for i in range(1, 6):
+            name = f"mask{i}.png"
+            files[name] = archive.read("Dataset/Training/Masks (Tooth-wise)/503/"+name)
+    source = SourceSet(files)
+    frame = read_photo(source, token, key="image", name="image.jpg", cancel=cancel)
     shape = frame.pixels.shape[:2]
     source.limits.product(*shape, itemsize=4)
     labels = np.zeros(shape, np.uint8)
     segments = []
     for i in range(1, 6):
         key = f"mask{i}.png"
-        if key not in source.names:
-            continue
         plane = read_photo(source, token, key=key, name=key, cancel=cancel)
         a = plane.pixels
         if (a.shape != shape or plane.dimensions["lossy"] or
@@ -2918,7 +2913,7 @@ def medical_segmentation(parent=None, *, root=None):
 
     复选框控制显隐，按钮选择编辑目标。拖动落笔，Ctrl+Z 撤销。画笔直径按屏幕逻辑像素，写入在原图的像素坐标中进行。
 
-    所有修改都留在内存。可选择自行核对的同网格目录，提供一份 image.jpg 或 image.png 和一到五份编号 mask1.png 至 mask5.png 的单通道二值掩膜，前景为 255。
+    所有修改都留在内存。示例只读取校验通过的牙片原包，选用其中一组牙片和五份二值掩膜。
     """
     from PySide6.QtCore import QSignalBlocker
     from PySide6.QtWidgets import QWidget, QLabel, QVBoxLayout, QHBoxLayout, QBoxLayout
@@ -3096,8 +3091,7 @@ def medical_segmentation(parent=None, *, root=None):
         def failed(self, reason):
             self.status.setText("无法应用这一笔，请核对编辑范围。")
 
-    return _file_example(parent, Panel, _tooth_masks, Panel.install, directory=True,
-                         prompt="选择影像和掩膜", sample=_denpar(root))
+    return _file_example(parent, Panel, _tooth_masks, Panel.install, prompt="打开牙片原包", sample=_denpar(root))
 
 
 def medical_landmarks(parent=None, *, root=None):
