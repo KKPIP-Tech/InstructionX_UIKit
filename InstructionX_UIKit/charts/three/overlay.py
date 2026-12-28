@@ -106,9 +106,12 @@ def annotations(p, owner):
     if owner._selected is not None:
         hit = owner._selected
         if selected is not None:
+            p.save()
+            p.setClipRect(q.plot)
             p.setBrush(Qt.NoBrush)
             p.setPen(QPen(QColor(T("color.primary")), 2))
             p.drawEllipse(selected, 8, 8)
+            p.restore()
             coords = ", ".join(f"{v:.5g}" for v in hit.get("original",hit["world"]))
             lines.append(f"{hit['series']}  ({coords})")
     p.setPen(QColor(T("color.text.secondary")))

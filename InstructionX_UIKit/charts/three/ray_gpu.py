@@ -51,6 +51,7 @@ def _ray_pipeline(device, target, bindings):
     layout.setAttributes([Attr(0,0,Attr.Format.Float2,0)])
     pipeline.setVertexInputLayout(layout)
     pipeline.setTopology(Pipeline.Topology.Triangles)
+    pipeline.setFlags(Pipeline.Flag.UsesScissor)
     pipeline.setDepthTest(False)
     pipeline.setDepthWrite(False)
     blend = Pipeline.TargetBlend()
