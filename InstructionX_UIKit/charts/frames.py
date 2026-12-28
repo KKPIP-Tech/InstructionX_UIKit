@@ -305,10 +305,37 @@ def patch_data(owner, series, patch, base_revision, revision):
     return state.apply(owner, {index: (data, rev)}, patch=True)
 
 
+def _line_patch(current, patch):
+    """单列浮点行保留紧凑格式，缺测、对象和不同精度仍走通用行校验。"""
+    raw = current.raw
+    if not isinstance(raw,np.ndarray) or raw.dtype != np.float64 or raw.ndim != 1:
+        return None
+    if not isinstance(patch,Mapping) or set(patch)!={"start","end","rows"}:
+        return None
+    changes = patch["rows"]
+    if isinstance(changes,np.ndarray):
+        if changes.ndim!=1 or changes.dtype!=np.float64:
+            return None
+    elif not (isinstance(changes,(list,tuple)) and all(type(v) is float for v in changes)):
+        return None
+    start,end = ordinal(patch["start"],"start"),ordinal(patch["end"],"end")
+    if not start < end <= len(raw) or end-start != len(changes):
+        raise ValueError("修订区间越界或长度不符")
+    result = raw.copy()
+    result[start:end] = changes
+    result.setflags(write=False)
+    return result
+
+
 def _revised(option, patch):
     original = option.get("data", [])
     from .extensions import adapter, native
     kind = option.get("type")
+    if (kind=="line" and isinstance(original,NumericBuffer)
+            and native(kind) and adapter(option) is None):
+        updated = _line_patch(original,patch)
+        if updated is not None:
+            return updated
     relation = (kind == "chord" and adapter(option) is not None
                 or kind in ("sankey","graph") and option.get("relationFrame") is True and native(kind))
     if (kind in ("sunburst","treemap","tree") and option.get("chartMode")=="branches"
