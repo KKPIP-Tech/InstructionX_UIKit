@@ -106,12 +106,22 @@ def target(view, pos, states=None, *, tolerant=False):
                     hit = component.hit_test(pos)
                     if hit:
                         return r, hit
-    nearest = None
-    distance = float("inf")
+    from .series_cartesian import BarSeriesRenderer, PictorialBarSeriesRenderer
+    nearest = padded = None
+    distance = padding = float("inf")
     for renderer in reversed(view._series):
         if not renderer.visible or states is not None and renderer._series_index not in states:
             continue
         try:
+            if type(renderer) in (BarSeriesRenderer, PictorialBarSeriesRenderer):
+                bar = renderer._bar_hit(pos)
+                if bar:
+                    gap, info = bar
+                    if gap == 0:
+                        return nearest or (renderer, info)
+                    if gap < padding:
+                        padded, padding = (renderer, info), gap
+                continue
             result = measured_hit(view, renderer, pos)
         except Exception:
             if tolerant:
@@ -125,7 +135,7 @@ def target(view, pos, states=None, *, tolerant=False):
                 nearest, distance = (renderer, info), key
                 if not key:
                     break
-    return nearest
+    return nearest or padded
 
 
 def pick(view, pos):
