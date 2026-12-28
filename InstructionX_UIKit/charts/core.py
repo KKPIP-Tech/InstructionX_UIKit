@@ -1083,7 +1083,9 @@ class ChartWidget(QWidget):
 
     def _perf_snapshot(self):
         """返回有界诊断指标，不用于替代系统实际呈现统计。"""
+        from .geometry_stats import measure
         result = self._perf.snapshot()
+        layers = tuple(measure(r) for r in self._series)
         viewport = self._viewport
         dpr = float(viewport.devicePixelRatioF())
         physical = viewport.size() * dpr
@@ -1095,9 +1097,10 @@ class ChartWidget(QWidget):
             "dpr": dpr,
             "physical_width": physical.width(),
             "physical_height": physical.height(),
-            "raw_points": sum(len(r.data_view()) for r in self._series),
-            "screen_points": sum(_screen_point_count(r) for r in self._series),
-            "series_primitives": tuple(_screen_primitives(r) for r in self._series),
+            "raw_points": sum(row["raw_rows"] for row in layers),
+            "screen_points": sum(row["primitives"] or 0 for row in layers),
+            "series_primitives": tuple(row["primitives"] for row in layers),
+            "series_geometry": layers,
         })
         return result
 
