@@ -89,9 +89,22 @@ class SpaceInput:
         middle = (self.width-1)/2
         p = .061*sequence
         dx,dy = middle*.18*np.array([np.cos(p),np.sin(p)])
-        r2 = (self.x-middle-dx)**2+(self.y-middle-dy)**2+(self.z-middle)**2
-        raw = np.maximum(0.,1.-r2/(middle*.79)**2)
-        return np.rint(raw*65535).astype(np.uint16)
+        # 按原有双精度运算顺序生成每个样本，复用小片内存以免合成数据占满测量周期。
+        plane = (self.x-middle-dx)**2+(self.y-middle-dy)**2
+        height = (self.z-middle)**2
+        result = np.empty((self.width,)*3, np.uint16)
+        scratch = np.empty((4, self.width, self.width), np.float64)
+        for start in range(0, self.width, len(scratch)):
+            target = result[start:start+len(scratch)]
+            strip = scratch[:len(target)]
+            np.add(plane, height[start:start+len(target)], out=strip)
+            strip /= (middle*.79)**2
+            np.subtract(1., strip, out=strip)
+            np.maximum(0., strip, out=strip)
+            strip *= 65535.
+            np.rint(strip, out=strip)
+            target[:] = strip
+        return result
 
     def patches(self,sequence):
         data = self.brick(sequence)

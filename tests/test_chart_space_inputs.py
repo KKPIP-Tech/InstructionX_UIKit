@@ -39,6 +39,20 @@ class Inputs(unittest.TestCase):
                 self.assertEqual(a["U"].shape,(32**3,3))
                 self.assertTrue(np.all(a["U"][:,2]!=b["U"][:,2]))
 
+    def test_brick_identity(self):
+        for key in ("K01", "K04"):
+            src = SpaceInput(key)
+            mid = (src.width-1)/2
+            for seq in (0, 1, 721, 12345):
+                p = seq*.061
+                dx,dy = mid*.18*np.array([np.cos(p), np.sin(p)])
+                r2 = (src.x-mid-dx)**2+(src.y-mid-dy)**2+(src.z-mid)**2
+                expected = np.rint(np.maximum(0.,1.-r2/(mid*.79)**2)*65535).astype(np.uint16)
+                actual = src.brick(seq)
+                self.assertEqual(actual.dtype, expected.dtype)
+                np.testing.assert_array_equal(actual, expected)
+                self.assertFalse(np.shares_memory(src.brick(seq+1), actual))
+
     def test_k(self):
         for key in ("K01","K02","K03"):
             workload = SpaceInput(key)
