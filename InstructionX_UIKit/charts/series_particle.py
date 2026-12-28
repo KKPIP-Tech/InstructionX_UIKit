@@ -127,7 +127,7 @@ class ParticleTrace(Layer):
                         geom.dot(p, size, base, ink(T("color.bg.elevated")), 1.)
                     elif len(part) == 1:
                         geom.dot(p, size*.7, color)
-                    self.hit(shape.united(ellipse(p, max(4.,size))), idx, [x,y], p, particleId=identity,
+                    self.hit(shape.united(ellipse(p, max(4.,size))), idx, [x,y], p, color=base if head else color, particleId=identity,
                              generation=generation, time=t, age=self.now-t, head=head, rawValue=raw)
                     prev = p
 

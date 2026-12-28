@@ -68,7 +68,7 @@ class Samples(Layer):
             color = ink(meta.get("color"), base, style.get("opacity",.85))
             border = ink(style.get("borderColor"),base)
             geom.shape(shape, color, border, style.get("borderWidth",1.))
-            self.hit(ellipse(pos,max(4,size*.5)), i, y, pos, x=x, rawValue=meta.get("rawValue", [x,y]),
+            self.hit(ellipse(pos,max(4,size*.5)), i, y, pos, x=x, color=color, rawValue=meta.get("rawValue", [x,y]),
                      **meta.get("details",{}))
 
     @staticmethod
@@ -121,7 +121,7 @@ class Correlation(Layer):
                 text = max((ink(T("color.text.primary")), ink(T("color.bg.elevated"))),
                            key=lambda col: _contrast(col,bg))
                 geom.label(area, label, text)
-            self.hit(rectangle(area), i, value if valid else None, pos, valid=bool(valid), cell=[x,y],
+            self.hit(rectangle(area), i, value if valid else None, pos, valid=bool(valid), color=bg, cell=[x,y],
                      variables=[names[int(x)],names[int(y)]], rawValue=[x,y,value], display=label)
 
     @staticmethod

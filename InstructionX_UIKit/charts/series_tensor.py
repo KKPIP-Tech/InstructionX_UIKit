@@ -102,7 +102,7 @@ class TensorField(Layer):
                     half = QPointF(dx,dy)
                     geom.line([point-half,point+half],colors[int(value<0)],width)
             raw = [float(x),float(y),float(m[k,0,0]),float(m[k,0,1]),float(m[k,1,1])]
-            self.hit(ellipse(point, max(4., size)), int(idx), vals.tolist(), point, rawValue=raw,
+            self.hit(ellipse(point, max(4., size)), int(idx), vals.tolist(), point, rawValue=raw, color=primary,
                      eigenvalues=vals.tolist(), axes=axes.T.tolist() if defined[k] else None, x=x, y=y,
                      degenerate=not defined[k], unit=self.opt.get("unit", self._field.unit if self._field else ""))
 
