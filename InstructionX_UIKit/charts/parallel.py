@@ -134,7 +134,7 @@ class Parallel(Layer):
                 self._passing.append(i)
             points = [QPointF(a["x"],self._y(p,a,values[a["index"]])) for a in self._axes]
             hit = dict(series=self.name,name=meta.get("name",str(i+1)),dataIndex=i,
-                       value=list(values),passed=visible,pos=points[0])
+                       value=list(values),passed=visible,pos=points[0],color=ink(style.get("color"),base))
             if "id" in meta:
                 hit["id"] = meta["id"]
             (passing if visible else others).append((points,hit))

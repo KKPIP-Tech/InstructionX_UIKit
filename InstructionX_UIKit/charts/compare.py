@@ -138,12 +138,14 @@ class Comparison(Layer):
             occupied.append(box)
             self._targets.append((i,box))
             labels.append((box,caption,c if active else None))
+        self._group_colors = []
         for k,group in enumerate(groups):
             values = group["value"]
             points = [pos(i,v) if v is not None else None for i,v in enumerate(values)]
             line = {**self.opt.get("lineStyle",{}),**group.get("lineStyle",{})}
             fill = {**self.opt.get("areaStyle",{}),**group.get("areaStyle",{})}
             stroke = ink(line.get("color"),palette[k%len(palette)],line.get("opacity",1.))
+            self._group_colors.append(stroke)
             width = line.get("width",2.)
             symbol = group.get("symbol",self.opt.get("symbol","circle"))
             size = group.get("symbolSize",self.opt.get("symbolSize",7.))

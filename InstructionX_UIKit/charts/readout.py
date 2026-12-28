@@ -130,6 +130,13 @@ def item_name(chart, renderer, info, value):
 def item_lines(chart, renderer, info):
     value = value_text(chart, renderer, info)
     kind = renderer.opt.get("type")
+    if kind == "radar" and "comparisons" in info and hasattr(renderer, "_group_colors"):
+        fmt = settings(chart, renderer, info)
+        title = str(info.get("name") or renderer.name)
+        rows = [(None, "", title)] if title else []
+        for color, (group, sample) in zip(renderer._group_colors, info["comparisons"]):
+            rows.append((QColor(color), group, render(sample, fmt)))
+        return rows
     if kind == "pie":
         progress = renderer.opt.get("progress")
         if (chart._option.get("chartStyle") and renderer.opt.get("progressFrame")

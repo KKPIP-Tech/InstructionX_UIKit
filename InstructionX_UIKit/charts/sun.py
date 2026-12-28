@@ -51,7 +51,7 @@ class Sunburst(Branches):
                 selected = node["path"]==self.active
                 g.shape(path,color,ink(T("color.text.primary" if selected else "color.bg.base")),
                         max(2.,gap) if selected else gap)
-                self._register(node,path,pos,percent=100.*(node["value"]/total),
+                self._register(node,path,pos,color=color,percent=100.*(node["value"]/total),
                                share=node["value"]/parent,level=level)
                 name = node["name"]
                 if (label.get("show",True) and span>=min_angle and width>fm.height()+5

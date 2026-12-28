@@ -105,7 +105,7 @@ class Capacity(Layer):
                     g.shape(path,fill)
             label = cat.categories[cat.local_index(x)] if (cat.type=="category" and
                       0<=cat.local_index(x)<len(cat.categories)) else str(x)
-            self.hit(bounds,i,value,bounds.intersected(p).center(),name=str(row.get("name",label)),x=x,
+            self.hit(bounds,i,value,bounds.intersected(p).center(),name=str(row.get("name",label)),x=x,color=fill,
                      capacity=maximum,symbolUnit=step,used=value,available=maximum-value,
                      filledSlots=floor(used),emptySlots=max(0,count-ceil(used)),
                      remainder=(used-floor(used))*step,slotCount=count)

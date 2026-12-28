@@ -140,7 +140,7 @@ class Icicle(Layer):
                     text = fm.elidedText(node["name"], Qt.ElideRight, area.width()-6)
                     geom.label(area, text, ink(T("color.text.primary")))
                 self.hit(rectangle(area), count, node["value"], area.center(), id=node["id"],
-                         path=node["path"], selfValue=node["selfValue"], label=node["name"],
+                         path=node["path"], color=color, selfValue=node["selfValue"], label=node["name"],
                          kind="node", rawValue=node["value"], share=node["value"]/total,
                          sourceIndices=node["sources"])
                 count += 1

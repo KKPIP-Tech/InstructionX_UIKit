@@ -94,13 +94,13 @@ class Flow(Network):
             path,mid = self._band(j,sources[j],sinks[j],edge["value"]*scale)
             color,_ = self._edge_style(j,through,self._tone(edge["source"],None))
             g.shape(path,color)
-            self._identify(j,path,mid)
+            self._identify(j,path,mid,color)
         labels = []
         for i,rect in rects.items():
             c = self._tone(i,focus)
             selected = self.active==("node",self._keys[i])
             g.box(rect,c,ink(T("color.text.primary")) if selected else None,1.5)
-            self._node_hit(i,rect,rect.center())
+            self._node_hit(i,rect,rect.center(),color=c)
             if show:
                 value = format_value(capacity[i]) if label.get("showValue",True) else ""
                 text = self.nodes[i]["name"]+"  "+value

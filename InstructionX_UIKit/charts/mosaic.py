@@ -90,7 +90,7 @@ class Mosaic(Branches):
                         _text(g,head.translated(0,h*.5),value,T("font.sm"),text_color)
                     else:
                         _text(g,rect,title,T("font.sm"),text_color)
-                self._register(node,rect,head.center() if nested else rect.center(),level=level,
+                self._register(node,rect,head.center() if nested else rect.center(),level=level,color=color,
                                percent=100.*node["value"]/total,share=node["value"]/amount)
                 if nested:
                     render(node["children"],rect.adjusted(inset,h,-inset,-inset),level+1,node["value"])

@@ -179,7 +179,7 @@ class Graph(_AnimatedSeries,Network):
             c,w = self._edge_style(j,through,edge_color)
             path,shape,anchor = self._curve(j,a,b,w)
             g.shape(path,stroke=c,width=w)
-            self._identify(j,shape,anchor)
+            self._identify(j,shape,anchor,c)
         labels = []
         for i,pt in enumerate(positions):
             row = self.nodes[i]
@@ -208,7 +208,7 @@ class Graph(_AnimatedSeries,Network):
                         _text(g,area,name,T("font.sm"),ink(T("color.text.primary"),opacity=.52 if muted else 1.))
                         hit = hit.united(rectangle(area))
                         break
-            self._node_hit(i,hit,pt,pinned=bool(mark),position=self._positions[key])
+            self._node_hit(i,hit,pt,color=color,pinned=bool(mark),position=self._positions[key])
 
     def begin_drag(self,pos):
         if not self.opt.get("draggable",True):

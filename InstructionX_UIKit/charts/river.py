@@ -117,7 +117,7 @@ class River(Layer):
                 high.append(QPointF(xs[i],upper[i]+pad))
                 low.append(QPointF(xs[i],upper[i]+span-pad))
                 if (t,name) in ids:
-                    samples.append(dict(series=self.name,name=name,value=v,x=t,
+                    samples.append(dict(series=self.name,name=name,value=v,x=t,color=color,
                                         pos=(high[-1]+low[-1])*.5,dataIndex=ids[t,name][0],
                                         sourceIndices=list(ids[t,name]),total=totals[i],
                                         share=v/totals[i] if totals[i] else None))
