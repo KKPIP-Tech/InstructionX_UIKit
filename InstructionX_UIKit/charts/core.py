@@ -1949,12 +1949,14 @@ class ChartWidget(QWidget):
     def _frame_targets(self):
         return [(r._series_index, r.name) for r in self._series]
 
-    def _retire_rows(self, index, current, batch, count):
+    def _retire_rows(self, index, current, batch, count, previous=None):
         from .extensions import adapter
         option = self._option["series"][index]
         retire = getattr(adapter(option), "retire", None)
         if retire is not None:
             prefix = list(current[:count]) + list(batch[:max(0, count-len(current))])
+            if previous:
+                option = dict(option, **previous[index])
             return {index: retire(option, prefix, count)}
         return None
 

@@ -490,7 +490,7 @@ NOTES = {
         "patch_series_data": "校验基准版本后修订指定系列中的部分数据。场数据可用 blockLayout 校验分块是否齐全。",
         "submit_frame": "以系列名提交同一时刻的完整数据，按组同时生效。",
         "patch_frame": "按基准版本逐项检查补丁，全部有效后同时提交。",
-        "data_channel": "创建有容量上限的通道，供生产线程提交数据。",
+        "data_channel": "创建有容量上限的采集通道。用通道的 set_paused(True) 定格读数，采集仍会继续。",
         "data_status": "读取数据源代次、已接收版本和最近拒绝原因。",
         "reset_data_source": "切换到新数据源，隔离旧批次并保留最近完整画面。",
         "create_data_table": "按范围创建可刷新数据表格。",
