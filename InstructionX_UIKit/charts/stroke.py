@@ -88,12 +88,12 @@ class Stroke:
         best = len(distances)-1-int(distances[::-1].argmin())
         d = distances[best]
         if line and d > 0 and len(self.px)>1:
-            radius = min(radius, float(d)**.5)
+            reach = min(radius, float(d)**.5)
             ax, ay = self.px[:-1], self.py[:-1]
             bx, by = self.px[1:], self.py[1:]
             # 先按包围盒筛去离指针较远的笔画，避免逐点进入 Python。
-            valid = ((np.minimum(ax,bx) <= x+radius) & (np.maximum(ax,bx) >= x-radius)
-                     & (np.minimum(ay,by) <= y+radius) & (np.maximum(ay,by) >= y-radius))
+            valid = ((np.minimum(ax,bx) <= x+reach) & (np.maximum(ax,bx) >= x-reach)
+                     & (np.minimum(ay,by) <= y+reach) & (np.maximum(ay,by) >= y-reach))
             ids = np.flatnonzero(valid)
             if len(ids):
                 dx, dy = bx[ids]-ax[ids], by[ids]-ay[ids]
