@@ -1490,9 +1490,14 @@ class SankeySeriesRenderer(SeriesRenderer):
 
     # -- 数据解析 ----------------------------------------------------------
     def _parse(self):
-        raw_nodes = self.opt.get("data")
-        if not isinstance(raw_nodes, list) or not raw_nodes:
-            raw_nodes = self.opt.get("nodes")
+        if self.opt.get("relationFrame") is True:
+            from .relation_data import relation
+            raw_nodes, raw_links = relation(self.opt)
+        else:
+            raw_nodes = self.opt.get("data")
+            if not isinstance(raw_nodes, list) or not raw_nodes:
+                raw_nodes = self.opt.get("nodes")
+            raw_links = self.opt.get("links") or []
         nodes = []
         for i, item in enumerate(raw_nodes or []):
             if isinstance(item, dict):
@@ -1504,7 +1509,7 @@ class SankeySeriesRenderer(SeriesRenderer):
         for nd in nodes:
             self._name_index.setdefault(nd["name"], nd["index"])
         links = []
-        for item in self.opt.get("links") or []:
+        for item in raw_links:
             if not isinstance(item, dict):
                 continue
             s = self._node_index(item.get("source"))
@@ -1730,9 +1735,14 @@ class GraphSeriesRenderer(SeriesRenderer):
         self._edges = []   # [(i, j)]
 
     def _parse(self):
-        raw_nodes = self.opt.get("data")
-        if not isinstance(raw_nodes, list) or not raw_nodes:
-            raw_nodes = self.opt.get("nodes")
+        if self.opt.get("relationFrame") is True:
+            from .relation_data import relation
+            raw_nodes, raw_links = relation(self.opt)
+        else:
+            raw_nodes = self.opt.get("data")
+            if not isinstance(raw_nodes, list) or not raw_nodes:
+                raw_nodes = self.opt.get("nodes")
+            raw_links = self.opt.get("links") or []
         nodes = []
         name_index = {}
         for i, item in enumerate(raw_nodes or []):
@@ -1753,7 +1763,7 @@ class GraphSeriesRenderer(SeriesRenderer):
                 return k if 0 <= k < len(nodes) else None
             return name_index.get(str(ref))
 
-        for item in self.opt.get("links") or []:
+        for item in raw_links:
             if not isinstance(item, dict):
                 continue
             s, t = idx(item.get("source")), idx(item.get("target"))

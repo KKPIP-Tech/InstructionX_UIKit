@@ -112,6 +112,13 @@ def validate(option):
         cls = adapter(item)
         if cls is not None or mode and native(item.get("type", "line")):
             styles.validate(item, f"series[{index}]")
+        if (item.get("relationFrame") is True and item.get("type") in ("sankey","graph")
+                and native(item["type"])):
+            from .relation_data import relation
+            try:
+                relation(item)
+            except (ValueError,TypeError) as exc:
+                raise type(exc)(f"series[{index}].{item['type']} {exc}") from exc
         if cls is not None:
             try:
                 cls.validate(item, option)
