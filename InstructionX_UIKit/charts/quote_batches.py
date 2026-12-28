@@ -42,9 +42,10 @@ class _HitRows(Sequence):
             return None
         # 每根线的半宽不超过所在列一半，只有 1px 最小命中宽度可能跨列。
         # 两个单调分界来自交易区间本身。QPainterPath 保留边缘包含规则。
-        x = pos.x()
-        lo = bisect_left(self._rows,x-.5,key=lambda row:row["cx"]+row["band"]*.5)
-        hi = bisect_right(self._rows,x+.5,key=lambda row:row["cx"]-row["band"]*.5)
+        sign = -1 if len(self._rows)>1 and self._rows[0]["cx"]>self._rows[-1]["cx"] else 1
+        x = sign*pos.x()
+        lo = bisect_left(self._rows,x-.5,key=lambda row:sign*row["cx"]+row["band"]*.5)
+        hi = bisect_right(self._rows,x+.5,key=lambda row:sign*row["cx"]-row["band"]*.5)
         for i in range(hi-1,lo-1,-1):
             if rectangle(self._boxes[i]).contains(pos):
                 return make_info(r,r._coord,self._rows[i])

@@ -17,7 +17,8 @@ def _window(c,n):
         count = axis._band_count() or n
         stop = start+count
     else:
-        start,stop = ceil(axis.vmin),floor(axis.vmax)+1
+        lo,hi = sorted((axis.vmin,axis.vmax))
+        start,stop = ceil(lo),floor(hi)+1
         count = stop-start
     return max(0,start),min(n,stop),max(1,count)
 
@@ -62,7 +63,7 @@ def groups(r,c,*,quantity=False):
                 a += 1
             left = c.x_axis.map(start,plot.left(),plot.right())
             right = c.x_axis.map(a-1,plot.left(),plot.right())
-            part = dict(index=start,end=a,cx=(left+right)*.5,band=right-left+cell)
+            part = dict(index=start,end=a,cx=(left+right)*.5,band=abs(right-left)+cell)
             if quantity:
                 first,last = data[start],data[a-1]
                 if "open" in first and "close" in last:
@@ -125,7 +126,7 @@ def _revised_groups(data,begin,end,columns,c,cell,r):
         else:
             opening,closing = _prices(first)[0],_prices(last)[1]
             up,value = closing>=opening,[opening,closing,lows[k],highs[k]]
-        rows.append(dict(index=a,end=b,cx=(x1+x2)*.5,band=x2-x1+cell,up=up,value=value))
+        rows.append(dict(index=a,end=b,cx=(x1+x2)*.5,band=abs(x2-x1)+cell,up=up,value=value))
     if last_col < len(starts):
         rows.extend(old[4][last_col:])
     r._quote_view = (key,data.token,starts,ends,rows)
@@ -192,10 +193,12 @@ def candle(g,c,part,opt,t,*,ticks=False):
     else:
         width = part["w"]*.5
         y0,y1 = min(yo,yc),max(yo,yc)
-        if y0>yh:
-            g.line([QPointF(x,yh),QPointF(x,y0)],border,opt.get("upperWickWidth",wick))
-        if yl>y1:
-            g.line([QPointF(x,y1),QPointF(x,yl)],border,opt.get("lowerWickWidth",wick))
+        # 上下影线样式与数据的高低价绑定，倒置纵轴时仍保持各自宽度。
+        upper,lower = (y0,y1) if yh<=yl else (y1,y0)
+        if upper!=yh:
+            g.line([QPointF(x,yh),QPointF(x,upper)],border,opt.get("upperWickWidth",wick))
+        if yl!=lower:
+            g.line([QPointF(x,lower),QPointF(x,yl)],border,opt.get("lowerWickWidth",wick))
         hollow = opt.get("hollow",False)
         empty = hollow=="both" or up and hollow in (True,"up") or not up and hollow=="down"
         stroke = style.get("borderWidth",1.)
@@ -203,7 +206,7 @@ def candle(g,c,part,opt,t,*,ticks=False):
             g.line([QPointF(x-width,y0),QPointF(x+width,y0)],border,max(1.,stroke))
         else:
             g.box(QRectF(x-width,y0,2.*width,y1-y0),None if empty else color,border,stroke)
-    return QRectF(x-max(.5,width),yh-2,max(1.,2.*width),yl-yh+4.)
+    return QRectF(x-max(.5,width),min(yh,yl)-2,max(1.,2.*width),abs(yl-yh)+4.)
 
 
 def layout_candles(r,c):
@@ -233,7 +236,7 @@ def hit_candle(r,c,pos):
             continue
         hi = c.y_axis.map(part["high"],c.plot.bottom(),c.plot.top())
         lo = c.y_axis.map(part["low"],c.plot.bottom(),c.plot.top())
-        if hi-3<=pos.y()<=lo+3:
+        if min(hi,lo)-3<=pos.y()<=max(hi,lo)+3:
             best,distance = part,dx
     if best is not None:
         return make_info(r,c,best)
@@ -298,7 +301,7 @@ def build_rows(r,g,groups,hits,quantity,starts=None):
             y = c.y_axis.map(part["value"],g.plot.bottom(),g.plot.top())
             y0 = c.y_axis.map(0,g.plot.bottom(),g.plot.top())
             width = band*.65
-            rect = QRectF(x-width*.5,y,width,max(y0-y,1.))
+            rect = QRectF(x-width*.5,min(y,y0),width,max(abs(y0-y),1.))
             color = ink(r.opt.get("colorUp" if part["up"] else "colorDown"),
                         T("color.danger" if part["up"] else "color.success"),.72)
             if part["value"]>0.:

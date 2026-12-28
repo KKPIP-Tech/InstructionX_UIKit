@@ -74,7 +74,8 @@ class VolumeProfile(Layer):
     def build(self, geom):
         p, coord = geom.plot, self._coord
         view = coord.y_axis
-        levels = [r for r in _levels(self.opt) if r[0] < view.vmax and r[1] > view.vmin]
+        lower,upper = sorted((view.vmin,view.vmax))
+        levels = [r for r in _levels(self.opt) if r[0] < upper and r[1] > lower]
         self.total = sum(r[2]+r[3] for r in levels)
         self.peak = max((r[2]+r[3] for r in levels), default=0)
         good, bad = _colors(self.opt)
@@ -88,9 +89,9 @@ class VolumeProfile(Layer):
                 continue
             total = buy+sell
             x = coord.map_point(buy, high).x()
-            for l, r, c in ((rect.left(), x, good), (x, rect.right(), bad)):
-                if l < r:
-                    geom.box(QRectF(l, rect.top(), r-l, rect.height()), c)
+            for l, r, c in ((a.x(), x, good), (x, b.x(), bad)):
+                if l != r:
+                    geom.box(QRectF(min(l,r), rect.top(), abs(r-l), rect.height()), c)
             peak = self.peak == total and total > 0
             if peak:
                 geom.box(rect, None, ink(self.opt.get("peakColor"), T("color.text.primary")), 1.8)
