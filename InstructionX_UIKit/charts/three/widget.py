@@ -123,6 +123,11 @@ class Chart3DWidget(QWidget):
 
     def _build(self, option, changes=None):
         objects = []
+        volumes = {}
+        for obj in self._objects:
+            if "volume" in obj.meta:
+                volume = obj.meta["volume"]
+                volumes[id(volume.source)] = volume
         palette = option.get("color") or default_palette()
         for index, item in enumerate(option.get("series", [])):
             if not isinstance(item, dict):
@@ -142,7 +147,15 @@ class Chart3DWidget(QWidget):
                     raise ValueError("fieldRef 目标不存在或重名")
                 source = matches[0]
             previous = self._objects[index] if changes is not None and index < len(self._objects) else None
-            obj = build_object(index, item, palette, source.get("data"), previous=previous)
+            raw = source.get("data")
+            volume = None
+            if item.get("type") in ("slice3D", "isosurface3D", "volume3D") and raw is not None:
+                volume = volumes.get(id(raw))
+            obj = build_object(index, item, palette, raw, previous=previous, volume=volume)
+            if "volume" in obj.meta:
+                volumes[id(raw)] = obj.meta["volume"]
+            if refs:
+                obj.meta["sourceIndex"] = next(j for j, s in enumerate(option["series"]) if s is source)
             obj.meta["generation"] = self._frames.generation
             objects.append(obj)
         return objects
@@ -273,7 +286,8 @@ class Chart3DWidget(QWidget):
     def _accept_batch(self, changes):
         self._option, objects = self._candidate
         self._candidate = None
-        if self._selected and self._selected["seriesIndex"] in changes:
+        if self._selected and (self._selected["seriesIndex"] in changes or
+                               objects[self._selected["seriesIndex"]].meta.get("sourceIndex") in changes):
             if objects[self._selected["seriesIndex"]].kind != "network3D":
                 self._selected = None
         self._install(objects)
@@ -400,6 +414,44 @@ class Chart3DWidget(QWidget):
             hit.update(cameraRevision=self.camera.revision, geometryRevision=self._geometry_version,
                        unit=self._option.get("grid3D", {}).get("unit", ""))
         return hit
+
+    def volume_probe(self, position, *, series=0, method=None):
+        """按物理坐标读取原始体。缺测和体外返回 None。"""
+        index = frames._index(self, series)
+        if index is None:
+            return None
+        obj = self._objects[index]
+        volume = obj.meta.get("volume")
+        if volume is None:
+            return None
+        hit = volume.probe(position, method or obj.meta.get("method", "linear"))
+        if hit is not None:
+            origin = obj.meta.get("sourceIndex", index)
+            hit.update(revision=self._frames.revisions.get(origin, 0), seriesIndex=index,
+                       series=obj.name, sourceIndex=origin)
+        return hit
+
+    def volume_section(self, plane, *, shape, series=0):
+        """从同一可见版本提取任意切面，附平面基向量和物理坐标。"""
+        index = frames._index(self, series)
+        if index is None:
+            return None
+        obj = self._objects[index]
+        section = obj.meta.get("sections", {}).get(plane)
+        if section is None:
+            return None
+        data = section.section(shape)
+        data.update(revision=self._frames.revisions.get(obj.meta.get("sourceIndex", index), 0))
+        return data
+
+    def set_slice_cursor(self, position, *, series=0, world=False):
+        """在索引或物理坐标上移动三张切面。移动平面不改变体版本。"""
+        index = frames._index(self, series)
+        if index is None or "sections" not in self._objects[index].meta:
+            return False
+        volume = self._objects[index].meta["volume"]
+        cursor = volume.index(position) if world else position
+        return self.update_series(series, {"cursor": np.asarray(cursor).tolist()})
 
     def spectrum(self, time, *, series=0):
         """按精确采集时刻取得频谱切片，不为缺帧生成推断值。"""

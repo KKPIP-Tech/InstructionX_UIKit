@@ -30,8 +30,11 @@ def _buffer(device, size, *, uniform=False):
 
 def _pipeline(device, target, bindings, kind, transparent):
     result = device.newGraphicsPipeline()
-    result.setShaderStages([Stage(Stage.Type.Vertex, shader(PROGRAMS[kind], "vert")),
-                            Stage(Stage.Type.Fragment, shader(PROGRAMS[kind], "frag"))])
+    program = "slice" if kind == "slice" else PROGRAMS[kind]
+    if kind == "slice":
+        kind = "triangle"
+    result.setShaderStages([Stage(Stage.Type.Vertex, shader(program, "vert")),
+                            Stage(Stage.Type.Fragment, shader(program, "frag"))])
     layout = QRhiVertexInputLayout()
     streams, attributes = [], []
     for i, spec in enumerate(FORMATS[kind]):
@@ -98,6 +101,8 @@ class Resources:
     def __init__(self):
         self.pipelines = {}
         self.batches = {}
+        self.volumes = {}
+        self.materials = {}
         self.device = self.uniform = self.bindings = self.quad = self.origin = None
         self.initial = True
 
@@ -106,6 +111,8 @@ class Resources:
             _release(resource)
         for group in self.batches.values():
             group.clear()
+        for part in (*self.materials.values(), *self.volumes.values()):
+            part.clear()
         for resource in (self.bindings, self.uniform, self.quad):
             _release(resource)
         self.__init__()
@@ -122,7 +129,9 @@ class Surface(QRhiWidget):
         self._resources = Resources()
         self.destroyed.connect(self._resources.clear)
         self.stats = dict(backend="", generation=0, draws=0, frames=0, geometryBytes=0,
-                          bufferBytes=0, lastGeometryBytes=0, regions=0, cameraRevision=0)
+                          bufferBytes=0, lastGeometryBytes=0, regions=0, cameraRevision=0,
+                          volumeBytes=0, maskBytes=0, lastVolumeBytes=0, lastMaskBytes=0,
+                          tableBytes=0, textureRegions=0, volumeAllocated=0)
         self.error = None
         self.renderFailed.connect(self._fail)
 
@@ -181,6 +190,8 @@ class Surface(QRhiWidget):
             update.updateDynamicBuffer(r.quad, 0, QUAD.tobytes())
             r.initial = False
         active, draws = set(), []
+        stats["lastVolumeBytes"] = stats["lastMaskBytes"] = 0
+        sources, materials = set(), set()
         for key, batch in owner._draw_batches():
             if not len(batch.vertices):
                 continue
@@ -189,13 +200,36 @@ class Surface(QRhiWidget):
                 r.batches[key] = _GpuBatch()
             record = r.batches[key]
             record.upload(r.device, update, batch, r.origin, stats)
+            bindings = r.bindings
             signature = batch.kind, record.transparent
+            section = batch.meta.get("slice")
+            if section is not None:
+                from .field_gpu import GpuVolume, SliceMaterial
+                index = key[0]
+                source = owner._objects[index].meta.get("sourceIndex", index)
+                if source not in sources:
+                    sources.add(source)
+                    if source not in r.volumes:
+                        r.volumes[source] = GpuVolume()
+                    r.volumes[source].upload(r.device, update, section.volume, stats)
+                if index not in materials:
+                    materials.add(index)
+                    if index not in r.materials:
+                        r.materials[index] = SliceMaterial()
+                    r.materials[index].prepare(r, update, r.volumes[source], section, stats)
+                bindings = r.materials[index].bindings
+                signature = "slice", bool(np.any(r.materials[index].lut[:, 3] < 255))
             if signature not in r.pipelines:
-                r.pipelines[signature] = _pipeline(r.device, target, r.bindings, *signature)
+                r.pipelines[signature] = _pipeline(r.device, target, bindings, *signature)
             depth = 0.
-            if record.transparent:
+            if signature[1]:
                 depth = q.project(batch.extent().mean(axis=0))[2]
-            draws.append((record.transparent, depth, record, r.pipelines[signature]))
+            draws.append((signature[1], depth, record, r.pipelines[signature], bindings))
+        for library, used in ((r.materials, materials), (r.volumes, sources)):
+            for key in tuple(library):
+                if key not in used:
+                    library.pop(key).clear()
+        stats["volumeAllocated"] = sum(v.allocated for v in r.volumes.values())
         for key in tuple(r.batches):
             if key not in active:
                 r.batches.pop(key).clear()
@@ -221,10 +255,10 @@ class Surface(QRhiWidget):
                 raise
             cb.beginPass(target, QColor(T("color.bg.base")), QRhiDepthStencilClearValue(1., 0), updates)
             try:
-                for _, _, record, pipeline in draws:
+                for _, _, record, pipeline, bindings in draws:
                     cb.setGraphicsPipeline(pipeline)
                     cb.setViewport(QRhiViewport(0, 0, w, h))
-                    cb.setShaderResources(r.bindings)
+                    cb.setShaderResources(bindings)
                     n = len(record.key.vertices)
                     if record.key.kind == "triangle":
                         cb.setVertexInput(0, [(b, 0) for b in record.buffers])
