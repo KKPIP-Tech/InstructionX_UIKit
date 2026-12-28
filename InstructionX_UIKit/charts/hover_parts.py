@@ -37,20 +37,43 @@ def annotation(chart, pos):
         if not hit:
             continue
         r = component._renderer()
-        rows = []
-        actual = _at_column(chart, pos, r) if hit["orient"] == "h" else None
-        marker = None
-        if actual:
-            marker = actual.get("pos")
-            c = component._coord()
-            if c.x_axis.type == "category":
-                i = int(c.invert_x(pos))
-                labels = c.x_axis.categories
-                if 0 <= i < len(labels):
-                    rows.append((None, "", str(labels[i])))
-            rows.append((swatch(r, actual), r.name, value_text(chart, r, actual)))
-        active = len(rows)-1 if marker is not None else None
-        config = settings(chart, r, hit) if hit["orient"] == "h" else {}
+        from .links import target
+        match = target(chart, pos, tolerant=True)
+        rows, active, marker = [], None, None
+        horizontal = hit["orient"] == "h"
+        actual = None
+        if chart.tooltip.trigger == "axis":
+            chart._tooltip_axis(pos)
+            rows = list(chart.tooltip._lines)
+            marker, active = chart.tooltip._marker_pos, chart.tooltip._active_row
+            if horizontal:
+                actual = _at_column(chart, pos, r)
+        elif match:
+            layer, sample = match
+            rows = item_lines(chart, layer, sample)
+            marker = sample.get("pos")
+            if layer is r and horizontal:
+                actual = sample
+                if marker is None:
+                    column = _at_column(chart, pos, r)
+                    if column and column.get("dataIndex") == sample.get("dataIndex"):
+                        marker = column.get("pos")
+            if marker is not None and rows[0][0] is not None:
+                active = 0
+        elif horizontal and r.opt.get("type", "line") in ("bar", "pictorialBar", "line"):
+            actual = _at_column(chart, pos, r)
+            if actual:
+                marker = actual.get("pos")
+                c = component._coord()
+                if c.x_axis.type == "category":
+                    i = int(c.invert_x(pos))
+                    labels = c.x_axis.categories
+                    if 0 <= i < len(labels):
+                        rows.append((None, "", str(labels[i])))
+                if marker is not None:
+                    active = len(rows)
+                rows.append((swatch(r, actual), r.name, value_text(chart, r, actual)))
+        config = settings(chart, r, hit) if horizontal else {}
         rows.append((hit["color"], hit["label"], render(hit["value"], config)))
         if actual and isinstance(actual.get("value"), Real) and isinstance(hit["value"], Real):
             diff = float(actual["value"])-float(hit["value"])
