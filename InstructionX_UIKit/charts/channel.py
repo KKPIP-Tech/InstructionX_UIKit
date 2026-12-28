@@ -141,6 +141,8 @@ class DataChannel(QObject):
             if index in state.sequences and state.sequences[index] + 1 != start:
                 return state.reject("missing-sequence")
             batch = _join(packets)
+            if index in state.fresh_windows:
+                current = []
             candidate = frames.append_window(current, batch, self._capacity)
             dropped = len(current) + len(batch) - len(candidate)
             return state.apply(view, {index: (candidate, revision + len(packets))},
@@ -153,7 +155,7 @@ class DataChannel(QObject):
             if frames.ordinal(obj["base_revision"], "base_revision") != revision:
                 return state.reject("stale-revision")
             revision = frames.ordinal(obj["revision"], "revision", revision + 1)
-            current = frames.revise(current, obj["patch"])
+            current = frames._revised(dict(option,data=current), obj["patch"])
         return state.apply(view, {index: (current, revision)}, patch=True)
 
     @Slot()
