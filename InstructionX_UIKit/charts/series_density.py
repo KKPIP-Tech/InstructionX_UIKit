@@ -8,6 +8,8 @@ import numpy as np
 from PySide6.QtCore import QPointF
 
 from ..theme import T
+from .axes import AxisModel
+from .canvas_paths import array_painter_path
 from .extensions import Layer, builtin
 from .field_data import finite_array, ordered
 from .frames import rows
@@ -28,7 +30,7 @@ def _groups(opt):
         for v in [row.get("median"), *row.get("quantiles", ())]:
             if v is not None and (not isfinite(v) or v < x[0] or v > x[-1]):
                 raise ValueError("分位数超出密度支撑区间")
-        yield i, row, x, table[:, 1].astype(float)
+        yield i, row, x, table[:, 1].astype(float,copy=False)
 
 
 class Density(Layer):
@@ -77,9 +79,25 @@ class Density(Layer):
                     sign = 0
                 return QPointF(mid+sign*density*scale, self._coord.y_axis.map(value, p.bottom(), p.top()))
 
-            top = [point(x, y, 1) for x, y in zip(v, d)]
-            bottom = [point(x, y, -1) for x, y in zip(v[::-1], d[::-1])]
-            path = path_of(top+bottom, True)
+            value_axis = self._coord.x_axis if self.horizontal else self._coord.y_axis
+            if type(value_axis) is AxisModel and value_axis.type=="value" and value_axis.vmax!=value_axis.vmin:
+                start,end = (p.left(),p.right()) if self.horizontal else (p.bottom(),p.top())
+                values = start+(end-start)*((v-value_axis.vmin)/(value_axis.vmax-value_axis.vmin))
+                longitudinal = np.concatenate((values,values[::-1]))
+                offset = d*scale
+                if self.horizontal:
+                    transverse = np.concatenate((mid-offset,np.full(len(v),mid)))
+                    path = array_painter_path(longitudinal,transverse)
+                else:
+                    side = self.opt.get("side")
+                    plus = np.full(len(v),mid) if side=="left" else mid+offset
+                    minus = np.full(len(v),mid) if side=="right" else mid-offset[::-1]
+                    path = array_painter_path(np.concatenate((plus,minus)),longitudinal)
+                path.closeSubpath()
+            else:
+                top = [point(x, y, 1) for x, y in zip(v, d)]
+                bottom = [point(x, y, -1) for x, y in zip(v[::-1], d[::-1])]
+                path = path_of(top+bottom, True)
             palette = self.chart.palette()
             color = ink(row.get("color", self.opt.get("color")), palette[i % len(palette)])
             style = self.opt.get("lineStyle") or {}
