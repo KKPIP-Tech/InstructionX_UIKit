@@ -195,6 +195,7 @@ class CaptionEditor(QWidget):
         self._inherit_choice.set_items([tr(self, "media.cueInherit"), tr(self, "media.cueLeft"),
                                         tr(self, "media.cueRight")], emit=False)
         self._filter()
+        self._info_text()
         self._render()
         self._report()
 
