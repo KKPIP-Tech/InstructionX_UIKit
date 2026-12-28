@@ -4,6 +4,33 @@
 import numpy as np
 
 
+def check_size(field, levels):
+    """只在最坏情况可能超额时分行核对交点数。无交线的大网格不受源行数限制。"""
+    from .core import _MAX_GEOMETRY_POINTS
+    h,w = field.values.shape
+    if (h-1)*(w-1)*len(levels)*4 <= _MAX_GEOMETRY_POINTS:
+        return
+    # 每个单元有零、二或四个交点。一条线段两个端点，鞍点有两条。
+    total = 0
+    rows = max(1,262144//w)
+    for j in range(0,h-1,rows):
+        values = field.values[j:j+rows+1]
+        m = field.valid[j:j+rows+1]
+        valid = m[:-1,:-1]&m[1:,:-1]&m[:-1,1:]&m[1:,1:]
+        if not valid.any():
+            continue
+        raw = values if m.all() else values[m]
+        lo,hi = np.searchsorted(levels,[raw.min(),raw.max()],side="right")
+        for level in levels[lo:hi]:
+            above = values>=level
+            horizontal = above[:,:-1]!=above[:,1:]
+            vertical = above[:-1]!=above[1:]
+            total += sum(int(np.count_nonzero(edges&valid)) for edges in (
+                horizontal[1:],horizontal[:-1],vertical[:,1:],vertical[:,:-1]))
+            if total>_MAX_GEOMETRY_POINTS:
+                raise ValueError("等值线交点超出屏幕几何预算")
+
+
 def _segments(z, on, start, width, level, table):
     """相邻块共享一行一列。水平边编号为 2*(y*width+x)，竖直边加一。"""
     row,col = start

@@ -14,6 +14,12 @@ from .primitives import ink, path_of, ellipse
 from .series_field import _empty, _source, vector_entries, arrow, FieldLayer
 
 
+def _check_points(count):
+    from .core import _MAX_GEOMETRY_POINTS
+    if count > _MAX_GEOMETRY_POINTS:
+        raise ValueError("流线点数超出屏幕几何预算")
+
+
 def integrate_flow(data, seeds, *, step, max_steps=256, reverse=False):
     """可选中点积分。步长为数据域弧长，绝对速度用于色标。数值结果可由宿主预先计算。"""
     f = data if isinstance(data, Field) else Field.read(data, 2)
@@ -21,6 +27,7 @@ def integrate_flow(data, seeds, *, step, max_steps=256, reverse=False):
     if (seeds.shape[1] != 2 or not math.isfinite(step) or step <= 0
             or not isinstance(max_steps, int) or not 1 <= max_steps <= 100000):
         raise ValueError("需要二维种子、正步长与有限步数")
+    _check_points(len(seeds)*(max_steps+1))
     grid_basis = isinstance(data, dict) and data.get("basis") == "grid"
 
     def motion(points):
@@ -57,9 +64,12 @@ def _paths(data):
         if "paths" not in data:
             raise ValueError("需要有向路径集合 paths")
         data = data["paths"]
+    total = 0
     for i, item in enumerate(data):
         row = item if isinstance(item, dict) else {"points": item}
         a = finite_array(row.get("points", row.get("path")), f"data[{i}].points", 2, allow_missing=True)
+        total += len(a)
+        _check_points(total)
         if a.shape[1] not in (2, 3):
             raise ValueError(f"data[{i}] 需要 [x,y] 或 [x,y,speed]")
         speeds = row.get("speed", a[:, 2] if a.shape[1] == 3 else 1.)
@@ -91,6 +101,8 @@ class Streamline(Layer):
                     raise ValueError("种子必须是二维位置")
             if not isinstance(opt.get("maxSteps", 256), int) or not 1 <= opt.get("maxSteps", 256) <= 100000:
                 raise ValueError("maxSteps 超出范围")
+            if not _empty(opt.get("seeds")):
+                _check_points(len(a)*(opt.get("maxSteps",256)+1))
         else:
             list(_paths(opt.get("data")))
         for key in ("step", "arrowInterval", "arrowSize"):
