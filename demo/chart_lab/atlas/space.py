@@ -63,7 +63,7 @@ def line3D(frame):
 def bar3D(frame):
     """基准面上下的双因素柱。柱顶和柱底都是原始坐标。"""
     y,x = np.mgrid[0:6,0:8]
-    z = np.rint(4*np.sin(.65*x+frame*.2)*np.cos(.72*y)+2.)
+    z = 4*np.sin(.65*x+frame*.2)*np.cos(.72*y)+2.
     data = np.column_stack((x.ravel(),y.ravel(),np.zeros(x.size),z.ravel()))
     return _space(space.single("bar3D",data,"样本",barWidth=.82,zeroPlane=True,
                   colorScale=dict(min=-2,max=6,unit="次")),(1.,1.,.74),
