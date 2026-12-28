@@ -1202,6 +1202,27 @@ class ChartWidget(QWidget):
         from .selection import select
         return select(self, x, y, origin)
 
+    def _parallel_layer(self,series):
+        from .extensions import direct
+        i = _series_position(self._series,series)
+        if i>=0:
+            layer = self._series[i]
+            if layer.opt.get("chartMode")=="axes" and layer.opt.get("type")=="parallel" and direct(layer):
+                return layer
+
+    def set_parallel_axes(self, *, series=0, order=None, filters=None):
+        """按源列序号更改平行轴顺序和筛选区间。传空字典清除筛选。"""
+        layer = self._parallel_layer(series)
+        return bool(layer and layer.configure(order,filters))
+
+    def parallel_axes(self, *, series=0):
+        """返回平行轴的排列、筛选和通过所有条件的源行下标。"""
+        layer = self._parallel_layer(series)
+        if layer:
+            self._layout_all()
+            return layer.state()
+        return None
+
     def drill_to(self, path=(), *, series=0):
         """按稳定标识进入子树；空路径返回根。无此层级时保留当前显示。"""
         from .extensions import direct
@@ -1586,7 +1607,7 @@ class ChartWidget(QWidget):
         started = time.perf_counter()
         opt = self._option
         self._layout_key = None
-        self._layer_drag = None
+        self._cancel_layer_drag()
         self._stream_len.clear()
         if opt.get("keyboardNavigation") is True:
             if self._keyboard_policy is None:
@@ -2216,7 +2237,7 @@ class ChartWidget(QWidget):
         # 图表、Canvas 子视口和顶层窗口可能连续发出停用通知。
         if not self._ui_active:
             return
-        self._layer_drag = None
+        self._cancel_layer_drag()
         self._interaction.move(self,None)
         self._ui_active = False
         self._viewport._draw_times.clear()
@@ -2639,7 +2660,16 @@ class ChartWidget(QWidget):
         self.title.paint(p, title_rect)
 
     # -- 鼠标：legend 点击 / tooltip 跟随 / C4 组件钩子 --------------------
+    def _cancel_layer_drag(self):
+        layer,self._layer_drag = self._layer_drag,None
+        if layer is not None and hasattr(layer,"cancel_drag"):
+            layer.cancel_drag()
+
     def keyPressEvent(self, event):
+        if event.key()==Qt.Key_Escape and self._layer_drag is not None:
+            self._cancel_layer_drag()
+            event.accept()
+            return
         if self._keyboard and event.modifiers() == Qt.NoModifier:
             self._layout_all()
             if self._keyboard.key(self, event.key()):
@@ -2648,6 +2678,7 @@ class ChartWidget(QWidget):
         super().keyPressEvent(event)
 
     def focusOutEvent(self, event):
+        self._cancel_layer_drag()
         if self._keyboard and self._keyboard.info is not None and not self._keyboard.pinned:
             self._keyboard.clear(self)
             self.update()
@@ -2671,6 +2702,7 @@ class ChartWidget(QWidget):
             from .extensions import direct
             for r in reversed(self._series):
                 if r.visible and hasattr(r, "begin_drag") and direct(r) and r.begin_drag(pos):
+                    self.setFocus(Qt.MouseFocusReason)
                     self._layer_drag = r
                     self._links.press = None
                     self.tooltip.hide()
@@ -2722,7 +2754,10 @@ class ChartWidget(QWidget):
         if self._layer_drag is not None and event.button() == Qt.LeftButton:
             event.accept()
             renderer, self._layer_drag = self._layer_drag, None
-            renderer.drag_item(pos)
+            if hasattr(renderer,"end_drag"):
+                renderer.end_drag(pos)
+            else:
+                renderer.drag_item(pos)
             return
         for comp in self._components:
             hook = getattr(comp, "on_mouse_release", None)

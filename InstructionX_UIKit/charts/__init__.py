@@ -93,6 +93,7 @@ for _mod in ("series_cartesian", "series_hierarchy", "components", "interact",
              "template_layers",
              "template_path",
              "quotes",
+             "parallel",
              "projections"):
     try:
         _importlib.import_module(f"{__name__}.{_mod}")
