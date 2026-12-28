@@ -138,4 +138,9 @@ def chart_scene(key, profile):
     if key in ("A01","A02","C02","C03"):
         from tests.perf.chart_wall_scene import Wall
         return Wall(key,profile)
+    if key in ("E02","E03","H05"):
+        from tests.perf.chart_spectrum_inputs import HeatView, SpectrumInput
+        if key=="E02" and profile!="view":
+            raise ValueError("静态热图使用 view 回放")
+        return FlatScene(key,profile,HeatView() if key=="E02" else SpectrumInput())
     raise ValueError(f"未知二维负载 {key}")
