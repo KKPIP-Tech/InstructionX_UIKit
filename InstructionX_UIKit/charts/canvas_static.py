@@ -13,7 +13,6 @@ from .axes import (
     GridCoord,
     PolarCoord,
     SingleAxisCoord,
-    _label_step,
     chart_font,
     format_value,
 )
@@ -191,7 +190,7 @@ def _grid(commands, coord):
                   QCanvasPainter.TextAlign.Right if y is None else QCanvasPainter.TextAlign.Left,
                   QCanvasPainter.TextBaseline.Middle)
         return
-    for tick, py in coord._y_ticks():
+    for tick, py in coord._y_ticks(fm):
         _line(commands, QPointF(plot.left(), py), QPointF(plot.right(), py), grid_color)
         _text(commands, label(coord.y_axis, tick),
               QRectF(rect.left(), py - fm.height() / 2,
@@ -199,12 +198,9 @@ def _grid(commands, coord):
               font, text_color, QCanvasPainter.TextAlign.Right,
               QCanvasPainter.TextBaseline.Middle)
     if coord.x_axis.type == "category":
-        cats = coord.x_axis.categories
-        step = _label_step(cats, plot.width(), fm)
-        for index, category in enumerate(cats):
-            px = coord.x_axis.map(index, plot.left(), plot.right(), local=True)
+        for px, category in coord._category_ticks(fm):
             _line(commands, QPointF(px, plot.top()), QPointF(px, plot.bottom()), grid_color)
-            if index % step == 0:
+            if category is not None:
                 _text(commands, category, QRectF(px - 40, plot.bottom() + 4, 80, fm.height()),
                       font, text_color, QCanvasPainter.TextAlign.Center,
                       QCanvasPainter.TextBaseline.Top)

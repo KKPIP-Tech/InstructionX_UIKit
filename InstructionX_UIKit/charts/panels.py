@@ -235,7 +235,7 @@ def same_panel(a, b):
 def right_labels(coord, fm):
     """右轴只生成独立刻度和轴名，不重复绘制横轴或主网格。"""
     x = coord.plot.right()
-    for tick, y in coord._y_ticks():
+    for tick, y in coord._y_ticks(fm):
         yield label(coord.y_axis,tick), QRectF(x+6, y-fm.height()/2,
                                               max(1.,coord.rect.right()-x-6),fm.height()), y
     if coord.y_axis.name:
