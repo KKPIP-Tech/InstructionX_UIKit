@@ -403,3 +403,11 @@ def price_volume(categories, candles, volume, *, names, color_up=None, color_dow
     for cfg in (top,bottom):
         cfg.update(grid={"left":76,"right":24}, legend={"show":False})
     return top,bottom
+
+
+def linked_charts(top, bottom, *, ratio=(3,1), parent=None):
+    """由两份普通配置创建共享范围与游标的双图。"""
+    from .linked import LinkedCharts
+    widget = LinkedCharts(parent, ratio=ratio)
+    widget.set_options(top,bottom)
+    return widget
