@@ -19,7 +19,12 @@ def capture_adapters():
             _NATIVE.setdefault(name, cls)
 
 
+def native(kind):
+    return isinstance(kind, str) and kind in _NATIVE and _NATIVE[kind] is SERIES_REGISTRY.get(kind)
+
+
 def capabilities(view):
+    from .styles import PRESETS
     from .core import COMPONENT_REGISTRY
     viewport = view._viewport
     active = getattr(viewport, "active_backend", lambda: "")() == "canvas-widget"
@@ -28,7 +33,7 @@ def capabilities(view):
     supported = tuple(k for k in registered if SERIES_REGISTRY[k] is _NATIVE.get(k)
                       or SERIES_REGISTRY[k] is _TYPES.get(k))
     return {
-        "schemaVersions": (1,), "series": registered,
+        "schemaVersions": (1,), "presets": PRESETS, "series": registered,
         "components": tuple(sorted(COMPONENT_REGISTRY)),
         "directCanvas": supported, "canvasActive": bool(ready),
         "backend": type(viewport).__name__,
@@ -62,10 +67,14 @@ def validate(option):
     series = option.get("series")
     if not isinstance(series, (list, tuple)):
         return
+    from . import styles
+    mode = styles.preset(option)
     for index, item in enumerate(series):
         if not isinstance(item, dict):
             continue
         cls = adapter(item)
+        if cls is not None or mode and native(item.get("type", "line")):
+            styles.validate(item, f"series[{index}]")
         if cls is not None:
             try:
                 cls.validate(item, option)

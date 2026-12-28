@@ -10,7 +10,7 @@ from PySide6.QtCore import QPointF
 
 from .extensions import Layer, builtin
 from .frames import rows
-from .primitives import Geometry, ink, path_of
+from .primitives import Geometry, paint_fill, path_of
 
 
 def _triples(opt):
@@ -121,7 +121,7 @@ class RangeArea(_Intervals):
 
     def _draw(self, geom, t):
         area = self.opt.get("areaStyle") or {}
-        fill = ink(area.get("color"), self.color(), area.get("opacity", .22))
+        fill = paint_fill(area, self.color(), .22)
         line = self.opt.get("lineStyle") or {}
         for run in self._runs:
             upper, lower = [], []

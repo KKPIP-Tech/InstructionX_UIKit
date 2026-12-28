@@ -44,11 +44,36 @@ def ellipse(center, rx, ry=None):
 
 
 @dataclass(frozen=True, slots=True)
+class Ramp:
+    stops: tuple
+
+    def brush(self, path, canvas):
+        if canvas:
+            from PySide6.QtCanvasPainter import QCanvasLinearGradient as Gradient
+        else:
+            from PySide6.QtGui import QLinearGradient as Gradient
+        rect = path.boundingRect()
+        gradient = Gradient(rect.topLeft(), rect.bottomLeft())
+        for offset, color in self.stops:
+            gradient.setColorAt(offset, color)
+        return gradient
+
+
+def paint_fill(style, base, alpha=1.):
+    opacity = style.get("opacity", alpha)
+    if "gradient" in style:
+        return Ramp(tuple((offset, ink(color, base, opacity)) for offset, color in style["gradient"]))
+    return ink(style.get("color"), base, opacity)
+
+
+@dataclass(frozen=True, slots=True)
 class Shape:
     path: QPainterPath
-    fill: QColor | None
+    fill: QColor | Ramp | None
     stroke: QColor | None
     width: float
+    cap: str
+    join: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,10 +91,10 @@ class Geometry:
         self.plot = QRectF(plot)
         self.items = []
 
-    def shape(self, path, fill=None, stroke=None, width=1.0):
+    def shape(self, path, fill=None, stroke=None, width=1.0, cap="round", join="round"):
         if path.isEmpty() or not self.plot.intersects(path.boundingRect().adjusted(-1, -1, 1, 1)):
             return
-        self.items.append(Shape(path, fill, stroke, float(width)))
+        self.items.append(Shape(path, fill, stroke, float(width), cap, join))
 
     def line(self, points, color, width=1.0):
         if len(points) > 1 and width > 0:
@@ -79,8 +104,12 @@ class Geometry:
         color = ink(style.get("color"), base, style.get("opacity", 1.0))
         width = float(style.get("width", 1.5))
         kind = style.get("type", "solid")
-        if kind not in ("dashed", "dotted") or len(points) < 2 or width <= 0:
-            self.line(points, color, width)
+        cap = style.get("cap", "round")
+        join = style.get("join", "round")
+        if len(points) < 2 or width <= 0:
+            return
+        if kind not in ("dashed", "dotted"):
+            self.shape(path_of(points), stroke=color, width=width, cap=cap, join=join)
             return
         # 以累计弧长划分，跨越折点时不复位相位，两条绘制路径完全一致。
         import math
@@ -104,7 +133,7 @@ class Geometry:
                 if remaining < 1e-6:
                     drawing = not drawing
                     remaining = dash if drawing else gap
-        self.shape(path, stroke=color, width=width)
+        self.shape(path, stroke=color, width=width, cap=cap, join=join)
 
     def box(self, rect, fill, stroke=None, width=1.0, radius=0):
         self.shape(rectangle(rect, radius), fill, stroke, width)
@@ -128,9 +157,13 @@ class Geometry:
                     painter.drawText(item.rect, Qt.AlignCenter, item.text)
                     continue
                 if item.fill is not None:
-                    painter.fillPath(item.path, item.fill)
+                    fill = item.fill
+                    painter.fillPath(item.path, fill.brush(item.path, False)
+                                     if isinstance(fill, Ramp) else fill)
                 if item.stroke is not None and item.width > 0:
-                    pen = QPen(item.stroke, item.width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+                    cap = {"butt": Qt.FlatCap, "square": Qt.SquareCap}.get(item.cap, Qt.RoundCap)
+                    join = {"bevel": Qt.BevelJoin, "miter": Qt.MiterJoin}.get(item.join, Qt.RoundJoin)
+                    pen = QPen(item.stroke, item.width, Qt.SolidLine, cap, join)
                     painter.strokePath(item.path, pen)
         finally:
             painter.restore()
@@ -148,8 +181,11 @@ class Geometry:
                 continue
             path = path_from_qpainter(item.path)
             if item.fill is not None:
-                commands.append(("fill", path, QColor(item.fill)))
+                fill = item.fill
+                commands.append(("fill", path, fill.brush(item.path, True)
+                                 if isinstance(fill, Ramp) else QColor(fill)))
             if item.stroke is not None and item.width > 0:
                 commands.append(("stroke_pen", path, QColor(item.stroke), item.width,
-                                 QCanvasPainter.LineCap.Round, QCanvasPainter.LineJoin.Round))
+                                 QCanvasPainter.LineCap[item.cap.title()],
+                                 QCanvasPainter.LineJoin[item.join.title()]))
         return CanvasStaticScene(commands, None)

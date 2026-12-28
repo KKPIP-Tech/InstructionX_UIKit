@@ -747,7 +747,8 @@ class GridCoord(Coord):
         font = self.x_axis.label_font()
         p.setFont(font)
         fm = QFontMetricsF(font)
-        c_grid = QColor(T("color.border"))
+        from .styles import grid_color
+        c_grid = grid_color(self.option)
         c_axis = QColor(T("color.border.strong"))
         c_text = QColor(T("color.text.secondary"))
         c_name = QColor(T("color.text.tertiary"))
