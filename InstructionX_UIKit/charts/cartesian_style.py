@@ -17,7 +17,7 @@ def enabled(r):
     from .extensions import native
     from .core import SERIES_REGISTRY
     kind = r.opt.get("type","line")
-    if (not preset(r.chart._option) or not native(kind) or type(r) is not SERIES_REGISTRY[kind]
+    if (r.opt.get("chartMode") or not preset(r.chart._option) or not native(kind) or type(r) is not SERIES_REGISTRY[kind]
             or not isinstance(r.chart.coord_for(r.opt), GridCoord)):
         return False
     item = r.chart._option["series"][r._series_index]
@@ -175,16 +175,8 @@ def _bars(g,r,c,t):
 
 def symbol_path(kind,pt,radius):
     """给散点、折线和异常点共用等外接尺寸的标记。"""
-    from .primitives import ellipse,path_of
-    if kind=="diamond":
-        vertices = ((0,-1),(1,0),(0,1),(-1,0))
-    elif kind=="triangle":
-        vertices = ((0,-1),(1,1),(-1,1))
-    elif kind=="rect":
-        return rectangle(QRectF(pt.x()-radius,pt.y()-radius,2*radius,2*radius))
-    else:
-        return ellipse(pt,radius)
-    return path_of([QPointF(pt.x()+x*radius,pt.y()+y*radius) for x,y in vertices],True)
+    from .template_layers import marker
+    return marker(pt,2*radius,kind)
 
 
 def _scatter(g,r,c,progress):
