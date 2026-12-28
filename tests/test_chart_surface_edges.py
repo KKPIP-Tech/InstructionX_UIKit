@@ -56,6 +56,19 @@ class Three(unittest.TestCase):
             self.assertIsNot(s,b)
             np.testing.assert_equal(s,pack(current,origin)[1])
 
+    def test_visible_bounds(self):
+        z = np.zeros((6,8))
+        z[1,1],z[1,3] = 51,-19
+        z[0] = np.nan
+        for interval in (1,2,4):
+            w = self.view(t.wireframe(dict(Z=z),interval=interval))
+            b = w._objects[0].batches[0]
+            box = b.extent()
+            self.assertIs(box,b.extent())
+            self.assertNotIn("vertices",vars(b))
+            v = b.vertices.reshape(-1,3)
+            np.testing.assert_equal(box,[v.min(axis=0),v.max(axis=0)])
+
     def test_mask_and_pick(self):
         z = np.arange(12,dtype=float).reshape(3,4)
         z[2,3] = np.nan
@@ -86,6 +99,7 @@ class Three(unittest.TestCase):
         self.assertNotEqual(a,b)
         self.assertIs(s,record.previous[1])
         edges = w._objects[0].batches[1]
+        self.assertNotIn("vertices",vars(edges))
         w._objects[0].batches[1] = Batch("line",edges.vertices,edges.colors,edges.ids,edges.width,
                                          edges.values,edges.meta)
         self.assertEqual(layer.grabFramebuffer(),b)
