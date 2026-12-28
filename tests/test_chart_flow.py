@@ -15,6 +15,8 @@ import numpy as np
 from InstructionX_UIKit.charts.field_data import Field
 from InstructionX_UIKit.charts import templates as t
 from InstructionX_UIKit.charts.series_flow import integrate_flow, wind_code
+from tests.perf.chart_grab import ready_image
+
 APP = QApplication.instance() or QApplication([])
 ThemeManager.instance().apply(APP)
 
@@ -43,7 +45,7 @@ class Flow(unittest.TestCase):
                                            base_revision=0, revision=1))
         a = v.item_at(r._coord.map_point(1, 1))
         self.assertEqual((a["id"], a["stale"], a["direction"]), ("a", False, 0))
-        self.assertFalse(v.grab().isNull())
+        self.assertFalse(ready_image(v).isNull())
 
     def test_paths(self):
         paths = [dict(id="A", seed=[0, 0], points=[[0, 0, 1], [1, 1, 2], [2, 0, 4]])]

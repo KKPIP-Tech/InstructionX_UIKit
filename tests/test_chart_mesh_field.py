@@ -14,6 +14,8 @@ from InstructionX_UIKit.theme import ThemeManager
 import numpy as np
 from InstructionX_UIKit.charts.field_data import Field
 from InstructionX_UIKit.charts import templates as t
+from tests.perf.chart_grab import ready_image
+
 APP = QApplication.instance() or QApplication([])
 ThemeManager.instance().apply(APP)
 
@@ -42,7 +44,7 @@ class MeshTest(unittest.TestCase):
         self.assertTrue(v.set_series_data(0, dict(self.d, location="cell", values=[7, np.nan]), revision=2))
         self.assertAlmostEqual(v.probe(.2, .6)["value"], 7)
         self.assertIsNone(v.probe(.7, .7)["value"])
-        self.assertFalse(v.grab().isNull())
+        self.assertFalse(ready_image(v).isNull())
 
     def test_reject(self):
         for f in ([[1, 1, 3]], [[0, 1, 2], [3, 1, 2]], [[0, 1, 2], [2, 1, 0]], [[1, 2, 4]]):

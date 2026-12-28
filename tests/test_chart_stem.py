@@ -16,6 +16,8 @@ from InstructionX_UIKit.charts.field_data import Field
 from InstructionX_UIKit.charts import templates as t
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
+from tests.perf.chart_grab import ready_image
+
 APP = QApplication.instance() or QApplication([])
 ThemeManager.instance().apply(APP)
 
@@ -27,7 +29,7 @@ class Cases(unittest.TestCase):
         v.resize(840, 460)
         v.set_option(option)
         v._layout_all()
-        self.assertFalse(v.grab().isNull())
+        self.assertFalse(ready_image(v).isNull())
         return v
 
     def test_interval(self):

@@ -12,6 +12,8 @@ from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit import charts as ch
 from InstructionX_UIKit.theme import ThemeManager
 from InstructionX_UIKit.charts.series_renko import renko_bricks
+from tests.perf.chart_grab import ready_image
+
 APP = QApplication.instance() or QApplication([])
 ThemeManager.instance().apply(APP)
 
@@ -23,7 +25,7 @@ class Cases(unittest.TestCase):
         v.resize(840, 460)
         v.set_option(dict(animation=False, series=[dict(type=kind, data=data, **style)], **(options or {})))
         v._layout_all()
-        self.assertFalse(v.grab().isNull())
+        self.assertFalse(ready_image(v).isNull())
         return v
 
     def test_replay(self):

@@ -12,6 +12,8 @@ from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit import charts as ch
 from InstructionX_UIKit.theme import ThemeManager
 from InstructionX_UIKit.charts import templates as t
+from tests.perf.chart_grab import ready_image
+
 APP = QApplication.instance() or QApplication([])
 ThemeManager.instance().apply(APP)
 
@@ -23,7 +25,7 @@ class Templates(unittest.TestCase):
         v.resize(800, 420)
         v.set_option(option)
         v._layout_all()
-        self.assertFalse(v.grab().isNull())
+        self.assertFalse(ready_image(v).isNull())
         return v
 
     def test_percent(self):

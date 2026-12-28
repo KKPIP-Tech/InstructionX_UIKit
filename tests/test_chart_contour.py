@@ -15,6 +15,8 @@ import numpy as np
 from InstructionX_UIKit.charts.field_data import Field
 from InstructionX_UIKit.charts import templates as t
 from InstructionX_UIKit.charts.isolines import Contours
+from tests.perf.chart_grab import ready_image
+
 APP = QApplication.instance() or QApplication([])
 ThemeManager.instance().apply(APP)
 
@@ -65,7 +67,7 @@ class ContourTest(unittest.TestCase):
         self.assertEqual(v.series_renderers[1].paths[5], [])
         v.set_option(t.filled_contour(grid, [3, 5, 9], focusLevel=5))
         self.assertEqual(v.probe(.5, .5)["band"], 2)
-        self.assertFalse(v.grab().isNull())
+        self.assertFalse(ready_image(v).isNull())
         with self.assertRaises(ValueError):
             v.set_option(t.filled_contour(grid, [3, 2]))
         with self.assertRaises(ValueError):

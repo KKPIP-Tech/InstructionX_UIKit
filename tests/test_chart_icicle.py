@@ -14,6 +14,8 @@ from InstructionX_UIKit.theme import ThemeManager
 import numpy as np
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
+from tests.perf.chart_grab import ready_image
+
 APP = QApplication.instance() or QApplication([])
 ThemeManager.instance().apply(APP)
 
@@ -25,7 +27,7 @@ class Cases(unittest.TestCase):
         v.resize(840, 460)
         v.set_option(dict(animation=False, series=[dict(type=kind, data=data, **style)], **(options or {})))
         v._layout_all()
-        self.assertFalse(v.grab().isNull())
+        self.assertFalse(ready_image(v).isNull())
         return v
 
     def test_path(self):
@@ -52,7 +54,7 @@ class Cases(unittest.TestCase):
         self.assertEqual(r.current_path, ("r",))
         self.assertTrue(v.drill_to())
         v.update_series(0, {"orient": "vertical"})
-        self.assertFalse(v.grab().isNull())
+        self.assertFalse(ready_image(v).isNull())
 
 
 if __name__ == "__main__":

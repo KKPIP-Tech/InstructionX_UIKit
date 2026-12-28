@@ -14,6 +14,8 @@ from InstructionX_UIKit.theme import ThemeManager
 import numpy as np
 from InstructionX_UIKit.charts.field_data import Field
 from InstructionX_UIKit.charts import templates as t
+from tests.perf.chart_grab import ready_image
+
 APP = QApplication.instance() or QApplication([])
 ThemeManager.instance().apply(APP)
 
@@ -48,7 +50,7 @@ class Overlay(unittest.TestCase):
         a, b = v.series_renderers[0]._arrows
         self.assertEqual(a[2].y(), 0.)
         self.assertEqual(b[2].x(), 0.)
-        self.assertFalse(v.grab().isNull())
+        self.assertFalse(ready_image(v).isNull())
 
 
 if __name__ == "__main__":

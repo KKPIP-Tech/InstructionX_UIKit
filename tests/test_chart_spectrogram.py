@@ -15,6 +15,8 @@ import numpy as np
 from InstructionX_UIKit.charts.field_data import Field
 from InstructionX_UIKit.charts import templates as t
 from InstructionX_UIKit.charts.series_spectrum import Spectrum
+from tests.perf.chart_grab import ready_image
+
 APP = QApplication.instance() or QApplication([])
 ThemeManager.instance().apply(APP)
 
@@ -38,7 +40,7 @@ class Spectra(unittest.TestCase):
         self.assertTrue(v.patch_series_data(0, {"blocks": [{"start": [2, 2], "values": [[-10.]]}]},
                                            base_revision=1, revision=2))
         self.assertEqual(v.probe(4., 20.)["value"], -10)
-        self.assertFalse(v.grab().isNull())
+        self.assertFalse(ready_image(v).isNull())
         with self.assertRaises(ValueError):
             v.set_series_data(0, [[1, 2, 3], [1, 2, 3]])
 
