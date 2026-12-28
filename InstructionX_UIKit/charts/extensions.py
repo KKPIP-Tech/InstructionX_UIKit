@@ -204,3 +204,11 @@ class Layer(SeriesRenderer):
     def hit(self, shape, index, value, pos, **fields):
         self._hits.append((shape, dict(series=self.name, dataIndex=index, index=index,
                                        value=value, pos=pos, **fields)))
+
+
+def transfer_state(source,dest,patch):
+    """外观切换和导出只沿用渲染器声明的交互值。完整换表、类型变更不传递。"""
+    from copy import deepcopy
+    for attr,key in getattr(source,"view_state",()):
+        if key not in patch and hasattr(source,attr):
+            setattr(dest,attr,deepcopy(getattr(source,attr)))

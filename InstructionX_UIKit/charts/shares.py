@@ -71,6 +71,7 @@ def _length(v,path):
 
 class _Proportions(Layer):
     grid = False
+    view_state = (("active","activeId"),)
 
     def __init__(self,chart,opt):
         super().__init__(chart,opt)

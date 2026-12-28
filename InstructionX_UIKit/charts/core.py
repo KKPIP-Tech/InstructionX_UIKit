@@ -1321,7 +1321,7 @@ class ChartWidget(QWidget):
             self._frames.drop(index)
         self._option = updated
         self._opt_version += 1
-        self._rebuild(changed=index)
+        self._rebuild(changed=index, preserve=patch)
         self.invalidate_series_layer()
         self.update()
 
@@ -1401,7 +1401,7 @@ class ChartWidget(QWidget):
             self._interaction.reset()
             self._frames.reset()
         self._opt_version += 1
-        self._rebuild()
+        self._rebuild(preserve=None if "series" in option or "parallelAxis" in option else {})
         # 旧数据注入新渲染器：name 匹配优先，匹配不到按序号回退
         for i, r in enumerate(self._series):
             prev = prev_by_name.get(r.name) if r.name else None
@@ -1602,7 +1602,7 @@ class ChartWidget(QWidget):
         return sess
 
     # ------------------------------------------------------------- 内部构建
-    def _rebuild(self, changed=None) -> None:
+    def _rebuild(self, changed=None, *, preserve=None) -> None:
         """按当前 option 重建组件 / 坐标系 / 系列渲染器（并使布局缓存失效）。"""
         started = time.perf_counter()
         opt = self._option
@@ -1666,6 +1666,7 @@ class ChartWidget(QWidget):
 
         # 重建时立即释放旧定时器。隐藏时不再有下一次 timeout 可用于清理。
         reusable = {}
+        previous = {r._series_index:r for r in self._series} if preserve is not None else {}
         for old in self._series:
             if changed is not None and old._series_index != changed:
                 reusable[old._series_index] = old
@@ -1695,6 +1696,10 @@ class ChartWidget(QWidget):
                 continue
             # 注入 option 内序号：bar 槽位等按序号定位自身，不依赖字典相等
             r._series_index = i
+            old = previous.get(i)
+            if old is not None and type(r) is type(old) and type(r) is adapter(s):
+                from .extensions import transfer_state
+                transfer_state(old,r,preserve)
             if not r.name:
                 r.name = f"series{i}"
                 r.opt.setdefault("name", r.name)
