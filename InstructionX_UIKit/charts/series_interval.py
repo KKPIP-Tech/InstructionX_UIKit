@@ -339,7 +339,9 @@ class RangeArea(_Intervals):
             i = info["index"]
             px, lo, hi = self._pixel(i)
             if abs(pos.x() - px) > 3:
-                j = i + (1 if pos.x() > px else -1)
+                axis = self._coord.x_axis
+                decreasing = axis.type == "value" and axis.vmax < axis.vmin
+                j = i + (1 if (pos.x() > px) != decreasing else -1)
                 if not self._valid(j) or self._pixel(j)[0] == px:
                     return None
                 end, lo2, hi2 = self._pixel(j)
@@ -348,7 +350,7 @@ class RangeArea(_Intervals):
                     return None
                 lo += (lo2 - lo) * ratio
                 hi += (hi2 - hi) * ratio
-            if hi - 3 <= pos.y() <= lo + 3:
+            if min(hi, lo) - 3 <= pos.y() <= max(hi, lo) + 3:
                 return info
         return None
 
