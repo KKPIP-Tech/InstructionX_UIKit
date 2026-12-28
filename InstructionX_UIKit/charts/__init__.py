@@ -84,7 +84,8 @@ for _mod in ("series_cartesian", "series_hierarchy", "components", "interact",
              "series_chord",
              "series_capacity",
              "series_swarm",
-             "series_sets"):
+             "series_sets",
+             "series_renko"):
     try:
         _importlib.import_module(f"{__name__}.{_mod}")
     except Exception as _exc:  # noqa: BLE001 —— 契约要求失败不影响 core
