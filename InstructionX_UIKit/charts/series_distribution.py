@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 """数值分箱和增减柱。真实边界、分母与累计值保留到交互层。"""
 
+from bisect import bisect_right
 from math import isfinite
+from operator import itemgetter
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF
@@ -11,6 +13,9 @@ from .extensions import Layer, builtin
 from .field_data import finite_array, ordered
 from .frames import rows
 from .primitives import ink, paint_fill, rectangle
+
+
+_LEFT = itemgetter(0)
 
 
 def histogram_bins(samples, edges):
@@ -62,32 +67,49 @@ class Histogram(Layer):
 
     def build(self, geom):
         self._bins = _bins(self.opt)
+        self._screen_bins = []
+        self._direction = 1
+        if not self._bins:
+            return
         style = self.opt.get("itemStyle") or {}
+        fill = paint_fill(style, self.color(), .86)
+        edge = ink(style.get("borderColor"), T("color.bg.base"))
+        width = style.get("borderWidth", 1)
+        first = self._coord.map_point(self._bins[0][0], 0)
+        last = self._coord.map_point(self._bins[-1][1], 0)
+        direction = self._direction = -1 if last.x()<first.x() else 1
         for i, (lo, hi, count, height) in enumerate(self._bins):
             a, b = self._coord.map_point(lo, 0), self._coord.map_point(hi, height)
             rect = QRectF(a, b).normalized()
             item = rectangle(rect)
-            edge = ink(style.get("borderColor"), T("color.bg.base"))
-            geom.shape(item, paint_fill(style, self.color(), .86), edge, style.get("borderWidth", 1))
+            geom.shape(item, fill, edge, width)
             self.hit(item, i, count, rect.center(), bounds=(lo, hi), left=lo, right=hi,
                      height=height, count=count, rightClosed=i == len(self._bins)-1)
+            self._screen_bins.append((direction*a.x(), direction*b.x(), rect.top(), rect.bottom()))
 
-    def _nearest_value(self, coord, anchor):
-        for _, item in self._hits:
-            if item["left"] <= anchor < item["right"] or (
-                    item["rightClosed"] and anchor == item["right"]):
-                return dict(item)
+    def _lookup(self, intervals, value):
+        # 以原边界二分，相邻箱左闭右开，空隙不会并到两侧的箱体。
+        i = bisect_right(intervals, value, key=_LEFT)-1
+        if i < 0:
+            return None
+        end = intervals[i][1]
+        if value < end or (i == len(intervals)-1 and value == end):
+            return i
         return None
 
+    def _nearest_value(self, coord, anchor):
+        i = self._lookup(self._bins, anchor)
+        return dict(self._hits[i][1]) if i is not None else None
+
     def hit_test(self, pos):
-        if not self._geometry.plot.contains(pos):
+        if not self._hits or not self._geometry.plot.contains(pos):
             return None
-        info = self._nearest_value(self._coord, self._coord.invert_x(pos))
-        if info is not None:
-            base = self._coord.map_point(info["left"], 0).y()
-            top = self._coord.map_point(info["right"], info["height"]).y()
-            if top-2 <= pos.y() <= base+2:
-                return info
+        # 用绘制时的同一对端点。坐标反算的浮点误差会把公共边界送回前一箱。
+        i = self._lookup(self._screen_bins, self._direction*pos.x())
+        if i is not None:
+            _, _, top, bottom = self._screen_bins[i]
+            if top-2 <= pos.y() <= bottom+2:
+                return dict(self._hits[i][1])
         return None
 
 
