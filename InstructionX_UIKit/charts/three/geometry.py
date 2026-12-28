@@ -5,9 +5,7 @@ from dataclasses import dataclass, field
 from math import isfinite
 
 import numpy as np
-from PySide6.QtGui import QColor
 
-from ...theme import T
 from ..core import default_palette
 from ..field_data import finite_array
 from ..frames import rows
@@ -235,25 +233,3 @@ def build_object(index, option, palette, data=None, *, previous=None, volume=Non
         except (ValueError, TypeError, IndexError, KeyError, OverflowError) as exc:
             raise ValueError(f"series[{index}].{kind} {exc}") from exc
     return obj
-
-
-def grid_batch(bounds, count=6):
-    """物理网格是参考层，不改变业务对象的编号。"""
-    low, high = np.array(bounds, dtype=float)
-    if not np.any(low < high):
-        return None
-    segments = []
-    for i, axis in enumerate((0, 1, 2)):
-        for t in np.linspace(0, 1, count+1):
-            a, b = low.copy(), low.copy()
-            across = (axis + 1) % 2 if axis != 2 else 0
-            a[axis] = b[axis] = low[axis] + t * (high[axis] - low[axis])
-            b[across] = high[across]
-            if axis == 2:
-                a[1] = b[1] = high[1]
-            if (a != b).any():
-                segments.append([a, b])
-    if not segments:
-        return None
-    colors = np.tile(QColor(T("color.border")).getRgbF(), (len(segments), 1))
-    return Batch("line", np.array(segments), colors, np.arange(len(segments)), 1.)
