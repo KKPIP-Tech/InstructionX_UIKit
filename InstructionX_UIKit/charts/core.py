@@ -38,6 +38,8 @@ from PySide6.QtCore import (
     QRectF,
     Qt,
     QTimer,
+    Signal,
+    SIGNAL,
     QVariantAnimation,
 )
 from PySide6.QtGui import (
@@ -81,7 +83,7 @@ from .viewport import create_viewport
 from .schema import CHART_OPTION_SCHEMA_VERSION
 from .schema import validate_option_schema as _validate_option_schema
 from .model import ChartOptionModel
-from . import frames
+from . import frames, links
 
 __all__ = [
     "CHART_OPTION_SCHEMA_VERSION",
@@ -940,8 +942,14 @@ class ChartWidget(QWidget):
     悬停 / 无动画重绘不再全量重排；动画进行中按历史行为每帧重算。
     """
 
+    item_clicked = Signal(object)
+    cursor_changed = Signal(object)
+    selection_changed = Signal(object)
+    view_range_changed = Signal(object)
+
     def __init__(self, parent: QWidget = None):
         super().__init__(parent)
+        self._links = links.Links()
         self.setMouseTracking(True)
         self.setMinimumSize(200, 150)
         self._base_min_height = self._managed_min_height = self.minimumHeight()
@@ -1090,6 +1098,19 @@ class ChartWidget(QWidget):
             return
         self._apply_option(option)
 
+    def set_view_range(self, start, end, *, origin=None):
+        """设置横轴闭区间。类目使用全量下标，越界部分会被裁剪。"""
+        return self._links.range(self, start, end, origin)
+
+    def set_cursor(self, x, *, origin=None):
+        """移动数据域游标，None 清除。重复值不产生联动。"""
+        return self._links.move(self, x, origin)
+
+    def item_at(self, pos):
+        """按绘制的反序命中，返回本次数据版本的独立快照。"""
+        self._layout_all()
+        return links.pick(self, QPointF(pos))
+
     def capabilities(self) -> dict:
         """返回注册类型、直接绘制适配范围及当前设备的独立快照。"""
         from .extensions import capabilities
@@ -1138,6 +1159,7 @@ class ChartWidget(QWidget):
             self._option = copy.deepcopy(stripped)
             _reattach_big_data(self._option, buffers)
         self.tooltip.hide()
+        self._links.reset()
         self._frames.reset()
         self._opt_version += 1
         self._rebuild()
@@ -1779,6 +1801,7 @@ class ChartWidget(QWidget):
             prepare = getattr(comp, "_prepare_axes", None)
             if callable(prepare):
                 prepare()
+        self._links.apply(self)
 
     def _layout_all(self, force: bool = False) -> None:
         """全量布局：坐标系 / 系列 / 组件几何。
@@ -2130,6 +2153,7 @@ class ChartWidget(QWidget):
                     warn_once(f"component-paint:{comp.__class__.__name__}",
                               f"组件绘制异常（{comp.__class__.__name__}）: {exc!r}")
         # 覆盖层：tooltip 压在最上（历史绘制顺序的最后一步）
+        self._links.draw(self, p)
         self.tooltip.paint(p)
 
     def _series_cacheable(self, t) -> bool:
@@ -2322,6 +2346,7 @@ class ChartWidget(QWidget):
 
     def mousePressEvent(self, event) -> None:
         pos = event.position()
+        self._links.press = QPointF(pos) if event.button() == Qt.LeftButton else None
         for comp in self._components:
             hook = getattr(comp, "on_mouse_press", None)
             if callable(hook) and hook(pos):
@@ -2330,6 +2355,7 @@ class ChartWidget(QWidget):
         if self.legend.shown:
             name = self.legend.hit_test(pos)
             if name is not None:
+                self._links.press = None
                 self.legend.toggle(name)
                 self.update()
         super().mousePressEvent(event)
@@ -2342,6 +2368,7 @@ class ChartWidget(QWidget):
             if callable(hook) and hook(pos):
                 consumed = True
         if not consumed:
+            self._links.track(self, pos)
             self._update_tooltip(pos)
         super().mouseMoveEvent(event)
 
@@ -2351,9 +2378,16 @@ class ChartWidget(QWidget):
             hook = getattr(comp, "on_mouse_release", None)
             if callable(hook) and hook(pos):
                 break
+        press, self._links.press = self._links.press, None
+        if (press is not None and (pos - press).manhattanLength() < 4
+                and self.receivers(SIGNAL("item_clicked(PyObject)"))):
+            info = self.item_at(pos)
+            if info is not None:
+                self.item_clicked.emit(info)
         super().mouseReleaseEvent(event)
 
     def leaveEvent(self, event) -> None:
+        self._links.track(self, None)
         self.tooltip.hide()
         self.update()
         super().leaveEvent(event)
