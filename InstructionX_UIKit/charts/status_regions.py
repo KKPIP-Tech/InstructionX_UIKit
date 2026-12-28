@@ -89,3 +89,48 @@ class Hits:
         mask = ((self.left<area.right())&(self.right>area.left())&
                 (self.top<area.bottom())&(self.top+self.height>area.top()))
         return [self[k][1] for k in np.flatnonzero(mask)]
+
+
+def _striped(tiles, striped, left, right, top, height, hatch, plot):
+    """把每条斜纹紧跟其底色插入实例序列，防止后画的交叠时段被盖住。"""
+    from .tile_rhi import Tiles
+    src = np.flatnonzero(striped)
+    if not len(src):
+        return
+    a,b = np.maximum(plot.left(),left[src]),np.minimum(plot.right(),right[src])
+    bottom = np.minimum(plot.bottom(),top[src]+height)
+    h = bottom-np.maximum(top[src],plot.top())
+    counts = np.ceil((b-a)/7.).astype(np.intp)
+    origin = np.repeat(np.arange(len(src)),counts)
+    x = a[origin]+(np.arange(len(origin))-np.repeat(np.cumsum(counts)-counts,counts))*7.
+    r = .5*np.minimum(b[origin]-x,h[origin])
+    lines = Tiles(x+r,bottom[origin]-r,r,r,hatch.getRgb(),0,0.,-2.)
+    slots = np.ones(len(tiles.buffer),np.intp)
+    slots[src] += counts
+    pos = np.cumsum(slots)-slots
+    result = np.empty((len(pos)+len(x),8),np.float32)
+    result[pos] = tiles.buffer
+    result[src[origin]+1+np.arange(len(x))] = lines.buffer
+    tiles.buffer,tiles.ids = result,range(len(result))
+
+
+def draw(layer,geom,regions,fills,border,hatch,style):
+    from .tile_rhi import native, emit, Tiles
+    ids,left,right,top = regions
+    if not native(layer,len(ids)):
+        return False
+    radius,width = float(style.get("radius",2.)),float(style.get("borderWidth",1.))
+    # 巨大坐标差会消耗设备端单精度的有效位，保持高倍缩放下的边界位置。
+    if radius<0. or np.max(np.abs(left))>1.e5 or np.max(np.abs(right))>1.e5:
+        return False
+    table = {s:i for i,s in enumerate(fills)}
+    index = np.fromiter((table[layer.merged[i][1]] for i in ids.tolist()),np.intp,len(ids))
+    colors = np.asarray([c.getRgb() for c in fills.values()],np.uint8)[index]
+    h = layer.height
+    tiles = Tiles((right+left)*.5,top+h*.5,(right-left)*.5,h*.5,colors,border.getRgb(),width,radius)
+    marks = layer.opt.get("hatchedStates",())
+    if len(marks):
+        striped = np.asarray([s in marks for s in fills])[index]
+        _striped(tiles,striped,left,right,top,h,hatch,geom.plot)
+    emit(layer,geom,tiles)
+    return True

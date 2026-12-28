@@ -104,7 +104,7 @@ class StatusTimeline(Lanes):
         self.prepare(geom)
         palette = self.chart.palette()
         colors = self.opt.get("stateColors") or {}
-        from .status_regions import Projection, Hits, merge
+        from .status_regions import Projection, Hits, merge, draw
         projection = Projection(self)
         self._hits = Hits(self.name,self.entries,projection)
         self.merged = merge(self.entries,self.opt.get("merge",True))
@@ -114,7 +114,10 @@ class StatusTimeline(Lanes):
                  for i,s in enumerate(states)}
         border = ink(style.get("borderColor"),T("color.bg.elevated"))
         hatch = ink(T("color.bg.elevated"),opacity=.62)
-        ids,left,right,top = projection.rectangles(self.merged,0)
+        regions = projection.rectangles(self.merged,0)
+        if draw(self,geom,regions,fills,border,hatch,style):
+            return
+        ids,left,right,top = regions
         for k,x,end,y in zip(ids.tolist(),left.tolist(),right.tolist(),top.tolist()):
             state = self.merged[k][1]
             color = fills[state]
