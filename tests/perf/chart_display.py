@@ -35,7 +35,38 @@ def fresh(events, rows, name, field):
     return out, counts
 
 
-def metrics(events, rows, name, field, start, stop):
+def source_audit(samples, shows, rows, name, field, start, stop):
+    """按采样窗核对首次显示，即使第一批或最后一批在显示窗外也不丢失归属。"""
+    expected = {s["data"]:s for s in samples if start <= s["sample"] < stop}
+    visible = {rows[i]["targets"][name][field]: stamp for stamp,i in shows}
+    missing = sorted(expected.keys()-visible.keys())
+    delays, ages = [], []
+    merged = inconsistency = 0
+    for seq,sample in expected.items():
+        skipped = bool(sample.get("merged"))
+        merged += skipped
+        if seq not in visible:
+            continue
+        received = sample.get("received" if field=="data" else "input")
+        shown = visible[seq]
+        if skipped or received is None or shown < received:
+            inconsistency += 1
+            continue
+        delays.append(shown-received)
+        ages.append(shown-sample["sample"])
+    late = sum(visible[seq]>=stop for seq in expected.keys() & visible.keys())
+    missing_ranges = []
+    for seq in missing:
+        if missing_ranges and missing_ranges[-1][1] == seq:
+            missing_ranges[-1][1] += 1
+        else:
+            missing_ranges.append([seq,seq+1])
+    return dict(produced=len(expected), merged=merged, visible=len(expected)-len(missing),
+                first_after_stop=late, missing=len(missing), missing_ranges=missing_ranges,
+                invalid=inconsistency, arrival_ns=times(delays), capture_ns=times(ages))
+
+
+def metrics(events, rows, name, field, start, stop, *, source=None):
     """边界前后的最近两个新内容作为完整样本，不以测量窗裁掉慢帧。"""
     if stop <= start:
         raise ValueError("计时区间无效")
@@ -57,7 +88,8 @@ def metrics(events, rows, name, field, start, stop):
     def count(values):
         return sum(start <= t < stop for t in values)
 
-    return dict(covered=covered, fps=len(displayed)*hz, unique=len(displayed),
+    audit = None if source is None else source_audit(source,shows,rows,name,field,start,stop)
+    return dict(covered=covered, fps=len(displayed)*hz, unique=len(displayed), source=audit,
                 system_shown=count(t for t,_ in events), repeated=count(counts["repeat"]),
                 missed=sum(n for t,n in counts["skip"] if start <= t < stop),
                 reverse=count(counts["reverse"]), stale=count(diagnostics["stale"]),
@@ -82,6 +114,9 @@ def gate(result, *, high_rate=True):
         faults.append("新内容未覆盖两个边界")
     if result["reverse"] or result["qt_reverse"] or result["stale"]:
         faults.append("提交或显示过期内容")
+    audit = result.get("source")
+    if audit and (audit["invalid"] or not audit["produced"]):
+        faults.append("采样批次与显示时刻不匹配")
     if high_rate:
         if result["fps"] < 60:
             faults.append("新内容实显不足 60 FPS")
@@ -89,8 +124,13 @@ def gate(result, *, high_rate=True):
             if (result["display_interval_ns"][key] or NS)>limit:
                 faults.append(f"相邻有效显示间隔 {key} 超限或缺测")
     else:
-        if result["missed"]:
+        missing = audit["missing"] if audit else result["missed"]
+        if missing:
             faults.append("低频样本缺失")
+        if audit and audit["arrival_ns"]["samples"]:
+            delay = audit["arrival_ns"]
+            if delay["p95"] > 50_000_000 or delay["p99"] > 100_000_000:
+                faults.append("采样窗可见延迟超限")
     delay = result["arrival_ns"]
     if not result["unique"] or delay["samples"] != result["unique"]:
         faults.append("缺少延迟对应记录")
@@ -99,7 +139,7 @@ def gate(result, *, high_rate=True):
     return faults
 
 
-def group_metrics(events,rows,targets,field,start,stop):
+def group_metrics(events,rows,targets,field,start,stop,*,source=None):
     """整窗只计本次有证据的同版本图。复用旧帧或窗口内局部更新单列。"""
     targets = tuple(targets)
     combined = []
@@ -121,5 +161,5 @@ def group_metrics(events,rows,targets,field,start,stop):
                 row[label] = min(r.get(label,0) for r in group)
             aligned["window"] = row
         combined.append(dict(targets=aligned))
-    report = metrics(events,combined,"window",field,start,stop)
+    report = metrics(events,combined,"window",field,start,stop,source=source)
     return dict(report, partial=partial,mixed=mixed,invalid_group=stale)

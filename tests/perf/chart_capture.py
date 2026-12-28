@@ -108,7 +108,7 @@ def record(app, scene, path, warmup, seconds, *, external=True):
     for name in scene.targets:
         for field in scene.fields:
             key = name+"."+field
-            score = metrics(events,rows,name,field,start,stop)
+            score = metrics(events,rows,name,field,start,stop,source=scene.samples)
             results[key] = score
             if not score["covered"]:
                 issues.append(key+" 实显未覆盖完整边界")
@@ -116,7 +116,7 @@ def record(app, scene, path, warmup, seconds, *, external=True):
     groups = {}
     if len(scene.targets)>1:
         for field in scene.fields:
-            score = group_metrics(events,rows,scene.targets,field,start,stop)
+            score = group_metrics(events,rows,scene.targets,field,start,stop,source=scene.samples)
             groups[field] = score
             if score["mixed"] or score["invalid_group"]:
                 faults.append(f"整窗 {field} 存在版本错配")

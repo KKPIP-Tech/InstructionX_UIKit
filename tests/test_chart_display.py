@@ -45,6 +45,25 @@ class ChartDisplay(unittest.TestCase):
         self.assertEqual(metrics(events,rows,"a","view",110,320)["unique"],3)
         self.assertTrue(gate(scores))
 
+    def test_source_edges(self):
+        events,rows = self.events([(1,40),(2,180),(3,210),(6,320),(7,370)])
+        samples = [dict(data=i,sample=t,received=t+1,merged=i==4)
+                   for i,t in enumerate([30,90,198,220,260,299,340],1)]
+        scores = metrics(events,rows,"a","data",100,300,source=samples)
+        self.assertEqual(scores["unique"], 2)
+        self.assertEqual(scores["missed"], 0)
+        audit = scores["source"]
+        self.assertEqual((audit["produced"],audit["visible"],audit["first_after_stop"]),(4,2,1))
+        self.assertEqual(audit["missing_ranges"], [[4,6]])
+        self.assertEqual(audit["merged"],1)
+        self.assertEqual(audit["arrival_ns"]["samples"],2)
+        self.assertIn("低频样本缺失",gate(scores,high_rate=False))
+        # 尾部可见的批次不能被漏掉，合并的批次不能再算一次显示。
+        samples[-2]["merged"] = True
+        audit = metrics(events,rows,"a","data",100,300,source=samples)["source"]
+        self.assertEqual(audit["invalid"],1)
+        self.assertEqual(audit["arrival_ns"]["samples"],1)
+
     def test_rate(self):
         events,rows = self.events([(t+1,10_000_000*(t+1)) for t in range(130)])
         self.assertFalse(gate(metrics(events,rows,"a","data",100_000_000,1_100_000_000)))
