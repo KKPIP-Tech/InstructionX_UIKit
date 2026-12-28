@@ -200,7 +200,7 @@ def _grid(commands, coord):
               font, text_color, QCanvasPainter.TextAlign.Right,
               QCanvasPainter.TextBaseline.Middle)
     if coord.x_axis.type == "category":
-        for px, category in coord._category_ticks(fm):
+        for px, category in coord._category_ticks(fm, font):
             _line(commands, QPointF(px, plot.top()), QPointF(px, plot.bottom()), grid_color)
             if category is not None:
                 _text(commands, category, QRectF(px - 40, plot.bottom() + 4, 80, fm.height()),

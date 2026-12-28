@@ -823,15 +823,17 @@ class GridCoord(Coord):
     def invert_x(self, pos: QPointF):
         return self.x_axis.invert(pos.x(), self.plot.left(), self.plot.right())
 
-    def _measure_ticks(self, fm):
+    def _measure_ticks(self, fm, font=None):
         """共用横轴的主副图只测量一次相同文字。缓存随轴释放，滚动时有界。"""
         if not isinstance(fm, QFontMetricsF):
             return fm.horizontalAdvance
         axis = self.x_axis
         dpr = self.chart.devicePixelRatioF() if hasattr(self.chart, "devicePixelRatioF") else 1.
+        # 两次按相同属性构造的字体，其 QFontMetricsF 在 Qt 中仍可能不相等。
+        key = (QFont(font), fm.fontDpi()) if font is not None else QFontMetricsF(fm)
         entry = getattr(axis, "_tick_widths", None)
-        if entry is None or entry[0] != fm or entry[1] != dpr:
-            entry = (QFontMetricsF(fm), dpr, {})
+        if entry is None or entry[0] != key or entry[1] != dpr:
+            entry = (key, dpr, {})
             axis._tick_widths = entry
         widths = entry[2]
 
@@ -846,7 +848,7 @@ class GridCoord(Coord):
             return width
         return measure
 
-    def _category_ticks(self, fm):
+    def _category_ticks(self, fm, font=None):
         """稠密类目共用网格与文字位置。只调整刻度，系列映射和命中仍遍历原始域。"""
         cats = self.x_axis.categories
         n, width = len(cats), max(1.,self.plot.width())
@@ -854,7 +856,7 @@ class GridCoord(Coord):
         if dense:
             # 窗口平移时避免对每一列做字体排版。测量实际候选文字，步长只增不减。
             step = max(1, math.ceil(n*(fm.height()+_LABEL_GAP)/width))
-            measure = self._measure_ticks(fm)
+            measure = self._measure_ticks(fm, font)
             while True:
                 widest = max((measure(str(cats[i])) for i in range(0,n,step)),default=0.)
                 required = math.ceil(n*(widest+_LABEL_GAP)/width)
@@ -909,7 +911,7 @@ class GridCoord(Coord):
                 Qt.AlignRight | Qt.AlignVCenter, label(self.y_axis, tv))
         # x 轴：类别标签 / 数值刻度 + 纵向网格线
         if self.x_axis.type == "category":
-            for px, cat in self._category_ticks(fm):
+            for px, cat in self._category_ticks(fm, font):
                 p.setPen(QPen(c_grid, 1))
                 p.drawLine(QPointF(px, self.plot.top()), QPointF(px, self.plot.bottom()))
                 if cat is None:
