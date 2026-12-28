@@ -4,6 +4,7 @@
 from .camera import ChartCamera
 from . import solids as _solids, surfaces as _surfaces
 
+from . import vectors as _vectors
 from .navigator import ChartViewNavigator
 
 from .widget import Chart3DWidget
