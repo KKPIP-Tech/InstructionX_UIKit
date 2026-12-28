@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QWidget, QVBoxLayout
 
 from ..theme import T
 from .core import ChartWidget
-from .frames import owned, ordinal
+from .frames import owned, ordinal, revise
 from .schema import preflight
 
 
@@ -97,6 +97,27 @@ class LinkedCharts(QWidget):
         self._revision = revision
         self.frame_changed.emit(revision)
         return True
+
+    def patch_data(self, top, bottom, *, base_revision, revision):
+        """以同一基准帧修订上下单系列，复用全帧的对齐和缺口校验。"""
+        base = ordinal(base_revision, "base_revision")
+        revision = ordinal(revision, "revision")
+        if base != max(0,self._revision) or revision <= base:
+            return False
+        data = []
+        for view,patch in ((self.top,top),(self.bottom,bottom)):
+            if len(view.series_renderers)!=1:
+                raise ValueError("双图修订需要每图一个系列")
+            renderer, = view.series_renderers
+            if view.data_status()["revisions"].get(renderer._series_index,0) != base:
+                return False
+            data.append(revise(renderer.opt.get("data",[]),patch))
+        return self.set_data(*data,revision=revision)
+
+    def reset_data_source(self):
+        """取消两个视口的旧通道和序号域，保留当前图、范围与游标。"""
+        self._revision = -1
+        return self.top.reset_data_source(), self.bottom.reset_data_source()
 
     def _target(self):
         return self.bottom if self.sender() is self.top else self.top

@@ -135,6 +135,11 @@ class FieldSliceWidget(QWidget):
         self._commit(path, step, samples)
         return True
 
+    def reset_data_source(self):
+        """换源后可从第零帧继续。保留当前剖线位置和采样步长。"""
+        self._revision = -1
+        return self.field_chart.reset_data_source(), self.profile_chart.reset_data_source()
+
     def patch_data(self, patch, *, base_revision, revision):
         """只在剖线采样邻域受影响时重算曲线。坐标或方向变更会重算全线。"""
         if self._field is None or base_revision != self._revision or revision <= self._revision:
