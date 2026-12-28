@@ -85,6 +85,7 @@ def post(feeds, values, seq, stamp):
 
 
 def main():
+    from PySide6.QtCore import QEventLoop, QObject, Qt, QTimer, Signal
     from tests.perf.chart_capture import ChartRecorder
     from tests.perf.chart_probes import ChartProbe
     from tests.perf.medical_capture import expose, identity, screen4k
@@ -103,6 +104,19 @@ def main():
     values = source()
     w, feeds = setup(values)
     arrivals, results = [], dict(info)
+    class Acquisition(QObject):
+        finished = Signal()
+
+    done = Acquisition(w)
+    faults = []
+    def acquire():
+        try:
+            produce()
+        except Exception as error:
+            faults.append(str(error))
+        finally:
+            done.finished.emit()
+
     def produce():
         for seq in range(1,501):
             due = start + seq*10_000_000
@@ -130,14 +144,26 @@ def main():
                     QTest.qWait(70)
                 for q in feeds:
                     q.set_paused(True)
+                # QTest.qWait 短循环会争用 Python 执行权，使用与宿主相同的事件循环。
+                loop = QEventLoop()
+                deadline = QTimer(loop)
+                deadline.setSingleShot(True)
+                deadline.timeout.connect(loop.quit)
+                done.finished.connect(loop.quit,Qt.QueuedConnection)
+                worker = Thread(target=acquire,name="four-channel-producer",daemon=True)
+                deadline.start(9000)
                 start = now()
-                worker = Thread(target=produce,name="four-channel-producer",daemon=True)
                 worker.start()
-                while worker.is_alive() and now()-start < 9_000_000_000:
-                    QTest.qWait(5)
+                loop.exec()
+                deadline.stop()
                 worker.join(timeout=1.)
-                assert len(arrivals)==500
-                QTest.qWait(15)
+                app.processEvents()
+                save(path/"source.json",arrivals)
+                results.update(producer_faults=faults,batches=len(arrivals),
+                               lateness_ms=max(((r[2]-r[1])/1e6 for r in arrivals),default=None),
+                               post_ms=max(((r[3]-r[2])/1e6 for r in arrivals),default=None))
+                save(path/"acquisition.json",dict(results,channels=[q.status() for q in feeds]))
+                assert not faults and len(arrivals)==500, faults
                 results.update(elapsed_ns=now()-start, frozen=verify(w,values,0),
                                sampled=[q.status() for q in feeds])
                 assert results["initial"]==results["frozen"]
@@ -161,7 +187,6 @@ def main():
                 issues.append(f"系统记录丢失 {loss}")
             shown = [(t,row) for t,i in events if (row:=rows[i]["targets"].get("history"))]
             save(path/"updates.json",rows)
-            save(path/"source.json",arrivals)
             save(path/"events.json",dict(events=events,issues=issues,resume=resume,stop=stop,loss=loss))
             assert shown and all(r["data"]==500 and not r["stale"] and
                                  r["revisions"]==[(i,500) for i in range(4)] for _,r in shown)
