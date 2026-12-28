@@ -884,7 +884,7 @@ class _HNode:
     """层级数据节点：name / value（含子级合计）/ children / depth / 颜色。"""
 
     __slots__ = ("name", "value", "children", "depth", "color",
-                 "a0", "a1", "level", "rect", "x", "y")
+                 "a0", "a1", "level", "rect", "x", "y", "symbol_size")
 
     def __init__(self, name, value=0.0, depth=0):
         self.name = name
@@ -894,6 +894,7 @@ class _HNode:
         self.color = None
         self.a0 = 0.0   # sunburst 角区间
         self.a1 = 0.0
+        self.symbol_size = None
         self.level = 0  # sunburst 环层
         self.rect = QRectF()  # treemap 矩形
         self.x = 0.0    # tree 布局坐标（逻辑）
@@ -904,6 +905,7 @@ def _hierarchy_node(item, depth):
     if not isinstance(item, dict):
         return None
     node = _HNode(str(item.get("name") or ""), 0.0, depth)
+    node.symbol_size = _to_float(item.get("symbolSize"), None)
     raw = item.get("value")
     for child in item.get("children") or []:
         c = _hierarchy_node(child, depth + 1)
@@ -1311,7 +1313,10 @@ class TreeSeriesRenderer(SeriesRenderer):
         self._label_font = _label_font(label.get("fontSize"))
         fm = QFontMetricsF(self._label_font)
         inset = 4.0
-        gap = _to_float(self.opt.get("symbolSize"), 8.0) / 2 + inset
+        from .styles import preset
+        sized = bool(preset(self.chart._option))
+        default_size = _to_float(self.opt.get("symbolSize"), 8.0)
+        gap = default_size / 2 + inset
         bounds = rect.adjusted(inset, inset, -inset, -inset)
         if bounds.isEmpty():
             return
@@ -1319,7 +1324,12 @@ class TreeSeriesRenderer(SeriesRenderer):
         branch_width = leaf_width = 0.0
 
         def measure(node):
-            nonlocal max_depth, leaf_total, branch_width, leaf_width
+            nonlocal max_depth, leaf_total, branch_width, leaf_width, gap
+            if sized and node.symbol_size is not None:
+                node.symbol_size = max(0.,node.symbol_size)
+                gap = max(gap,node.symbol_size/2+inset)
+            else:
+                node.symbol_size = default_size
             max_depth = max(max_depth, node.depth)
             # 横坐标取深度，纵坐标取叶子序号，内部节点取子级均值。
             node.x = float(node.depth)
@@ -1444,8 +1454,10 @@ class TreeSeriesRenderer(SeriesRenderer):
         for text, box, align in self._labels:
             p.fillRect(box, QColor(T("color.bg.base")))
             p.drawText(box, align | Qt.AlignVCenter, text)
-        size = _to_float(self.opt.get("symbolSize"), 8.0)
         for node, pt in self._nodes:
+            size = node.symbol_size
+            if size<=0:
+                continue
             p.setPen(QPen(QColor(T("color.bg.elevated")), 1.5))
             p.setBrush(node.color or self.color())
             p.drawEllipse(pt, size / 2, size / 2)
@@ -1453,10 +1465,10 @@ class TreeSeriesRenderer(SeriesRenderer):
 
     def hit_test(self, pos: QPointF):
         best = None
-        best_d = 12.0
+        best_d = float("inf")
         for node, pt in self._nodes:
             d = _dist(pos, pt)
-            if d <= best_d:
+            if d <= min(best_d,max(12.,node.symbol_size/2.)):
                 best_d = d
                 best = node
         if best is None:
