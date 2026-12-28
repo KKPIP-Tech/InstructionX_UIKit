@@ -362,7 +362,7 @@ def create_image_view_page() -> QWidget:
     ok = ImageView(parent=s)
     _GradientSample(ok, 400, 300)
     ok.setFixedSize(220, 165)
-    bad = ImageView("/nonexistent/path/to/image.png", parent=s)
+    bad = ImageView(QPixmap(), parent=s)
     bad.setFixedSize(220, 165)
     s.layout().addWidget(row(ok, bad))
     s.layout().addWidget(hint_label("左：圆角图片 + hover 预览蒙层；右：加载失败占位。", role="tertiary"))
