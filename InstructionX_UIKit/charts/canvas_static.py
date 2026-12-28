@@ -121,6 +121,8 @@ class CanvasStaticScene:
                     painter.setTextBaseline(baseline)
                     for label, bounds in labels:
                         painter.fillText(label, bounds)
+                elif kind == "field_plane":
+                    painter._chart_fields.draw(painter,command[1])
                 elif kind == "field_texture":
                     painter._chart_images.draw(painter, command[1])
                 elif kind == "grid_pattern":
