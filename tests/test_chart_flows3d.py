@@ -35,11 +35,15 @@ class Three(unittest.TestCase):
         data=dict(vertices=p,offsets=[0,4],fieldRevision=1)
         w=self.view(t.single("streamline3D",data,showSeed=True))
         self.assertEqual(w.path_length(),3.)
+        with self.assertRaises(ValueError):
+            w.set_series_data(0,dict(data,fieldRevision=0))
         self.assertEqual(len(w._objects[0].meta["runs"]),3)
         self.assertTrue(w.set_series_data(0,dict(data,fieldRevision=3)))
         with self.assertRaises(ValueError):
             w.set_series_data(0,dict(data,fieldRevision=2))
         self.assertEqual(w._objects[0].meta["fieldRevision"],3)
+        w.reset_data_source()
+        self.assertTrue(w.set_series_data(0,dict(data,fieldRevision=0)))
 
     def test_frame(self):
         p=[[0,0,0],[1,0,0],[1,1,0],[.01,0,.03],[.01,0,1]]
