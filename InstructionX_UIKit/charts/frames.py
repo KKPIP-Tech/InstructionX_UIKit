@@ -1,0 +1,158 @@
+# -*- coding: utf-8 -*-
+"""二维、三维图表共用的行窗口、局部修订和同步帧校验。"""
+
+from __future__ import annotations
+
+import copy
+from collections.abc import Mapping
+from numbers import Integral
+
+import numpy as np
+
+from .data import NumericBuffer
+
+
+def ordinal(value, label, minimum=0):
+    if isinstance(value, bool) or not isinstance(value, Integral):
+        raise TypeError(f"{label} 需要整数")
+    if value < minimum:
+        raise ValueError(f"{label} 小于 {minimum}")
+    return int(value)
+
+
+def owned(value):
+    """接收自己的数据副本。矩阵保持轴序，禁止后续原地修改。"""
+    if isinstance(value, np.ndarray):
+        if value.dtype.hasobject:
+            raise TypeError("数组不能包含 Python 对象")
+        result = np.array(value, copy=True, order="C")
+        result.setflags(write=False)
+        return result
+    if isinstance(value, Mapping):
+        return {k: owned(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [owned(v) for v in value]
+    return copy.deepcopy(value)
+
+
+def rows(data):
+    if isinstance(data, NumericBuffer):
+        return data.to_list()
+    if not isinstance(data, (list, tuple, np.ndarray)):
+        raise TypeError("行数据必须是列表或数组")
+    if isinstance(data, np.ndarray) and data.ndim == 0:
+        raise ValueError("行数据缺少首维")
+    return data
+
+
+def _width(row):
+    return len(row) if isinstance(row, (tuple, list, np.ndarray)) else None
+
+
+def append_window(current, batch, capacity):
+    old, batch = rows(current), rows(batch)
+    capacity = ordinal(capacity, "capacity", 1)
+    if len(batch) == 0:
+        raise ValueError("不能追加空批次")
+    first = old[0] if len(old) else batch[0]
+    if isinstance(old, np.ndarray) or isinstance(batch, np.ndarray):
+        values = np.asarray(batch)
+        if not len(old):
+            if isinstance(old, np.ndarray) and old.shape[1:] != values.shape[1:]:
+                raise ValueError("追加数据列数不匹配")
+            return owned(values[-capacity:])
+        base = np.asarray(old)
+        if base.shape[1:] != values.shape[1:]:
+            raise ValueError("追加数据列数不匹配")
+        if isinstance(old, np.ndarray) and not np.can_cast(values.dtype, base.dtype, casting="safe"):
+            raise ValueError("追加数据与窗口类型不匹配")
+        retained = max(0, capacity - len(values))
+        new = np.concatenate((base[max(0, len(base) - retained):], values[-capacity:]), axis=0)
+        new.setflags(write=False)
+        return new
+    if any(_width(row) != _width(first) for row in batch):
+        raise ValueError("追加数据列数不匹配")
+    start = max(0, len(old) + len(batch) - capacity)
+    return list(old[start:]) + owned(batch[-capacity:])
+
+
+def _blocks(data, changes):
+    if not isinstance(changes, (tuple, list)) or not changes:
+        raise ValueError("blocks 必须包含至少一个块")
+    mapped = isinstance(data, Mapping)
+    result = dict(data) if mapped else {}
+    touched = {}
+    for change in changes:
+        if not isinstance(change, Mapping) or "start" not in change or "values" not in change:
+            raise ValueError("块需要 start 和 values")
+        key = change.get("field", "values")
+        if mapped and key not in data or not mapped and key != "values":
+            raise ValueError("未知的块字段")
+        if key not in touched:
+            target = np.array(data[key] if mapped else data, copy=True)
+            if not target.ndim or target.dtype.hasobject:
+                raise ValueError("块目标必须为数值数组")
+            touched[key] = []
+            result[key] = target
+        target = result[key]
+        patch = np.asarray(change["values"])
+        start = tuple(ordinal(i, "块起点") for i in change["start"])
+        if len(start) != target.ndim or patch.ndim != target.ndim or not patch.size:
+            raise ValueError("块维度不符或为空")
+        end = tuple(a + size for a, size in zip(start, patch.shape))
+        if any(b > n for b, n in zip(end, target.shape)):
+            raise ValueError("块超出原始数据")
+        if any(all(a < d and c < b for a, b, c, d in zip(start, end, lo, hi))
+               for lo, hi in touched[key]):
+            raise ValueError("同一修订中的数据块重叠")
+        if not np.can_cast(patch.dtype, target.dtype, casting="same_kind"):
+            raise ValueError("块元素类型不符")
+        if target.dtype.kind in "iu":
+            limits = np.iinfo(target.dtype)
+            if np.min(patch) < limits.min or np.max(patch) > limits.max:
+                raise ValueError("块元素溢出")
+        target[tuple(slice(a, b) for a, b in zip(start, end))] = patch
+        touched[key].append((start, end))
+    for key in touched:
+        result[key].setflags(write=False)
+    return result if mapped else result["values"]
+
+
+def revise(data, patch):
+    """按行区间、稳定对象 ID 或数组块修订。原始可见快照始终只读。"""
+    if not isinstance(patch, Mapping):
+        raise TypeError("patch 必须是映射")
+    if set(patch) == {"blocks"}:
+        return _blocks(data, patch["blocks"])
+    if set(patch) == {"items"}:
+        items = patch["items"]
+        if not isinstance(items, Mapping) or not items:
+            raise ValueError("items 需要按 ID 提供更新字段")
+        result = list(rows(data))
+        positions = {}
+        for index, item in enumerate(result):
+            if not isinstance(item, Mapping) or "id" not in item or item["id"] in positions:
+                raise ValueError("对象必须有唯一 ID")
+            positions[item["id"]] = index
+        for key, fields in items.items():
+            if key not in positions or not isinstance(fields, Mapping) or fields.get("id", key) != key:
+                raise ValueError(f"未知或无效对象 {key}")
+            index = positions[key]
+            result[index] = {**result[index], **owned(fields)}
+        return result
+    if set(patch) != {"start", "end", "rows"}:
+        raise ValueError("需要行区间、对象 ID 或数组块中的一种")
+    start, end = ordinal(patch["start"], "start"), ordinal(patch["end"], "end")
+    current, changes = rows(data), rows(patch["rows"])
+    if not start < end <= len(current) or end - start != len(changes):
+        raise ValueError("修订区间越界或长度不符")
+    if isinstance(current, np.ndarray):
+        if current.shape[1:] != np.shape(changes)[1:]:
+            raise ValueError("修订数据列数不符")
+        return _blocks(current, [{"start": (start,) + (0,) * (current.ndim - 1),
+                                   "values": np.asarray(changes)}])
+    if any(_width(row) != _width(current[start + j]) for j, row in enumerate(changes)):
+        raise ValueError("修订数据列数不符")
+    result = list(current)
+    result[start:end] = owned(list(changes))
+    return result
