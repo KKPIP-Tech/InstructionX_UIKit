@@ -1045,6 +1045,7 @@ class ChartWidget(QWidget):
         if model is self._option_model:
             return
         if self._option_model is not None:
+            self._option_model._views.discard(self)
             try:
                 self._option_model.option_changed.disconnect(
                     self._on_option_model_changed
@@ -1054,6 +1055,7 @@ class ChartWidget(QWidget):
         self._option_model = model
         if model is None:
             return
+        model._views.add(self)
         model.option_changed.connect(self._on_option_model_changed)
         self._syncing_option_model = True
         try:
@@ -1067,7 +1069,11 @@ class ChartWidget(QWidget):
             return
         self._syncing_option_model = True
         try:
-            self._apply_option(option)
+            context = getattr(self._option_model, "_patch_context", None)
+            if context is None:
+                self._apply_option(option)
+            else:
+                self._apply_series_patch(*context)
         finally:
             self._syncing_option_model = False
 
@@ -1083,6 +1089,41 @@ class ChartWidget(QWidget):
             self._option_model.set_option(option)
             return
         self._apply_option(option)
+
+    def capabilities(self) -> dict:
+        """返回注册类型、直接绘制适配范围及当前设备的独立快照。"""
+        from .extensions import capabilities
+        return capabilities(self)
+
+    def update_series(self, series, patch) -> bool:
+        """只更新指定系列的配置。重名选择首项，类型、名称与坐标系不可换。"""
+        from collections.abc import Mapping
+        if not isinstance(patch, Mapping):
+            raise TypeError("patch 必须是映射")
+        pos = _series_position(self._series, series)
+        if pos < 0:
+            return False
+        index = self._series[pos]._series_index
+        if self._option_model is not None:
+            self._option_model._patch_series(index, patch)
+        else:
+            self._apply_series_patch(index, patch)
+        return True
+
+    def _apply_series_patch(self, index, patch):
+        from .model import series_change
+        updated = series_change(self._option, index, patch)
+        if "data" in patch:
+            item = updated["series"][index]
+            buf = to_buffer(item["data"])
+            if buf is not None:
+                item["data"] = buf
+            self._frames.drop(index)
+        self._option = updated
+        self._opt_version += 1
+        self._rebuild(changed=index)
+        self.invalidate_series_layer()
+        self.update()
 
     def _apply_option(self, option: dict) -> None:
         """应用 option 到渲染器，调用方通常使用 ``set_option``。"""
@@ -1313,7 +1354,7 @@ class ChartWidget(QWidget):
         return sess
 
     # ------------------------------------------------------------- 内部构建
-    def _rebuild(self) -> None:
+    def _rebuild(self, changed=None) -> None:
         """按当前 option 重建组件 / 坐标系 / 系列渲染器（并使布局缓存失效）。"""
         started = time.perf_counter()
         opt = self._option
@@ -1353,7 +1394,11 @@ class ChartWidget(QWidget):
             c.set_series(series_opts)
 
         # 重建时立即释放旧定时器。隐藏时不再有下一次 timeout 可用于清理。
+        reusable = {}
         for old in self._series:
+            if changed is not None and old._series_index != changed:
+                reusable[old._series_index] = old
+                continue
             if isinstance(old, _AnimatedSeries):
                 old._release_effect_timer()
 
@@ -1366,6 +1411,9 @@ class ChartWidget(QWidget):
             cls = SERIES_REGISTRY.get(type_name)
             if cls is None:
                 continue  # 未注册类型（C2/C3 尚未提供）安全跳过
+            if i in reusable:
+                self._series.append(reusable[i])
+                continue
             try:
                 r = cls(self, s)
             except Exception as exc:
