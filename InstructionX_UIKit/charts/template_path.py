@@ -156,7 +156,7 @@ class Profile(Layer):
         match = self._stroke_hit(pos, self._coord)
         return match[1] if match else None
 
-    def _stroke_hit(self, pos, coord):
+    def _stroke_hit(self, pos, coord, *, axis=False):
         if not self._geometry.plot.contains(pos):
             return None
         if self.opt.get("cumulative"):
@@ -172,7 +172,7 @@ class Profile(Layer):
                                   for run in self.visible_runs]
         best = None
         for stroke, run in zip(self._pick_strokes, self.visible_runs):
-            nearest = stroke.nearest(pos, self._geometry.plot, 14.)
+            nearest = stroke.nearest(pos, self._geometry.plot, float("inf") if axis else 14.)
             if nearest and (best is None or nearest[0]<best[0]):
                 best = nearest[0], self._info(run[nearest[1]])
         return best

@@ -266,14 +266,16 @@ def axis_rows(view, coord, pos, candidates, numeric, anchor):
         rank = (2, distance)
         kind = renderer.opt.get("type", "line")
         if not info.get("missing") and kind in ("line","scatter","effectScatter"):
-            match = measured_hit(view, renderer, pos)
+            match = measured_hit(view, renderer, pos, axis=True)
             if match and match[0] is not None:
                 delta, hit = match
                 # 横坐标重复时区分同一列的不同纵坐标，非重复点沿用原始数据反查。
                 if (slot is not None and hit.get("x") == slot
                         and point_distance(pos, hit) < distance and point_distance(pos, hit)<=100):
                     info, point = hit, hit["pos"]
-                rank = (0, delta)
+                # 远离图元时仍按邻近横坐标选列，再比较同列曲线。不能拿异步采样
+                # 的远端点挤掉当前列，也不能用一个倾斜线段的端点来比曲线距离。
+                rank = (0 if delta <= 100. else 2, delta)
         elif info.get("rect") is not None and info["rect"].contains(pos):
             rank = (1, 0.)
         if slot is not None:
