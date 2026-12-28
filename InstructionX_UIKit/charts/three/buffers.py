@@ -56,10 +56,14 @@ def pack_grid(batch, origin, previous=None, style=None):
     return vertices,style
 
 
-def pack_indexed(batch, origin):
+def pack_indexed(batch, origin, previous=None, resident=None):
     """先减去世界原点再转单精度。索引独立驻留，不受改色或移动顶点影响。"""
     positions = np.ascontiguousarray(batch.points - origin, np.float32)
-    indices = np.ascontiguousarray(batch.indices, np.uint32)
+    if (resident is not None and previous is not None and not batch.indices.flags.writeable
+            and batch.indices is getattr(previous, "indices", None)):
+        indices = resident
+    else:
+        indices = np.ascontiguousarray(batch.indices, np.uint32)
     return positions, np.ascontiguousarray(batch.rgba, np.float32), indices
 
 
@@ -69,9 +73,24 @@ def dirty(old, new):
         return []
     if old is None or new.shape != old.shape:
         return [(0, new.nbytes)]
-    changed = np.any(old != new, axis=1)
-    if not changed.any():
+    delta = old != new
+    if not delta.any():
         return []
+    # 先保留浮点比较语义（含正负零），仅对布尔结果按连续字宽归并，避免逐行归约。
+    if len(new) >= 1024 and delta.flags.c_contiguous:
+        width = delta.shape[1]
+        if width % 2 == 0:
+            words = delta.view(np.uint32 if width % 4 == 0 else np.uint16)
+            changed = words[:,0].copy()
+            for i in range(1,words.shape[1]):
+                changed |= words[:,i]
+            changed = changed != 0
+        else:
+            changed = delta[:,0].copy()
+            for i in range(1,width):
+                changed |= delta[:,i]
+    else:
+        changed = delta.any(axis=1)
     boundaries = np.flatnonzero(np.diff(changed, prepend=False, append=False))
     if len(boundaries) > 256:
         boundaries = boundaries[[0, -1]]
