@@ -9,7 +9,7 @@ from ..field_data import Field, finite_array
 from ..intensity import Scale
 from ..primitives import ink
 from ..triangles import Triangles, area_vectors
-from .geometry import Batch, IndexedFaces, series_type
+from .geometry import Batch, GridEdges, IndexedFaces, series_type
 
 
 def unit(a):
@@ -34,6 +34,14 @@ def _edges(obj, points, pairs, opt, *, pickable=False, values=None):
         return
     style = opt.get("lineStyle") or {}
     c = ink(style.get("color"), T("color.text.primary"), style.get("opacity", .46))
+    width = style.get("width", 1.)
+    if values is not None and np.isscalar(width) and obj.meta.get("_gridLayout") is not None:
+        valid = obj.meta["_gridLayout"].axes[-1].ravel()
+        if not np.isfinite(points).all() and not np.isfinite(points[valid]).all():
+            raise ValueError("三维图元含无效坐标")
+        meta = {"pattern":style.get("type","solid"), "pickable":pickable}
+        obj.batches.append(GridEdges(points,pairs,c.getRgbF(),width,values,meta))
+        return
     obj.batches.append(Batch("line", points[pairs], np.tile(c.getRgbF(), (len(pairs), 1)),
                              np.arange(len(pairs)), style.get("width", 1.),
                              None if values is None else values[pairs],

@@ -47,7 +47,7 @@ def _weights(batch, projected, point, tolerance, *, subset=None):
 
 def pick_batch(batch, projection, pos, tolerance=0.):
     """面用重心权重，轨迹用段内比例，散点返回原始位置而非球壳位置。"""
-    if not len(batch.vertices) or not batch.meta.get("pickable", True):
+    if not batch.meta.get("pickable", True) or not len(batch.vertices):
         return None
     projected = projection.project(batch.vertices)
     indices, weights = _weights(batch, projected, (pos.x(), pos.y()), tolerance)

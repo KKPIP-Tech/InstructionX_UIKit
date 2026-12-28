@@ -83,6 +83,38 @@ class Batch:
         return np.asarray((vertices.min(axis=0), vertices.max(axis=0)))
 
 
+class GridEdges:
+    """曲面网格线与面共用顶点。仅在软件绘制和命中时按边取点。"""
+
+    kind = "line"
+
+    def __init__(self, points, pairs, rgba, width, scalars, meta):
+        if not np.isfinite(width) or width < 0:
+            raise ValueError("图元尺寸必须非负且有限")
+        self.points = points
+        self.pairs = pairs
+        self.rgba = tuple(rgba)
+        self.width = width
+        self.scalars = scalars
+        self.meta = meta
+        self.ids = np.arange(len(pairs))
+
+    @cached_property
+    def vertices(self):
+        return self.points[self.pairs]
+
+    @cached_property
+    def values(self):
+        return self.scalars[self.pairs]
+
+    @cached_property
+    def colors(self):
+        return np.broadcast_to(np.array(self.rgba), (len(self.ids),4))
+
+    def extent(self):
+        return Batch.extent(self)
+
+
 class IndexedFaces:
     """光滑曲面共享节点流。仅软件导出或按面查询时展开，随这一批图元释放。"""
 
