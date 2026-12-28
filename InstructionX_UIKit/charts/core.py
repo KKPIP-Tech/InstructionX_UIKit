@@ -973,6 +973,9 @@ class Tooltip:
         if coord is not None:
             coord.paint_tooltip_marker(p, marker)
 
+        self._paint_panel(p)
+
+    def _paint_panel(self, p: QPainter) -> None:
         if (focus := self.focus_dot()) is not None:
             pt, color = focus
             p.save()

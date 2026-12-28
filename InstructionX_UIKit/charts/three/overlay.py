@@ -225,6 +225,10 @@ class Overlay(QWidget):
     def paintEvent(self, event):
         painter = QPainter(self)
         try:
-            annotations(painter, self.parentWidget(), self)
+            owner = self.parentWidget()
+            annotations(painter, owner, self)
+            if owner.tooltip.active:
+                painter.setRenderHint(QPainter.Antialiasing)
+                owner.tooltip._paint_panel(painter)
         finally:
             painter.end()
