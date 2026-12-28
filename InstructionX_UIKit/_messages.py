@@ -635,6 +635,8 @@ MESSAGES = {
     "media.noSeek": ("无法定位", "Seeking unavailable"),
     "media.frameCount": ("第 {index} 帧  /  共 {count} 帧", "Frame {index}  /  {count} frames"),
     "media.fps": ("{rate} 帧/秒  ·  非丢帧", "{rate} fps  ·  NDF"),
+    "media.clockTarget": ("正在定位到 {time}", "Seeking to {time}"),
+    "media.clockAction": ("等待确认{action}", "Awaiting confirmation to {action}"),
     "media.clockWait": ("等待回执", "Awaiting confirmation"),
     "media.noMedia": ("尚无媒体", "No media"),
     "media.previewAt": ("预览 {time}", "Preview {time}"),
