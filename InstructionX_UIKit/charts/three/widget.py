@@ -281,6 +281,8 @@ class Chart3DWidget(QWidget):
     def reset_data_source(self):
         """切换至新序号域，保留上一幅完整画面。"""
         self._frames.reset()
+        self._frames.fresh_windows.update(obj.index for obj in self._objects
+                                         if obj.kind in ("line3D","scatter3D","streamline3D"))
         return self._frames.generation
 
 
