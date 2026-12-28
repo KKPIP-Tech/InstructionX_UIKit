@@ -4,7 +4,7 @@
 NOTES = {
     "VideoViewer": {
         "pointer_clicked": "在已绘制画面中单击时发出 MediaHit，包含源像素与时间戳。",
-        "pointer_moved": "移动指针时发出当前命中，移出画面时传入 None 以清除取点提示。",
+        "pointer_moved": "移动指针时发出当前命中。离开内容、换帧或中止预览时，用一次 None 清除宿主的临时读数。",
         "view_changed": "用户调整视图时给出 MediaView，可读取 view_revision 并同步另一块检视器。",
         "transform_previewed": "拖动或输入构图参数时发出 MediaEdit 草稿，适合联动数值面板。",
         "transform_requested": "用户确认构图时提交 MediaEdit，由宿主决定是否修改工程。",

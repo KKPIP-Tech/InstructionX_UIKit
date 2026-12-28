@@ -217,6 +217,7 @@ class Interaction(QWidget):
         bind_text(self, "media.videoArea", "accessibleName")
         self.press = None
         self.point = None
+        self._sample_active = False
         self._detail = ""
         self._move = QTimer(self)
         self._move.setSingleShot(True)
@@ -248,6 +249,8 @@ class Interaction(QWidget):
                 return True
             if cancel and hasattr(self, "_move") and hasattr(viewer, "_masks"):
                 self.cancel()
+                if viewer._hit is not None:
+                    viewer._show_probe(None)
         return super().event(event)
 
     def mousePressEvent(self, event):
@@ -335,15 +338,24 @@ class Interaction(QWidget):
         if self.point is None:
             return
         hit = self.owner.map_to_source(self.point)
-        if hit or self.owner._hit:
+        if hit:
             self.owner._show_probe(hit)
+            self._sample_active = True
             self.owner.pointer_moved.emit(hit)
+        elif self.owner._hit is not None:
+            self.owner._show_probe(None)
+
+    def end_sample(self):
+        # 点击确认与悬停取样独立，不让一次点击生成多余的移动信号。
+        if self._sample_active:
+            self._sample_active = False
+            self.owner.pointer_moved.emit(None)
 
     def leaveEvent(self, event):
         self._move.stop()
+        self.point = None
         if self.owner._hit is not None:
             self.owner._show_probe(None)
-            self.owner.pointer_moved.emit(None)
         super().leaveEvent(event)
 
     def wheelEvent(self, event):
