@@ -39,7 +39,8 @@ class _PrintView(ChartWidget):
         self.anim._finish_silently()
         for source, dest in zip(original._series, self._series):
             dest.visible = source.visible
-            for attr in ("current_path", "_domain", "_domain_view", "threshold", "active"):
+            for attr in ("current_path", "_domain", "_domain_view", "threshold", "active",
+                         "_cell_domain", "_scatter_domain", "_phase"):
                 if hasattr(source, attr):
                     setattr(dest, attr, getattr(source, attr))
         for old, new in zip(original._components, self._components):
