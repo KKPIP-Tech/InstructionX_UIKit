@@ -143,6 +143,12 @@ def _intersections(r, rect):
     if kind in ("bar","pictorialBar","heatmap"):
         for i,entry in enumerate(r._cells if kind=="heatmap" else r._bars):
             if (entry["rect"].intersects(rect) or rect.contains(entry["rect"].center())) and (hit:=point(r,i)):
+                if kind!="heatmap":
+                    axis = r.chart.coord_for(r.opt)
+                    if axis._horizontal_bars:
+                        hit["pos"].setX(axis.x_axis.map(entry["v0"]+entry["y"],axis.plot.left(),axis.plot.right()))
+                    else:
+                        hit["pos"].setY(axis.y_axis.map(entry["v0"]+entry["y"],axis.plot.bottom(),axis.plot.top()))
                 yield dict(hit,series=r.name)
         return
     if kind in ("boxplot","candlestick"):
