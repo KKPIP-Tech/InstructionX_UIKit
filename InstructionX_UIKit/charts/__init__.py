@@ -1,13 +1,11 @@
 # -*- coding: utf-8 -*-
-"""InstructionX_UIKit.charts：类 ECharts 原生图表引擎（纯 QPainter，CHART_SPEC）。
+"""InstructionX_UIKit.charts 支持直接 Canvas 与 QRhi，保留 QPainter 参考绘制。
 
 包级导出：``ChartWidget`` / ``register_series`` / ``register_component`` /
 注册表 / 协议基类 / 坐标系 / 内置组件。
 
 ``series_cartesian`` / ``series_hierarchy`` / ``components`` / ``interact``
-由后续代理（C2/C3/C4）提供，此处以 try/except 惰性导入：任一模块缺失或
-依赖未就绪时跳过（不影响 core 的使用），并向 stderr 记录一次
-（``_utils.warn_once`` 去重）。
+在导入时注册各自的内置类型。子模块不可用时保留核心渲染器并记录一次诊断。
 """
 
 from .core import (
@@ -67,8 +65,7 @@ __all__ = [
 ]
 
 # ---------------------------------------------------------------------------
-# 惰性导入后续代理模块（导入时完成各自的 register_series / register_component；
-# 失败不影响 core 使用，但至少向 stderr 记录一次——「神秘消失」必须可见）
+# 子模块导入时完成注册，保留既有覆盖顺序。
 # ---------------------------------------------------------------------------
 
 import importlib as _importlib
