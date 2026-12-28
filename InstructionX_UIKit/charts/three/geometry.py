@@ -1,0 +1,244 @@
+# -*- coding: utf-8 -*-
+"""原生三维系列注册、不可变绘制批次与物理读数。"""
+
+from dataclasses import dataclass, field
+from math import isfinite
+
+import numpy as np
+from PySide6.QtGui import QColor
+
+from ...theme import T
+from ..core import default_palette
+from ..field_data import finite_array
+from ..frames import rows
+from ..intensity import Scale
+from ..primitives import ink
+
+REGISTRY = {}
+
+
+def series_type(*names):
+    def add(function):
+        for key in names:
+            REGISTRY[key] = function
+        return function
+    return add
+
+
+def empty(data):
+    return data is None or (hasattr(data, "__len__") and len(data) == 0)
+
+
+def xyz(array, label="position"):
+    a = finite_array(array, label, 2)
+    if a.shape[1] != 3:
+        raise ValueError(f"{label} 需要三列")
+    return a.astype(np.float64, copy=False)
+
+
+def colors_for(option, values, count, palette, index=0):
+    color = option.get("color", (option.get("itemStyle") or {}).get("color"))
+    opacity = float(option.get("opacity", 1.))
+    if not isfinite(opacity) or not 0. <= opacity <= 1.:
+        raise ValueError("opacity 需要在 0 至 1 之间")
+    if values is None or color is not None and "colorScale" not in option:
+        base = ink(color, palette[index % len(palette)], opacity)
+        return np.broadcast_to(np.array(base.getRgbF(), np.float32), (count, 4)), None
+    a = finite_array(values, "values", 1)
+    if len(a) != count:
+        raise ValueError("标量数量不符")
+    valid = np.ones(count, dtype=bool)
+    scale = Scale(option, a, valid, palette)
+    return scale.rgba(a, valid).astype(np.float32) / 255., scale
+
+
+@dataclass(slots=True)
+class Batch:
+    kind: str
+    vertices: np.ndarray
+    colors: np.ndarray
+    ids: np.ndarray
+    width: object = 1.
+    values: object = None
+    meta: dict = field(default_factory=dict)
+
+    def __post_init__(self):
+        if self.kind not in ("point", "line", "triangle"):
+            raise ValueError("未知三维图元")
+        n = len(self.vertices)
+        count = {"point": 1, "line": 2, "triangle": 3}[self.kind]
+        if self.vertices.shape != (n, count, 3) or len(self.ids) != n:
+            raise ValueError("图元顶点、索引数不一致")
+        if not np.isfinite(self.vertices).all() or not np.isfinite(self.colors).all():
+            raise ValueError("三维图元含无效坐标或颜色")
+        if self.colors.shape not in ((n, 4), (n, count, 4)):
+            raise ValueError("图元颜色数量不符")
+        width = np.asarray(self.width)
+        if not np.isfinite(width).all() or (width < 0).any():
+            raise ValueError("图元尺寸必须非负且有限")
+
+    def extent(self):
+        if not len(self.vertices):
+            return None
+        vertices = self.vertices.reshape(-1, 3)
+        return np.asarray((vertices.min(axis=0), vertices.max(axis=0)))
+
+
+@dataclass(slots=True)
+class Object3D:
+    index: int
+    name: str
+    kind: str
+    batches: list = field(default_factory=list)
+    scale: object = None
+    meta: dict = field(default_factory=dict)
+
+    def bounds(self):
+        if "bounds" in self.meta:
+            return self.meta["bounds"]
+        return union(b.extent() for b in self.batches)
+
+
+def union(boxes):
+    keep = [box for box in boxes if box is not None]
+    if not keep:
+        return None
+    return np.asarray((np.min(np.asarray(keep)[:, 0], axis=0), np.max(np.asarray(keep)[:, 1], axis=0)))
+
+
+def positions(data, *, line=False):
+    source = data if isinstance(data, dict) else {}
+    a = source.get("vertices", source.get("points", data))
+    row_ids = source.get("ids")
+    fields = None
+    if not isinstance(a, np.ndarray) and any(isinstance(x, dict) or x is None for x in rows(a)):
+        parts, row_ids = [], []
+        for i, p in enumerate(a):
+            if isinstance(p, dict):
+                row_ids.append(p.get("id", i))
+                parts.append(p.get("value", p.get("position", [p.get(k) for k in "xyz"])))
+            else:
+                row_ids.append(i)
+                parts.append(p)
+        n = next((len(row) for row in parts if row is not None), 3)
+        a = [row if row is not None else [np.nan]*n for row in parts]
+    a = finite_array(a, "vertices", 2, allow_missing=True).astype(np.float64, copy=False)
+    n = len(a)
+    if not 3 <= a.shape[1] <= (4 if line else 6):
+        raise ValueError("轨迹需要 xyz 或 txyz，散点需要 xyz 和可选标量、直径、编号")
+    if line and a.shape[1] == 4:
+        values, fields = a[:, 1:], a[:, 0]
+    else:
+        values = a[:, :3]
+        if a.shape[1] >= 4:
+            fields = a[:, 3]
+        if a.shape[1] >= 6:
+            row_ids = a[:, 5]
+    if "values" in source:
+        fields = finite_array(source["values"], "values", 1, allow_missing=True)
+        if len(fields) != n:
+            raise ValueError("values 长度不符")
+    ids = np.arange(n) if row_ids is None else np.asarray(row_ids, dtype=object)
+    if ids.shape != (n,) or len(set(ids.tolist())) != n:
+        raise ValueError("点 ID 必须唯一且与位置一一对应")
+    valid = np.isfinite(values).all(axis=1)
+    if fields is not None:
+        valid &= np.isfinite(fields)
+    size = source.get("sizes", a[:, 4] if a.shape[1] >= 5 else None)
+    return values, fields, ids, valid, size
+
+
+@series_type("scatter3D")
+def scatter(obj, opt, data, palette):
+    vertices, values, ids, valid, sizes = positions(data)
+    if not valid.any():
+        return
+    size = opt.get("symbolSize", 7.) if sizes is None else sizes
+    size = np.broadcast_to(np.asarray(size, dtype=float), (len(ids),))[valid]
+    if values is not None:
+        values = values[valid]
+    if opt.get("sizeMapping") == "area":
+        weights = values if sizes is None else size
+        if weights is None or (weights < 0).any():
+            raise ValueError("面积映射需要非负数量")
+        size = np.sqrt(weights / (float(np.max(weights)) or 1.)) * opt.get("maxSize", 40.)
+        obj.meta["sizeRange"] = (0., float(np.max(weights)))
+    colors, obj.scale = colors_for(opt, values, int(valid.sum()), palette, obj.index)
+    obj.batches.append(Batch("point", vertices[valid, None], colors, ids[valid], size,
+                            values, {"rows": np.flatnonzero(valid), "sphere": opt.get("sphere", True)}))
+
+
+@series_type("line3D")
+def line(obj, opt, data, palette):
+    vertices, values, ids, valid, _ = positions(data, line=True)
+    parts = data.get("offsets", ()) if isinstance(data, dict) else opt.get("offsets", ())
+    offsets = list(parts)
+    if (any(not isinstance(k, (int, np.integer)) or not 0 <= k <= len(vertices) for k in offsets)
+            or any(a >= b for a, b in zip(offsets, offsets[1:]))):
+        raise ValueError("offsets 必须在范围内严格递增")
+    keep = valid[1:] & valid[:-1]
+    for k in offsets:
+        if 0 < k < len(vertices):
+            keep[k-1] = False
+    index = np.flatnonzero(keep)
+    distance = np.linalg.norm(vertices[index + 1] - vertices[index], axis=1)
+    obj.meta.update(length=float(distance.sum()), segments=distance)
+    tail = int(opt.get("tail", len(index)))
+    if tail < 0:
+        raise ValueError("tail 需要非负整数")
+    index = index[-tail:] if tail else index[:0]
+    if not valid.any():
+        return
+    colors, obj.scale = colors_for(opt, values[valid] if values is not None else None,
+                                  int(valid.sum()), palette, obj.index)
+    full = np.zeros((len(valid), 4), np.float32)
+    full[valid] = colors
+    if len(index):
+        style = opt.get("lineStyle") or {}
+        pairs = np.stack([index, index+1], axis=1)
+        obj.batches.append(Batch("line", vertices[pairs], full[pairs], ids[index],
+                                 style.get("width", opt.get("width", 2.5)),
+                                 values[pairs] if values is not None else None,
+                                 {"rows": index, "pattern": style.get("type", "solid")}))
+    if opt.get("showSymbol", False) or valid.sum() == 1:
+        samples = np.flatnonzero(valid)[::max(1, int(opt.get("symbolInterval", 1)))]
+        obj.batches.append(Batch("point", vertices[samples, None], full[samples], ids[samples],
+                                 opt.get("symbolSize", 6.), None if values is None else values[samples],
+                                 {"rows": samples}))
+
+
+def build_object(index, option, palette, data=None):
+    kind = option.get("type")
+    if kind not in REGISTRY:
+        raise ValueError(f"series[{index}] 未登记的三维系列 {kind}")
+    obj = Object3D(index, str(option.get("name") or f"series{index}"), kind)
+    if data is None:
+        data = option.get("data")
+    if not empty(data):
+        try:
+            REGISTRY[kind](obj, option, data, palette)
+        except (ValueError, TypeError, IndexError, KeyError, OverflowError) as exc:
+            raise ValueError(f"series[{index}].{kind} {exc}") from exc
+    return obj
+
+
+def grid_batch(bounds, count=6):
+    """物理网格是参考层，不改变业务对象的编号。"""
+    low, high = np.array(bounds, dtype=float)
+    if not np.any(low < high):
+        return None
+    segments = []
+    for i, axis in enumerate((0, 1, 2)):
+        for t in np.linspace(0, 1, count+1):
+            a, b = low.copy(), low.copy()
+            across = (axis + 1) % 2 if axis != 2 else 0
+            a[axis] = b[axis] = low[axis] + t * (high[axis] - low[axis])
+            b[across] = high[across]
+            if axis == 2:
+                a[1] = b[1] = high[1]
+            if (a != b).any():
+                segments.append([a, b])
+    if not segments:
+        return None
+    colors = np.tile(QColor(T("color.border")).getRgbF(), (len(segments), 1))
+    return Batch("line", np.array(segments), colors, np.arange(len(segments)), 1.)
