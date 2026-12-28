@@ -144,6 +144,10 @@ def assemble(r,g,quantity):
         width = r.opt.get("bodyWidth",20.)
         for part in data:
             part["w"] = min(width,part["band"]*.65)
+    if simple:
+        from .quote_tiles import assemble as draw_tiles
+        if draw_tiles(r,g,quantity):
+            return
     for start in range(0,len(data),32):
         rows = data[start:start+32]
         if len(parts)<len(old) and old[len(parts)].rows==rows:
