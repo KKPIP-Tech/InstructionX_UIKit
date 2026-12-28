@@ -89,6 +89,23 @@ def _check(obj, path, kind):
 
 
 def validate(opt, path):
+    if opt.get("type") in ("scatter","effectScatter"):
+        if opt.get("colorScale") is not None:
+            from .intensity import Scale
+            import numpy as np
+            scale = opt["colorScale"]
+            if not isinstance(scale,Mapping) or scale.get("dimension",1) not in (1,2):
+                raise ValueError(f"{path}.colorScale.dimension 需要 1 或 2")
+            try:
+                Scale(opt,np.array([1.]),np.array([True]),[T("color.primary")])
+            except (ValueError,TypeError) as error:
+                raise ValueError(f"{path}.colorScale {error}") from error
+        if opt.get("rippleEffect") is not None and not isinstance(opt["rippleEffect"],Mapping):
+            raise TypeError(f"{path}.rippleEffect 需要映射")
+        indices = (opt.get("rippleEffect") or {}).get("indices")
+        if indices is not None and (not isinstance(indices,(list,tuple))
+                                    or any(type(i) is not int or i<0 for i in indices)):
+            raise ValueError(f"{path}.rippleEffect.indices 需要非负整数列表")
     if opt.get("type") in ("bar","pictorialBar") and opt.get("label") is not None:
         label = opt["label"]
         if not isinstance(label,Mapping):
@@ -100,6 +117,9 @@ def validate(opt, path):
         if not isinstance(current, Mapping):
             continue
         prefix = path if state is None else f"{path}.{state}"
+        if (opt.get("type") in ("scatter","effectScatter") and "symbol" in current
+                and current["symbol"] not in ("circle","diamond","triangle","rect")):
+            raise ValueError(f"{prefix}.symbol 不受支持")
         for key in _STYLES:
             if key in current and current[key] is not None:
                 kind = "profile" if opt.get("chartMode") == "profile" else opt.get("type", "line")

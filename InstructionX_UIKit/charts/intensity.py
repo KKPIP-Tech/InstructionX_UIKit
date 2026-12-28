@@ -107,7 +107,11 @@ def reserve_scales(content, renderers):
 
     layers = []
     for layer in renderers:
-        if not getattr(layer, "supports_scale", False) or not direct(layer):
+        if layer.opt.get("type") in ("scatter","effectScatter") and layer.chart._option.get("chartStyle"):
+            from .cartesian_style import enabled
+            if not enabled(layer):
+                continue
+        elif not getattr(layer, "supports_scale", False) or not direct(layer):
             continue
         layer._scale_band = None
         if layer.visible and (layer.opt.get("colorScale") or {}).get("show"):

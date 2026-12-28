@@ -22,6 +22,9 @@ def enabled(r):
         return False
     item = r.chart._option["series"][r._series_index]
     opts = [item] + [item[key] for key in ("select","blur","emphasis") if isinstance(item.get(key),dict)]
+    if kind in ("scatter","effectScatter"):
+        return any(any(k in opt for k in ("symbol","itemStyle","colorScale")) for opt in opts) or \
+            "indices" in (item.get("rippleEffect") or {})
     if kind in ("bar","pictorialBar"):
         return any("itemStyle" in opt or (opt.get("label") or {}).get("show") for opt in opts)
     return False
@@ -33,6 +36,8 @@ def geometry(r,progress):
     kind = r.opt.get("type","line")
     if kind in ("bar","pictorialBar"):
         _bars(g,r,c,progress)
+    elif kind in ("scatter","effectScatter"):
+        _scatter(g,r,c,progress)
     return g
 
 
@@ -166,3 +171,111 @@ def _bars(g,r,c,t):
             radius = 0 if (b["index"],b["y"]>0) in outer else style.get("radius",b["radius"])
             g.shape(_cap(rect,radius,horizontal,end>=start),fill,edge,border)
         _bar_text(g,r,b,rect,fill)
+
+
+def symbol_path(kind,pt,radius):
+    """给散点、折线和异常点共用等外接尺寸的标记。"""
+    from .primitives import ellipse,path_of
+    if kind=="diamond":
+        vertices = ((0,-1),(1,0),(0,1),(-1,0))
+    elif kind=="triangle":
+        vertices = ((0,-1),(1,1),(-1,1))
+    elif kind=="rect":
+        return rectangle(QRectF(pt.x()-radius,pt.y()-radius,2*radius,2*radius))
+    else:
+        return ellipse(pt,radius)
+    return path_of([QPointF(pt.x()+x*radius,pt.y()+y*radius) for x,y in vertices],True)
+
+
+def _scatter(g,r,c,progress):
+    from .intensity import draw_scale
+    style = r.opt.get("itemStyle") or {}
+    symbol = r.opt.get("symbol","circle")
+    opacity = style.get("opacity",1.)
+    border = style.get("borderWidth",1.)
+    size = r.opt.get("symbolSize")
+    if isinstance(size,(int,float)) and size==0:
+        return
+    ripple = r.opt.get("rippleEffect") or {}
+    focus = ripple.get("indices")
+    focus = None if focus is None else set(focus)
+    primary = r.color()
+    for dot in r._dots:
+        p,i = dot["pt"],dot["index"]
+        radius = dot["r"]*progress
+        if radius<=0:
+            continue
+        base = dot.get("color",primary)
+        if not base.alpha():
+            continue
+        if r._aggregated:
+            import math
+            alpha = min(1.,(90+12*int(math.log2(max(1,dot["count"]))))/255)
+            g.box(QRectF(p.x()-1,p.y()-1,2.,2.),ink(base,opacity=opacity*alpha))
+            continue
+        edge = ink(style.get("borderColor"),base,opacity)
+        fill = ink(base,opacity=style.get("opacity",.76))
+        g.shape(symbol_path(symbol,p,radius),fill,edge,border)
+        if hasattr(r,"_phase") and (focus is None or i in focus):
+            spread = max(dot["r"],3.)*(1+r._phase*(r._scale-1.))
+            g.shape(symbol_path(symbol,p,spread),stroke=ink(base,opacity=.55*(1.-r._phase)*opacity),width=1.6)
+    if getattr(r,"_scale_band",None) and getattr(r,"_scatter_scale",None):
+        draw_scale(g,r._scale_band,r._scatter_scale)
+
+
+class DotIndex:
+    """按屏幕网格索引散点，保留源行号。移动和窄框选只检查相交网格。"""
+
+    cell = 32.
+
+    def __init__(self,r,c):
+        from math import floor
+        import numpy as np
+        self.bins = {}
+        self.max_radius = 4.
+        r._scatter_scale = None
+        dots = r._dots
+        if r.opt.get("colorScale") is not None and dots:
+            from .intensity import Scale
+            dim = r.opt["colorScale"].get("dimension",1)
+            rows = r.data_view()
+            values = np.array([dot["value"] if dim==1 else r._third_dim(rows[dot["index"]])
+                               for dot in dots],float)
+            valid = np.isfinite(values)
+            scale = r._scatter_scale = Scale(r.opt,values,valid,r.chart.palette(),
+                                              getattr(r,"_scatter_domain",None))
+            if valid.any():
+                r._scatter_domain = scale.domain
+            for dot,rgba in zip(dots,scale.rgba(values,valid)):
+                dot["color"] = QColor(*rgba.tolist())
+        for dot in dots:
+            p = dot["pt"]
+            if not np.isfinite(p.x()) or not np.isfinite(p.y()):
+                continue
+            radius = max(4.,dot["r"])
+            if not c.plot.adjusted(-radius,-radius,radius,radius).contains(p):
+                continue
+            self.max_radius = max(self.max_radius,radius)
+            key = floor(p.x()/self.cell),floor(p.y()/self.cell)
+            self.bins.setdefault(key,[]).append(dot)
+
+    def query(self,area):
+        from math import floor
+        x,y = floor(area.left()/self.cell),floor(area.top()/self.cell)
+        u,v = floor(area.right()/self.cell),floor(area.bottom()/self.cell)
+        if (u-x+1)*(v-y+1)>len(self.bins):
+            for dots in self.bins.values():
+                yield from dots
+        else:
+            for i in range(x,u+1):
+                for j in range(y,v+1):
+                    yield from self.bins.get((i,j),())
+
+    def near(self,pos):
+        m = self.max_radius+3.
+        return self.query(QRectF(pos.x()-m,pos.y()-m,m*2,m*2))
+
+    def within(self,r,rect):
+        rows = sorted((d for d in self.query(rect) if rect.contains(d["pt"])),key=lambda d:d["index"])
+        return [dict(series=r.name,dataIndex=d["index"],value=d["value"],x=d["x"],
+                     pos=QPointF(d["pt"])) for d in rows]
