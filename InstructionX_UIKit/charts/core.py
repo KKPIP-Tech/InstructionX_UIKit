@@ -2454,6 +2454,14 @@ class ChartWidget(QWidget):
                 self.update()
         super().mousePressEvent(event)
 
+    def _hover_extensions(self, pos):
+        from .extensions import direct
+        for r in self._series:
+            if r.visible and hasattr(r, "hover_item") and direct(r) and r.hover_item(pos):
+                self.invalidate_layout()
+                self.invalidate_series_layer()
+                self.update()
+
     def mouseMoveEvent(self, event) -> None:
         pos = event.position()
         consumed = False
@@ -2463,6 +2471,7 @@ class ChartWidget(QWidget):
                 consumed = True
         if not consumed:
             self._links.track(self, pos)
+            self._hover_extensions(pos)
             self._update_tooltip(pos)
         super().mouseMoveEvent(event)
 
@@ -2481,6 +2490,7 @@ class ChartWidget(QWidget):
         super().mouseReleaseEvent(event)
 
     def leaveEvent(self, event) -> None:
+        self._hover_extensions(None)
         self._links.track(self, None)
         self.tooltip.hide()
         self.update()
