@@ -36,6 +36,20 @@ class Styled(unittest.TestCase):
         w._layout_all()
         return w
 
+    def test_distinct_fonts(self):
+        w = self.view(dict(animation=False,xAxis=dict(type="category",data=list(range(2000))),
+                           series=[dict(type="line", data=list(range(2000)))]))
+        c = w.primary_coord()
+        a, b = c.x_axis.label_font(), c.x_axis.label_font()
+        first, second = Counter(a), Counter(b)
+        self.assertEqual(list(c._category_ticks(first, a)), list(c._category_ticks(second, b)))
+        self.assertGreater(first.count, 0)
+        self.assertEqual(second.count, 0)
+        b.setPixelSize(28)
+        other = Counter(b)
+        list(c._category_ticks(other, b))
+        self.assertGreater(other.count, 0)
+
     def test_shared_x(self):
         labels = [f"{i} 号" for i in range(2000)]
         w = self.view(dict(animation=False, grid=[{}, {}],
