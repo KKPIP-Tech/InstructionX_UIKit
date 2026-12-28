@@ -130,6 +130,9 @@ class Links:
         else:
             axis.vmin, axis.vmax = start, end
             _, _, axis._ticks = nice_ticks(start, end)
+        if getattr(axis, "logarithmic", False):
+            from math import log
+            start,end,lo,hi = map(log, (start,end,lo,hi))
         span = hi - lo + (axis.type == "category")
         if span > 0:
             for comp in view._components:

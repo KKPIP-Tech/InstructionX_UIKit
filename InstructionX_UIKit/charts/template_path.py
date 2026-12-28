@@ -54,6 +54,8 @@ class Profile(Layer):
         for i,x,y,meta in knots(opt.get("data", [])):
             if y is None:
                 continue
+            if (option.get("xAxis") or {}).get("scale") == "log" and not x > 0:
+                raise ValueError(f"data[{i}].x 对数坐标要求正频率")
             if opt.get("cumulative") and previous is not None and x < previous:
                 raise ValueError(f"data[{i}].x 需要非递减")
             previous = x
