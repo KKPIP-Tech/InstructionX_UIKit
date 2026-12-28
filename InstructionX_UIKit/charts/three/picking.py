@@ -1,0 +1,90 @@
+# -*- coding: utf-8 -*-
+"""按显示相机进行可见对象精确反查，顶点权重使用齐次校正。"""
+
+import numpy as np
+
+
+def _weights(batch, projected, point, tolerance):
+    x, y = point
+    delta = projected[:, :, :2] - (x, y)
+    if batch.kind == "point":
+        radius = np.asarray(batch.width) * .5
+        d2 = np.sum(delta[:, 0]**2, axis=1)
+        return np.flatnonzero((radius > 0) & (d2 <= (radius + tolerance)**2)), None
+    if batch.kind == "line":
+        d = delta[:, 1] - delta[:, 0]
+        ll = np.sum(d*d, axis=1)
+        t = np.clip(-np.sum(delta[:, 0]*d, axis=1) / np.where(ll > 0, ll, 1.), 0., 1.)
+        d2 = np.sum((delta[:, 0] + d*t[:, None])**2, axis=1)
+        width = np.asarray(batch.width)
+        keep = (width > 0) & (d2 <= (width*.5+tolerance)**2)
+        if batch.meta.get("pattern") in ("dashed", "dotted"):
+            dash = width * (4 if batch.meta["pattern"] == "dashed" else 1)
+            keep &= (np.sqrt(ll)*t) % np.maximum(.001, dash + width*2) <= dash
+        indices = np.flatnonzero(keep)
+        return indices, np.stack((1-t[indices], t[indices]), axis=1)
+    a, b, c = np.moveaxis(delta, 1, 0)
+    def cross(u, v):
+        return u[:, 0]*v[:, 1] - u[:, 1]*v[:, 0]
+    denominator = cross(b-a, c-a)
+    valid = np.abs(denominator) > 1.e-10
+    first = cross(b, c) / np.where(valid, denominator, 1)
+    second = cross(c, a) / np.where(valid, denominator, 1)
+    third = 1 - first - second
+    indices = np.flatnonzero(valid & (first >= -1.e-9) & (second >= -1.e-9) & (third >= -1.e-9))
+    return indices, np.stack((first[indices], second[indices], third[indices]), axis=1)
+
+
+def pick_batch(batch, projection, pos, tolerance=0.):
+    """面用重心权重，轨迹用段内比例，散点返回原始位置而非球壳位置。"""
+    if not len(batch.vertices):
+        return None
+    projected = projection.project(batch.vertices)
+    indices, weights = _weights(batch, projected, (pos.x(), pos.y()), tolerance)
+    if not len(indices):
+        return None
+    depths = projected[indices, :, 2]
+    if weights is None:
+        weights = np.ones_like(depths)
+    else:
+        weights = weights / (1 - projection.p*depths)
+        weights /= weights.sum(axis=1)[:, None]
+    depth = np.sum(depths * weights, axis=1)
+    rgba = batch.colors[indices]
+    solid = rgba[:, 3] if rgba.ndim == 2 else np.sum(rgba[:, :, 3]*weights, axis=1)
+    keep = np.isfinite(depth) & (solid > 0) & (np.abs(depth) <= projection.span)
+    if not np.any(keep):
+        return None
+    best = np.argmax(np.where(keep, depth, -np.inf))
+    i, factors = indices[best], weights[best]
+    world = np.sum(batch.vertices[i]*factors[:, None], axis=0)
+    raw = batch.values
+    value = None
+    if raw is not None:
+        value = np.asarray(raw[i])
+        if value.ndim and value.shape[0] == len(factors) and batch.kind != "point":
+            value = np.tensordot(factors, value, axes=1)
+        value = np.asarray(value).tolist()
+    item_id = batch.ids[i]
+    source = batch.meta.get("rows")
+    result = dict(primitive=batch.kind, world=world.tolist(), depth=float(depth[best]),
+                  id=item_id.item() if isinstance(item_id, np.generic) else item_id,
+                  dataIndex=int(source[i]) if source is not None else int(i),
+                  weights=factors.tolist(), interpolated=len(factors) > 1, value=value)
+    if "source" in batch.meta:
+        raw = batch.meta["source"][i]
+        result["original"] = (np.asarray(raw) * factors[:, None]).sum(axis=0).tolist()
+    return result
+
+
+def pick(objects, projection, pos, revisions, *, tolerance=1.5):
+    if not projection.plot.contains(pos):
+        return None
+    winner = None
+    for item in objects:
+        for batch in item.batches:
+            hit = pick_batch(batch, projection, pos, tolerance)
+            if hit is not None and (winner is None or hit["depth"] >= winner["depth"]):
+                winner = dict(hit, series=item.name, seriesIndex=item.index,
+                              revision=revisions.get(item.index, 0))
+    return winner
