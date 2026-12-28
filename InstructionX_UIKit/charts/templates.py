@@ -213,3 +213,57 @@ def lic(data, *, name="", seed=0, radius=8, kernel="hann", step=.8, contrast=2.2
     return _option([{"equalLength": True, "colorBy": "series", "length": 20., **style,
                      "name": name, "type": "vectorField", "data": data, "density": density,
                      "lic": options}], preset="monitor")
+
+
+def qq_plot(pairs, *, name="", reference=(1.,0.), reference_name="", tail_symbol="diamond",
+            tails=(.05,.95), probabilities=None, line_style=None, symbol_size=7.):
+    """两列为宿主按同一概率配对的分位数。默认概率为 (i+.5)/n。"""
+    slope,intercept = reference
+    if not all(map(isfinite,reference)) or not 0 <= tails[0] <= tails[1] <= 1:
+        raise ValueError("参考线或尾部概率配置无效")
+    if probabilities is None:
+        probabilities = [(i+.5)/len(pairs) for i in range(len(pairs))]
+    if len(probabilities) != len(pairs):
+        raise ValueError("概率和分位数数量不一致")
+    dots, indices, previous = [], [], None
+    for i,((x,y),p) in enumerate(zip(pairs,probabilities)):
+        if x is None or y is None or not isfinite(x) or not isfinite(y):
+            continue
+        if not 0 <= p <= 1 or previous is not None and (p<=previous[0] or x<previous[1] or y<previous[2]):
+            raise ValueError(f"分位数或概率乱序，索引 {i}")
+        previous = p,x,y
+        dots.append(dict(value=[x,y], rawValue=[x,y], symbol=tail_symbol if p<=tails[0] or p>=tails[1]
+                         else "circle", details=dict(probability=p, difference=y-(slope*x+intercept))))
+        indices.append(i)
+    line = [[x,slope*x+intercept] for x in (dots[0]["value"][0],dots[-1]["value"][0])] if dots else []
+    return _option([dict(type="line", data=line, name=reference_name, showSymbol=False,
+                         lineStyle={"type":"dashed", **(line_style or {})}, frameGroup="qq"),
+                    dict(type="scatter", chartMode="samples", data=dots, name=name,
+                         symbolSize=symbol_size, sourceIndices=indices, frameGroup="qq")],
+                   tooltip={"trigger":"item"})
+
+
+def bland_altman(pairs, *, center, limits, name="", labels=("", "", ""),
+                 outlier_symbol="diamond", symbol_size=8., accent_color=None):
+    """第一列减第二列。中心和界限由宿主给出，不假设抽样或误差分布。"""
+    low,high = limits
+    if not all(map(isfinite,(center,low,high))) or not low <= center <= high or len(labels)!=3:
+        raise ValueError("中心与上下界需要有序，标签需要三个")
+    dots,indices,missing = [],[],[]
+    for i,(a,b) in enumerate(pairs):
+        if a is None or b is None or not isfinite(a) or not isfinite(b):
+            missing.append(i)
+            continue
+        mean,delta = (a+b)/2,a-b
+        outlier = not low <= delta <= high
+        dots.append(dict(value=[mean,delta],rawValue=[a,b],accent=outlier,
+                         symbol=outlier_symbol if outlier else "circle",
+                         details=dict(pair=[a,b],difference=delta,outlier=outlier)))
+        indices.append(i)
+    levels = (low,center,high)
+    marks = [dict(name=str(label),yAxis=y) for label,y in zip(labels,levels)]
+    ys = [*levels,*(d["value"][1] for d in dots)]
+    pad = (max(ys)-min(ys))*.1 or 1.
+    return _option([dict(type="scatter",chartMode="samples",name=name,data=dots,sourceIndices=indices,
+                         symbolSize=symbol_size,accentColor=accent_color,markLine={"data":marks})],
+                   missingPairs=missing,tooltip={"trigger":"item"},yAxis={"min":min(ys)-pad,"max":max(ys)+pad})
