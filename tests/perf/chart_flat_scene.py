@@ -146,4 +146,7 @@ def chart_scene(key, profile):
     if key=="G01":
         from tests.perf.chart_price_input import Price
         return FlatScene(key,profile,Price())
+    if key in ("H01","H02","H03","H06","H07","H08"):
+        from tests.perf.chart_professional_inputs import Professional
+        return FlatScene(key,profile,Professional(key))
     raise ValueError(f"未知二维负载 {key}")
