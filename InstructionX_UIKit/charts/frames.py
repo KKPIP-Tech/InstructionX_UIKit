@@ -100,20 +100,27 @@ class _PatchBatch(dict):
     def __init__(self):
         super().__init__()
         self.blocks = {}
+        self.pools = {}
 
     def stage(self, owner, index, patch, revision):
         option = owner._option["series"][index]
         if (option.get("type") in ("slice3D", "volume3D", "isosurface3D")
                 and isinstance(patch, Mapping) and set(patch) == {"blocks"}):
-            touched = {}
-            data = _blocks(option.get("data", []), patch["blocks"], touched)
+            prepare = getattr(owner, "_volume_patch", None)
+            if prepare is None:
+                touched = {}
+                data = _blocks(option.get("data", []), patch["blocks"], touched)
+            else:
+                data, touched, pool = prepare(index, option.get("data", []), patch["blocks"])
+                if pool is not None:
+                    self.pools[index] = pool
             self.blocks[index] = touched
         else:
             data = _revised(option, patch)
         self[index] = data, revision
 
 
-def _blocks(data, changes, touched=None):
+def _blocks(data, changes, touched=None, *, storage=None):
     if not isinstance(changes, (tuple, list)) or not changes:
         raise ValueError("blocks 必须包含至少一个块")
     mapped = isinstance(data, Mapping)
@@ -127,7 +134,8 @@ def _blocks(data, changes, touched=None):
         if mapped and key not in data or not mapped and key != "values":
             raise ValueError("未知的块字段")
         if key not in touched:
-            target = np.array(data[key] if mapped else data, copy=True)
+            target = storage if storage is not None else np.array(data[key] if mapped else data, copy=True)
+            storage = None
             if not target.ndim or target.dtype.hasobject:
                 raise ValueError("块目标必须为数值数组")
             touched[key] = []
