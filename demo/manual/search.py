@@ -46,7 +46,7 @@ def _symbols():
             for item in ENTRIES:
                 names = tuple(normalized(s) for s in (item.key,item.title,"charts."+item.key,
                               "图鉴"+item.key,"图鉴"+item.title,"图鉴"+f"{item.number:03d}",
-                              *aliases(item)))
+                              *aliases(item), *("图鉴"+word for word in aliases(item))))
                 records.append((names,"atlas/"+item.key,"图鉴 · "+item.title))
             for section in TOPICS:
                 names = (normalized(section.title), normalized("图鉴" + section.title))
@@ -82,4 +82,10 @@ def find_symbols(query: str) -> dict[str, Match]:
                 matches[key] = Match(location, caption, score)
                 if not score:
                     break
+    # “脉冲”等图鉴别名与既有示例同名时，回车仍应打开原示例。
+    # 保留图表结果，输入“图鉴脉冲”或图鉴编号可直接定位图表。
+    chart = matches.get("charts")
+    if (chart and chart.location.startswith(("atlas/", "category/")) and chart.score == 0
+            and any(hit.score == 0 and hit.location.startswith("example/") for hit in matches.values())):
+        matches["charts"] = Match(chart.location, chart.caption, 1)
     return matches
