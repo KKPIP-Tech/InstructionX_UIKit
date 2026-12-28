@@ -46,6 +46,19 @@ def owned(value):
     return copy.deepcopy(value)
 
 
+def snapshot_data(option, value):
+    """为整帧创建私有副本。只对原生状态时间线中完整的固定行复用校验。"""
+    if (type(value) in (list, tuple) and len(value) >= 512
+            and option.get("type") == "statusTimeline"):
+        from .extensions import adapter
+        from .series_events import StatusTimeline, _closed_rows
+        if adapter(option) is StatusTimeline:
+            result = _closed_rows(value)
+            if result is not None:
+                return result
+    return owned(value)
+
+
 def validate_container(value, index):
     if not isinstance(value, (list, dict, np.ndarray)):
         raise TypeError(f"series[{index}].data 必须是行或场数据")
@@ -392,7 +405,8 @@ def replace(owner, series, data, revision):
     rev = max(1, old + 1) if revision is None else ordinal(revision, "revision")
     if rev <= old:
         return state.reject("stale-revision")
-    return state.apply(owner, {index: (owned(data), rev)})
+    value = snapshot_data(owner._option["series"][index], data)
+    return state.apply(owner, {index: (value, rev)})
 
 
 def retirement(owner, index, current, batch, dropped, previous=None):
@@ -553,7 +567,8 @@ def submit(owner, frame, sequence, timestamp_ns):
         return False
     state = owner._frames
     mapping, identity = result
-    changes = {i: (owned(data), max(identity[1], state.revisions.get(i, -1) + 1))
+    options = owner._option["series"]
+    changes = {i: (snapshot_data(options[i], data), max(identity[1], state.revisions.get(i, -1) + 1))
                for i, data in mapping.items()}
     return state.apply(owner, changes, frame=identity)
 

@@ -219,14 +219,16 @@ class DataChannel(QObject):
             if not result:
                 return None
             mapping, batch.frame = result
-            batch.changes = {i: (frames.owned(data), max(last.sequence, state.revisions.get(i, -1)+1))
+            options = view._option["series"]
+            batch.changes = {i: (frames.snapshot_data(options[i], data),
+                                 max(last.sequence, state.revisions.get(i, -1)+1))
                              for i, data in mapping.items()}
             return batch
         option = view._option["series"][index]
         if self._inbox.mode == "snapshot":
             if last.sequence <= state.revisions.get(index, -1):
                 return state.reject("stale-revision")
-            batch.changes[index] = frames.owned(last.payload), last.sequence
+            batch.changes[index] = frames.snapshot_data(option, last.payload), last.sequence
             return batch
         current, revision = (prior.changes[index] if prior else
                              (option.get("data", []), state.revisions.get(index, 0)))

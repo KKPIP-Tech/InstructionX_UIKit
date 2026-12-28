@@ -43,6 +43,41 @@ def _lanes(opt, pulse=False):
         yield i, row, start, end, state, identity
 
 
+class _StatusRows(list):
+    """只在组件自有的完整快照上保存解析结果，不在用户行上缓存。"""
+
+    __slots__ = ("entries",)
+
+    def __deepcopy__(self, memo):
+        return [row.copy() for row in self]
+
+
+def _closed_rows(data):
+    # 普通定长数值时段的 id 为唯一的原始行号。开放时段、对象 id、
+    # 自定义值与错误输入仍由 _lanes 检查，保留原有报错位置和去重语义。
+    result = _StatusRows()
+    entries = []
+    for i, item in enumerate(data):
+        if type(item) not in (list, tuple) or len(item) != 4:
+            return None
+        lane, start, end, state = item
+        if (type(lane) is not int or lane < 0 or type(state) not in (str, int)
+                or type(start) not in (int, float) or type(end) not in (int, float)
+                or not isfinite(start) or not isfinite(end) or end < start):
+            return None
+        result.append([lane, start, end, state])
+        entries.append((i, lane, start, end, state, i))
+    result.entries = entries
+    return result
+
+
+def _records(opt, pulse):
+    data = opt.get("data")
+    if not pulse and isinstance(data, _StatusRows):
+        return data.entries
+    return list(_lanes(opt, pulse))
+
+
 def _count(names):
     return max(len(names),max((int(i)+1 for i in names if not isinstance(i,str)),default=0))
 
@@ -53,7 +88,7 @@ class Lanes(Layer):
 
     @classmethod
     def validate(cls, opt, option):
-        list(_lanes(opt, cls.pulse))
+        _records(opt, cls.pulse)
         for key in ("rowHeight", "lineWidth", "hitRadius"):
             if key in opt and (not isfinite(opt[key]) or opt[key] <= 0):
                 raise ValueError(f"{key} 必须为正数")
@@ -64,7 +99,7 @@ class Lanes(Layer):
 
     @classmethod
     def extent_and_count(cls, opt):
-        data = list(_lanes(opt, cls.pulse))
+        data = _records(opt, cls.pulse)
         if not data:
             return [],0
         count = _count({r[1] for r in data})
@@ -76,7 +111,7 @@ class Lanes(Layer):
         return cls.extent_and_count(opt)[0]
 
     def prepare(self, geom):
-        self.entries = list(_lanes(self.opt, self.pulse))
+        self.entries = _records(self.opt, self.pulse)
         self.names = list(dict.fromkeys(x[1] for x in self.entries))
         self._pick = []
         c, p = self._coord, geom.plot
@@ -100,6 +135,12 @@ class Lanes(Layer):
 
 @builtin("statusTimeline")
 class StatusTimeline(Lanes):
+    def data(self):
+        rows = self.opt.get("data")
+        if isinstance(rows, _StatusRows):
+            return [row.copy() for row in rows]
+        return super().data()
+
     def build(self, geom):
         self.prepare(geom)
         palette = self.chart.palette()
