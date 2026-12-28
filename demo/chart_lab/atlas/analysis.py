@@ -7,7 +7,9 @@ import numpy as np
 def _option(*series, x=None,y=None,**style):
     result = dict(animation=False,chartStyle=dict(preset="analysis"),
                   legend=dict(show=len(series)>1),tooltip=dict(trigger="item"),
-                  grid=dict(left=78,top=24,right=32,bottom=54),series=list(series))
+                  series=list(series))
+    if x is not None or y is not None:
+        result["grid"] = dict(left=78,top=24,right=32,bottom=54)
     for key, spec in (("xAxis",x),("yAxis",y)):
         if spec is not None:
             result[key] = spec if isinstance(spec,dict) else dict(type="category",data=list(spec))
@@ -97,7 +99,7 @@ def spectrogram(frame):
     for freq in (27.+6.*np.sin(x+shift),45.+6.*x+4.*np.cos(2*x+shift),103.-3.*x):
         db += 56.*np.exp(-.5*((y-freq)/2.7)**2)
     return _one("spectrogram","振动",dict(t=t,f=f,values=db),unit="dB",
-                x=dict(type="value",name="s"),y=dict(name="Hz"),
+                x=dict(type="value",name="s",min=0,max=8),y=dict(name="Hz",min=0,max=120),
                 colorScale=dict(show=True,unit="dB",min=-85,max=-12))
 
 
@@ -140,6 +142,7 @@ def hexbin(frame):
     x = np.clip(rng.normal(52.+11.*np.sin(frame*.18),17.,3600),1.,99.)
     y = np.maximum(1.,16.+.018*x*x+rng.normal(0.,15.,len(x)))
     return _one("hexbin","请求",np.column_stack((x,y)),radius=13,
+                colorScale=dict(show=True,unit="次",min=0),
                 x=dict(min=0,max=100,name="%"),y=dict(min=0,max=235,name="ms"))
 
 
@@ -174,7 +177,8 @@ def footprint(frame):
             bid = 23.+18.*np.sin(j+.38*i+frame*.2)
             ask = 29.+23.*np.cos(2*j+i*.41+frame*.19)
             data.append([i,price,round(bid),round(ask)])
-    return _one("footprint","逐价成交",data,x=dict(type="value",name="分钟"),y=dict(name="元"))
+    return _one("footprint","逐价成交",data,x=dict(type="value",name="分钟",min=-.5,max=8.5),
+                y=dict(name="元",min=104.5,max=115.5))
 
 
 def chord(frame):
