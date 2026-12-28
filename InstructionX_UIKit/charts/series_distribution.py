@@ -157,32 +157,63 @@ class Waterfall(Layer):
     def build(self, geom):
         coord, p = self._coord, geom.plot
         data = self.opt.get("data", [])
-        state = list(balances(data, self.opt.get("opening")))
+        opening = self.opt.get("opening")
+        version = (self._stream_revision, id(data), opening)
+        if getattr(self, "_state_version", None) != version:
+            self._state = list(balances(data, opening))
+            self._state_version = version
         w = coord.x_axis.band_width(p.left(), p.right()) or p.width()/max(1, len(data))
         w = min(w, self.opt.get("maxBarWidth", 100)) * self.opt.get("barRatio", .64)
         self._values = []
         previous = None
-        for i, (kind, before, after) in enumerate(state):
+        common = self.opt.get("itemStyle") or {}
+        connector = {"type": "dashed", "width": 1., **(self.opt.get("connectorStyle") or {})}
+        join = self.opt.get("connector", True)
+        line = T("color.text.secondary")
+        show = (self.opt.get("label") or {}).get("show")
+        paints = {}
+        dashes = {}
+        default_connector = join and not self.opt.get("connectorStyle")
+        for i, (kind, before, after) in enumerate(self._state):
             row = data[i]
             start = before if kind == "delta" else 0.
             a, b = coord.map_point(i, start), coord.map_point(i, after)
-            if previous is not None and self.opt.get("connector", True):
-                geom.polyline([previous, QPointF(a.x()-w/2, previous.y())],
-                              {"type": "dashed", "width": 1., **(self.opt.get("connectorStyle") or {})},
-                              T("color.text.secondary"))
+            if previous is not None and join:
+                x, y = previous.x(), previous.y()
+                end = a.x()-w*.5
+                # 等距类目的虚线在每一列重新起算。只复用完全位于图内、跨度相同的路径。
+                if default_connector and p.left()<=x<end<=p.right() and p.top()<=y<=p.bottom():
+                    span = end-x
+                    if span not in dashes:
+                        from .primitives import _dash_path
+                        path = _dash_path([QPointF(),QPointF(span,0)],QRectF(0,0,span,1),1.,"dashed")
+                        dashes[span] = path,ink(None,line)
+                    path,stroke = dashes[span]
+                    geom.shape(path.translated(x,y),stroke=stroke)
+                else:
+                    geom.polyline([previous, QPointF(end, y)],connector,line)
             previous = QPointF(b.x()+w*.5, b.y())
-            style_key, base = ("totalStyle", self.color())
+            key = "totalStyle"
             if kind == "delta":
-                style_key, base = (("increaseStyle", T("color.success")) if after >= before
-                                   else ("decreaseStyle", T("color.danger")))
-            style = {**(self.opt.get("itemStyle") or {}), **(self.opt.get(style_key) or {}),
-                     **(row.get("itemStyle") or {})}
+                key = "increaseStyle" if after>=before else "decreaseStyle"
+            custom = row.get("itemStyle")
+            if not custom and key in paints:
+                radius,fill,stroke,border = paints[key]
+            else:
+                if key == "totalStyle":
+                    base = self.color()
+                else:
+                    base = T("color.success" if key=="increaseStyle" else "color.danger")
+                style = {**common, **(self.opt.get(key) or {}), **(custom or {})}
+                radius,border = style.get("radius", 2),style.get("borderWidth", 0)
+                fill,stroke = paint_fill(style,base),ink(style.get("borderColor"),base)
+                if not custom:
+                    paints[key] = radius,fill,stroke,border
             rect = QRectF(a.x()-w*.5, min(a.y(), b.y()), w, max(1., abs(a.y()-b.y())))
-            shape = rectangle(rect, style.get("radius", 2))
-            geom.shape(shape, paint_fill(style, base), ink(style.get("borderColor"), base),
-                       style.get("borderWidth", 0))
+            shape = rectangle(rect, radius)
+            geom.shape(shape, fill, stroke, border)
             value = after-before if kind == "delta" else after
-            if (self.opt.get("label") or {}).get("show"):
+            if show:
                 label = f"{value:+g}" if kind == "delta" else f"{after:g}"
                 geom.label(QRectF(rect.left(), max(p.top(), rect.top()-21), w, 20), label)
             self.hit(shape, i, value, rect.center(), id=row.get("id", i), x=i, kind=kind,
