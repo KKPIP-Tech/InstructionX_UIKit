@@ -1058,6 +1058,7 @@ class ChartWidget(QWidget):
         self.title = Title()
         self.legend = Legend(self)
         self.tooltip = Tooltip(self)
+        self._hover_pos = None
         self.legend.on_toggle = self.set_series_visible
         self.anim = ChartAnimation(self.update, self)
         # 静态层缓存（底色/坐标轴/图例/标题）：键为 option 版本 + 尺寸 + 主题，
@@ -1380,6 +1381,7 @@ class ChartWidget(QWidget):
             self._option, self._mapped_columns = bind(candidate)
         if self._keyboard:
             self._keyboard.clear(self,notify=False)
+        self._hover_pos = None
         self.tooltip.hide()
         self._links.reset()
         self._interaction.reset()
@@ -2194,6 +2196,9 @@ class ChartWidget(QWidget):
         # 鼠标静止时也要更新旧浮层。只在几何完成后取数，不能在绘制中再次请求重绘。
         if self._keyboard and self._keyboard.info is not None:
             self._keyboard.refresh(self)
+        elif self._hover_pos is not None:
+            # 一帧缺测会隐藏浮层，下一帧即使鼠标没动也要重新命中。
+            self._resolve_tooltip(self._hover_pos)
         elif self.tooltip.active:
             self._resolve_tooltip(self.tooltip._pos)
         self._perf.add("layout_ms", time.perf_counter() - started)
@@ -2286,7 +2291,7 @@ class ChartWidget(QWidget):
         if not self._ui_active:
             return
         self._cancel_layer_drag()
-        self._interaction.move(self,None)
+        self._clear_pointer()
         self._ui_active = False
         self._viewport._draw_times.clear()
         if self._keyboard and not self._keyboard.pinned:
@@ -2724,6 +2729,8 @@ class ChartWidget(QWidget):
         if self._keyboard and event.modifiers() == Qt.NoModifier:
             self._layout_all()
             if self._keyboard.key(self, event.key()):
+                self._hover_pos = None
+                self._hover_extensions(None)
                 event.accept()
                 return
         super().keyPressEvent(event)
@@ -2756,18 +2763,20 @@ class ChartWidget(QWidget):
                     self.setFocus(Qt.MouseFocusReason)
                     self._layer_drag = r
                     self._links.press = None
-                    self.tooltip.hide()
+                    self._clear_pointer()
                     event.accept()
                     return
         for comp in self._components:
             hook = getattr(comp, "on_mouse_press", None)
             if callable(hook) and hook(pos):
+                self._clear_pointer()
                 super().mousePressEvent(event)
                 return
         if self.legend.shown:
             name = self.legend.hit_test(pos)
             if name is not None:
                 self._links.press = None
+                self._clear_pointer()
                 self.legend.toggle(name)
                 self.update()
         super().mousePressEvent(event)
@@ -2792,9 +2801,14 @@ class ChartWidget(QWidget):
             hook = getattr(comp, "on_mouse_move", None)
             if callable(hook) and hook(pos):
                 consumed = True
-        if not consumed and not (self._keyboard and self._keyboard.pinned):
+        if consumed:
+            self._clear_pointer()
+        elif not (self._keyboard and self._keyboard.pinned):
             if self._keyboard and self._keyboard.info is not None:
                 self._keyboard.clear(self)
+            if self._layout_key is None and not self.anim.is_running():
+                self._layout_all()
+            self._hover_pos = QPointF(pos)
             self._links.track(self, pos)
             self._hover_extensions(pos)
             self._update_tooltip(pos)
@@ -2829,12 +2843,17 @@ class ChartWidget(QWidget):
                 self.item_clicked.emit(info)
         super().mouseReleaseEvent(event)
 
-    def leaveEvent(self, event) -> None:
+    def _clear_pointer(self):
+        self._hover_pos = None
         self._hover_extensions(None)
         if not self._keyboard or self._keyboard.info is None:
             self._links.track(self, None)
-            self.tooltip.hide()
-        self.update()
+            if self.tooltip.active:
+                self.tooltip.hide()
+                self.update()
+
+    def leaveEvent(self, event) -> None:
+        self._clear_pointer()
         super().leaveEvent(event)
 
     # -- tooltip 聚合 ------------------------------------------------------
@@ -2845,7 +2864,8 @@ class ChartWidget(QWidget):
         self.update()
 
     def _resolve_tooltip(self, pos: QPointF) -> None:
-        if not self.tooltip.shown or not self._series:
+        if (not self.tooltip.shown or not self._series or not QRectF(self.rect()).contains(pos)
+                or self.legend.shown and self.legend.hit_test(pos) is not None):
             self.tooltip.hide()
         elif self.tooltip.trigger == "axis":
             self._tooltip_axis(pos)
