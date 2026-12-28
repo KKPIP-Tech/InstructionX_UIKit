@@ -21,6 +21,32 @@ from ._media_pair import PairPanel
 from .segmented import SegmentedControl
 
 
+class _FitModes(SegmentedControl):
+    """此处允许再次激活当前项，复位平移和倍率。普通分段控件仍只通知变化。"""
+
+    reselected = Signal(int)
+
+    def __init__(self, parent):
+        super().__init__(parent=parent)
+        self._pressed = None
+        self._group.idPressed.connect(self._remember)
+        self._group.idClicked.connect(self._activated)
+
+    def _remember(self, index):
+        self._pressed = index if index == self.current() else None
+
+    def _activated(self, index):
+        previous, self._pressed = self._pressed, None
+        if previous == index == self.current():
+            self.reselected.emit(index)
+
+    def set_current(self, index, animate=True, emit=True):
+        same = emit and index == self.current() and 0 <= index < self.count() and self._enabled[index]
+        super().set_current(index, animate, emit)
+        if same:
+            self.reselected.emit(index)
+
+
 class VideoViewer(QWidget):
     """可独立或嵌入使用的媒体画面。所有方法均在 GUI 线程调用。"""
 
@@ -91,7 +117,8 @@ class VideoViewer(QWidget):
         set_font(self._info, "sm")
         set_property(self._info, "role", "secondary")
         self._info.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self._mode = SegmentedControl(parent=self._bar)
+        self._mode = _FitModes(self._bar)
+        self._mode.reselected.connect(self._select_fit)
         bind_text(self._mode, "media.viewMode", "accessibleName")
         self._mode.currentChanged.connect(self._select_fit)
         row.addWidget(self._title)
@@ -139,6 +166,11 @@ class VideoViewer(QWidget):
     @property
     def view(self):
         return self._view
+
+    @property
+    def view_revision(self):
+        """当前请求的视图版本。新画面绘制后，可与取点返回的 view_revision 核对。"""
+        return self._revision
 
     @property
     def tool(self):
@@ -811,7 +843,12 @@ class VideoViewer(QWidget):
             if self.tool == "compare" and (not self._missing_textures or shown):
                 text = self._compare.status(shown)
                 self._compare.describe(shown, text)
-            self._foot.setText(self._crop.status() if self.tool == "crop" and self._crop else text)
+            if self.tool == "crop" and self._crop:
+                text = self._crop.status()
+            if self.tool != "compare" and (self.view.zoom != 1 or any(self.view.pan)):
+                ratio = f"{self.view.zoom*100:.2f}".rstrip("0").rstrip(".")
+                text = tr(self, "media.viewZoom", value=ratio)+"    "+text
+            self._foot.setText(text)
         if refresh or hit is not None or previous is not None:
             self.viewport().update()
 

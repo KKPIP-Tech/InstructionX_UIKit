@@ -681,6 +681,7 @@ MESSAGES = {
     "media.outside": ("画面外", "Outside frame"),
     "media.empty": ("暂无数据", "No data"),
     "media.readonly": ("只读", "Read only"),
+    "media.viewZoom": ("缩放 {value}%", "Zoom {value}%"),
     "media.viewMode": ("视野模式", "View mode"),
     "media.source": ("{width} × {height}", "{width} × {height}"),
     "media.zoom": ("{value}%", "{value}%"),

@@ -5857,6 +5857,7 @@ app.exec()
 
 - 也可以用 `viewer.set_frame(image, source_id=..., frame_id=..., pts=...)`。PTS 以秒为单位，推荐 Fraction 或 MediaTime。QImage 采用隐式共享，包装借用内存时请先复制。每帧必须有独立的帧标识，外部不可原地修改已交付的缓冲。若要严格隔离迟到帧，先用 `set_source(source_id, epoch)` 指定接收条件，换源、重连、定位时递增 epoch。
 - `source_size` 指完整原片，图像可为全幅代理。源裁剪框 `crop=(x,y,w,h)`、非方像素比 sar、顺时针 rotation、mirror_x 和 mirror_y 依次参与变换。`set_view(fit="contain", zoom=1, pan=(0,0))` 支持 cover 和 native。滚轮以指针为锚，中键或 pan 工具平移。native 按屏幕 DPR 调整倍率。
+- 再次激活当前适配模式会重置手动缩放和平移，素材变换保留。手动调整后的百分比以当前适配模式为基准。用户改变视野时收到 `view_changed(MediaView)`，可读取 `viewer.view_revision` 与新画面的 `MediaHit.view_revision` 核对。用 `set_view` 回填不发出用户操作信号。
 - `viewport()` 返回画面子控件。`map_to_source((x,y))` 以该视口的逻辑像素为输入，返回 MediaHit 或 None。黑边、右下排除边界、无效逆矩阵及定位中均不拾取。按下后换帧、失焦或拖动超过阈值取消点击。`map_from_source` 反向投影。只读叠层通过 add_layer 和 remove_layer 管理，回调接收局部 QPainter 与 MediaMapping。
 - `controls=False` 只显示画面。控件文案可使用 set_translations 的 media.* 键替换。set_frame 与 set_view 回填不触发用户点击。frame_drawn 是绘制通知，不能作为实际呈现统计。隐藏时只保留最新待绘帧。Demo 中的 1280 × 720 编号图用于演示 4K 源坐标映射。
 
