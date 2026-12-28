@@ -5,6 +5,7 @@ from collections import OrderedDict
 from fractions import Fraction
 from math import ceil, floor, isfinite, log2
 
+import numpy as np
 from PySide6.QtCore import QEvent, QRectF, Qt, QTimer, Signal
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
@@ -240,7 +241,7 @@ class AudioWaveform(QWidget):
         self._selection = self._position = None
         self._amplitude, self._radius = 1., 0
         self._pending, self._cache, self._visible = {}, OrderedDict(), {}
-        self._memo, self._bytes = {}, 0
+        self._memo, self._coverage, self._bytes = {}, {}, 0
         self._request_epoch = self._source_serial = 0
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
@@ -262,7 +263,7 @@ class AudioWaveform(QWidget):
         col.addWidget(row)
         self._view = _Waves(self, backend)
         bind_text(self._view, "media.waveform", "accessibleName")
-        self._channel.currentIndexChanged.connect(self._view.redraw)
+        self._channel.currentIndexChanged.connect(self._channel_changed)
         self._mode.currentChanged.connect(self._view.redraw)
         col.addWidget(self._view, 1)
         row = ToolRow(self)
@@ -297,6 +298,11 @@ class AudioWaveform(QWidget):
     def _reference(self):
         return self._channel.currentText()
 
+    def _channel_changed(self):
+        self._view.setToolTip("")
+        self._update_summary()
+        self._view.redraw()
+
     def viewport(self):
         return self._view
 
@@ -312,6 +318,7 @@ class AudioWaveform(QWidget):
         pending = self._detach_requests()
         self._cache.clear()
         self._visible.clear()
+        self._coverage.clear()
         self._memo.clear()
         self._bytes = 0
         self._view.setToolTip("")
@@ -335,6 +342,8 @@ class AudioWaveform(QWidget):
         if window.duration < 1 or not self._length:
             raise ValueError("视窗至少覆盖一个采样")
         self._window = window.bounded(MediaWindow(0, self._length))
+        self._view.setToolTip("")
+        self._update_summary()
         self._schedule()
         self._view.redraw()
         self.window_changed.emit(self._window)
@@ -378,7 +387,7 @@ class AudioWaveform(QWidget):
         if type(samples) is not int or samples < 0:
             raise ValueError("过零搜索半径无效")
         self._radius = samples
-        self._refresh()
+        self._update_summary()
 
     def set_amplitude(self, value):
         if not isfinite(value) or value <= 0:
@@ -387,11 +396,33 @@ class AudioWaveform(QWidget):
         self._view.redraw()
 
     def snap_sample(self, sample):
-        if self._radius and sample < self._length:
-            for key, block in reversed(self._cache.items()):
-                if key[0] == self._reference() and block.bucket == 1 and block.start <= sample < block.end:
-                    return block.zero_crossing(sample, self._radius)
-        return sample
+        if not self._radius or not self._channels or not 0 <= sample < self._length:
+            return sample
+        # 带上搜索左端的前一个样本，避免跨分块的符号翻转被遗漏。
+        a, b = max(0, sample-self._radius-1), min(self._length, sample+self._radius+1)
+        start = end = None
+        pieces = []
+        for lo, hi, block in self._segments(self._reference(), a, b):
+            if block.bucket != 1 or (end is not None and lo != end):
+                if end is not None and end > sample:
+                    break
+                pieces.clear()
+                start = end = None
+            if block.bucket != 1:
+                continue
+            if start is None:
+                if lo > sample:
+                    break
+                start = lo
+            end = hi
+            pieces.append(block.minimum[lo-block.start:hi-block.start])
+        if end is None or end <= sample:
+            return sample
+        if len(pieces) == 1:
+            values = pieces[0]
+        else:
+            values = np.concatenate(pieces)
+        return PeakBlock._crossing(values, start, sample, self._radius)
 
     def samples_per_pixel(self):
         return float(self._window.duration)/max(1, self._view.field().width()*self.devicePixelRatioF())
@@ -416,22 +447,40 @@ class AudioWaveform(QWidget):
             evicted, old = self._cache.popitem(last=False)
             self._bytes -= old.nbytes
             self._memo.pop(evicted[0], None)
+            self._coverage.pop(evicted[0], None)
         self._memo.pop(channel, None)
+        self._coverage.pop(channel, None)
         self._view.invalidate_layer()
-        self._refresh()
+        self._update_summary()
         return True
+
+    def _segments(self, key, a, b):
+        """同一采样只使用最细的一份数据。相同精度时采用最后回填的块。"""
+        if key not in self._coverage:
+            blocks = [block for k, block in reversed(self._cache.items()) if k[0] == key]
+            edges = sorted({t for block in blocks for t in (block.start, block.end)})
+            blocks.sort(key=lambda block: block.bucket)
+            spans = []
+            for lo, hi in zip(edges, edges[1:]):
+                current = next((d for d in blocks if d.start <= lo < d.end), None)
+                if current is None:
+                    continue
+                if spans and spans[-1][2] is current and spans[-1][1] == lo:
+                    spans[-1] = spans[-1][0], hi, current
+                else:
+                    spans.append((lo, hi, current))
+            self._coverage[key] = spans
+        for lo, hi, block in self._coverage[key]:
+            if lo < b and hi > a:
+                yield max(a, lo), min(b, hi), block
 
     def _columns(self, key, a, b, width):
         memo = self._memo.get(key)
         if memo and memo[0] == (a, b, width):
             return memo[1]
         result = []
-        seen = []
-        for k, block in reversed(self._cache.items()):
-            if k[0] == key and block.start < b and block.end > a:
-                if not any(lo <= block.start and hi >= block.end for lo, hi in seen):
-                    result.extend(block.columns(a, b, width))
-                    seen.append((block.start, block.end))
+        for lo, hi, block in self._segments(key, a, b):
+            result.extend(block._columns(a, b, width, lo, hi))
         self._memo[key] = (a, b, width), result
         return result
 
@@ -448,9 +497,14 @@ class AudioWaveform(QWidget):
         bucket = 2**max(0, floor(log2(max(1, self.samples_per_pixel()))))
         a, b = floor(self._window.start), ceil(self._window.end)
         step = bucket*2048
+
         def covered(key, start, end):
-            return any(k[0] == key and k[1] <= max(a, start) and k[2] >= min(b, end) and k[3] <= bucket
-                       for k in self._cache)
+            cursor, stop = max(a, start), min(b, end)
+            for lo, hi, block in self._segments(key, cursor, stop):
+                if lo > cursor or block.bucket > bucket:
+                    return False
+                cursor = hi
+            return cursor >= stop
 
         wanted = set()
         for key in self._channels:
@@ -489,6 +543,8 @@ class AudioWaveform(QWidget):
             if self._cache[key].missing:
                 self._bytes -= self._cache.pop(key).nbytes
                 self._memo.pop(key[0], None)
+                self._coverage.pop(key[0], None)
+        self._update_summary()
         pending = self._detach_requests()
         self._schedule()
         self._view.invalidate_layer()
@@ -509,14 +565,22 @@ class AudioWaveform(QWidget):
         for i, f in enumerate(self._fields):
             if not f.hasFocus():
                 f.setText(str(span[i]) if span else "")
+        self._update_summary()
+
+    def _update_summary(self):
+        span = self._view.preview or self._selection
         items = []
         if span:
             n = span[1]-span[0]
             items.append(tr(self, "media.sampleRange", count=n, seconds=f"{n/self._rate:.4f}"))
-        if self._radius and not any(k[0] == self._reference() and k[3] == 1 for k in self._cache):
+        a, b = floor(self._window.start), ceil(self._window.end)
+        missing, raw = 0, False
+        for lo, hi, block in self._segments(self._reference(), a, b):
+            unavailable = block._missing_in(lo, hi)
+            missing += unavailable
+            raw |= block.bucket == 1 and unavailable < hi-lo
+        if self._radius and not raw:
             items.append(tr(self, "media.noSnap"))
-        missing = sum(b.missing for k, b in self._cache.items() if k[0] == self._reference()
-                      and b.start < self._window.end and b.end > self._window.start)
         if missing:
             items.append(tr(self, "media.missingSamples", count=missing))
         self._summary.setText("  ·  ".join(items))
