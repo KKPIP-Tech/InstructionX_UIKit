@@ -377,12 +377,14 @@ class AtlasWindow(Paper):
         if index is not None:
             fields.append(f"样本  {index}")
         if self.entry.key in ("map","heatmap","themeRiver","lines","boxplot","tree",
-                             "pie","radar","funnel","gauge"):
+                             "pie","radar","funnel","gauge","sunburst","treemap"):
             if info.get("name"):
                 fields.append(str(info["name"]))
             raw = info.get("value")
             if info.get("missing"):
                 fields.append("未上报")
+        if self.entry.key in ("tree","treemap","sunburst") and info.get("breadcrumb"):
+            fields[-1] = " / ".join(info["breadcrumb"])
         if self.entry.key=="radar" and "comparisons" in info:
             fields.extend(f"{name} {value:g}" if value is not None else f"{name} —"
                           for name,value in info["comparisons"])
@@ -407,6 +409,9 @@ class AtlasWindow(Paper):
 
     def _read_selection(self,info):
         if isinstance(info,dict):
+            if info.get("kind")=="branch":
+                self._message("当前位置    "+(" / ".join(map(str,info["path"])) or "全部"))
+                return
             if info.get("kind")=="parallel":
                 filters = len(info["filters"])
                 count = len(info["sourceIndices"])
