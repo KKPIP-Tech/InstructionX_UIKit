@@ -81,6 +81,7 @@ from .viewport import create_viewport
 from .schema import CHART_OPTION_SCHEMA_VERSION
 from .schema import validate_option_schema as _validate_option_schema
 from .model import ChartOptionModel
+from . import frames
 
 __all__ = [
     "CHART_OPTION_SCHEMA_VERSION",
@@ -951,6 +952,7 @@ class ChartWidget(QWidget):
         self._layout_key = None  # 布局缓存键（脏标记，见 invalidate_layout）
         #: 会话限制自动量程更新频率时，长度变化仍要立即同步横轴。
         self._stream_len = {}
+        self._frames = frames.FrameState()
         self.title = Title()
         self.legend = Legend(self)
         self.tooltip = Tooltip(self)
@@ -1087,6 +1089,7 @@ class ChartWidget(QWidget):
             self._option = copy.deepcopy(stripped)
             _reattach_big_data(self._option, buffers)
         self.tooltip.hide()
+        self._frames.reset()
         self._opt_version += 1
         self._rebuild()
         if self._option.get("animation", True):
@@ -1125,6 +1128,8 @@ class ChartWidget(QWidget):
         prev_by_name = {r.name: prev_list[i]
                         for i, r in enumerate(self._series) if r.name}
         _deep_merge(self._option, option)
+        if "series" in option:
+            self._frames.reset()
         self._opt_version += 1
         self._rebuild()
         # 旧数据注入新渲染器：name 匹配优先，匹配不到按序号回退
@@ -1551,6 +1556,59 @@ class ChartWidget(QWidget):
         sel = tuple(sorted((str(k), bool(v))
                            for k, v in self._series_state.items()))
         return (self._opt_version, self.width(), self.height(), theme, dz, sel)
+
+    def set_series_data(self, series, data, *, revision=None):
+        """替换单个系列的完整快照。按渲染器序号或唯一名称定位。"""
+        return frames.replace(self, series, data, revision)
+
+    def append_series_data(self, series, rows, *, sequence, capacity=None):
+        """向有容量上限的行窗口追加一个连续批次，拒绝重复或缺号。"""
+        return frames.append(self, series, rows, sequence, capacity)
+
+    def patch_series_data(self, series, patch, *, base_revision, revision):
+        """以源版本为条件修订若干行、对象或网格块。"""
+        return frames.patch_data(self, series, patch, base_revision, revision)
+
+    def submit_frame(self, frame, *, sequence, timestamp_ns):
+        """同一时刻的系列快照整体通过或拒绝。时间戳使用同源单调纳秒。"""
+        return frames.submit(self, frame, sequence, timestamp_ns)
+
+    def data_status(self):
+        """返回独立的已接收版本及拒绝原因，实际呈现需另行测量。"""
+        return self._frames.snapshot()
+
+    def reset_data_source(self):
+        """切换至新序号域，保留上一幅完整画面。"""
+        self._frames.reset()
+        return self._frames.generation
+
+    def _frame_targets(self):
+        return [(r._series_index, r.name) for r in self._series]
+
+    def _validate_batch(self, changes):
+        for i, (value, _) in changes.items():
+            frames.validate_container(value, i)
+
+    def _accept_batch(self, changes):
+        # 各系列共享一次量程计算和一次重绘，保留布局实例与既有流式调用语义。
+        for r in self._series:
+            index = r._series_index
+            if index not in changes:
+                continue
+            value, _ = changes[index]
+            buf = to_buffer(value)
+            data = buf if buf is not None else value
+            r.opt["data"] = self._option["series"][index]["data"] = data
+            r._stream_revision += 1
+        for coord in self._coords:
+            if isinstance(coord, GridCoord):
+                coord._stream_y_range = None
+        self._refresh_axes_extent()
+        self._layout_key = None
+        self.invalidate_series_layer()
+        self._paint_only_dirty = True
+        self.anim._finish_silently()
+        self.update()
 
     def set_stream_data(self, values, series=0) -> bool:
         """**流式数据专用入口**：只把新数据交给某个系列并请求重绘。

@@ -35,6 +35,13 @@ def owned(value):
     return copy.deepcopy(value)
 
 
+def validate_container(value, index):
+    if not isinstance(value, (list, dict, np.ndarray)):
+        raise TypeError(f"series[{index}].data 必须是行或场数据")
+    if isinstance(value, np.ndarray) and value.ndim == 0:
+        raise ValueError(f"series[{index}].data 缺少行维度")
+
+
 def rows(data):
     if isinstance(data, NumericBuffer):
         return data.to_list()
@@ -156,3 +163,140 @@ def revise(data, patch):
     result = list(current)
     result[start:end] = owned(list(changes))
     return result
+
+class FrameState:
+    """每个视口持有独立水位。完整帧可以跳号，按行追加只接受连续序号。"""
+
+    def __init__(self):
+        self.generation = 0
+        self.reset()
+
+    def reset(self):
+        self.generation += 1
+        self.revisions = {}
+        self.sequences = {}
+        self.offsets = {}
+        self.groups = {}
+        self.last = None
+        self.reason = ""
+        self.rejected = 0
+
+    def reject(self, reason):
+        self.reason = reason
+        self.rejected += 1
+        return False
+
+    def snapshot(self):
+        return {"generation": self.generation, "revisions": self.revisions.copy(),
+                "sequences": self.sequences.copy(), "offsets": self.offsets.copy(),
+                "lastFrame": self.last, "reason": self.reason, "rejected": self.rejected}
+
+    def apply(self, owner, changes, *, frame=None, append=None, patch=False):
+        """全部数据、依赖和几何输入校验成功后才跨越提交边界。"""
+        owner._validate_batch(changes)
+        for index, (value, revision) in changes.items():
+            self.revisions[index] = revision
+            if append is None and not patch:
+                self.sequences.pop(index, None)
+                self.offsets.pop(index, None)
+        if append is not None:
+            index, sequence, dropped = append
+            self.sequences[index] = sequence
+            self.offsets[index] = self.offsets.get(index, 0) + dropped
+        if frame:
+            group, seq, stamp = frame
+            for i in group:
+                self.groups[i] = seq, stamp
+            self.last = seq, stamp, tuple(sorted(changes))
+        self.reason = ""
+        owner._accept_batch(changes)
+        return True
+
+
+def _index(owner, series):
+    if isinstance(series, str):
+        indices = [i for i, n in owner._frame_targets() if n == series]
+        if len(indices) > 1:
+            raise ValueError("系列名重复，请使用渲染器序号")
+        return indices[0] if indices else None
+    position = ordinal(series, "series")
+    targets = owner._frame_targets()
+    return targets[position][0] if position < len(targets) else None
+
+
+def replace(owner, series, data, revision):
+    state = owner._frames
+    index = _index(owner, series)
+    if index is None:
+        return state.reject("unknown-series")
+    old = state.revisions.get(index, -1)
+    rev = max(1, old + 1) if revision is None else ordinal(revision, "revision")
+    if rev <= old:
+        return state.reject("stale-revision")
+    return state.apply(owner, {index: (owned(data), rev)})
+
+
+def append(owner, series, batch, sequence, capacity):
+    state = owner._frames
+    index = _index(owner, series)
+    if index is None:
+        return state.reject("unknown-series")
+    option = owner._option["series"][index]
+    seq = ordinal(sequence, "sequence")
+    previous = state.sequences.get(index)
+    if previous is not None and seq != previous + 1:
+        return state.reject("duplicate" if seq <= previous else "missing-sequence")
+    cap = option.get("capacity") if capacity is None else capacity
+    if cap is None:
+        return state.reject("capacity-required")
+    current = option.get("data", [])
+    candidate = append_window(current, batch, cap)
+    dropped = len(current) + len(batch) - len(candidate)
+    return state.apply(owner, {index: (candidate, state.revisions.get(index, 0) + 1)},
+                       append=(index, seq, dropped))
+
+
+def patch_data(owner, series, patch, base_revision, revision):
+    state = owner._frames
+    index = _index(owner, series)
+    if index is None:
+        return state.reject("unknown-series")
+    base = ordinal(base_revision, "base_revision")
+    rev = ordinal(revision, "revision")
+    if base != state.revisions.get(index, 0) or rev <= base:
+        return state.reject("stale-revision")
+    data = revise(owner._option["series"][index].get("data", []), patch)
+    return state.apply(owner, {index: (data, rev)}, patch=True)
+
+
+def submit(owner, frame, sequence, timestamp_ns):
+    """显式 frameGroup 约束同帧数据。未分组的系列可独立更新。"""
+    state = owner._frames
+    seq = ordinal(sequence, "sequence")
+    stamp = ordinal(timestamp_ns, "timestamp_ns")
+    if not isinstance(frame, Mapping) or not all(isinstance(k, str) and k for k in frame):
+        raise TypeError("frame 需要以非空系列名为键的映射")
+    if not frame:
+        return state.reject("empty-frame")
+    mapping = {_index(owner, name): value for name, value in frame.items()}
+    if None in mapping:
+        return state.reject("unknown-series")
+    groups = set()
+    for index, _ in owner._frame_targets():
+        opt = owner._option["series"][index]
+        if index in mapping:
+            if opt.get("fieldRef") is not None:
+                return state.reject("derived-series")
+            groups.add(opt.get("frameGroup"))
+    for index, _ in owner._frame_targets():
+        opt = owner._option["series"][index]
+        group = opt.get("frameGroup")
+        if group is not None and group in groups and "fieldRef" not in opt and index not in mapping:
+            return state.reject("incomplete-group")
+    for i in mapping:
+        old, ts = state.groups.get(i, (-1, -1))
+        if seq <= old or stamp < ts:
+            return state.reject("stale-frame")
+    changes = {i: (owned(data), max(seq, state.revisions.get(i, -1) + 1))
+               for i, data in mapping.items()}
+    return state.apply(owner, changes, frame=(tuple(mapping), seq, stamp))
