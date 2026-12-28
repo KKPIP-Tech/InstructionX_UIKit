@@ -215,6 +215,9 @@ class VectorField(FieldLayer):
     def validate(cls, opt, option):
         source = _source(opt, option["series"])
         if not _empty(source.get("data")):
+            if "lic" in opt:
+                from .lic import validate
+                validate(source["data"], opt)
             f, ids, data = vector_entries(source["data"])
             if len(data):
                 from .core import default_palette
@@ -268,6 +271,11 @@ class VectorField(FieldLayer):
         scale = Scale(self.opt, speed, np.ones(len(speed), bool), self.chart.palette(),
                       getattr(self, "_domain", None))
         self._domain = scale.domain
+        if "lic" in self.opt:
+            from .lic import paint
+            paint(self, geom, source["data"], scale)
+            if not self.opt["lic"].get("arrows", True):
+                chosen = []
         for idx in chosen:
             center = QPointF(float(px[idx]), float(py[idx]))
             color = scale.color(speed[idx]) if self.opt.get("colorBy", "magnitude") == "magnitude" else self.color()

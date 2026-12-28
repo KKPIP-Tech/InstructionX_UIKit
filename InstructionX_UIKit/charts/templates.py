@@ -204,3 +204,12 @@ def field_slice(data, *, path=None, step=None, parent=None, **kwargs):
     widget = FieldSliceWidget(parent, **kwargs)
     widget.set_data(data, path=path, step=step)
     return widget
+
+
+def lic(data, *, name="", seed=0, radius=8, kernel="hann", step=.8, contrast=2.2,
+        arrows=True, density=54., **style):
+    """双向卷积只表达走向。用箭头表示流动正方向，速度映射到色标。"""
+    options = dict(seed=seed, radius=radius, step=step, kernel=kernel, contrast=contrast, arrows=arrows)
+    return _option([{"equalLength": True, "colorBy": "series", "length": 20., **style,
+                     "name": name, "type": "vectorField", "data": data, "density": density,
+                     "lic": options}], preset="monitor")
