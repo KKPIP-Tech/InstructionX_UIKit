@@ -86,3 +86,69 @@ def area(chart, pos):
             rows.append((None, hit["label"], " – ".join(map(str, hit["bounds"]))))
             chart.tooltip.show_at(pos, rows, marker_pos=marker, active_row=active)
             return
+
+
+def _panel(chart, pos, text, color=None):
+    """辅助控件不绘制数据十字线。长标题在图内折行。"""
+    from PySide6.QtGui import QFontMetricsF
+    from .axes import chart_font
+    from ..theme import T
+    fm = QFontMetricsF(chart_font(T("font.xs")))
+    limit = max(1, int(chart.width() - 42))
+    rows = []
+    bound = max(1, int(chart.height() / (fm.height()+3)) + 1)
+    for part in str(text).splitlines():
+        while part and len(rows) < bound:
+            n = min(len(part), limit)
+            if fm.horizontalAdvance(part[:n]) > limit:
+                lo, hi = 1, n
+                while lo < hi:
+                    mid = (lo+hi+1)//2
+                    if fm.horizontalAdvance(part[:mid]) <= limit:
+                        lo = mid
+                    else:
+                        hi = mid-1
+                n = lo
+            rows.append((color if not rows else None, "", part[:n]))
+            part = part[n:]
+    chart.tooltip.show_at(pos, rows, crosshair=False)
+    return True
+
+
+def controls(chart, pos):
+    from ..i18n import tr
+    from .interact import ChartTimeline, ToolboxComponent, DataZoomComponent
+    if chart.legend.shown:
+        name = chart.legend.hit_test(pos)
+        if name is not None:
+            return _panel(chart, pos, name, chart.legend._item_color(name))
+    if chart.title.text and pos.y() < chart.title.height():
+        from PySide6.QtGui import QFontMetricsF
+        from .axes import chart_font
+        from ..theme import T
+        title = chart.title
+        if (QFontMetricsF(chart_font(T("font.title.md"), T("font.weight.semibold"))).horizontalAdvance(
+                title.text) > chart.width()-16 or
+                QFontMetricsF(chart_font(T("font.sm"))).horizontalAdvance(title.subtext) > chart.width()-16):
+            return _panel(chart, pos, title.text+"\n"+title.subtext)
+    for comp in reversed(chart._components):
+        if type(comp) is ChartTimeline and comp._node_pts:
+            if comp._play_rect.adjusted(-3,-3,3,3).contains(pos):
+                return _panel(chart, pos, tr(chart, "chart.pause" if comp.playing else "chart.play"))
+            i = min(range(len(comp._node_pts)), key=lambda j: abs(comp._node_pts[j].x()-pos.x()))
+            d = pos-comp._node_pts[i]
+            if d.x()**2 + d.y()**2 <= 100 or (
+                    comp._band.contains(pos) and d.y()>=8 and abs(d.x())<=40):
+                return _panel(chart, pos, comp.labels[i])
+        elif type(comp) is ToolboxComponent:
+            keys = {"saveAsImage":"chart.save", "dataZoom":"chart.toggle_zoom", "restore":"chart.restore"}
+            for name, rect in comp._buttons:
+                if rect.adjusted(-2,-2,2,2).contains(pos):
+                    features = comp.opt.get("feature")
+                    options = features.get(name) if isinstance(features, dict) else None
+                    title = options.get("title") if isinstance(options, dict) else None
+                    return _panel(chart, pos, title or tr(chart, keys[name]))
+        elif type(comp) is DataZoomComponent and comp.has_slider and not comp._track.isNull():
+            if comp._track.adjusted(-5,-7,5,7).contains(pos):
+                return _panel(chart, pos, f"{comp.start:.1f}% – {comp.end:.1f}%")
+    return False

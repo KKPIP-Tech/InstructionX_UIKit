@@ -87,12 +87,12 @@ def build_tooltip_scene(chart):
     key = (
         chart.width(), chart.height(), ThemeManager.instance().effective_mode, shadow,
         chart._label_revision, linked_key,
-        pos.x(), pos.y(), marker.x(), marker.y(), tooltip._active_row,
+        pos.x(), pos.y(), marker.x(), marker.y(), tooltip._active_row, tooltip._crosshair,
         tuple((color.getRgb() if color is not None else None, name, str(value))
               for color, name, value in tooltip._lines),
     )
     coord = chart._coord_at(marker)
-    if coord is not None:
+    if tooltip._crosshair and coord is not None:
         _marker(commands, coord, marker)
     if (focus := tooltip.focus_dot()) is not None:
         pt, color = focus
