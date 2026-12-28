@@ -57,9 +57,121 @@ def _paired(columns, indices, low, high):
     return chosen
 
 
+def _columns(opt):
+    """只对数值矩阵使用整列运算。字典、混合类型与类目仍走兼容路径。"""
+    data = opt.get("data")
+    if (not isinstance(data, np.ndarray) or data.ndim != 2
+            or data.shape[1] != 3 or data.dtype.kind not in "iuf"):
+        return None
+    return data.T
+
+
+def _paired_span(px, start, end, low, high, scale):
+    """在每个物理像素列保留首尾，以及每条边最早出现的最小和最大值。"""
+    size = end-start
+    columns = np.trunc(px[start:end]*scale)
+    boundaries = np.flatnonzero(columns[1:] != columns[:-1])+1
+    if size < 3 or len(boundaries)*6 >= size:
+        return tuple(range(start,end))
+    edges = np.r_[0,boundaries,size]
+    starts = edges[:-1]
+    lengths = np.diff(edges)
+    keep = np.repeat(lengths < 7,lengths)
+    keep[starts] = keep[edges[1:]-1] = True
+    indices = np.arange(size)
+    for y in (low[start:end],high[start:end]):
+        for op in (np.minimum,np.maximum):
+            target = op.reduceat(y,starts)
+            matches = np.where(y==np.repeat(target,lengths),indices,size)
+            keep[np.minimum.reduceat(matches,starts)] = True
+    return tuple((np.flatnonzero(keep)+start).tolist())
+
+
+class NumericBand:
+    """输入、屏幕列按行号共享索引。只为命中或提示请求的行构建元组。"""
+
+    def __init__(self, columns, coord, scale):
+        x, self.low, self.high = columns
+        self.x = x
+        finite = np.isfinite(x)
+        self.valid = finite & np.isfinite(self.low) & np.isfinite(self.high)
+        self.lookups = np.flatnonzero(finite)
+        self.keys = x[self.lookups].astype(float,copy=False)
+        a,b = coord.x_axis,coord.y_axis
+        plot = coord.plot
+
+        def mapped(data, axis, start, end):
+            span = axis.vmax-axis.vmin
+            if span == 0:
+                return np.full(len(data),start,dtype=float)
+            return start+(end-start)*((data.astype(float,copy=False)-axis.vmin)/span)
+
+        self.px = mapped(x,a,plot.left(),plot.right())
+        self.bottom = mapped(self.low,b,plot.bottom(),plot.top())
+        self.top = mapped(self.high,b,plot.bottom(),plot.top())
+        limits = np.flatnonzero(np.diff(self.valid,prepend=False,append=False))
+        self.runs = [_paired_span(self.px,int(i),int(j),self.low,self.high,scale)
+                     for i,j in limits.reshape(-1,2)]
+
+    def __len__(self):
+        return len(self.x)
+
+    def __getitem__(self, i):
+        if self.valid[i]:
+            return int(i),self.x[i].item(),float(self.low[i]),float(self.high[i])
+        return int(i),self.x[i].item(),None,None
+
+    def pixel(self,i):
+        return self.px[i],self.bottom[i],self.top[i]
+
+    def draw(self, geom, t, opt, base, fill, line):
+        from .canvas_paths import array_painter_path
+
+        for run in self.runs:
+            ids = np.asarray(run, dtype=np.intp)
+            x = self.px[ids]
+            lo, hi = self.bottom[ids], self.top[ids]
+            if t != 1.:
+                shift = (lo-hi)*(.5*(1.-t))
+                hi += shift
+                lo -= shift
+            if len(run)==1:
+                geom.line([QPointF(x[0],hi[0]), QPointF(x[0],lo[0])],base,line.get("width",1.5))
+                continue
+            area = array_painter_path(np.concatenate((x,x[::-1])),np.concatenate((hi,lo[::-1])))
+            area.closeSubpath()
+            geom.shape(area,fill)
+            for y, name in ((hi,"upperLineStyle"),(lo,"lowerLineStyle")):
+                style = {**line, **(opt.get(name) or {})}
+                width = float(style.get("width",1.5))
+                if not style.get("show",True) or width<=0:
+                    continue
+                if style.get("type") in ("dashed","dotted"):
+                    geom.polyline([QPointF(i,j) for i,j in zip(x,y)],style,base)
+                else:
+                    stroke = ink(style.get("color"),base,style.get("opacity",1.))
+                    geom.shape(array_painter_path(x,y),stroke=stroke,width=width,
+                               cap=style.get("cap","round"),join=style.get("join","round"))
+
+
 class _Intervals(Layer):
     @classmethod
     def validate(cls, opt, option):
+        columns = _columns(opt)
+        if columns is not None:
+            x,low,high = columns
+            invalid = np.isfinite(low) & np.isfinite(high) & (low>high)
+            bad = int(np.argmax(invalid)) if invalid.any() else len(x)
+            if not getattr(cls,"horizontal",False):
+                rows = np.flatnonzero(np.isfinite(x))
+                inversions = x[rows[1:]] < x[rows[:-1]]
+                if inversions.any():
+                    i = int(rows[np.argmax(inversions)+1])
+                    if i < bad:
+                        raise ValueError(f"data[{i}].x 逆序")
+            if bad!=len(x):
+                raise ValueError(f"data[{bad}] 下界高于上界")
+            return
         previous = None
         for i, x, low, high in _triples(opt):
             if not isinstance(x, Real) or not isfinite(x):
@@ -70,6 +182,16 @@ class _Intervals(Layer):
 
     @staticmethod
     def bounds(opt):
+        columns = _columns(opt)
+        if columns is not None:
+            x,low,high = columns
+            keep = np.isfinite(x)
+            if not keep.any():
+                return []
+            valid = keep & np.isfinite(low) & np.isfinite(high)
+            lo = float(low[valid].min()) if valid.any() else None
+            hi = float(high[valid].max()) if valid.any() else None
+            return [[x[keep].min().item(),lo],[x[keep].max().item(),hi]]
         xs, ys = [], []
         for i, x, low, high in _triples(opt):
             if x is None or isinstance(x, Real) and not isfinite(x):
@@ -88,6 +210,17 @@ class RangeArea(_Intervals):
 
     def build(self, geom):
         coord = self._coord
+        from .axes import AxisModel
+        columns = _columns(self.opt)
+        self._numeric = (columns is not None and
+                         all(type(axis).map is AxisModel.map and axis.type!="category"
+                             for axis in (coord.x_axis,coord.y_axis)))
+        if self._numeric:
+            data = self._rows = NumericBand(columns,coord,self.chart.devicePixelRatioF())
+            self._x_keys, self._lookups, self._runs = data.keys,data.lookups,data.runs
+            self._pixels = {}
+            self._draw(geom,1.)
+            return
         self._rows = list(_triples(self.opt))
         self._x_keys, self._lookups, self._runs = [], [], []
         low, high = np.full(len(self._rows), np.nan), np.full(len(self._rows), np.nan)
@@ -123,6 +256,9 @@ class RangeArea(_Intervals):
         area = self.opt.get("areaStyle") or {}
         fill = paint_fill(area, self.color(), .22)
         line = self.opt.get("lineStyle") or {}
+        if self._numeric:
+            self._rows.draw(geom,t,self.opt,self.color(),fill,line)
+            return
         for run in self._runs:
             upper, lower = [], []
             for i in run:
@@ -146,11 +282,20 @@ class RangeArea(_Intervals):
         self._draw(result, progress)
         return result
 
+    def _valid(self, i):
+        if self._numeric:
+            return 0 <= i < len(self._rows) and self._rows.valid[i]
+        return i in self._pixels
+
+    def _pixel(self, i):
+        return self._rows.pixel(i) if self._numeric else self._pixels[i]
+
     def _info(self, i):
-        if i not in self._pixels:
+        i = int(i)
+        if not self._valid(i):
             return None
         _, x, low, high = self._rows[i]
-        px, bottom, top = self._pixels[i]
+        px, bottom, top = self._pixel(i)
         return dict(series=self.name, dataIndex=i, index=i, value=(low, high), x=x,
                     low=low, high=high, pos=QPointF(px, (bottom + top) / 2))
 
@@ -158,7 +303,7 @@ class RangeArea(_Intervals):
         return self._info(index + self._coord.x_axis.window_offset())
 
     def _nearest_value(self, coord, anchor):
-        if not self._x_keys:
+        if not len(self._x_keys):
             return None
         j = bisect_left(self._x_keys, anchor)
         if j and (j == len(self._x_keys) or anchor - self._x_keys[j-1] <= self._x_keys[j] - anchor):
@@ -173,12 +318,12 @@ class RangeArea(_Intervals):
                 else self._nearest_value(self._coord, x))
         if info is not None:
             i = info["index"]
-            px, lo, hi = self._pixels[i]
+            px, lo, hi = self._pixel(i)
             if abs(pos.x() - px) > 3:
                 j = i + (1 if pos.x() > px else -1)
-                if j not in self._pixels or self._pixels[j][0] == px:
+                if not self._valid(j) or self._pixel(j)[0] == px:
                     return None
-                end, lo2, hi2 = self._pixels[j]
+                end, lo2, hi2 = self._pixel(j)
                 ratio = (pos.x() - px) / (end - px)
                 if not 0 <= ratio <= 1:
                     return None
