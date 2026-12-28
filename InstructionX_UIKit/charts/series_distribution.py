@@ -18,23 +18,34 @@ from .primitives import ink, paint_fill, rectangle
 _LEFT = itemgetter(0)
 
 
-def histogram_bins(samples, edges):
-    """按指定边界对样本分箱。末箱含右端，超出范围的样本不计数。"""
+def _sample_bins(samples, edges, sources=None):
     cuts = ordered(edges, "edges")
     if len(cuts) < 2:
         raise ValueError("至少需要两个分箱端点")
     data = finite_array(samples, "samples", 1, allow_missing=True)
-    counts, _ = np.histogram(data[np.isfinite(data)], bins=cuts)
+    # 先排除越界与缺测，再按内部切点分配。最右端点因此也归入末箱。
+    valid = np.flatnonzero((data >= cuts[0]) & (data <= cuts[-1]))
+    labels = np.searchsorted(cuts[1:-1], data[valid], side="right")
+    counts = np.bincount(labels, minlength=len(cuts)-1)
+    if sources is not None:
+        # 仅在交互几何中保存来源，箱内保持实际输入顺序，不按样本值重排。
+        order = valid[np.argsort(labels, kind="stable")]
+        sources.extend(np.split(order, np.cumsum(counts[:-1])))
     return [[float(a), float(b), int(n)] for a, b, n in zip(cuts, cuts[1:], counts)]
 
 
-def _bins(opt):
+def histogram_bins(samples, edges):
+    """按指定边界对样本分箱。末箱含右端，超出范围的样本不计数。"""
+    return _sample_bins(samples, edges)
+
+
+def _bins(opt, sources=None):
     mode = opt.get("binMode", "explicit")
     if mode not in ("explicit", "samples"):
         raise ValueError("未知分箱模式")
     data = rows(opt.get("data", []))
     if mode == "samples":
-        data = histogram_bins(data, opt.get("edges", []))
+        data = _sample_bins(data, opt.get("edges", []), sources)
     if len(data) == 0:
         return []
     a = finite_array(data, "data", 2)
@@ -66,7 +77,8 @@ class Histogram(Layer):
         return [[bins[0][0], 0], [bins[-1][1], max(b[3] for b in bins)]] if bins else []
 
     def build(self, geom):
-        self._bins = _bins(self.opt)
+        sources = []
+        self._bins = _bins(self.opt, sources)
         self._screen_bins = []
         self._direction = 1
         if not self._bins:
@@ -85,6 +97,9 @@ class Histogram(Layer):
             geom.shape(item, fill, edge, width)
             self.hit(item, i, count, rect.center(), bounds=(lo, hi), left=lo, right=hi,
                      height=height, count=count, rightClosed=i == len(self._bins)-1)
+            if sources:
+                self._hits[-1][1].update(aggregated=True, sourceIndex=None,
+                                         sourceIndices=sources[i].tolist(), rawValue=count)
             self._screen_bins.append((direction*a.x(), direction*b.x(), rect.top(), rect.bottom()))
 
     def _lookup(self, intervals, value):
@@ -97,7 +112,15 @@ class Histogram(Layer):
             return i
         return None
 
+    def _axis_value_at(self, pos):
+        if not self._hits:
+            return None
+        i = self._lookup(self._screen_bins, self._direction*pos.x())
+        return dict(self._hits[i][1]) if i is not None else None
+
     def _nearest_value(self, coord, anchor):
+        if not self._hits:
+            return None
         i = self._lookup(self._bins, anchor)
         return dict(self._hits[i][1]) if i is not None else None
 
