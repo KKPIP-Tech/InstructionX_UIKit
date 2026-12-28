@@ -167,8 +167,7 @@ class Geometry:
             self.margin.reference(painter)
 
     def canvas(self):
-        from PySide6.QtCanvasPainter import QCanvasPainter
-        from .canvas_paths import path_from_qpainter
+        from PySide6.QtCanvasPainter import QCanvasPainter, QCanvasPath
         from .canvas_static import CanvasStaticScene, _text
 
         commands = [("clip_rect", QRectF(self.plot))]
@@ -180,7 +179,10 @@ class Geometry:
                 _text(commands, item.text, item.rect, chart_font(item.size), item.color,
                       QCanvasPainter.TextAlign.Center, QCanvasPainter.TextBaseline.Middle)
                 continue
-            path = path_from_qpainter(item.path)
+            # 一次复制整个路径，保留子路径和曲线控制点，减少 Python 跨界次数。
+            count = item.path.elementCount()
+            path = QCanvasPath(count, count * 2)
+            path.addPath(item.path)
             if item.fill is not None:
                 fill = item.fill
                 commands.append(("fill", path, fill.brush(item.path, True)
