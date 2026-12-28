@@ -164,7 +164,7 @@ class _PatchBatch(dict):
         self[index] = data, revision
 
 
-def _blocks(data, changes, touched=None, *, storage=None):
+def _blocks(data, changes, touched=None, *, storage=None, seal=True):
     if not isinstance(changes, (tuple, list)) or not changes:
         raise ValueError("blocks 必须包含至少一个块")
     mapped = isinstance(data, Mapping)
@@ -203,8 +203,9 @@ def _blocks(data, changes, touched=None, *, storage=None):
                 raise ValueError("块元素溢出")
         target[tuple(slice(a, b) for a, b in zip(start, end))] = patch
         touched[key].append((start, end))
-    for key in touched:
-        result[key].setflags(write=False)
+    if seal:
+        for key in touched:
+            result[key].setflags(write=False)
     return result if mapped else result["values"]
 
 

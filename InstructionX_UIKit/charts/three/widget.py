@@ -139,6 +139,10 @@ class Chart3DWidget(QWidget):
         from .volume_cache import stage
         return stage(self,index,data,blocks)
 
+    def _volume_sequence(self, index, data, patches, revision):
+        from .volume_cache import stage_sequence
+        return stage_sequence(self,index,data,patches,revision)
+
     def _build(self, option, changes=None, *, style_only=False):
         objects = []
         prepared = getattr(changes, "prepared", {})
@@ -149,7 +153,9 @@ class Chart3DWidget(QWidget):
             if previous is not None and previous.source is self._option["series"][index].get("data"):
                 from .volume_data import Volume
                 raw = option["series"][index]["data"]
-                current = volumes[id(raw)] = Volume(raw, previous=previous, touched=touched)
+                current = volumes.get(id(raw))
+                if current is None:
+                    current = volumes[id(raw)] = Volume(raw, previous=previous, touched=touched)
                 if index in changes.pools:
                     current._pool = changes.pools[index]
                     current._pool.seal(current)
