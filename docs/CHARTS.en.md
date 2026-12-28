@@ -141,6 +141,8 @@ accepted = feed.post([[4, 9], [5, 11]], sequence=11)
 
 Call `reset_data_source()` when changing producers. The new sequence can start at zero or one. Until a full snapshot or an append arrives, the last values remain readable and cannot serve as the base of a patch from the new producer. `data_status()["retainedSources"]` maps each pending source index to its previous generation. Read `sourceGeneration` on each exported series if some streams have already resumed. The first append starts a new window. To keep earlier samples, submit them as a snapshot first.
 
+To reconcile batches, take a single `status()` snapshot and treat absent counters as zero. The totals satisfy `accepted = dequeued + pending + merged + discarded`. A new snapshot may replace a pending one (`merged`). Closing a channel discards any remaining queue entries (`discarded`). Rejected posts are counted separately. After a gap times out, `missing_ranges` lists the missing sequence numbers as half-open intervals. Dequeue, application, and display occur at different times. `visible_sequence` confirms application only.
+
 ### Link cursors, zoom, and selections
 
 Use `ChartLink` with comparable axes. The `interval` is in milliseconds. `brush="x"` shares the horizontal range and `"xy"` shares both axes. Categories align by index. The host keeps order and units consistent. Use `flush()` to apply pending changes immediately.
@@ -155,6 +157,10 @@ chart.set_brush_range(x=(1, 2))
 link.flush()
 chart.set_cursor(None)
 ```
+
+Pass endpoints in ascending order to `set_view_range` and `set_brush_range`, even on numeric axes with `min > max`. Zoom and reset preserve the axis direction. The `xRange` and `yRange` in `export_data("visible")` also use ascending order.
+
+A histogram accepts `[left, right, count]` rows by default. To bin a one-dimensional sample array, set `binMode="samples"` and provide increasing `edges`. Every bin includes its left endpoint. Only the last bin includes its right endpoint. Set `density=True` for uneven widths. The height shows density and the tooltip gives the interval and count. When you pick a sample bin, `dataIndex` identifies the bin and `sourceIndex` is `None`. Add `sourceOffset` to each local row in `sourceIndices` to recover its original position within this source generation.
 
 ## Planar fields and profiles
 
@@ -208,6 +214,10 @@ navigator.configure(size=144, labels={"+Z": "Top", "-Z": "Bottom"})
 | Alt drag with `brush3D.enabled` | Select points in a rectangle. `through` controls inclusion of occluded points. For code use `points_in_rect`. |
 
 Volumes use `(nz, ny, nx)` array order. Positions use `(x, y, z)`. Use `volume_probe`, `volume_section`, and `set_slice_cursor` for volumes and `surface_section` for surface profiles. Use `path_sample` to look up a trajectory at a given time and `maxTimeGap` to break it across missing intervals. Measure isosurfaces, voxels, slices, and volume rendering separately.
+
+For interactive updates to large volumes, create a `data_channel` for `isosurface3D` on the GUI thread and call `post` from the producer. Extraction runs in the background with one job in flight per channel and at most two running across the process. Changing sources invalidates previous results. A threshold change triggers a new calculation. Inspect `preparing`, `jobs_started`, `jobs_completed`, `jobs_discarded`, and `last_prepare_ns` in `status()`. The duration covers computation only. Direct calls to `submit_frame` still prepare data synchronously on the GUI thread.
+
+The per-series `maxTriangles` budget defaults to 1.5 million for isosurfaces and 4 million for geometry such as surfaces, meshes, bars, streamtubes, tensor ellipsoids, voxels, and radiation patterns. Construction fails if the series exceeds this budget. The host can narrow the range or set a different budget. In 2D, contours, streamlines, and triangular meshes also check a limit of 4 million screen geometry points. Measure sustained rates on the intended hardware at the intended input size.
 
 ## Price, volume, and export
 
