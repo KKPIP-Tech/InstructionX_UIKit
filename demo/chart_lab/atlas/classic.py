@@ -51,7 +51,7 @@ def scatter(frame):
 def effectScatter(frame):
     """告警点仍使用站点的物理位置。每帧展示当前告警集合。"""
     coords = [[18.,22.],[72.,48.],[35.,61.],[84.,15.],[56.,33.],[12.,52.],[48.,11.],[91.,62.]]
-    current = [coords[(frame+i)%len(coords)] for i in range(5)]
+    current = [coords[(int(frame)+i)%len(coords)] for i in range(5)]
     return _one("effectScatter","泵站",current,x=dict(type="value",min=0,max=100,name="m"),
                 y=dict(min=0,max=75,name="m"),symbolSize=15,rippleEffect=dict(period=3.5,scale=3.))
 
@@ -172,7 +172,7 @@ def tree(frame):
     data = []
     for i,(label,names) in enumerate((("接入",["认证","网关"]),("计算",["队列","任务","检索"]),
                                      ("存储",["缓存","归档"]))):
-        leaves = [dict(id=key,name=f"{key} × {1+(frame+i+j)%8}") for j,key in enumerate(names)]
+        leaves = [dict(id=key,name=f"{key} × {1+(int(frame)+i+j)%8}") for j,key in enumerate(names)]
         data.append(dict(name=label,id=label,children=leaves))
     root = dict(name="服务",id="root",children=data)
     return _one("tree","架构",[root],orient="LR",edge="curve",symbolSize=12,label=dict(show=True))
@@ -205,7 +205,7 @@ def lines(frame):
     """配送中心到仓站的路线。坐标为合成平面距离，不引用地理底图。"""
     routes = [[4,5],[6,22],[16,30],[21,13],[27,4],[32,25],[41,11],[45,30],[48,18]]
     data = [dict(name=f"仓站 {i+1}",coords=[[24.,18.],routes[i]])
-            for i in ((frame+j)%len(routes) for j in range(6))]
+            for i in ((int(frame)+j)%len(routes) for j in range(6))]
     return _one("lines","配送",data,x=dict(type="value",min=0,max=52,name="km"),
                 y=dict(min=0,max=34,name="km"),lineStyle=dict(width=2.6,curveness=.27),
                 trailEffect=dict(show=True,period=3.5,symbolSize=7))

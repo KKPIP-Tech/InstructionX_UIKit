@@ -82,7 +82,15 @@ class Player:
     def advance(self, *, local=False, steps=1):
         if not isinstance(steps,int) or steps<1:
             raise ValueError("演示步长需要正整数")
-        number = self.number+steps
+        return self._advance(self.number+steps,local)
+
+    def play(self, elapsed):
+        """时间按经过的秒数推进。中间帧重算示例函数，原有每秒四步的变化速度不变。"""
+        if not 0 < elapsed < float("inf"):
+            raise ValueError("时间步长需要有限正数")
+        return self._advance(self.number+elapsed*4,False)
+
+    def _advance(self, number, local):
         seq = self.sequence+1
         config = self.source(number)
         if not self._submit(config,seq,local):

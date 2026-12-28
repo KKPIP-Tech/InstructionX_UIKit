@@ -34,7 +34,7 @@ def _paths(frame, count):
 def streamline3D(frame):
     """旋转流场的瞬时积分结果。每个时间步整组替换，沿程颜色表示速度。"""
     points,speed,offsets = _paths(frame,11)
-    data = dict(vertices=points,offsets=offsets,values=speed,fieldRevision=frame)
+    data = dict(vertices=points,offsets=offsets,values=speed,fieldRevision=round(frame*1000))
     return _space(space.single("streamline3D",data,"流线",showSeed=True,arrowInterval=18,
                   arrowLength=.145,width=2.4,colorScale=dict(min=.36,max=1.16,unit="m/s")))
 
@@ -43,7 +43,7 @@ def streamtube3D(frame):
     """沿轨迹移动局部截面，分别传入半径和色标值。"""
     points,speed,offsets = _paths(frame,4)
     return _space(space.streamtube(points,.05*speed+.025,offsets=offsets,values=speed,
-                  field_revision=frame,name="流管",colorScale=dict(min=.36,max=1.16,unit="m/s")))
+                  field_revision=round(frame*1000),name="流管",colorScale=dict(min=.36,max=1.16,unit="m/s")))
 
 
 def _concentration(frame,n):
@@ -104,7 +104,8 @@ def deformation3D(frame):
     delta = np.zeros_like(points)
     u = points[:,0]/210.
     delta[:,2] = -u*u*(3.-u)*(1.+.28*np.sin(frame*.19))*(1.+points[:,1]/175.)
-    data = dict(nodes=points,elements=faces,U=delta,step=frame,stressStep=frame,
+    step = round(frame*1000)
+    data = dict(nodes=points,elements=faces,U=delta,step=step,stressStep=step,
                 values=np.linalg.norm(delta,axis=1))
     return _space(space.single("deformation3D",data,"位移",factor=28.,showOriginal=True,
                   showEdges=True,lineStyle=dict(opacity=.4),colorScale=dict(min=0,max=3.25,unit="mm")),
