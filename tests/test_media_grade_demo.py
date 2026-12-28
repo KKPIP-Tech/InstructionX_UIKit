@@ -112,7 +112,8 @@ class GradedScopes(unittest.TestCase):
                 wait_analysis(win, lambda: win.scopes.scope_frame() is not None)
             else:
                 until(lambda: win.scopes.scope_frame() is not None, 10)
-                self.assertEqual(win.scopes.scope_frame().count, 960*540)
+                self.assertEqual(win.scopes.scope_frame().count, win.image.width()*win.image.height())
+                self.assertEqual(win.scopes.scope_frame().key.size, (win.image.width(), win.image.height()))
             self.assertEqual(win.scopes.scope_frame().key.frame_id, 756)
             win.close()
             win.deleteLater()
