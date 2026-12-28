@@ -3,6 +3,7 @@
 
 from math import isfinite
 from numbers import Integral, Real
+from weakref import WeakSet
 
 from PySide6.QtCore import QPointF, Qt, SIGNAL
 from PySide6.QtGui import QColor, QPen
@@ -84,6 +85,7 @@ def pick(view, pos):
 class Links:
     def __init__(self):
         self._emitting = set()
+        self.follow = WeakSet()
         self.reset()
 
     def reset(self):
