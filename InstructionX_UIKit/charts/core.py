@@ -973,6 +973,7 @@ class ChartWidget(QWidget):
     """
 
     item_clicked = Signal(object)
+    threshold_changed = Signal(object)
     cursor_changed = Signal(object)
     selection_changed = Signal(object)
     view_range_changed = Signal(object)
@@ -980,6 +981,7 @@ class ChartWidget(QWidget):
     def __init__(self, parent: QWidget = None):
         super().__init__(parent)
         self._links = links.Links()
+        self._layer_drag = None
         self.setMouseTracking(True)
         self.setMinimumSize(200, 150)
         self._base_min_height = self._managed_min_height = self.minimumHeight()
@@ -1447,6 +1449,7 @@ class ChartWidget(QWidget):
         started = time.perf_counter()
         opt = self._option
         self._layout_key = None
+        self._layer_drag = None
         self._stream_len.clear()
         self.title.set_option(opt.get("title") or {})
         legend = opt.get("legend") or {}
@@ -2025,6 +2028,7 @@ class ChartWidget(QWidget):
         # 图表、Canvas 子视口和顶层窗口可能连续发出停用通知。
         if not self._ui_active:
             return
+        self._layer_drag = None
         self._ui_active = False
         self._viewport._draw_times.clear()
         self.tooltip.hide()
@@ -2451,6 +2455,15 @@ class ChartWidget(QWidget):
     def mousePressEvent(self, event) -> None:
         pos = event.position()
         self._links.press = QPointF(pos) if event.button() == Qt.LeftButton else None
+        if self._links.press is not None:
+            from .extensions import direct
+            for r in reversed(self._series):
+                if r.visible and hasattr(r, "begin_drag") and direct(r) and r.begin_drag(pos):
+                    self._layer_drag = r
+                    self._links.press = None
+                    self.tooltip.hide()
+                    event.accept()
+                    return
         for comp in self._components:
             hook = getattr(comp, "on_mouse_press", None)
             if callable(hook) and hook(pos):
@@ -2474,6 +2487,10 @@ class ChartWidget(QWidget):
 
     def mouseMoveEvent(self, event) -> None:
         pos = event.position()
+        if self._layer_drag is not None:
+            event.accept()
+            self._layer_drag.drag_item(pos)
+            return
         consumed = False
         for comp in self._components:
             hook = getattr(comp, "on_mouse_move", None)
@@ -2487,6 +2504,11 @@ class ChartWidget(QWidget):
 
     def mouseReleaseEvent(self, event) -> None:
         pos = event.position()
+        if self._layer_drag is not None and event.button() == Qt.LeftButton:
+            event.accept()
+            renderer, self._layer_drag = self._layer_drag, None
+            renderer.drag_item(pos)
+            return
         for comp in self._components:
             hook = getattr(comp, "on_mouse_release", None)
             if callable(hook) and hook(pos):
