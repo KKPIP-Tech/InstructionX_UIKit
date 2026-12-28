@@ -9,7 +9,16 @@ from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QVBoxLayout, QWi
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.components import Button
 from InstructionX_UIKit.theme import T, set_property
-from ..manual.primitives import label
+from InstructionX_UIKit.theme import set_font
+from PySide6.QtWidgets import QLabel
+
+
+def label(parent, text, scale, weight="regular", *, role="primary", wrap=False):
+    item = QLabel(text, parent)
+    set_font(item, scale, weight)
+    set_property(item, "role", role)
+    item.setWordWrap(wrap)
+    return item
 
 
 def chart_options(*series, categories=None, **overrides):
