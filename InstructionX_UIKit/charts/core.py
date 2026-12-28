@@ -1733,22 +1733,34 @@ class ChartWidget(QWidget):
     def _frame_targets(self):
         return [(r._series_index, r.name) for r in self._series]
 
-    def _validate_batch(self, changes):
+    def _retire_rows(self, index, current, batch, count):
+        from .extensions import adapter
+        option = self._option["series"][index]
+        retire = getattr(adapter(option), "retire", None)
+        if retire is not None:
+            prefix = list(current[:count]) + list(batch[:max(0, count-len(current))])
+            return {index: retire(option, prefix, count)}
+        return None
+
+    def _validate_batch(self, changes, retired=None):
         for i, (value, _) in changes.items():
             frames.validate_container(value, i)
         from .extensions import validate
         series = list(self._option["series"])
         for i, (value, _) in changes.items():
-            series[i] = dict(series[i], data=value)
+            series[i] = dict(series[i], data=value, **(retired or {}).get(i, {}))
         validate({**self._option, "series": series})
 
-    def _accept_batch(self, changes):
+    def _accept_batch(self, changes, retired=None):
         # 各系列共享一次量程计算和一次重绘，保留布局实例与既有流式调用语义。
         for r in self._series:
             index = r._series_index
             if index not in changes:
                 continue
             value, _ = changes[index]
+            if retired and index in retired:
+                self._option["series"][index].update(retired[index])
+                r.opt.update(retired[index])
             buf = to_buffer(value)
             data = buf if buf is not None else value
             r.opt["data"] = self._option["series"][index]["data"] = data

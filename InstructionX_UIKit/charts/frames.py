@@ -208,9 +208,12 @@ class FrameState:
                 "sequences": self.sequences.copy(), "offsets": self.offsets.copy(),
                 "lastFrame": self.last, "reason": self.reason, "rejected": self.rejected}
 
-    def apply(self, owner, changes, *, frame=None, append=None, patch=False):
+    def apply(self, owner, changes, *, frame=None, append=None, patch=False, retired=None):
         """全部数据、依赖和几何输入校验成功后才跨越提交边界。"""
-        owner._validate_batch(changes)
+        if retired is None:
+            owner._validate_batch(changes)
+        else:
+            owner._validate_batch(changes, retired)
         for index, (value, revision) in changes.items():
             self.revisions[index] = revision
             if append is None and not patch:
@@ -226,7 +229,10 @@ class FrameState:
                 self.groups[i] = seq, stamp
             self.last = seq, stamp, tuple(sorted(changes))
         self.reason = ""
-        owner._accept_batch(changes)
+        if retired is None:
+            owner._accept_batch(changes)
+        else:
+            owner._accept_batch(changes, retired)
         return True
 
 
@@ -253,6 +259,15 @@ def replace(owner, series, data, revision):
     return state.apply(owner, {index: (owned(data), rev)})
 
 
+def retirement(owner, index, current, batch, dropped):
+    if dropped <= 0:
+        return None
+    hook = getattr(owner, "_retire_rows", None)
+    if hook is not None:
+        return hook(index, current, batch, dropped)
+    return None
+
+
 def append(owner, series, batch, sequence, capacity):
     state = owner._frames
     index = _index(owner, series)
@@ -270,7 +285,8 @@ def append(owner, series, batch, sequence, capacity):
     candidate = append_window(current, batch, cap)
     dropped = len(current) + len(batch) - len(candidate)
     return state.apply(owner, {index: (candidate, state.revisions.get(index, 0) + 1)},
-                       append=(index, seq, dropped))
+                       append=(index, seq, dropped),
+                       retired=retirement(owner, index, current, batch, dropped))
 
 
 def patch_data(owner, series, patch, base_revision, revision):

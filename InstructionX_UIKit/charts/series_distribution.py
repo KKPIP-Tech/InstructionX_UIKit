@@ -89,3 +89,84 @@ class Histogram(Layer):
             if top-2 <= pos.y() <= base+2:
                 return info
         return None
+
+
+def balances(data, opening=None):
+    """逐行输出变化前、变化后。小计或合计不重复写入累计量。"""
+    running = None if opening is None else float(opening)
+    for i, row in enumerate(rows(data)):
+        if not isinstance(row, dict):
+            raise ValueError(f"data[{i}] 需要 kind 和数值")
+        kind = row.get("kind")
+        if running is None and kind != "start":
+            raise ValueError(f"data[{i}] 首项需要绝对余额")
+        before = running if running is not None else 0.
+        if kind in ("start", "delta"):
+            if "value" not in row or not isfinite(row["value"]):
+                raise ValueError(f"data[{i}].value 无效")
+            if kind == "start" and i > 0:
+                raise ValueError(f"data[{i}] 不能重复开始")
+            running = float(row["value"]) + (before if kind == "delta" else 0.)
+        elif kind not in ("subtotal", "total"):
+            raise ValueError(f"data[{i}].kind 无效")
+        yield kind, before, running
+
+
+@builtin("waterfall")
+class Waterfall(Layer):
+    @classmethod
+    def validate(cls, opt, option):
+        tuple(balances(opt.get("data", []), opt.get("opening")))
+
+    @staticmethod
+    def bounds(opt):
+        result = []
+        for i, (_, before, after) in enumerate(balances(opt.get("data", []), opt.get("opening"))):
+            result.extend(((i, before), (i, after), (i, 0.)))
+        return result
+
+    @staticmethod
+    def retire(opt, data, count):
+        opening = opt.get("opening")
+        for _, _, opening in balances(data[:count], opening):
+            pass
+        return {"opening": opening}
+
+    def build(self, geom):
+        coord, p = self._coord, geom.plot
+        data = self.opt.get("data", [])
+        state = list(balances(data, self.opt.get("opening")))
+        w = coord.x_axis.band_width(p.left(), p.right()) or p.width()/max(1, len(data))
+        w = min(w, self.opt.get("maxBarWidth", 100)) * self.opt.get("barRatio", .64)
+        self._values = []
+        previous = None
+        for i, (kind, before, after) in enumerate(state):
+            row = data[i]
+            start = before if kind == "delta" else 0.
+            a, b = coord.map_point(i, start), coord.map_point(i, after)
+            if previous is not None and self.opt.get("connector", True):
+                geom.polyline([previous, QPointF(a.x()-w/2, previous.y())],
+                              {"type": "dashed", "width": 1., **(self.opt.get("connectorStyle") or {})},
+                              T("color.text.secondary"))
+            previous = QPointF(b.x()+w*.5, b.y())
+            style_key, base = ("totalStyle", self.color())
+            if kind == "delta":
+                style_key, base = (("increaseStyle", T("color.success")) if after >= before
+                                   else ("decreaseStyle", T("color.danger")))
+            style = {**(self.opt.get("itemStyle") or {}), **(self.opt.get(style_key) or {}),
+                     **(row.get("itemStyle") or {})}
+            rect = QRectF(a.x()-w*.5, min(a.y(), b.y()), w, max(1., abs(a.y()-b.y())))
+            shape = rectangle(rect, style.get("radius", 2))
+            geom.shape(shape, paint_fill(style, base), ink(style.get("borderColor"), base),
+                       style.get("borderWidth", 0))
+            value = after-before if kind == "delta" else after
+            if (self.opt.get("label") or {}).get("show"):
+                label = f"{value:+g}" if kind == "delta" else f"{after:g}"
+                geom.label(QRectF(rect.left(), max(p.top(), rect.top()-21), w, 20), label)
+            self.hit(shape, i, value, rect.center(), id=row.get("id", i), x=i, kind=kind,
+                     before=before, after=after)
+            self._values.append(self._hits[-1][1])
+
+    def value_at_index(self, index):
+        i = index + self._coord.x_axis.window_offset()
+        return dict(self._values[i]) if 0 <= i < len(self._values) else None
