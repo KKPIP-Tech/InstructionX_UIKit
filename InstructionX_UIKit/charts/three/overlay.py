@@ -14,7 +14,11 @@ from ..intensity import image_of
 def reference(painter, projection, batches):
     """按图元中心排序的兼容参考，用于无图形设备和离屏文档。"""
     groups = []
+    sections = []
     for _, batch in batches:
+        if "slice" in batch.meta:
+            sections.append(batch.meta["slice"])
+            continue
         projected = projection.project(batch.vertices)
         width = np.broadcast_to(batch.width, (len(projected),))
         colors = batch.colors
@@ -37,6 +41,9 @@ def reference(painter, projection, batches):
             painter.drawLine(*points)
         else:
             painter.drawPolygon(QPolygonF(points))
+    if sections:
+        from .slices import draw_sections
+        draw_sections(painter, projection, sections)
     painter.restore()
 
 

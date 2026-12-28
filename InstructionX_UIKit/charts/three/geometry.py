@@ -216,7 +216,7 @@ def line(obj, opt, data, palette):
                                  {"rows": samples}))
 
 
-def build_object(index, option, palette, data=None, *, previous=None):
+def build_object(index, option, palette, data=None, *, previous=None, volume=None):
     kind = option.get("type")
     if kind not in REGISTRY:
         raise ValueError(f"series[{index}] 未登记的三维系列 {kind}")
@@ -224,6 +224,8 @@ def build_object(index, option, palette, data=None, *, previous=None):
     if data is None:
         data = option.get("data")
     if not empty(data):
+        if volume is not None:
+            obj.meta['volume'] = volume
         if previous is not None and previous.kind == kind and kind == "tensor3D":
             obj.meta["_axes"] = previous.meta.get("axes")
         try:

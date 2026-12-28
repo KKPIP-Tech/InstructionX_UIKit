@@ -90,6 +90,11 @@ class Volume(Calibration):
             raise ValueError("clipBox 需要体内递增的 ijk 边界")
         return bounds
 
+    @staticmethod
+    def nearest(ijk):
+        # 变换往返可能把恰好半格的值移到分界两侧，统一取较大的下标。
+        return np.floor(np.asarray(ijk)+.5+1.e-10).astype(np.intp)
+
     def sample(self, ijk, *, method="linear"):
         """在索引坐标上插值，零权重的缺测邻点不应让原始采样点失效。"""
         p = np.asarray(ijk, dtype=float)
@@ -98,7 +103,7 @@ class Volume(Calibration):
         inside = np.all((p >= -1.e-10) & (p <= self.maximum+1.e-10), axis=-1)
         p = np.clip(p, 0., self.maximum)
         if method == "nearest":
-            i, j, k = np.moveaxis(np.floor(p+.5).astype(np.intp), -1, 0)
+            i, j, k = np.moveaxis(self.nearest(p), -1, 0)
             return np.where(inside & self.valid[k,j,i], self.values[k,j,i], np.nan)
         if method != "linear":
             raise ValueError("体采样支持 linear 和 nearest")
@@ -121,7 +126,7 @@ class Volume(Calibration):
         value = float(self.sample(ijk, method=method))
         if not np.isfinite(value):
             return None
-        cell = np.clip(np.floor(ijk+.5).astype(np.intp), 0, self.maximum)
+        cell = np.clip(self.nearest(ijk), 0, self.maximum)
         row = int(np.ravel_multi_index(tuple(cell[::-1]), self.values.shape))
         raw = self.values.ravel()[row].item()
         return dict(ijk=ijk.tolist(), voxel=cell.tolist(), voxelValue=raw, dataIndex=row,

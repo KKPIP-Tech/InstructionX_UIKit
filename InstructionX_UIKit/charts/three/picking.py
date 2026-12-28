@@ -58,6 +58,13 @@ def pick_batch(batch, projection, pos, tolerance=0.):
     best = np.argmax(np.where(keep, depth, -np.inf))
     i, factors = indices[best], weights[best]
     world = np.sum(batch.vertices[i]*factors[:, None], axis=0)
+    if "slice" in batch.meta:
+        s = batch.meta["slice"]
+        probe = s.volume.probe(world, s.method)
+        if probe is None or s.scale.color(probe["value"]).alpha() == 0:
+            return None
+        return dict(probe, primitive="slice", plane=s.label, depth=float(depth[best]),
+                    id=probe["dataIndex"], weights=factors.tolist())
     raw = batch.values
     value = None
     if raw is not None:
@@ -93,5 +100,5 @@ def pick(objects, projection, pos, revisions, *, tolerance=1.5):
             hit = pick_batch(batch, projection, pos, tolerance)
             if hit is not None and (winner is None or hit["depth"] >= winner["depth"]):
                 winner = dict(hit, series=item.name, seriesIndex=item.index,
-                              revision=revisions.get(item.index, 0))
+                              revision=revisions.get(item.meta.get("sourceIndex", item.index), 0))
     return winner
