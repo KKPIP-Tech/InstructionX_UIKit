@@ -35,7 +35,8 @@ class PlanarField(Input):
         if corner is not None:
             j,i = corner
             x,y = x[i:i+64],y[j:j+64]
-        x,y = np.meshgrid(x,y)
+        height,width = len(y),len(x)
+        x,y = x[None,:], y[:,None]
         # 平滑扰动窗在四块之外精确为零。小幅左右平移穿越共同块边界。
         center = .08*np.sin(.19*n)
         if self.partial:
@@ -45,12 +46,20 @@ class PlanarField(Input):
             shift = center
         result = {}
         if not self.vector:
-            result["温度"] = (20.+60.*np.exp(-4.*((x-shift)**2+y*y))).astype(np.float32)
+            heat = (x-shift)**2+y*y
+            heat *= -4.
+            np.exp(heat,out=heat)
+            heat *= 60.
+            heat += 20.
+            result["温度"] = heat.astype(np.float32)
         if self.vector or self.both:
-            u,v = -y+shift,x-shift
-            u[(x==self.x[self.i])&(y==self.y[self.j])] = 0.
-            v[(x==self.x[self.i])&(y==self.y[self.j])] = 0.
-            result["速度"] = np.stack((u,v),axis=2).astype(np.float32)
+            velocity = np.empty((height,width,2), np.float32)
+            velocity[...,0] = -y+shift
+            velocity[...,1] = x-shift
+            row,col = (0,0) if corner is None else corner
+            if row<=self.j<row+height and col<=self.i<col+width:
+                velocity[self.j-row,self.i-col] = 0.
+            result["速度"] = velocity
         return result
 
     def frame(self,number):

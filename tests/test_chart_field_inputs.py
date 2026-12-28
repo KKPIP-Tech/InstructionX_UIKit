@@ -68,6 +68,28 @@ class Fields(unittest.TestCase):
                             error = abs(np.hypot(line[:,0]-shift,line[:,1])-np.sqrt(np.log(2.)/4.))
                             self.assertLess(error.max(),src.settings["max_radius_error"])
 
+    def test_generator(self):
+        from tests.perf.chart_field_inputs import PlanarField
+        for key in ("I03","I04","I05","I06"):
+            s = PlanarField(key)
+            x,y = np.meshgrid(s.x,s.y)
+            for n in (0,17,1451):
+                batch = s.values(n)
+                shift = .08*np.sin(.19*n)
+                if s.partial:
+                    taper = np.maximum(0.,1.-(x/.24)**2)**2*np.maximum(0.,1.-(y/.24)**2)**2
+                    shift *= taper
+                u,v = -y+shift,x-shift
+                u[s.j,s.i] = v[s.j,s.i] = 0.
+                np.testing.assert_array_equal(batch["速度"],np.stack((u,v),axis=2).astype(np.float32))
+                if s.both:
+                    values = (20.+60.*np.exp(-4.*((x-shift)**2+y*y))).astype(np.float32)
+                    np.testing.assert_array_equal(batch["温度"],values)
+                if s.partial:
+                    for j,i in s.corners:
+                        for name,array in s.values(n,(j,i)).items():
+                            np.testing.assert_array_equal(batch[name][j:j+64,i:i+64],array)
+
     def test_atomic(self):
         s = self.scene("I06")
         w,src = s.window,s.source
