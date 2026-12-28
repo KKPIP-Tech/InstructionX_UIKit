@@ -99,6 +99,13 @@ class VolumeProfile(Layer):
                      low=low, high=high, buy=buy, sell=sell, share=total/self.total if self.total else 0.,
                      sourceIndices=list(ids), rawValue=[low, high, buy, sell], peak=peak)
 
+    def hit_test(self, pos):
+        hit = super().hit_test(pos)
+        if hit:
+            left, right = _colors(self.opt)
+            hit["color"] = left if self._coord.invert_x(pos) < hit["buy"] else right
+        return hit
+
     @staticmethod
     def tooltip_value(hit):
         return (f"{hit['low']:g}–{hit['high']:g}   {hit['buy']:g} + {hit['sell']:g}"
@@ -160,7 +167,7 @@ class Footprint(Layer):
                     and rect.height() >= self.opt.get("labelHeight", 18)):
                 geom.label(rect, text)
             self.hit(rectangle(rect), ids[0], ask-bid, rect.center(), bid=bid, ask=ask,
-                     imbalance=imbalance, sourceIndices=list(ids), rawValue=[bid, ask],
+                     imbalance=imbalance, color=good if ask>=bid else bad, sourceIndices=list(ids), rawValue=[bid, ask],
                      timeRange=(left, right), priceRange=(low, high))
 
     @staticmethod

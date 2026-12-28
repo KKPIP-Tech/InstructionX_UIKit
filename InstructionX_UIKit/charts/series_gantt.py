@@ -160,7 +160,7 @@ class Gantt(Layer):
                     geom.box(QRectF(a if direction > 0 else a-progress, box.top(), progress, h),
                              ink(self.opt.get("progressColor"), color), radius=min(3, h*.2))
             self.hit(area, index, [row["start"], row["end"], k], area.boundingRect().center(),
-                     taskId=key, taskName=row.get("name", str(key)), milestone=milestone,
+                     color=color, taskId=key, taskName=row.get("name", str(key)), milestone=milestone,
                      predecessors=list(row.get("dependencies", [])), successors=after[key],
                      overdue=delayed, progress=k, rawValue=dict(row))
 

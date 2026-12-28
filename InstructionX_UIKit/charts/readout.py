@@ -108,8 +108,32 @@ def swatch(renderer, info):
             color = (renderer.opt.get("lineStyle") or {}).get("color")
         if isinstance(value, Real) and isfinite(value) and color is None:
             color = scale.color(value)
-    if color is None and renderer.opt.get("type","line") in ("line","lines"):
-        color = (renderer.opt.get("lineStyle") or {}).get("color")
+    if color is None and kind in ("line","lines"):
+        style = renderer.opt.get("lineStyle") or {}
+        color = style.get("color")
+        if style.get("thresholds") and renderer.chart._option.get("chartStyle") and isinstance(info.get("value"),Real):
+            c = renderer.chart.coord_for(renderer.opt)
+            y = c.y_axis.map(info["value"], c.plot.bottom(), c.plot.top())
+            for limit, shade in style["thresholds"]:
+                if y <= c.y_axis.map(limit, c.plot.bottom(), c.plot.top()):
+                    color = shade
+    if color is None and kind in ("candlestick","bar") and "up" in info:
+        from ..theme import T
+        up = info["up"]
+        color = renderer.opt.get("colorUp" if up else "colorDown") or T("color.danger" if up else "color.success")
+    if color is None and kind in ("bar","pictorialBar") and isinstance(info.get("value"), Real):
+        if renderer.chart._option.get("chartStyle"):
+            style = renderer.opt.get("itemStyle") or {}
+            color = style.get("positiveColor" if info["value"]>0 else "negativeColor")
+    if color is None and kind == "statusTimeline" and hasattr(renderer, "_state_colors"):
+        color = renderer._state_colors.get(info.get("state"))
+    if color is None and kind in ("scatter","effectScatter") and getattr(renderer, "_scatter_scale", None):
+        v = info.get("value")
+        if renderer.opt["colorScale"].get("dimension",1)!=1:
+            i = info.get("dataIndex")
+            v = renderer._third_dim(renderer.data_view()[i]) if i is not None else None
+        if isinstance(v, Real):
+            color = renderer._scatter_scale.color(v)
     from .primitives import Ramp
     if isinstance(color, Ramp) and color.stops:
         color = color.stops[0][1]
@@ -126,10 +150,10 @@ def item_name(chart, renderer, info, value):
     name = str(info.get("name") or "")
     kind = renderer.opt.get("type", "line")
     if kind in ("line", "scatter", "effectScatter", "bar", "rangeBar", "waterfall",
-                "boxplot", "candlestick", "rangeArea", "errorBar"):
+                "boxplot", "candlestick", "rangeArea", "errorBar", "bullet", "eventRaster"):
         c = chart.coord_for(renderer.opt)
         if isinstance(c, GridCoord):
-            x = info.get("category", info.get("x"))
+            x = info.get("lane") if kind=="eventRaster" else info.get("category", info.get("x"))
             axis = c.y_axis if c._horizontal_bars else c.x_axis
             if x is not None and (axis.type == "category" or kind in ("scatter","effectScatter","line")):
                 from .series_cartesian import _axis_label
@@ -138,6 +162,11 @@ def item_name(chart, renderer, info, value):
             if name and name != series and series and (
                     len(chart._series)>1 or kind in ("line","scatter","effectScatter")):
                 return f"{series} · {name}"
+    if kind in ("line","scatter","effectScatter") and name in ("",series):
+        angle = getattr(chart.coord_for(renderer.opt), "angle_axis", None)
+        if angle is not None and "x" in info:
+            from .series_cartesian import _axis_label
+            return " · ".join(filter(None, [series,str(_axis_label(angle,info["x"]))]))
     if name and (not series or not str(value).startswith(name + " ")):
         return name
     return series
@@ -181,6 +210,16 @@ def value_text(chart, renderer, info):
     if info.get("missing") or info.get("valid") is False:
         return fmt.get("missingText","—")
     kind = renderer.opt.get("type")
+    if kind == "bar" and renderer.opt.get("stack") in ("population","percent"):
+        i = info.get("dataIndex")
+        data = renderer.data_view()
+        row = data[i] if isinstance(i, int) and 0<=i<len(data) else None
+        if isinstance(row, Mapping) and "rawValue" in row:
+            if renderer.opt["stack"]=="population" and "difference" in row:
+                value = row["rawValue"]
+            elif ("percent" in row and "denominator" in row
+                  and "valueFormat" not in chart.tooltip.opt and "valueFormat" not in renderer.opt):
+                return render(row["percent"],{"unit":"%"}) + "   ·   " + render(row["rawValue"],fmt)
     text = render(value, fmt, kind in ("rangeArea","rangeBar") or "low" in info and "high" in info)
     if kind == "histogram" and direct(renderer) and "bounds" in info:
         left, right = info["bounds"]
