@@ -303,7 +303,11 @@ def patch_data(owner, series, patch, base_revision, revision):
         return state.reject("stale-revision")
     option = owner._option["series"][index]
     original = option.get("data", [])
-    if (option.get("type") == "network3D" and isinstance(patch,Mapping)
+    if (option.get("type") == "voxel3D" and isinstance(patch, Mapping)
+            and patch and set(patch) <= {"voxels", "remove"}):
+        from .three.voxels import revise_voxels
+        data = revise_voxels(original, patch)
+    elif (option.get("type") == "network3D" and isinstance(patch,Mapping)
             and patch and set(patch)<= {"nodes","edges"} and isinstance(original,Mapping)):
         data = dict(original)
         for key, items in patch.items():
