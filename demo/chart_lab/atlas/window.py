@@ -376,14 +376,26 @@ class AtlasWindow(Paper):
         fields = [str(name)]
         if index is not None:
             fields.append(f"样本  {index}")
-        if self.entry.key in ("map","heatmap","themeRiver","lines","boxplot","tree"):
+        if self.entry.key in ("map","heatmap","themeRiver","lines","boxplot","tree",
+                             "pie","radar","funnel","gauge"):
             if info.get("name"):
                 fields.append(str(info["name"]))
             raw = info.get("value")
             if info.get("missing"):
                 fields.append("未上报")
-        if raw is not None:
+        if self.entry.key=="radar" and "comparisons" in info:
+            fields.extend(f"{name} {value:g}" if value is not None else f"{name} —"
+                          for name,value in info["comparisons"])
+        elif raw is not None:
             fields.append(_abbreviate(raw))
+        if self.entry.key=="pie" and "percent" in info:
+            fields.append(f"占比 {info['percent']:.1f}%")
+        if self.entry.key=="gauge" and "peak" in info:
+            fields.append(f"峰值 {info['peak']:g}%    ·    目标 {info['target']:g}%")
+        if self.entry.key=="funnel" and "previousShare" in info:
+            for key,label in (("previousShare","相邻"),("totalShare","全程")):
+                v = info[key]
+                fields.append(f"{label} {v:.1%}" if v is not None else f"{label} —")
         if self.entry.key=="themeRiver" and "total" in info:
             fields.append(f"{info['x']} 合计 {info['total']:g}")
         if self.entry.key=="boxplot" and info.get("count"):
