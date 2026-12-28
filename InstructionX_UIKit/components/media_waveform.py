@@ -225,6 +225,7 @@ class AudioWaveform(QWidget):
         self._amplitude, self._radius = 1., 0
         self._pending, self._cache, self._visible = {}, OrderedDict(), {}
         self._memo, self._bytes = {}, 0
+        self._request_epoch = 0
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._fetch)
@@ -290,7 +291,12 @@ class AudioWaveform(QWidget):
             raise ValueError("无效的波形源")
         if (source_id, stream_id) == (self._id, self._stream) and revision < self._revision:
             return False
-        self._clear()
+        pending = self._detach_requests()
+        self._cache.clear()
+        self._visible.clear()
+        self._memo.clear()
+        self._bytes = 0
+        self._view.setToolTip("")
         self._view.gesture = self._view.preview = self._selection = self._position = None
         self._id, self._stream, self._revision = source_id, stream_id, revision
         self._rate, self._channels, self._length = sample_rate, channels, length
@@ -298,7 +304,10 @@ class AudioWaveform(QWidget):
         self._channel.set_items(channels)
         self._refresh()
         self._schedule()
-        self._view.redraw()
+        self._view.invalidate_layer()
+        # 先完成换源。宿主如在取消回调中再次换源，不能用外层状态覆盖后者。
+        for cmd in pending:
+            self.request_cancelled.emit(cmd)
         return True
 
     def set_window(self, start, end):
@@ -357,15 +366,15 @@ class AudioWaveform(QWidget):
 
     def put_peaks(self, channel, block, *, request=None):
         """直接输入静态块或带请求身份回填。回收旧版本时不复用请求。"""
-        if channel not in self._channels or not isinstance(block, PeakBlock) or block.end > self._length:
+        if (channel not in self._channels or not isinstance(block, PeakBlock)
+                or block.end > self._length or block.nbytes > 64*1024*1024):
             return False
         if request is not None:
-            if (request.channel != channel or self._pending.get(request.request_id) != request
+            if (not isinstance(request, PeakRequest) or request.channel != channel
+                    or self._pending.get(request.request_id) != request
                     or block.start > request.start or block.end < request.end or block.bucket > request.bucket):
                 return False
             del self._pending[request.request_id]
-        if block.nbytes > 64*1024*1024:
-            return False
         key = channel, block.start, block.end, block.bucket
         if key in self._cache:
             self._bytes -= self._cache.pop(key).nbytes
@@ -395,56 +404,64 @@ class AudioWaveform(QWidget):
         return result
 
     def _schedule(self):
+        self._request_epoch += 1
         if self.isVisible():
             self._timer.start(0)
 
     def _fetch(self):
-        if not self._channels:
+        if not self._channels or not self.isVisible():
             return
+        self._request_epoch += 1
+        epoch = self._request_epoch
         bucket = 2**max(0, floor(log2(max(1, self.samples_per_pixel()))))
         a, b = floor(self._window.start), ceil(self._window.end)
         step = bucket*2048
+        def covered(key, start, end):
+            return any(k[0] == key and k[1] <= max(a, start) and k[2] >= min(b, end) and k[3] <= bucket
+                       for k in self._cache)
+
         wanted = set()
         for key in self._channels:
             for start in range(a//step*step, b, step):
                 end = min(self._length, start+step)
-                if not any(k[0] == key and k[1] <= max(a, start) and k[2] >= min(b, end) and k[3] <= bucket
-                           for k in self._cache):
+                if not covered(key, start, end):
                     wanted.add((key, start, end, bucket))
         for k, req in tuple(self._pending.items()):
             params = req.channel, req.start, req.end, req.bucket
             if params not in wanted:
-                del self._pending[k]
-                self.request_cancelled.emit(req)
+                if self._pending.pop(k, None) is not None:
+                    self.request_cancelled.emit(req)
+                    if epoch != self._request_epoch:
+                        return
             else:
                 wanted.remove(params)
         for key, start, end, level in sorted(wanted):
+            # 同步响应可一次带回相邻数据，也可能切换来源、窗口或隐藏控件。
+            if covered(key, start, end):
+                continue
             cmd = PeakRequest(self._id, self._revision, self._stream, key, start, end, level)
             self._pending[cmd.request_id] = cmd
             self.peaks_requested.emit(cmd)
+            if epoch != self._request_epoch:
+                return
 
-    def _clear(self):
+    def _detach_requests(self):
+        self._request_epoch += 1
         self._timer.stop()
         requests = tuple(self._pending.values())
         self._pending.clear()
-        for req in requests:
-            self.request_cancelled.emit(req)
-        self._cache.clear()
-        self._view.invalidate_layer()
-        self._memo.clear()
-        self._bytes = 0
+        return requests
 
     def _retry(self):
         for key in tuple(self._cache):
             if self._cache[key].missing:
                 self._bytes -= self._cache.pop(key).nbytes
                 self._memo.pop(key[0], None)
-        pending = tuple(self._pending.values())
-        self._pending.clear()
-        for cmd in pending:
-            self.request_cancelled.emit(cmd)
+        pending = self._detach_requests()
         self._schedule()
         self._view.invalidate_layer()
+        for cmd in pending:
+            self.request_cancelled.emit(cmd)
 
     def _apply(self):
         try:
@@ -477,9 +494,6 @@ class AudioWaveform(QWidget):
         self._schedule()
 
     def hideEvent(self, event):
-        self._timer.stop()
-        pending = tuple(self._pending.values())
-        self._pending.clear()
-        for cmd in pending:
+        for cmd in self._detach_requests():
             self.request_cancelled.emit(cmd)
         super().hideEvent(event)
