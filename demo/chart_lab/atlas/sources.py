@@ -50,7 +50,7 @@ def _dependencies(function):
     return imports, definitions
 
 
-def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, camera=None):
+def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, camera=None, choice=0):
     """最小版生成示例输入和创建语句。独立版另带应用、主题、更新与生命周期。"""
     entry = resolve(entry)
     if not isinstance(frame,int) or frame<0:
@@ -107,6 +107,10 @@ def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, 
             create += f'\nchart.{name}.update_option({opts!r})'
     else:
         create += f'\nchart.setAccessibleName({entry.title!r})'
+    if choice:
+        from .variants import variant
+        target,patch = variant(entry.key,choice)
+        create += f"\nchart.update_series({target}, {patch!r})"
     parts.append(initial+create)
     if runnable:
         if entry.mode=="linked":

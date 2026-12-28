@@ -19,6 +19,7 @@ from .browse import OWNER, TOPICS, search
 from ..cadence import PlaybackClock
 from .player import Player
 from .sources import source
+from .variants import VARIANTS, variant
 
 
 _PRESETS = (None,"analysis","monitor","report")
@@ -185,6 +186,10 @@ class AtlasWindow(Paper):
         self.preset = ComboBox(["示例样式","分析","监控","报告"],parent=self.preview)
         self.preset.setAccessibleName("图表样式预设")
         self.preset.currentIndexChanged.connect(self._restyle)
+        self.variant = ComboBox(parent=self.preview)
+        self.variant.setAccessibleName("当前图表的显示选项")
+        self.variant.setSizePolicy(QSizePolicy.Fixed,QSizePolicy.Fixed)
+        self.variant.currentIndexChanged.connect(self._variant)
         self.plane = ComboBox(_FACE_NAMES,parent=self.preview)
         self.plane.setAccessibleName("平面与观察方向")
         self.plane.setToolTip("从标注的轴端看向原点。选择自由视角恢复斜视，保持缩放和投影。")
@@ -196,7 +201,7 @@ class AtlasWindow(Paper):
             controls.addWidget(b)
         controls.addStretch()
         self.tools = _row()
-        for b in (self.preset,self.plane,self.projection,self.nav,self.reset,self.export):
+        for b in (self.variant,self.preset,self.plane,self.projection,self.nav,self.reset,self.export):
             self.tools.addWidget(b)
         self.transport = controls
         self.preview_box = preview
@@ -350,6 +355,10 @@ class AtlasWindow(Paper):
         self.guide.setText(entry.source.__doc__)
         self.shape.setText("数据    "+entry.shape)
         self.style.setText("样式    "+entry.styles)
+        choices = VARIANTS.get(entry.key,())
+        with QSignalBlocker(self.variant):
+            self.variant.set_items([label for label,_ in choices])
+        self.variant.setVisible(bool(choices))
         self.plane.setVisible(entry.spatial)
         if entry.spatial:
             self.player.widget.camera_changed.connect(self._camera_state)
@@ -519,7 +528,7 @@ class AtlasWindow(Paper):
             full = index==2
             camera = self.player.widget.camera.snapshot() if self.entry.spatial else None
             self._code = source(self.entry,runnable=full,preset=self.player.preset,rate=self.clock.rate,
-                                camera=camera,
+                                camera=camera,choice=max(0,self.variant.currentIndex()),
                                 dark=ThemeManager.instance().effective_mode=="dark")
             self.editor.set_text(self._code)
             self.copy.setText("复制脚本" if full else "复制配置")
@@ -602,6 +611,13 @@ class AtlasWindow(Paper):
 
     def _reset(self):
         self._load(self.entry)
+
+    def _variant(self,index):
+        if not self.player or index<0 or self.entry.key not in VARIANTS:
+            return
+        target,patch = variant(self.entry.key,index)
+        self.player.widget.update_series(target,patch)
+        self.refresh.start()
 
     def _camera_state(self,*_):
         if not self.player or not self.entry.spatial:
