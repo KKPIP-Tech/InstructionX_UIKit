@@ -272,6 +272,10 @@ class RangeArea(_Intervals):
         fill = paint_fill(area, self.color(), .22)
         line = self.opt.get("lineStyle") or {}
         if self._numeric:
+            if t==1. and geom is self._geometry:
+                from .band_rhi import apply
+                if apply(self,geom,fill,line):
+                    return
             self._rows.draw(geom,t,self.opt,self.color(),fill,line)
             return
         for run in self._runs:
