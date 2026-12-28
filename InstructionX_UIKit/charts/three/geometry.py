@@ -355,7 +355,7 @@ def line(obj, opt, data, palette):
         obj.batches.append(cursor)
 
 
-def build_object(index, option, palette, data=None, *, previous=None, volume=None):
+def build_object(index, option, palette, data=None, *, previous=None, volume=None, prepared=None):
     kind = option.get("type")
     if kind not in REGISTRY:
         raise ValueError(f"series[{index}] 未登记的三维系列 {kind}")
@@ -365,6 +365,8 @@ def build_object(index, option, palette, data=None, *, previous=None, volume=Non
     if not empty(data):
         if volume is not None:
             obj.meta['volume'] = volume
+        if prepared is not None:
+            obj.meta["_prepared"] = prepared
         if previous is not None and previous.kind == kind == "surface3D":
             obj.meta["_gridLayout"] = previous.meta.get("_gridLayout")
         if previous is not None and previous.kind == kind == "mesh3D":

@@ -141,7 +141,8 @@ class Chart3DWidget(QWidget):
 
     def _build(self, option, changes=None, *, style_only=False):
         objects = []
-        volumes = {}
+        prepared = getattr(changes, "prepared", {})
+        volumes = {id(state["volume"].source):state["volume"] for state,_ in prepared.values()}
         blocks = getattr(changes, "blocks", {})
         for index, touched in blocks.items():
             previous = self._objects[index].meta.get("volume")
@@ -179,7 +180,8 @@ class Chart3DWidget(QWidget):
             volume = None
             if item.get("type") in ("slice3D", "isosurface3D", "volume3D") and raw is not None:
                 volume = volumes.get(id(raw))
-            obj = build_object(index, item, palette, raw, previous=previous, volume=volume)
+            obj = build_object(index, item, palette, raw, previous=previous, volume=volume,
+                               prepared=prepared.get(index))
             if "volume" in obj.meta:
                 volumes[id(raw)] = obj.meta["volume"]
             if refs:
@@ -304,7 +306,10 @@ class Chart3DWidget(QWidget):
     def data_channel(self, series=None, *, mode="snapshot", capacity=None, max_batches=32,
                      max_bytes=128 << 20, first_sequence=None, max_gap_ms=200, stale_ms=None):
         """在界面线程开通一路有界输入。生产线程只调用返回对象的 post。"""
-        from ..channel import DataChannel
+        if any(obj.kind=="isosurface3D" for obj in self._objects):
+            from .surface_channel import SurfaceChannel as DataChannel
+        else:
+            from ..channel import DataChannel
         return DataChannel(self, series=series, mode=mode, capacity=capacity,
                            max_batches=max_batches, max_bytes=max_bytes,
                            first_sequence=first_sequence, max_gap_ms=max_gap_ms,
