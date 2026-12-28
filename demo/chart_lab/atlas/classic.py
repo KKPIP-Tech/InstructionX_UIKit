@@ -102,9 +102,16 @@ def heatmap(frame):
     data = []
     for j in range(7):
         for i in range(len(times)):
-            u = np.exp(-.35*(i-4.2-j*.12)**2)+.82*np.exp(-.24*(i-10.-np.cos(.22*frame))**2)
+            morning = 4.2+j*.12+1.2*np.sin(.29*frame+j*.43)
+            evening = 10.+1.35*np.cos(.22*frame+j*.19)
+            u = np.exp(-.35*(i-morning)**2)+.82*np.exp(-.24*(i-evening)**2)
             data.append([i,j,round((1.+.45*(j>=5))*(15.+75.*u))])
-    return _one("heatmap","客流量",data,x=times,y=[f"周{v}" for v in days])
+    data[3][2] = None
+    data[4][2] = 0
+    return _one("heatmap","客流量",data,x=times,y=[f"周{v}" for v in days],
+                gap=4.,label=dict(show=True),itemStyle=dict(radius=4.),
+                colorScale=dict(min=0,max=140,show=True,unit="人"),
+                valueFormat=dict(missingText="未上报"))
 
 
 def parallel(frame):
@@ -237,6 +244,11 @@ def map(frame):
                "新区":[[3.2,3.1],[2.5,1.7],[3.9,.6],[5,1.4],[5,3.8]],
                "南区":[[1,2],[1,1],[1.9,-.2],[3.9,.6],[2.5,1.7]],
                "港区":[[-.4,.6],[.56,-.6],[1.9,-.2],[1,1]]}
-    opt = _one("map","充电站",_parts(regions,frame),map="campus")
-    opt.update(geo=dict(regions=regions),visualMap=dict(min=100,max=450))
+    values = [dict(id=key,name=key,value=round(270.+155.*np.sin(i+frame*.31)))
+              for i,key in enumerate(regions)]
+    values[-1]["value"] = None
+    opt = _one("map","充电站",values,map="campus",itemStyle=dict(borderWidth=2.),
+               colorScale=dict(type="linear",min=100,max=450,
+                               unit="台",show=True),valueFormat=dict(missingText="未上报"))
+    opt.update(geo=dict(regions=regions))
     return opt

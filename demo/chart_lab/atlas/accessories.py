@@ -117,6 +117,9 @@ def brush(frame):
 def visualMap(frame):
     """同一组客流值在固定色阶上比较，工作日与周末共享量程。"""
     opt = _heatmap(frame)
+    series = opt["series"][0]
+    for key in ("colorScale","label","gap","itemStyle"):
+        series.pop(key)
     opt["visualMap"] = dict(min=0,max=140,orient="vertical")
     return opt
 
