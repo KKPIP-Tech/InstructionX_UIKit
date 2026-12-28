@@ -87,7 +87,7 @@ class ErrorBar(Layer):
             self._points[i] = self._hits[-1][1]
 
     def value_at_index(self, index):
-        return self._points.get(index)
+        return self._points.get(self._full_index(index))
 
     def _nearest_value(self, coord, anchor):
         return min((p for p in self._points.values() if not isinstance(p["x"], str)),
