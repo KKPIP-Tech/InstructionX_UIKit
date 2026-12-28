@@ -43,7 +43,7 @@ def renko(frame):
     x = np.arange(74)
     close = 100.+.1*x+3.5*np.sin(x*.24+frame*.16)+np.cos(.56*x)
     return _one("renko","收盘价",np.column_stack((x,close)),input="prices",
-                brickSize=1.,reversal=2,includePartial=True,y=dict(name="元"))
+                brickSize=1.,reversal=2,includePartial=True,y=dict(name="元",min=94,max=114))
 
 
 def gantt(frame):
