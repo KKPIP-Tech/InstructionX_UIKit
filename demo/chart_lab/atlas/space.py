@@ -32,7 +32,7 @@ def surface3D(frame):
     """双峰响应面。第 j 行第 i 列对应第 j 个 y 和第 i 个 x。"""
     return _space(space.single("surface3D",_mesh(49,frame),"响应",interval=4,
                   lineStyle={"opacity":.18},colorScale={"min":-.3,"max":1.1}),
-                  (1.,1.,1.36),labels=("x","y","响应"))
+                  (1.,1.,1.36),labels=("x","y","响应"),bounds=[[-1.4,-1.4,-.3],[1.4,1.4,1.2]])
 
 
 def scatter3D(frame):
@@ -45,7 +45,7 @@ def scatter3D(frame):
         points[:,2] += .26*np.sin(frame*.21+points[:,0]*2+j*2.)
         series.append(dict(type="scatter3D",name=f"组 {j+1}",symbolSize=9.,
                            data={"ids":np.arange(94)+j*100,"vertices":points}))
-    return _space(dict(series=series),bounds=[[-2.2,-1.65,-1.9],[2.2,1.65,2.1]])
+    return _space(dict(series=series),bounds=[[-2.4,-1.5,-1.8],[2.4,1.5,2.1]])
 
 
 def line3D(frame):
@@ -57,7 +57,7 @@ def line3D(frame):
     path = np.column_stack((time,x,y,z))
     opt = space.single("line3D",path,"轨迹",width=3.,colorScale={"unit":"s"})
     opt["series"].append(dict(type="scatter3D",name="探针",data=path[-1:,1:],symbolSize=14))
-    return _space(opt,labels=("x","y","高度"))
+    return _space(opt,labels=("x","y","高度"),bounds=[[-1.2,-1.2,0.],[1.2,1.2,1.8]])
 
 
 def bar3D(frame):
@@ -92,7 +92,8 @@ def mesh3D(frame):
     i = np.arange(n*n).reshape(n,n)[:-1,:-1].ravel()
     faces = np.vstack([np.stack([i,i+1,i+n],1),np.stack([i+n,i+1,i+n+1],1)])
     return _space(space.single("mesh3D",dict(vertices=p,faces=faces,values=z.ravel()),"探头",
-                  showEdges=True,lineStyle=dict(opacity=.54),colorScale=dict(min=-.3,max=1.05)))
+                  showEdges=True,lineStyle=dict(opacity=.54),colorScale=dict(min=-.3,max=1.05)),
+                  bounds=[[-1.3,-1.3,-.3],[1.3,1.3,1.2]])
 
 
 def wireframe3D(frame):
@@ -101,7 +102,8 @@ def wireframe3D(frame):
     x,y = np.meshgrid(u,u)
     values = .64*(x*x-y*y)+.35*x*y*np.sin(frame*.24)
     return _space(space.wireframe(dict(x=u,y=u,values=values),name="曲率",hidden_line=True,
-                                  lineStyle=dict(width=1.35,opacity=.92)))
+                                  lineStyle=dict(width=1.35,opacity=.92)),
+                  bounds=[[-1.,-1.,-.75],[1.,1.,.75]])
 
 
 def parametric3D(frame):
@@ -113,14 +115,14 @@ def parametric3D(frame):
     p = np.stack([rho*np.cos(u),rho*np.sin(u),radius*np.sin(v)+.21*np.cos(twist)],axis=-1)
     return _space(space.parametric(p,name="环面",closed_u=True,closed_v=True,
                   values=np.sin(v+twist),showEdges=True,interval=3,lineStyle={"opacity":.25},
-                  colorScale=dict(min=-1,max=1)),(1.,1.,1.35))
+                  colorScale=dict(min=-1,max=1)),(1.,1.,1.35),bounds=[[-1.5,-1.5,-.75],[1.5,1.5,.75]])
 
 
 def contour3D(frame):
     """指定等值级别，显示等高线与基面投影。"""
     opt = space.contour(_mesh(41,frame),[-.15,.05,.25,.45,.65,.85],name="强度",
                         baseline=-.7,colorScale=dict(min=-.3,max=1.1),contourStyle={"width":2.})
-    return _space(opt,(1.,1.,1.24))
+    return _space(opt,(1.,1.,1.24),bounds=[[-1.4,-1.4,-.7],[1.4,1.4,1.1]])
 
 
 def terrain3D(frame):
@@ -130,18 +132,20 @@ def terrain3D(frame):
     z = 24.+88.*_hills(x,y,frame*.12)+6.*np.cos(x*12.-y*9.)*np.sin(y*14.)
     return _space(space.terrain(dict(x=u,y=u,values=z),name="高程",exaggeration=2.4,
                        levels=[20,40,60,80,100],showLabels=False,
-                       colorScale=dict(min=-10,max=125,unit="m")),unit="m")
+                       colorScale=dict(min=-10,max=125,unit="m")),unit="m",
+                  bounds=[[-300.,-300.,0.],[300.,300.,120.*2.4]])
 
 
 def waterfall3D(frame):
     """等间距时刻的频谱记录。峰值标记和曲线共享同一批振幅。"""
     f = np.linspace(0.,120.,151)
-    time = np.arange(18)*.15+frame*.06
-    x,y = np.meshgrid(f,time)
+    time = (np.arange(18)-17)*.15
+    x,y = np.meshgrid(f,time+frame*.06)
     a = np.exp(-((x-35.-11.*np.sin(2*y))/6.)**2)
     a += .7*np.exp(-((x-85.-12.*np.cos(2*y))/8.)**2)+.025*np.cos(x*.75+y*4.)
     return _space(space.waterfall(f,time,a,name="幅值",showPeaks=True,
-                        colorScale=dict(min=-.03,max=1.05)),(1.,37.,62.),labels=("Hz","s","幅值"))
+                        colorScale=dict(min=-.03,max=1.05)),(1.,37.,62.),labels=("Hz","相对时间 / s","幅值"),
+                  bounds=[[0.,-2.55,-.05],[120.,0.,1.15]])
 
 
 def ribbon3D(frame):
@@ -152,4 +156,5 @@ def ribbon3D(frame):
     a = t*1.5+frame*.19
     offset = np.column_stack([np.cos(t)*np.cos(a),np.sin(t)*np.cos(a),np.sin(a)])
     offset *= (.16+.06*np.cos(t+frame*.2))[:,None]
-    return _space(space.ribbon(path-offset,path+offset,name="带宽",colorScale=dict(min=.19,max=.45)))
+    return _space(space.ribbon(path-offset,path+offset,name="带宽",colorScale=dict(min=.19,max=.45)),
+                  bounds=[[-1.2,-1.2,-.25],[1.2,1.2,1.85]])

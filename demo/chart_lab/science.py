@@ -43,7 +43,9 @@ class Science(Session):
         self.values = response(self.phase)
         data = self.values
         if self.sequence == 1:
-            self.space.set_option({"grid3D": {"scale": [1, 1, .022], "unit": "m",
+            labels = dict(orthographic="正交投影", perspective="透视投影",
+                          switchorthographic="切换到正交投影", switchperspective="切换到透视投影")
+            self.space.set_option({"viewNavigator": {"labels": labels}, "grid3D": {"scale": [1, 1, .022], "unit": "m",
                                   "bounds": [[-1., -1., 10], [1., 1., 80]], "labels": ["x", "y", "°C"]},
                 "series": [dict(type="surface3D", name="温度", colorScale=self.scale, interval=3),
                            dict(type="line3D", name="剖线", width=3.)]})
