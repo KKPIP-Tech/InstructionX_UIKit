@@ -102,6 +102,7 @@ for _mod in ("series_cartesian", "series_hierarchy", "components", "interact",
              "mosaic",
              "branch_tree",
              "ribbon",
+             "directed",
              "projections"):
     try:
         _importlib.import_module(f"{__name__}.{_mod}")
