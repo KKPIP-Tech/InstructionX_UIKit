@@ -8,7 +8,7 @@ from ..theme import T
 from .extensions import Layer, builtin
 from .field_data import Field
 from .intensity import Scale, image_of
-from .primitives import ink
+from .primitives import ink, path_of
 
 
 def _empty(data):
@@ -297,3 +297,88 @@ class VectorField(FieldLayer):
             return None
         return dict(dataIndex=int(ids[i]), series=self.name, x=values[i, 0], y=values[i, 1],
                     value=values[i, 2:].tolist(), pos=QPointF(px[i], py[i]), unit=self.opt.get("unit", ""))
+
+
+@builtin("contour")
+class Contour(ScalarField):
+    """等值线或填色等值区。填色和轮廓始终用同一组阈值。"""
+
+    @classmethod
+    def validate(cls, opt, option):
+        from .field_data import ordered
+        levels = ordered(opt.get("levels", []), "levels")
+        if not len(levels):
+            raise ValueError("需要非空 levels")
+        if opt.get("focusLevel") is not None and opt["focusLevel"] not in levels:
+            raise ValueError("focusLevel 不在 levels 中")
+        if not np.array_equal((opt.get("colorScale") or {}).get("levels", levels), levels):
+            raise ValueError("填色与等值线必须使用相同的 levels")
+        if not isinstance(opt.get("majorEvery", 2), int) or opt.get("majorEvery", 2) < 1:
+            raise ValueError("majorEvery 必须为正整数")
+        super().validate(opt, option)
+
+    def build(self, geom):
+        from .isolines import Contours
+        f = self.field()
+        self.paths, self.labels = {}, []
+        if f is None:
+            self._contours = None
+            return
+        levels = self.opt["levels"]
+        if not getattr(self, "_contours", None):
+            self._contours = Contours()
+        self.paths = self._contours.extract(f, levels)
+        filled = self.opt.get("filled", False)
+        if filled:
+            spec = dict(self.opt, colorScale={**(self.opt.get("colorScale") or {}), "type": "piecewise"})
+            scale = Scale(spec, f.values, f.valid, self.chart.palette(), getattr(self, "_domain", None))
+            self._domain = scale.domain
+            self.paint_field(geom, f, scale)
+        else:
+            scale = self.scale(f)
+        self.color_bar(geom, scale)
+        if not self.opt.get("showLines", True):
+            return
+        focus = self.opt.get("focusLevel")
+        label = self.opt.get("label") or {}
+        every = self.opt.get("majorEvery", 2)
+        for i, (level, lines) in enumerate(self.paths.items()):
+            major = i % every == 0 or level == focus
+            style = {"width": 1.8 if major else 1., **(self.opt.get("lineStyle") or {})}
+            if major:
+                style.update(self.opt.get("majorLineStyle") or {})
+            if focus is not None and level != focus:
+                style["opacity"] = style.get("opacity", 1.)*.25
+            color = ink(T("color.text.primary"), opacity=.64) if filled else scale.color(level)
+            for path in lines:
+                points = [self._coord.map_point(x, y) for x, y in path]
+                geom.polyline(points, style, color)
+                if (not major or not label.get("show", True)
+                        or (focus is not None and focus != level)):
+                    continue
+                text = f"{level:.5g}"
+                formatter = label.get("formatter")
+                if callable(formatter):
+                    text = str(formatter(level))
+                w = max(len(text)*8+12, 32)
+                if path_of(points).length() <= w*1.4:
+                    continue
+                for part in (.52, .25, .76, .1):
+                    point = points[int(part*len(points))]
+                    rect = QRectF(point.x()-w/2, point.y()-9, w, 18)
+                    if (geom.plot.contains(rect) and not any(
+                            r.adjusted(-8, -4, 8, 4).intersects(rect) for r, _ in self.labels)):
+                        self.labels.append((rect, text))
+                        break
+        for rect, text in self.labels:
+            geom.box(rect, ink(T("color.bg.elevated"), opacity=.92), radius=4)
+            geom.label(rect, text, ink(label.get("color")))
+
+    def probe(self, x, y):
+        result = super().probe(x, y)
+        if result:
+            levels = np.asarray(self.opt["levels"])
+            value = result["value"]
+            result["level"] = float(levels[np.argmin(np.abs(levels-value))])
+            result["band"] = int(np.searchsorted(levels, value, side="right"))
+        return result

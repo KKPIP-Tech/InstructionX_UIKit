@@ -150,3 +150,12 @@ def control_chart(data, *, center, low, high, names, line_style=None, symbol_siz
     series.append(dict(type="scatter", data=outliers, name=names[4], symbolSize=symbol_size,
                        sourceIndices=source))
     return _option(series, preset="monitor")
+
+
+def filled_contour(data, levels, *, name="", colors=None, color_scale=None, **style):
+    """使用单一系列生成填色和边界，颜色与阈值可独立更新。"""
+    scale = dict(color_scale or {}, type="piecewise")
+    if colors is not None:
+        scale["colors"] = list(colors)
+    return _option([dict(type="contour", data=data, name=name, levels=levels,
+                         filled=True, colorScale=scale, **style)])
