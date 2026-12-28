@@ -812,12 +812,37 @@ class GridCoord(Coord):
     def invert_x(self, pos: QPointF):
         return self.x_axis.invert(pos.x(), self.plot.left(), self.plot.right())
 
-    def _y_ticks(self):
+    def _category_ticks(self, fm):
+        """稠密类目共用网格与文字位置。只调整刻度，系列映射和命中仍遍历原始域。"""
+        cats = self.x_axis.categories
+        n, width = len(cats), max(1.,self.plot.width())
+        dense = n * _LABEL_GAP > width
+        if dense:
+            # 窗口平移时避免对每一列做字体排版。测量实际候选文字，步长只增不减。
+            step = max(1, math.ceil(n*(fm.height()+_LABEL_GAP)/width))
+            while True:
+                widest = max((fm.horizontalAdvance(str(cats[i])) for i in range(0,n,step)),default=0.)
+                required = math.ceil(n*(widest+_LABEL_GAP)/width)
+                if required <= step:
+                    break
+                step = required
+        else:
+            step = _label_step(cats, width, fm)
+        for i in range(0,n,step if dense else 1):
+            x = self.x_axis.map(i,self.plot.left(),self.plot.right(),local=True)
+            yield x,str(cats[i]) if not i % step else None
+
+    def _y_ticks(self, fm=None):
         """水平条从上到下排布，其余坐标保持从下到上，重复名称按位置区分。"""
         start, end = self.plot.bottom(), self.plot.top()
         if self._horizontal_bars:
             start, end = end, start
-        for i, tick in enumerate(self.y_axis.ticks()):
+        ticks = self.y_axis.categories if self.y_axis.type == "category" else self.y_axis.ticks()
+        stride = 1
+        if fm is not None and self.y_axis.type == "category":
+            stride = max(1,math.ceil(len(ticks)*(fm.height()+_LABEL_GAP)/max(1.,self.plot.height())))
+        for i in range(0,len(ticks),stride):
+            tick = ticks[i]
             value = i if self.y_axis.type == "category" else tick
             yield tick, self.y_axis.map(value, start, end, local=True)
 
@@ -838,7 +863,7 @@ class GridCoord(Coord):
 
         from .scales import label, tick_layout
         # y 轴：水平网格线 + 刻度标签
-        for tv, py in self._y_ticks():
+        for tv, py in self._y_ticks(fm):
             p.setPen(QPen(c_grid, 1))
             p.drawLine(QPointF(self.plot.left(), py), QPointF(self.plot.right(), py))
             p.setPen(c_text)
@@ -849,15 +874,10 @@ class GridCoord(Coord):
                 Qt.AlignRight | Qt.AlignVCenter, label(self.y_axis, tv))
         # x 轴：类别标签 / 数值刻度 + 纵向网格线
         if self.x_axis.type == "category":
-            cats = self.x_axis.categories
-            n = len(cats)
-            step = _label_step(cats, self.plot.width(), fm)
-            for i, cat in enumerate(cats):
-                px = self.x_axis.map(i, self.plot.left(), self.plot.right(),
-                                     local=True)
+            for px, cat in self._category_ticks(fm):
                 p.setPen(QPen(c_grid, 1))
                 p.drawLine(QPointF(px, self.plot.top()), QPointF(px, self.plot.bottom()))
-                if i % step:
+                if cat is None:
                     continue
                 p.setPen(c_text)
                 p.drawText(QRectF(px - 40, self.plot.bottom() + 4, 80, fm.height()),
