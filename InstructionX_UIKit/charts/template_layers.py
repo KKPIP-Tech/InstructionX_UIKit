@@ -135,3 +135,50 @@ def _contrast(a,b):
         return .05+np.where(rgb <= .04045, rgb/12.92, ((rgb+.055)/1.055)**2.4) @ [.2126,.7152,.0722]
     x,y = luma(a),luma(b)
     return max(x,y)/min(x,y)
+
+
+@mode("bar","rose")
+class Rose(Layer):
+    grid = False
+
+    @staticmethod
+    def validate(opt, option):
+        directions = (option.get("angleAxis") or {}).get("data", [])
+        if len(directions)<3 or len(opt["data"])!=len(directions):
+            raise ValueError("至少需要三个风向且分档数据与风向一一对应")
+        if not 0<=opt.get("gap",.12)<1:
+            raise ValueError("gap 需要 [0,1)")
+        if any(not isfinite(x) or x<0 for x in rows(opt["data"])):
+            raise ValueError("分档频率应为非负有限值")
+        limit = (option.get("radiusAxis") or {}).get("max",0)
+        if opt.get("coordinateSystem")!="polar" or not isfinite(limit) or limit<=0:
+            raise ValueError("扇区需要极坐标及正的径向上界")
+        peers = [s for s in option["series"] if isinstance(s,dict) and s.get("chartMode")=="rose"]
+        if any(sum(v)>limit+1.e-12 for v in zip(*(rows(s["data"]) for s in peers))):
+            raise ValueError("风向累计值超出径向量程")
+
+    def build(self, geom):
+        from .._draw import annular_sector
+        c = self._coord
+        n = len(self.opt["data"])
+        angle = 360./n
+        sweep = angle*(1.-self.opt.get("gap",.12))
+        peer = [r for r in self.chart.series_renderers if type(r) is type(self) and r.visible]
+        before = [r for r in peer if r._series_index < self._series_index]
+        for i,value in enumerate(rows(self.opt["data"])):
+            if not value:
+                continue
+            a = sum(r.opt["data"][i] for r in before)
+            total = sum(r.opt["data"][i] for r in peer)
+            inner,outer = c.radius*a/c.radius_axis.vmax,c.radius*(a+value)/c.radius_axis.vmax
+            def ring(r):
+                return QRectF(c.center.x()-r,c.center.y()-r,2*r,2*r)
+            shape = annular_sector(ring(outer),ring(inner) if a else None,90.-i*angle+sweep*.5,-sweep)
+            geom.shape(shape,self.color(),ink(T("color.bg.elevated")),.75)
+            pos = c.map_point(i,a+value*.5)
+            self.hit(shape,i,value,pos,direction=c.angle_axis.categories[i],band=self.name,rawValue=value,
+                     total=total,calm=self.opt.get("calm",0.))
+
+    @staticmethod
+    def tooltip_value(hit):
+        return f"{hit['direction']}   {hit['value']:g}   Σ {hit['total']:g}"

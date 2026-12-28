@@ -461,3 +461,30 @@ def bode(samples, *, names, cutoff=None, unwrap=True, frequency_unit="Hz", magni
                               yAxis={"name":unit},grid={"left":76,"right":24}, skipped=skipped,
                               phaseUnwrapped=bool(unwrap), legend={"show":False}))
     return tuple(result)
+
+
+def wind_rose(directions, frequencies, *, calm=0., gap=.12, maximum=None, colors=None):
+    """频率按风速档映射到方向数组。静风原值单列，不折入任一方向。"""
+    directions = list(directions)
+    if not isfinite(calm) or calm<0:
+        raise ValueError("静风频率需要非负有限数值")
+    if len(directions)<3 or len(set(directions))!=len(directions):
+        raise ValueError("至少需要三个不同的方向")
+    totals = np.zeros(len(directions))
+    series = []
+    for name,values in frequencies.items():
+        f = np.asarray(values,float)
+        if f.shape!=totals.shape or not np.isfinite(f).all() or (f<0).any():
+            raise ValueError("各档都应提供与风向等长的非负频率")
+        totals += f
+        series.append(dict(name=name,type="bar",chartMode="rose",coordinateSystem="polar",
+                           frameGroup="wind",data=f.tolist(),gap=gap,calm=calm,
+                           color=(colors or {}).get(name)))
+    if maximum is None:
+        from .axes import nice_ticks
+        maximum = nice_ticks(0.,max(totals) or 1.)[1]
+    if maximum<=0 or maximum<max(totals) or not isfinite(maximum):
+        raise ValueError("径向量程不足")
+    return _option(series,polar={"shape":"circle"},angleAxis={"type":"category","data":directions},
+                   radiusAxis={"type":"value","min":0.,"max":maximum},
+                   calm=calm,total=float(totals.sum()+calm),tooltip={"trigger":"item"})
