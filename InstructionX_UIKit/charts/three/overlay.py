@@ -3,7 +3,8 @@
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
+from PySide6.QtGui import QColor, QFontMetricsF, QPainter, QPen, QPolygonF
+from .grid import axis_layout, guide_edges
 from PySide6.QtWidgets import QWidget
 
 from ...theme import T
@@ -55,19 +56,23 @@ def annotations(p, owner):
     p.setRenderHint(QPainter.Antialiasing)
     p.setFont(chart_font(T("font.xs")))
     p.setPen(QColor(T("color.text.primary")))
-    if grid.get("show", True) and owner._grid is not None:
-        low, high = owner._bounds
-        for axis, label in enumerate(grid.get("labels", ("X", "Y", "Z"))[:3]):
-            corner = low.copy()
-            corner[axis] = high[axis]
-            xy = q.project(corner)
-            if not np.isfinite(xy).all():
-                continue
-            offset = xy[:2] - q.center
-            xy[:2] += offset * (14 / max(1., np.linalg.norm(offset)))
-            x = max(15, min(owner.width()-15, xy[0]))
-            y = max(12, min(owner.height()-12, xy[1]))
-            p.drawText(QRectF(x-40, y-11, 80, 22), Qt.AlignCenter, str(label))
+    labels, ticks = axis_layout(owner,q,QFontMetricsF(p.font()))
+    secondary = QColor(T("color.text.secondary"))
+    primary = QColor(T("color.text.primary"))
+    if q.p:
+        p.save()
+        p.setClipRect(q.plot)
+        p.setPen(QPen(QColor(T("color.border")),1))
+        for a,b in guide_edges(owner,q):
+            p.drawLine(QPointF(*a),QPointF(*b))
+        p.restore()
+    p.setPen(QPen(secondary,1))
+    for a,b in ticks:
+        p.drawLine(QPointF(*a),QPointF(*b))
+    for _,name,text,r in labels:
+        p.setPen(primary if name else secondary)
+        p.drawText(r,Qt.AlignCenter,text)
+    p.setPen(primary)
     title = option.get("title", {})
     text = title.get("text") if isinstance(title, dict) else title
     if text:
@@ -89,7 +94,7 @@ def annotations(p, owner):
                 value = lo * (hi/lo)**f
             p.drawText(QRectF(r.right()+6, r.bottom()-r.height()*f-10, 58, 20),
                        Qt.AlignLeft | Qt.AlignVCenter, f"{value:.4g}")
-    marked = []
+    marked = [r for _,_,_,r in labels]
     for obj in owner._visible():
         for xyz, label in obj.meta.get("labels", ()):
             x, y, _ = q.project(xyz)

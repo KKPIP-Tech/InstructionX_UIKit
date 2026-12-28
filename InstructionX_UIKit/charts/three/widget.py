@@ -33,6 +33,11 @@ def _config(option):
     scale = np.asarray(grid.get("scale", (1, 1, 1)), dtype=float)
     if scale.shape != (3,) or not np.isfinite(scale).all() or (scale <= 0).any():
         raise ValueError("grid3D.scale 需要三个有限正数")
+    if "labels" in grid and (not isinstance(grid["labels"],(tuple,list)) or
+                             not all(isinstance(s,str) for s in grid["labels"])):
+        raise ValueError("grid3D.labels 需要由轴名组成的列表")
+    if "showTicks" in grid and type(grid["showTicks"]) is not bool:
+        raise ValueError("grid3D.showTicks 需要布尔值")
     if "bounds" in grid:
         bounds = np.asarray(grid["bounds"], dtype=float)
         if (bounds.shape != (2, 3) or not np.isfinite(bounds).all()
