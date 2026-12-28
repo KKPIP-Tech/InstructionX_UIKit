@@ -487,7 +487,7 @@ NOTES = {
         "update_series": "按名称或序号更新一条系列的配置，保留其他系列。",
         "set_series_data": "替换一条系列的数据，可附带递增的修订版本。",
         "append_series_data": "按连续序号追加样本，并保留限定容量的窗口。",
-        "patch_series_data": "校验基准版本后修订指定系列中的部分数据。",
+        "patch_series_data": "校验基准版本后修订指定系列中的部分数据。场数据可用 blockLayout 校验分块是否齐全。",
         "submit_frame": "以系列名提交同一时刻的完整数据，按组同时生效。",
         "patch_frame": "按基准版本逐项检查补丁，全部有效后同时提交。",
         "data_channel": "创建有容量上限的通道，供生产线程提交数据。",

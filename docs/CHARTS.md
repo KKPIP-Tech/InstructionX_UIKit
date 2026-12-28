@@ -104,6 +104,8 @@ print(chart.data_status())
 
 `False` 表示请求未应用，可读 `data_status()` 中的 `reason` 和 `revisions`。格式或尺寸错可能抛出 `ValueError` 或 `TypeError`。单系列可用 `set_series_data`、`append_series_data`、`patch_series_data`。数值场补丁可传 `{"blocks": [{"field": "values", "start": [0, 0], "values": [[1.0]]}]}`，起点遵循数组维度顺序。需要改变拓扑时优先给完整帧。原有高频折线仍可使用 `set_stream_data`。
 
+**一次修订分多块到达时**，在宿主端收齐后一次提交。若事先知道分块范围，可在补丁里与 `blocks` 并列传 `"blockLayout": [{"field": "values", "start": [0, 0], "shape": [1, 1]}]`。每个块在清单中占一项，`field` 默认是 `values`，掩码可单列为 `mask`。提交顺序任意。同一字段的块不能重叠。缺块时同步调用返回 `False`，`reason` 为 `incomplete-blocks`。补全后按原基准版本重新提交整组。通道收到残缺包会请求重新同步。形状错误、重复块或未声明的块会导致校验失败。省略清单时仍按原约定把所传块视为完整的一次修订。
+
 ### 共享输入和后台线程
 
 `dataset` 提供公共列，`encode` 把列映射到坐标。这里两条趋势共享时间列。

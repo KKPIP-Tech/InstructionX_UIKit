@@ -94,6 +94,49 @@ def append_window(current, batch, capacity, *, quote=False):
     return list(old[start:]) + owned(batch[-capacity:])
 
 
+class _IncompleteBlocks(ValueError):
+    """批次声明的部分块尚未到齐，不占用版本号。"""
+
+
+def _complete_patch(patch):
+    """按字段与起点匹配预告的块，允许乱序。完整性检查先于双缓冲写入。"""
+    if not isinstance(patch, Mapping) or "blockLayout" not in patch:
+        return patch
+    if set(patch) != {"blocks", "blockLayout"}:
+        raise ValueError("blockLayout 只能与 blocks 配合使用")
+    layout, blocks = patch["blockLayout"], patch["blocks"]
+    if not isinstance(layout, (list, tuple)) or not layout or not isinstance(blocks, (list, tuple)):
+        raise ValueError("blockLayout 需要非空布局，blocks 需要块列表")
+
+    def position(row):
+        if not isinstance(row, Mapping) or "start" not in row:
+            raise ValueError("每个块都需要 start")
+        field = row.get("field", "values")
+        if not isinstance(field, str):
+            raise TypeError("field 必须是字段名")
+        start = tuple(ordinal(i, "blocks.start") for i in row["start"])
+        return field, start
+
+    expected = {}
+    for row in layout:
+        key = position(row)
+        if key in expected or "shape" not in row or not row.keys() <= {"field", "start", "shape"}:
+            raise ValueError("blockLayout 需要唯一的字段和起点以及对应形状")
+        shape = tuple(ordinal(n, "blockLayout.shape", 1) for n in row["shape"])
+        if not shape or len(shape) != len(key[1]):
+            raise ValueError("blockLayout 的形状与起点维度不符")
+        expected[key] = shape
+    for row in blocks:
+        key = position(row)
+        if key not in expected or "values" not in row:
+            raise ValueError("收到未声明、重复或缺少 values 的块")
+        if expected.pop(key) != np.shape(row["values"]):
+            raise ValueError("收到的块形状与 blockLayout 不符")
+    if expected:
+        raise _IncompleteBlocks("incomplete-blocks")
+    return {"blocks": blocks}
+
+
 class _PatchBatch(dict):
     """仅在一次提交期间记录已逐项验证的块范围。元数据不进入 option 和导出。"""
 
@@ -103,6 +146,7 @@ class _PatchBatch(dict):
         self.pools = {}
 
     def stage(self, owner, index, patch, revision):
+        patch = _complete_patch(patch)
         option = owner._option["series"][index]
         if (option.get("type") in ("slice3D", "volume3D", "isosurface3D")
                 and isinstance(patch, Mapping) and set(patch) == {"blocks"}):
@@ -168,6 +212,7 @@ def revise(data, patch, *, quote=False):
     """按行区间、稳定对象 ID 或数组块修订。原始可见快照始终只读。"""
     if not isinstance(patch, Mapping):
         raise TypeError("patch 必须是映射")
+    patch = _complete_patch(patch)
     if set(patch) == {"blocks"}:
         return _blocks(data, patch["blocks"])
     if set(patch) == {"items"}:
@@ -342,7 +387,10 @@ def patch_data(owner, series, patch, base_revision, revision):
     if base != state.revisions.get(index, 0) or rev <= base:
         return state.reject("stale-revision")
     changes = _PatchBatch()
-    changes.stage(owner, index, patch, rev)
+    try:
+        changes.stage(owner, index, patch, rev)
+    except _IncompleteBlocks:
+        return state.reject("incomplete-blocks")
     return state.apply(owner, changes, patch=True)
 
 
@@ -473,6 +521,9 @@ def patch_frame(owner, patches, base_revision, revision, sequence, timestamp_ns)
         if base != state.revisions.get(i, 0) or rev <= base:
             return state.reject("stale-revision")
     changes = _PatchBatch()
-    for i, change in mapping.items():
-        changes.stage(owner, i, change, rev)
+    try:
+        for i, change in mapping.items():
+            changes.stage(owner, i, change, rev)
+    except _IncompleteBlocks:
+        return state.reject("incomplete-blocks")
     return state.apply(owner, changes, frame=identity, patch=True)

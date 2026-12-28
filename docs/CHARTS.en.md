@@ -104,6 +104,8 @@ print(chart.data_status())
 
 A return value of `False` means the change did not apply. Check `reason` and `revisions` in `data_status()`. Malformed data or dimensions can raise `ValueError` or `TypeError`. For one series use `set_series_data`, `append_series_data`, or `patch_series_data`. A numeric field patch can be `{"blocks": [{"field": "values", "start": [0, 0], "values": [[1.0]]}]}`. The start follows array dimension order. Prefer a full frame when topology changes. Existing line streams can continue using `set_stream_data`.
 
+**If one revision arrives in pieces**, collect them in the host and submit the set together. When the layout is known in advance, add `"blockLayout": [{"field": "values", "start": [0, 0], "shape": [1, 1]}]` alongside `blocks`, with one entry per block. The field defaults to `values`. List mask blocks separately under `mask`. Blocks may arrive in any order and must be disjoint within each field. A synchronous call with missing blocks returns `False` with reason `incomplete-blocks`. Retry the complete set against the same base revision. A channel requests resynchronization on an incomplete packet. Wrong shapes, duplicates, or undeclared blocks fail validation. If you omit the layout, the supplied blocks still define one complete revision.
+
 ### Shared columns and worker threads
 
 Use `dataset` for shared columns and `encode` to map columns to axes. Both lines here share one time column.
