@@ -43,6 +43,7 @@ def layout(r, c):
         r._segments.append(dict(p0=points[0],p1=points[-1],index=index,
                                 name=str(item.get("name") or ""),value=item.get("value"),
                                 id=item.get("id", index),phase=to_float(item.get("phase")),
+                                coords=(tuple(coords[0][:2]),tuple(coords[-1][:2])),
                                 path=path,points=flat,bounds=path.boundingRect()))
 
 
@@ -65,7 +66,8 @@ def hit(r, pos):
         if dist <= nearest:
             nearest = dist
             found = dict(name=segment["name"] or r.name, value=segment["value"],
-                         series=r.name, dataIndex=segment["index"], id=segment["id"])
+                         series=r.name, dataIndex=segment["index"], id=segment["id"],
+                         coords=segment["coords"])
     return found
 
 

@@ -14,7 +14,7 @@ from .axes import GridCoord
 from .core import _is_data_row
 from .links import describe
 from .extensions import direct
-from .readout import render, settings, value_text
+from .readout import render, settings, swatch, value_text
 from .series_cartesian import _axis_label
 
 
@@ -159,8 +159,7 @@ class Keyboard:
         if caption!=view.accessibleDescription():
             view.setAccessibleDescription(caption)
         if view.tooltip.shown:
-            color = hit.get("color") or r.color()
-            view.tooltip.show_at(self.position,[(QColor(color),title,value)])
+            view.tooltip.show_at(self.position,[(swatch(r,hit),title,value)])
         x = _raw_x(view,r,hit)
         previous = self.cursor
         self.cursor = x

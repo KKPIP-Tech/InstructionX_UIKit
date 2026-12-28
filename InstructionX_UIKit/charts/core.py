@@ -2836,22 +2836,14 @@ class ChartWidget(QWidget):
             except Exception:
                 hit = None
             if hit:
-                name = str(hit.get("series") or hit.get("name") or r.name)
-                from .readout import value_text
-                value = value_text(self, r, hit)
-                if self._option.get("chartStyle") and r.opt.get("type")=="pie":
-                    progress = r.opt.get("progress")
-                    if r.opt.get("progressFrame") and isinstance(progress,dict) and "ratio" in progress:
-                        ratio = progress["ratio"]
-                        pct = "—" if ratio is None else f"{ratio:.1%}"
-                        value = f"{format_value(progress['value'])} / {format_value(progress['target'])}  {pct}"
-                self.tooltip.show_at(pos, [(r.color(), name, value)])
+                from .readout import item_lines
+                self.tooltip.show_at(pos, item_lines(self, r, hit))
                 return
         self.tooltip.hide()
 
     def _tooltip_axis(self, pos: QPointF) -> None:
         from .panels import same_panel
-        from .readout import missing_at, value_text
+        from .readout import missing_at, swatch, value_text
         coord = self._coord_at(pos)
         if isinstance(coord, GridCoord) and not coord.plot.contains(pos):
             self.tooltip.hide()
@@ -2896,7 +2888,7 @@ class ChartWidget(QWidget):
             for r, info in candidates:
                 if selected is not None and "x" in info and info["x"] != selected:
                     continue
-                lines.append((r.color(), str(info.get("series") or r.name),
+                lines.append((swatch(r, info), str(info.get("series") or r.name),
                               value_text(self, r, info)))
                 if marker is None and info.get("pos") is not None:
                     marker = info["pos"]

@@ -6,6 +6,7 @@ from math import isfinite
 from numbers import Real
 
 import numpy as np
+from PySide6.QtGui import QColor
 
 from .axes import GridCoord, format_value
 from .styles import preset
@@ -89,6 +90,60 @@ def render(value, config, interval=False):
     if not unit or not text:
         return text
     return text + ("" if unit in ("%","‰","°") else " ") + unit
+
+
+def swatch(renderer, info):
+    """优先采用命中图元实际使用的颜色。留给调用方的颜色副本不共享画刷状态。"""
+    color = info.get("color")
+    if color is None and renderer.opt.get("type","line") in ("line","lines"):
+        color = (renderer.opt.get("lineStyle") or {}).get("color")
+    if isinstance(color, (QColor, str)):
+        resolved = QColor(color)
+        if resolved.isValid():
+            return resolved
+    return QColor(renderer.color())
+
+
+def item_name(chart, renderer, info, value):
+    """单项读数显示实际分类。多组共用分类或横轴时保留系列身份。"""
+    series = str(info.get("series") or renderer.name or "")
+    name = str(info.get("name") or "")
+    kind = renderer.opt.get("type", "line")
+    if kind in ("line", "scatter", "effectScatter", "bar", "rangeBar", "waterfall",
+                "boxplot", "candlestick", "rangeArea", "errorBar"):
+        c = chart.coord_for(renderer.opt)
+        if isinstance(c, GridCoord):
+            x = info.get("category", info.get("x"))
+            axis = c.y_axis if c._horizontal_bars else c.x_axis
+            if x is not None and (axis.type == "category" or kind in ("scatter","effectScatter","line")):
+                from .series_cartesian import _axis_label
+                if name in ("", series, str(x)):
+                    name = str(_axis_label(axis, x))
+            if name and name != series and series and (
+                    len(chart._series)>1 or kind in ("line","scatter","effectScatter")):
+                return f"{series} · {name}"
+    if name and (not series or not str(value).startswith(name + " ")):
+        return name
+    return series
+
+
+def item_lines(chart, renderer, info):
+    value = value_text(chart, renderer, info)
+    kind = renderer.opt.get("type")
+    if kind == "pie":
+        progress = renderer.opt.get("progress")
+        if (chart._option.get("chartStyle") and renderer.opt.get("progressFrame")
+                and isinstance(progress, dict) and "ratio" in progress):
+            ratio = progress["ratio"]
+            pct = "—" if ratio is None else f"{ratio:.1%}"
+            value = f"{format_value(progress['value'])} / {format_value(progress['target'])}  {pct}"
+        elif ("percent" in info and "valueFormat" not in chart.tooltip.opt
+              and "valueFormat" not in renderer.opt and not callable(getattr(renderer,"tooltip_value",None))):
+            value += f'   ·   {info["percent"]:.1f}%'
+    elif kind == "lines" and info.get("value") is None and "coords" in info:
+        a, b = info["coords"]
+        value = " → ".join("(" + ", ".join(map(format_value, pt)) + ")" for pt in (a, b))
+    return [(swatch(renderer, info), item_name(chart, renderer, info, value), value)]
 
 
 def value_text(chart, renderer, info):
