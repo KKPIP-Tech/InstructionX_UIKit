@@ -40,7 +40,7 @@ class Cases(unittest.TestCase):
     def test_host_and_revise(self):
         data = [dict(open=1, close=2, price=2.2, time="a", sourceIndex=71)]
         r, = self.chart("renko", data).series_renderers
-        info = r.hit_test(r._hits[0][1]["pos"])
+        info = r.chart.item_at(r._hits[0][1]["pos"])
         self.assertEqual((info["dataIndex"], info["sourceIndex"], info["rawValue"]), (0, 71, 2.2))
         v = self.chart("renko", [[1,10],[2,13],[3,11]], input="prices")
         self.assertEqual(len(v.series_renderers[0].bricks), 4)
