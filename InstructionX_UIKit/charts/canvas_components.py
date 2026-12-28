@@ -87,13 +87,17 @@ def build_tooltip_scene(chart):
     key = (
         chart.width(), chart.height(), ThemeManager.instance().effective_mode, shadow,
         chart._label_revision, linked_key,
-        pos.x(), pos.y(), marker.x(), marker.y(),
+        pos.x(), pos.y(), marker.x(), marker.y(), tooltip._active_row,
         tuple((color.getRgb() if color is not None else None, name, str(value))
               for color, name, value in tooltip._lines),
     )
     coord = chart._coord_at(marker)
     if coord is not None:
         _marker(commands, coord, marker)
+    if (focus := tooltip.focus_dot()) is not None:
+        pt, color = focus
+        for r, ink in ((5., QColor(T("color.bg.elevated"))), (3.5, color)):
+            commands.append(("fill_circle", QRectF(pt.x()-r,pt.y()-r,2*r,2*r), QColor(ink)))
     box, radius, font, lines = tooltip._layout()
     _box_shadow(commands, box, radius, shadow)
     commands.append(("round_rect_border", box, radius, QColor(T("color.bg.elevated")),

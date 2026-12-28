@@ -868,6 +868,7 @@ class Tooltip:
         self.opt = {"show": True, "trigger": "item"}
         self.set_option(opt)
         self._active = False
+        self._active_row = None
         self._pos = QPointF()        # 鼠标位置（跟随）
         self._marker_pos = None      # 十字线锚点（None 用 _pos）
         self._lines = []             # [(QColor, name, value_str)]
@@ -894,17 +895,24 @@ class Tooltip:
         return self._active and bool(self._lines)
 
     # -- 状态 -------------------------------------------------------------
-    def show_at(self, pos: QPointF, lines: list, marker_pos: QPointF = None) -> None:
+    def show_at(self, pos: QPointF, lines: list, marker_pos: QPointF = None, *, active_row=None) -> None:
         """显示浮层。lines: [(color, name, value_str), ...]。"""
         self._active = True
         self._pos = QPointF(pos)
         self._marker_pos = QPointF(marker_pos) if marker_pos is not None else None
         self._lines = list(lines or [])
+        self._active_row = active_row
 
     def hide(self) -> None:
         self._active = False
         self._lines = []
+        self._active_row = None
         self._marker_pos = None
+
+    def focus_dot(self):
+        """两种视口在同一原始样本处绘制带底色描边的色点。"""
+        if self._active_row is not None and self._marker_pos is not None:
+            return self._marker_pos, self._lines[self._active_row][0]
 
     def _layout(self):
         """两种视口共用提示框、标记点与文字行的逻辑坐标。"""
@@ -918,8 +926,13 @@ class Tooltip:
         # 图例过多时保留全部原始读数，只收敛屏幕上的文字区域。
         available = max(1, int(self.chart.width()-2*pad_x-marker_w-4))
         max_rows = max(1, int((self.chart.height()-2*pad_y-4+line_gap)/(line_h+line_gap)))
+        active = self._active_row
         if len(rows)>max_rows:
-            rows = rows[:max_rows-1]+[(None, f"… +{len(rows)-max_rows+1}")]
+            if active is not None and active>=max_rows-1:
+                row = rows.pop(active)
+                active = max(0, max_rows-2)
+                rows.insert(active, row)
+            rows = rows[:1] if max_rows==1 else rows[:max_rows-1]+[(None, f"… +{len(rows)-max_rows+1}")]
         rows = [(c, fm.elidedText(t, Qt.ElideMiddle, available) if fm.horizontalAdvance(t)>available else t)
                 for c,t in rows]
         text_w = min(available, max((fm.horizontalAdvance(t) for _,t in rows), default=0.0))
@@ -939,11 +952,13 @@ class Tooltip:
                      place(self._pos.y(), h, self.chart.height()), w, h)
         ty = box.top() + pad_y
         lines = []
-        for color, label in rows:
+        for i, (color, label) in enumerate(rows):
             tx = box.left() + pad_x
             marker = None
             if color is not None:
                 marker = QRectF(tx, ty + (line_h - dot) / 2, dot, dot)
+                if i == active:
+                    marker = marker.adjusted(-2, -2, 2, 2)
                 tx += dot + 5
             bounds = QRectF(tx, ty, box.right() - pad_x - tx, line_h)
             lines.append((color, marker, label, bounds))
@@ -958,6 +973,14 @@ class Tooltip:
         if coord is not None:
             coord.paint_tooltip_marker(p, marker)
 
+        if (focus := self.focus_dot()) is not None:
+            pt, color = focus
+            p.save()
+            p.setPen(Qt.NoPen)
+            for radius, ink in ((5., QColor(T("color.bg.elevated"))), (3.5, color)):
+                p.setBrush(ink)
+                p.drawEllipse(pt, radius, radius)
+            p.restore()
         p.save()
         box, radius, font, lines = self._layout()
         self._shadow.draw_panel(p, box, radius)
@@ -2837,7 +2860,8 @@ class ChartWidget(QWidget):
 
     def _tooltip_axis(self, pos: QPointF) -> None:
         from .panels import same_panel
-        from .readout import missing_at, swatch, value_text
+        from .readout import axis_rows, missing_at
+        from .series_field import FieldLayer, MeshField
         coord = self._coord_at(pos)
         if isinstance(coord, GridCoord) and not coord.plot.contains(pos):
             self.tooltip.hide()
@@ -2865,7 +2889,9 @@ class ChartWidget(QWidget):
                 info = None
                 try:
                     at_pixel = getattr(r, "_axis_value_at", None) if numeric else None
-                    if at_pixel:
+                    if isinstance(r, (FieldLayer, MeshField)):
+                        info = r.hit_test(pos)
+                    elif at_pixel:
                         info = at_pixel(pos)
                     else:
                         lookup = getattr(r, "_nearest_value", None) if numeric else None
@@ -2876,16 +2902,7 @@ class ChartWidget(QWidget):
                     info = None
                 if info:
                     candidates.append((r, info))
-            # 不同采样频率的系列只合并同一横坐标上的值，避免把邻近时刻误认成同步。
-            xs = [info["x"] for _, info in candidates if numeric and isinstance(info.get("x"), Real)]
-            selected = min(xs, key=lambda x: (abs(x - anchor), x)) if xs else None
-            for r, info in candidates:
-                if selected is not None and "x" in info and info["x"] != selected:
-                    continue
-                lines.append((swatch(r, info), str(info.get("series") or r.name),
-                              value_text(self, r, info)))
-                if marker is None and info.get("pos") is not None:
-                    marker = info["pos"]
+            lines, selected, marker, active = axis_rows(self, coord, pos, candidates, numeric, anchor)
         else:
             # 坐标系不支持反查：退化为 item 模式
             self._tooltip_item(pos)
@@ -2904,7 +2921,10 @@ class ChartWidget(QWidget):
                 title = axis.label(selected)
         if title:
             lines.insert(0, (None, "", title))
-        self.tooltip.show_at(pos, lines, marker_pos=marker or pos)
+            if active is not None:
+                active += 1
+        self.tooltip.show_at(pos, lines, marker_pos=marker if marker is not None else pos,
+                             active_row=active)
 
 
 # ---------------------------------------------------------------------------
