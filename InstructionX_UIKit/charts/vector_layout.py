@@ -49,6 +49,53 @@ def strongest(cells,speed,indices,original=None):
     return first[first!=len(speed)]
 
 
+def _grouped_peaks(field, speed, cols, rows, on_x, on_y):
+    """按各轴的连续段归并，平局按原始行、列顺序选择。只分配与可见网格成比例的数组。"""
+    x = np.flatnonzero(on_x)
+    y = np.flatnonzero(on_y)
+    if not x.size or not y.size:
+        return np.empty(0, dtype=np.intp)
+    if x[-1] - x[0] + 1 != len(x) or y[-1] - y[0] + 1 != len(y):
+        return None
+    # 投影沿各轴单调。先切到可见矩形，按源数据的原始行列恢复同强度时的顺序。
+    region = np.s_[y[0]:y[-1]+1, x[0]:x[-1]+1]
+    if field.reversed_x:
+        x = x[::-1]
+    if field.reversed_y:
+        y = y[::-1]
+    dx = -1 if field.reversed_x else 1
+    dy = -1 if field.reversed_y else 1
+    cx, cy = cols[x], rows[y]
+    ix = np.r_[0, np.flatnonzero(cx[1:] != cx[:-1]) + 1]
+    iy = np.r_[0, np.flatnonzero(cy[1:] != cy[:-1]) + 1]
+    # 分桶过稀时沿用普通路径。沿轴归并后的矩阵最多为原矩阵的四分之一。
+    if 4 * len(ix) > len(x) or 4 * len(iy) > len(y):
+        return None
+    valid = field.valid[region][::dy, ::dx]
+    data = speed[region][::dy, ::dx]
+    if not valid.all():
+        data = np.where(valid, data, -np.inf)
+    horizontal = np.maximum.reduceat(data, ix, axis=1)
+    peak = np.maximum.reduceat(horizontal, iy, axis=0)
+    if np.isnan(peak).any():
+        return None
+    heights = np.diff(np.r_[iy, len(y)])
+    widths = np.diff(np.r_[ix, len(x)])
+    winners = horizontal == np.repeat(peak, heights, axis=0)
+    j = np.minimum.reduceat(np.where(winners, np.arange(len(y))[:, None], len(y)), iy, axis=0)
+    columns = np.arange(len(x))
+    winners = data[np.repeat(j, widths, axis=1), columns] == np.repeat(peak, widths, axis=1)
+    i = np.minimum.reduceat(np.where(winners, columns, len(x)), ix, axis=1)
+    # 缺测格不输出。最终顺序与按屏幕行优先的桶编号排序一致。
+    keys = y[j] * len(cols) + x[i]
+    keys[peak == -np.inf] = -1
+    if cy[-1] < cy[0]:
+        keys = keys[::-1]
+    if cx[-1] < cx[0]:
+        keys = keys[:, ::-1]
+    return keys[keys >= 0]
+
+
 class Vectors:
     """屏幕坐标、笛卡尔分量和强度按行对齐。规则网格不复制每个点的横纵坐标。"""
 
@@ -105,7 +152,6 @@ class Vectors:
         on_x = (px>=p.left()) & (px<=p.right())
         on_y = (py>=p.top()) & (py<=p.bottom())
         self.valid = field.valid
-        mask = field.valid & on_x[None,:] & on_y[:,None]
         if basis == "grid":
             u, v = components(field, basis)
         else:
@@ -113,15 +159,22 @@ class Vectors:
         self.speed = speed = np.hypot(u, v, dtype=np.float64)
         cols = np.floor((px-p.left())/density)
         rows = np.floor((py-p.top())/density)
-        cells = cols+stride*rows[:,None]
-        original = None
-        if field.reversed_x or field.reversed_y:
-            a,b = field.source(np.arange(len(x)),np.arange(len(y)))
-            original = (b[:,None]*len(x)+a).ravel()
-        indices = np.flatnonzero(mask)
-        chosen = strongest(cells.ravel()[indices],speed.ravel(),indices,original)
+        chosen = None
+        # 只有密集采样且浮点桶编号能精确区分时才拆成两个一维归并。
+        if field.valid.size >= 8192 and stride <= 2**26 and p.height()/density <= 2**26:
+            chosen = _grouped_peaks(field, speed, cols, rows, on_x, on_y)
+        if chosen is None:
+            mask = field.valid & on_x[None,:] & on_y[:,None]
+            cells = cols+stride*rows[:,None]
+            original = None
+            if field.reversed_x or field.reversed_y:
+                a,b = field.source(np.arange(len(x)),np.arange(len(y)))
+                original = (b[:,None]*len(x)+a).ravel()
+            indices = np.flatnonzero(mask)
+            chosen = strongest(cells.ravel()[indices],speed.ravel(),indices,original)
         j,i = np.divmod(chosen,len(x))
-        self.ids = chosen if original is None else original[chosen]
+        a,b = field.source(i,j)
+        self.ids = b*len(x)+a
         self.center = np.column_stack((px[i],py[j]))
         self.velocity = np.column_stack((u[j,i].astype(float, copy=False) * self.sx,
                                          v[j,i].astype(float, copy=False) * self.sy))
