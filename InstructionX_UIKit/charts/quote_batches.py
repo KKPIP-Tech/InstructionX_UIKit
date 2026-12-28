@@ -14,6 +14,7 @@ class _Batch:
     rows: list
     geometry: Geometry
     hits: list
+    starts: list
     scene: object = None
 
     def commands(self):
@@ -28,10 +29,23 @@ def _coalesce(batch):
 
     items = batch.geometry.items
     # 过粗的笔触和停盘边缘可能与隔壁列相叠，保留原来的绘制次序。
-    if (not items or any(row["band"] < 2.8 for row in batch.rows)
-            or any(item.stroke is not None and item.width > 1.5 for item in items)):
+    if not items or any(item.stroke is not None and item.width > 1.5 for item in items):
         return batch.geometry
     result = Geometry(batch.geometry.plot)
+    # 短交易列只隔开前后两段，避免一个停牌日使整批长列退出合批。
+    narrow = [i for i,row in enumerate(batch.rows) if row["band"] < 2.8]
+    if narrow:
+        bounds = [*batch.starts,len(items)]
+        begin = 0
+        for end in [*narrow,len(batch.rows)]:
+            if begin < end:
+                piece = Geometry(batch.geometry.plot)
+                piece.items = items[bounds[begin]:bounds[end]]
+                result.items.extend(_coalesce(_Batch(batch.rows[begin:end],piece,[],[])).items)
+            if end < len(batch.rows):
+                result.items.extend(items[bounds[end]:bounds[end+1]])
+            begin = end+1
+        return result
     paths = {}
     last = None
     for item in items:
@@ -89,8 +103,8 @@ def assemble(r,g,quantity):
         if len(parts)<len(old) and old[len(parts)].rows==rows:
             batch = old[len(parts)]
         else:
-            batch = _Batch(rows,Geometry(g.plot),[])
-            build_rows(r,batch.geometry,rows,batch.hits,quantity)
+            batch = _Batch(rows,Geometry(g.plot),[],[])
+            build_rows(r,batch.geometry,rows,batch.hits,quantity,batch.starts)
         parts.append(batch)
         hits.extend(batch.hits)
     r._quote_batches = key,parts
