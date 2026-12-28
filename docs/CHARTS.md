@@ -135,6 +135,8 @@ accepted = feed.post([[4, 9], [5, 11]], sequence=11)
 - `post` 返回是否收下，`applied` 报告应用状态。`status()` 可查积压、丢弃和采样年龄。默认复制输入。传 `release` 借用数组时，成功后保持只读，直到收到 `release(sequence)`。拒收时仍由调用方持有。回调可能在生产线程执行，避免直接访问 UI。
 - 断流提示可设 `stale_ms` 并监听 `stale_changed`。缺号超出 `max_gap_ms` 或修订失配时处理 `resync_requested`。先停止旧生产者，在 GUI 线程关闭通道，调用 `reset_data_source()`，送入新来源的完整快照，再为下一批重建通道。停用页面时调用 `on_ui_deactivated()`，恢复用 `on_ui_activated()`。销毁前结束生产并 `close()`。
 
+切换数据源时调用 `reset_data_source()`，从第零批或第一批重新开始。新源首次整批或追加前，旧值仍可查询，不能用新源的局部补丁改写。此时 `data_status()["retainedSources"]` 将尚待更新的源系列序号映射到旧代次。导出的每个系列带 `sourceGeneration`，在部分恢复时按它区分来源。新源第一批追加从空窗口开始。若要继续旧窗口，先整批传入需要保留的数据。
+
 ### 游标、缩放与框选
 
 `ChartLink` 连接坐标含义一致的图。`interval` 以毫秒计。`brush="x"` 只联动横向范围，`"xy"` 同步两轴。类目轴按序号对齐，宿主负责类目顺序和单位一致。`flush()` 立即应用待处理动作。

@@ -269,16 +269,63 @@ class FrameState:
         self.offsets = {}
         self.groups = {}
         self.fresh_windows = set()
+        self.retained = {}
+        self._previous_frame = None
+        self._replaced = False
         self.last = None
         self.reason = ""
         self.rejected = 0
+
+    def reconnect(self, indices):
+        """新源从头接收，暂存的只是旧画面的代次、行号与版本，不保留第二份数据。"""
+        old = {i:(self.source_generation(i), self.version(i), self.offset(i)) for i in indices}
+        last = self.display_frame()
+        self.reset()
+        self.retained = old
+        self._previous_frame = last
+        self.fresh_windows.update(old)
+        return self.generation
+
+    def source_generation(self, index):
+        return self.retained[index][0] if index in self.retained else self.generation
+
+    def version(self, index, default=0):
+        if index in self.retained:
+            return self.retained[index][1]
+        return self.revisions.get(index, default)
+
+    def offset(self, index):
+        if index in self.retained:
+            return self.retained[index][2]
+        return self.offsets.get(index, 0)
+
+    def display_generation(self):
+        if self.retained and not self._replaced:
+            generations = {old[0] for old in self.retained.values()}
+            if len(generations)==1:
+                return next(iter(generations))
+        return self.generation
+
+    def display_versions(self):
+        if not self.retained:
+            return self.revisions
+        return {**{i:old[1] for i,old in self.retained.items()}, **self.revisions}
+
+    def display_frame(self):
+        return self._previous_frame if self.retained and not self._replaced else self.last
+
+    def received(self, index):
+        if self.retained.pop(index, None) is not None:
+            self._replaced = True
+            self._previous_frame = None
+        self.fresh_windows.discard(index)
 
     def drop(self, index):
         """低频配置替换一份数据，只撤销此系列旧序号及其参与的同帧标识。"""
         for channel in tuple(self.channels):
             if channel._index in (None, index):
                 channel.close()
-        self.fresh_windows.discard(index)
+        self.received(index)
         for values in (self.revisions, self.sequences, self.offsets, self.groups):
             values.pop(index, None)
         if self.last and index in self.last[2]:
@@ -291,6 +338,7 @@ class FrameState:
 
     def snapshot(self):
         return {"generation": self.generation, "revisions": self.revisions.copy(),
+                "retainedSources": {i:s[0] for i,s in self.retained.items()},
                 "sequences": self.sequences.copy(), "offsets": self.offsets.copy(),
                 "lastFrame": self.last, "reason": self.reason, "rejected": self.rejected}
 
@@ -301,7 +349,7 @@ class FrameState:
         else:
             owner._validate_batch(changes, retired)
         for index, (value, revision) in changes.items():
-            self.fresh_windows.discard(index)
+            self.received(index)
             self.revisions[index] = revision
             if append is None and not patch:
                 self.sequences.pop(index, None)
@@ -384,6 +432,8 @@ def patch_data(owner, series, patch, base_revision, revision):
         return state.reject("unknown-series")
     base = ordinal(base_revision, "base_revision")
     rev = ordinal(revision, "revision")
+    if index in state.retained:
+        return state.reject("snapshot-required")
     if base != state.revisions.get(index, 0) or rev <= base:
         return state.reject("stale-revision")
     changes = _PatchBatch()
@@ -517,6 +567,8 @@ def patch_frame(owner, patches, base_revision, revision, sequence, timestamp_ns)
     if distinct and base_revision.keys() != patches.keys():
         raise ValueError("基准版本需要逐一对应本次修订的系列名")
     for i, name in zip(mapping, patches, strict=True):
+        if i in state.retained:
+            return state.reject("snapshot-required")
         base = ordinal(base_revision[name] if distinct else base_revision, "base_revision")
         if base != state.revisions.get(i, 0) or rev <= base:
             return state.reject("stale-revision")

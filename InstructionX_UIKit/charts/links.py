@@ -41,10 +41,12 @@ def describe(view, r, info):
     data = owned(info)
     index = r._series_index
     row = data.get("dataIndex", data.get("index"))
+    source = getattr(r, "_source_index", index)
     data.update(series=r.name, seriesIndex=index, dataIndex=row,
-                revision=data.get("fieldRevision",view._frames.revisions.get(index, r._stream_revision)))
+                sourceGeneration=view._frames.source_generation(source),
+                revision=data.get("fieldRevision",view._frames.version(source, r._stream_revision)))
     if isinstance(row, Integral):
-        data.setdefault("sourceIndex", int(row) + view._frames.offsets.get(index, 0))
+        data.setdefault("sourceIndex", int(row) + view._frames.offset(source))
         source = r.data_view()
         if 0 <= row < len(source):
             data.setdefault("rawValue", owned(source[row]))

@@ -149,6 +149,8 @@ class DataChannel(QObject):
             return state.apply(view, {index: (candidate, revision + len(packets))},
                                append=(index, last.sequence, dropped),
                                retired=frames.retirement(view, index, current, batch, dropped))
+        if index in state.retained:
+            return state.reject("snapshot-required")
         for packet in packets:
             obj = packet.payload
             if not isinstance(obj, dict) or not {"base_revision", "revision", "patch"} <= obj.keys():

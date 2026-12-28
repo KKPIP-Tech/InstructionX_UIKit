@@ -98,7 +98,8 @@ class FieldLayer(Layer):
         if info:
             key = self._source_index
             info.update(series=self.name, pos=self._coord.map_point(x, y),
-                        fieldRevision=self.chart._frames.revisions.get(key, 0),
+                        fieldRevision=self.chart._frames.version(key),
+                        sourceGeneration=self.chart._frames.source_generation(key),
                         unit=self.opt.get("unit") or (self.opt.get("colorScale") or {}).get("unit")
                         or info["unit"])
         return info

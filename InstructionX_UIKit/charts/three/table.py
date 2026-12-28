@@ -29,19 +29,18 @@ def _sources(view, scope, series):
         data = view._option["series"][source].get("data")
         item = dict(seriesIndex=obj.index, sourceSeriesIndex=source, type=obj.kind, name=obj.name,
                     visible=opt.get("visible", True), selection="raw",
-                    revision=view._frames.revisions.get(source, 0),
-                    sourceOffset=view._frames.offsets.get(source, 0))
+                    sourceGeneration=view._frames.source_generation(source),
+                    revision=view._frames.version(source), sourceOffset=view._frames.offset(source))
         yield item, opt, data, obj.meta
 
 
 def snapshot(view, scope, series):
-    status = view.data_status()
     result, memo = [], {}
     for item, opt, data, _ in _sources(view, scope, series):
         item["data"] = deepcopy(data, memo)
         item["config"] = deepcopy({k:v for k,v in opt.items() if k!="data"}, memo)
         result.append(item)
-    return dict(scope=scope, generation=status["generation"], lastFrame=status["lastFrame"],
+    return dict(scope=scope, generation=view._frames.display_generation(), lastFrame=view._frames.display_frame(),
                 series=result, cameraRevision=view.camera.revision, camera=view.camera.snapshot(),
                 grid3D=deepcopy(view._option.get("grid3D", {})))
 
@@ -207,8 +206,8 @@ class _SpatialRows(_Rows):
                 config = (read, axes if group!="faces" else (), unit or opt.get("unit") or opt.get("sizeUnit",""))
                 groups.append((dict(item, group=group),config))
                 ends.append(int(count)+(ends[-1] if ends else 0))
-        s = chart.data_status()
-        self.replace(groups,ends,(s["generation"], s["lastFrame"], chart.camera.revision))
+        state = chart._frames
+        self.replace(groups,ends,(state.display_generation(),state.display_frame(),chart.camera.revision))
 
     def _series_label(self, item):
         suffix = " · "+tr(self.parent(),"chart.table_"+item["group"]) if item["group"] else ""

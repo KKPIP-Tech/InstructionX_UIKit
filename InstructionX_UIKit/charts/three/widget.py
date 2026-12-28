@@ -184,7 +184,9 @@ class Chart3DWidget(QWidget):
                 volumes[id(raw)] = obj.meta["volume"]
             if refs:
                 obj.meta["sourceIndex"] = next(j for j, s in enumerate(option["series"]) if s is source)
-            obj.meta["generation"] = self._frames.generation
+            origin = obj.meta.get("sourceIndex",index)
+            obj.meta["generation"] = (self._frames.generation if changes is not None and origin in changes
+                                      else self._frames.source_generation(origin))
             objects.append(obj)
         return objects
 
@@ -294,10 +296,7 @@ class Chart3DWidget(QWidget):
 
     def reset_data_source(self):
         """切换至新序号域，保留上一幅完整画面。"""
-        self._frames.reset()
-        self._frames.fresh_windows.update(obj.index for obj in self._objects
-                                         if obj.kind in ("line3D","scatter3D","streamline3D"))
-        return self._frames.generation
+        return self._frames.reconnect(obj.index for obj in self._objects if "sourceIndex" not in obj.meta)
 
 
     def data_channel(self, series=None, *, mode="snapshot", capacity=None, max_batches=32,
@@ -374,7 +373,7 @@ class Chart3DWidget(QWidget):
         if self._selected:
             obj = objects[self._selected["seriesIndex"]]
             source = obj.meta.get("sourceIndex",obj.index)
-            self._selected.update(revision=self._frames.revisions.get(source,0),unit=grid.get("unit",""),
+            self._selected.update(revision=self._frames.version(source),unit=grid.get("unit",""),
                                   geometryRevision=self._geometry_version)
             self._project_selection()
         self._request(damage=annotation_damage(self,previous) if can_reuse else None)
@@ -503,9 +502,11 @@ class Chart3DWidget(QWidget):
 
     def item_at(self, pos):
         """按当前画面和数据版本拾取最近可见对象。"""
-        hit = pick(self._visible(), self.projection(), QPointF(pos), self._frames.revisions)
+        hit = pick(self._visible(), self.projection(), QPointF(pos), self._frames.display_versions())
         if hit is not None:
-            hit.update(cameraRevision=self.camera.revision, geometryRevision=self._geometry_version,
+            obj = self._objects[hit["seriesIndex"]]
+            hit.update(sourceGeneration=self._frames.source_generation(obj.meta.get("sourceIndex",obj.index)),
+                       cameraRevision=self.camera.revision, geometryRevision=self._geometry_version,
                        unit=self._option.get("grid3D", {}).get("unit", ""))
         return hit
 
@@ -528,7 +529,8 @@ class Chart3DWidget(QWidget):
         hit = volume.probe(position, method or obj.meta.get("method", "linear"))
         if hit is not None:
             origin = obj.meta.get("sourceIndex", index)
-            hit.update(revision=self._frames.revisions.get(origin, 0), seriesIndex=index,
+            hit.update(revision=self._frames.version(origin), seriesIndex=index,
+                       sourceGeneration=self._frames.source_generation(origin),
                        series=obj.name, sourceIndex=origin)
         return hit
 
@@ -542,7 +544,8 @@ class Chart3DWidget(QWidget):
         if section is None:
             return None
         data = section.section(shape)
-        data.update(revision=self._frames.revisions.get(obj.meta.get("sourceIndex", index), 0))
+        origin = obj.meta.get("sourceIndex", index)
+        data.update(revision=self._frames.version(origin), sourceGeneration=self._frames.source_generation(origin))
         return data
 
     def set_slice_cursor(self, position, *, series=0, world=False):
@@ -565,7 +568,7 @@ class Chart3DWidget(QWidget):
         if i >= len(t) or t[i] != time:
             return None
         return dict(time=time, frequency=f.copy(), values=values[i].copy(),
-                    revision=self._frames.revisions.get(index, 0))
+                    sourceGeneration=self._frames.source_generation(index),revision=self._frames.version(index))
 
     def surface_section(self, path, *, step, series=0):
         """沿二维物理路径返回距离、采样位置和未夸张的实际高度。"""
@@ -575,7 +578,7 @@ class Chart3DWidget(QWidget):
             return None
         distance, points, values = f.section(path, step)
         return dict(distance=distance, points=points, values=values, unit=f.unit,
-                    revision=self._frames.revisions.get(index, 0))
+                    sourceGeneration=self._frames.source_generation(index),revision=self._frames.version(index))
 
     def path_sample(self, time, *, series=0):
         """查询时刻对应的原始位置。缺测或断流返回 None，尾迹长度不影响查询。"""
@@ -586,9 +589,9 @@ class Chart3DWidget(QWidget):
         obj = self._objects[index]
         result = probe(obj,time)
         if result is not None:
-            offset = self._frames.offsets.get(index,0)
-            result.update(seriesIndex=index,series=obj.name,revision=self._frames.revisions.get(index,0),
-                          sourceGeneration=self._frames.generation,
+            offset = self._frames.offset(index)
+            result.update(seriesIndex=index,series=obj.name,revision=self._frames.version(index),
+                          sourceGeneration=self._frames.source_generation(index),
                           sourceRows=[offset+r for r in result["rowRange"]])
         return result
 
@@ -637,7 +640,7 @@ class Chart3DWidget(QWidget):
                 if fields is None:
                     self._selected = None
                 else:
-                    selected.update(fields,revision=self._frames.revisions.get(obj.index,0),
+                    selected.update(fields,revision=self._frames.version(obj.index),
                                     geometryRevision=self._geometry_version+1)
             else:
                 emphasize(obj,None,None)
@@ -790,7 +793,9 @@ class Chart3DWidget(QWidget):
                                          domain=list(map(float,o.scale.domain)))
                                     for o in self._visible() if o.scale is not None]),
             volume=json.dumps([o.meta["rays"].parameters() for o in self._visible() if "rays" in o.meta]),
-            dataRevisions=json.dumps(self._frames.revisions), sourceGeneration=str(self._frames.generation),
+            dataRevisions=json.dumps(self._frames.display_versions()),
+            retainedSources=json.dumps(self.data_status()["retainedSources"]),
+            sourceGeneration=str(self._frames.display_generation()),
             unit=str(self._option.get("grid3D", {}).get("unit", "")),
         )
         for key, value in metadata.items():

@@ -141,7 +141,7 @@ class Spectrogram(Layer):
         from .field_plane import numeric_range
         from .spectrum_rhi import SpectrumPlane
         bounds = (*_axes(self._coord,target.bottomLeft()),*_axes(self._coord,target.topRight()))
-        offset = self.chart._frames.offsets.get(self._series_index,0)
+        offset = self.chart._frames.offset(self._series_index)
         plane = SpectrumPlane(self._series_index,s,scale,target,(nx,ny),bounds,offset,whole)
         if (getattr(getattr(self.chart,"_viewport",None),"field_passes",None) is not None
                 and numeric_range(s.values,s.valid,scale)):

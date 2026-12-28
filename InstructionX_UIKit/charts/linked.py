@@ -119,7 +119,8 @@ class LinkedCharts(QWidget):
             if len(view.series_renderers)!=1:
                 raise ValueError("双图修订需要每图一个系列")
             renderer, = view.series_renderers
-            if view.data_status()["revisions"].get(renderer._series_index,0) != base:
+            if (renderer._series_index in view._frames.retained or
+                    view.data_status()["revisions"].get(renderer._series_index,0) != base):
                 return False
             data.append(revise(renderer.opt.get("data",[]),patch))
         return self.set_data(*data,revision=revision)
