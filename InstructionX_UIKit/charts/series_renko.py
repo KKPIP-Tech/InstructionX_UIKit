@@ -129,4 +129,6 @@ class Renko(Layer):
 
     @staticmethod
     def tooltip_value(info):
-        return f"{info['time']}   {info['value'][0]:g} → {info['value'][1]:g}   ({info['rawValue']})"
+        from .readout import render
+        when, price = (render(info[key], {"_source": True, "_significant": 8}) for key in ("time","rawValue"))
+        return f"{when}   {info['value'][0]:g} → {info['value'][1]:g}   ({price})"

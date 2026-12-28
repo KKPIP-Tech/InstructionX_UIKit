@@ -494,7 +494,7 @@ def bode(samples, *, names, cutoff=None, unwrap=True, frequency_unit="Hz", magni
     for data,name,unit in zip((top,bottom),names,(magnitude_unit,phase_unit)):
         s = dict(type="line",chartMode="profile",name=name,data=data,sourceIndices=indices,
                  unit=unit,markLine={"data":marks},orderedPath=True)
-        result.append(_option([s], xAxis={"type":"value","scale":"log","min":lo,"max":hi,"name":frequency_unit},
+        result.append(_option([s], xAxis={"type":"value","scale":"log","min":lo,"max":hi,"name":frequency_unit,"unit":frequency_unit},
                               yAxis={"name":unit},grid={"left":76,"right":24}, skipped=skipped,
                               phaseUnwrapped=bool(unwrap), legend={"show":False}))
     return tuple(result)

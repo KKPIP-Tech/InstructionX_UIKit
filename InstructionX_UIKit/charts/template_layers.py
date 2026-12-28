@@ -75,7 +75,8 @@ class Samples(Layer):
 
     @staticmethod
     def tooltip_value(hit):
-        text = f"{hit['x']:.5g}   {hit['value']:.5g}"
+        x = hit.get("group", f"{hit['x']:.5g}")
+        text = f"{x}   {hit['value']:.5g}"
         if "probability" in hit:
             text += f"   p={hit['probability']:.3g}"
         if "difference" in hit:
