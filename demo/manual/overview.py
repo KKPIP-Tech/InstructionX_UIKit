@@ -307,9 +307,17 @@ class TopicIndex(Document):
             entries = examples(topic.key)
             if topic.key == "charts" and entries:
                 self.body.addWidget(Rule(self.paper))
-                caption = f"图表示例（{len(entries)}）"
+                from ..chart_lab.atlas.browse import TOPICS, ORDER
+                caption = f"图表示例（{len(ORDER)}）"
                 self.locations["examples/charts"] = caption
                 self.section(caption)
+                rows = _Rows(self.paper, [
+                    ("charts#category/" + item.key, item.title, item.description, "", f"{len(item.numbers)} 项")
+                    for item in TOPICS
+                ], paired=True)
+                rows.requested.connect(self.navigate_requested)
+                self.body.addWidget(rows)
+                self.section(f"基础图表参数演示（{len(entries)}）")
             for heading in dict.fromkeys(item.group for item in entries):
                 self.section(heading)
                 rows = _Rows(self.paper, [
