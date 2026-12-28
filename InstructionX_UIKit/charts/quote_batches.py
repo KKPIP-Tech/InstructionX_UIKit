@@ -18,8 +18,38 @@ class _Batch:
 
     def commands(self):
         if self.scene is None:
-            self.scene = self.geometry.canvas()
+            self.scene = _coalesce(self).canvas()
         return self.scene.commands[1:]
+
+
+def _coalesce(batch):
+    """同批同层互不重叠的列共用路径。保留上下影线、十字线、实体与边框的绘制顺序。"""
+    from PySide6.QtGui import QPainterPath
+
+    items = batch.geometry.items
+    # 过粗的笔触和停盘边缘可能与隔壁列相叠，保留原来的绘制次序。
+    if (not items or any(row["band"] < 2.8 for row in batch.rows)
+            or any(item.stroke is not None and item.width > 1.5 for item in items)):
+        return batch.geometry
+    result = Geometry(batch.geometry.plot)
+    paths = {}
+    last = None
+    for item in items:
+        box = item.path.boundingRect()
+        # 实体及十字线最后画，影线在底层。横向开收短线相接时按原顺序绘制。
+        face = bool(box.width())
+        if face:
+            if last is not None and box.left()<=last+1.e-6:
+                return batch.geometry
+            last = box.right()
+        key = (face, item.fill.rgba() if item.fill is not None else None,
+               item.stroke.rgba() if item.stroke is not None else None,item.width)
+        if key not in paths:
+            paths[key] = QPainterPath(),item
+        paths[key][0].addPath(item.path)
+    for key,(path,item) in sorted(paths.items(),key=lambda entry:entry[0][0]):
+        result.shape(path,item.fill,item.stroke,item.width)
+    return result
 
 
 class _PriceGeometry(Geometry):
