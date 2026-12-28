@@ -145,7 +145,7 @@ class Geometry:
             painter.setClipRect(self.plot, Qt.IntersectClip)
             for item in self.items:
                 if isinstance(item,FieldPlane):
-                    painter.setRenderHint(QPainter.SmoothPixmapTransform,False)
+                    painter.setRenderHint(QPainter.SmoothPixmapTransform,getattr(item,'filter_image',False))
                     painter.drawImage(item.rect,item.reference())
                     continue
                 if isinstance(item, Texture):

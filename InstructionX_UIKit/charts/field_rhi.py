@@ -144,7 +144,7 @@ class _Pass:
         if self.numeric is not None and self.numeric.pixelSize()==size:
             return
         self.clear()
-        self.numeric = _create(device.newTexture(Texture.Format.R32F,size))
+        self.numeric = _create(device.newTexture(self.numeric_format,size))
         self.validity = _create(device.newTexture(Texture.Format.R8,size))
         self.ramp = _create(device.newTexture(Texture.Format.RGBA8,QSize(1024,1)))
         nearest,clamp = Sampler.Filter.Nearest,Sampler.AddressMode.ClampToEdge
@@ -176,6 +176,7 @@ class _Pass:
         _create(pipe)
 
     fragment = "field"
+    numeric_format = Texture.Format.R32F
 
     def _extra_inputs(self,device):
         return ()
@@ -188,6 +189,12 @@ class _Pass:
         pipe.setVertexInputLayout(layout)
 
     _parameters = staticmethod(_params)
+
+    @staticmethod
+    def _values(plane):
+        # 无效样点独立置零，掩码决定是否允许内插。
+        field = plane.field
+        return np.where(field.valid,field.values,0.).astype(np.float32,copy=False)
 
     def _texture_updates(self,updates,plane,values,mask,stats):
         _upload(updates,self.numeric,self.old,values,stats,"values")
@@ -202,10 +209,12 @@ class _Pass:
         if max(*size.toTuple(),*field.values.shape,1024)>max_size:
             raise ValueError("场数据或输出超过设备纹理上限")
         self._inputs(device,field.values.shape)
+        if self.image is not None and self._filtered!=getattr(plane,"filter_image",False):
+            # Canvas 延后清理借用纹理的绑定，不能在同一帧以不同过滤方式重绑同一输出。
+            self._drop_output()
         self._output(device,size)
         params = self._parameters(device,plane)
-        # 先将所有空值归零，着色器根据独立有效位决定是否允许内插。
-        values = np.where(field.valid,field.values,0.).astype(np.float32,copy=False)
+        values = self._values(plane)
         mask = field.valid.astype(np.uint8)*255
         lut = plane.scale.lut.view(np.uint32).reshape(1,-1)
         updates = device.nextResourceUpdateBatch()
@@ -238,9 +247,11 @@ class _Pass:
         self.old,self.bits,self.lut = values,mask,lut
 
     def draw(self,painter,rect):
+        smooth = getattr(self.frame,"filter_image",False)
         if self.painter is not painter or self.image is None:
             from PySide6.QtCanvasPainter import QCanvasPainter
-            flags = QCanvasPainter.ImageFlag.Nearest
+            self._filtered = smooth
+            flags = QCanvasPainter.ImageFlag(0) if smooth else QCanvasPainter.ImageFlag.Nearest
             if getattr(self,"premultiplied",False):
                 flags |= QCanvasPainter.ImageFlag.Premultiplied
             self.image = painter.addImage(self.output,flags)
@@ -280,6 +291,7 @@ class FieldPasses:
             from .trail_rhi import TrailPlane,TrailPass
             from .mesh_rhi import MeshPlane,MeshPass
             from .spectrum_rhi import SpectrumPlane,SpectrumPass
+            from .lic_rhi import ConvolutionPlane,ConvolutionPass
             for k,plane in frames.items():
                 if isinstance(plane,ArrowPlane):
                     if not device.isFeatureSupported(QRhi.Feature.Instancing):
@@ -288,9 +300,10 @@ class FieldPasses:
                 elif isinstance(plane,MeshPlane):
                     kind = MeshPass
                 else:
-                    if not device.isTextureFormatSupported(Texture.Format.R32F):
-                        raise RuntimeError("当前设备不支持单精度数值纹理")
-                    kind = SpectrumPass if isinstance(plane,SpectrumPlane) else _Pass
+                    kind = (SpectrumPass if isinstance(plane,SpectrumPlane) else
+                            ConvolutionPass if isinstance(plane,ConvolutionPlane) else _Pass)
+                    if not device.isTextureFormatSupported(kind.numeric_format):
+                        raise RuntimeError("当前设备不支持所需精度的数值纹理")
                 if k in self.layers and type(self.layers[k]) is not kind:
                     self.layers.pop(k).clear()
                 if k not in self.layers:
@@ -317,4 +330,5 @@ class FieldPasses:
             except Exception as exc:
                 self.failed(exc)
         from .primitives import Texture
-        painter._chart_images.draw(painter,Texture(plane.rect,plane.reference(),False))
+        smooth = getattr(plane,"filter_image",False)
+        painter._chart_images.draw(painter,Texture(plane.rect,plane.reference(),smooth))

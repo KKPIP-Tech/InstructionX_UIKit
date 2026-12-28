@@ -31,11 +31,12 @@ def parameters(opt):
 def _vectors(f, basis):
     uv = f.values
     if basis == "world":
-        uv = uv @ f.direction
+        if not np.array_equal(f.direction,np.eye(2)):
+            uv = uv @ f.direction
     elif basis != "grid":
         raise ValueError("basis 需要 grid 或 world")
     # 场已按坐标递增排序。物理向量转换到局部样点间距后再归一化。
-    velocity = uv.copy()
+    velocity = uv.astype(float,copy=True)
     velocity[...,0] /= np.gradient(f.x)[None,:]
     velocity[...,1] /= np.gradient(f.y)[:,None]
     return np.where(f.valid[...,None], velocity, 0.)
@@ -141,12 +142,30 @@ def validate(data, opt):
                 raise ValueError("licTexture 有效域含非有限值")
 
 
+def shaded(scale,contrast,speed,values,valid):
+    arr = scale.rgba(speed,valid)
+    light = np.clip(.86+contrast*(np.where(valid,values,.5)-.5),.18,1.45)
+    arr[...,:3] = np.clip(arr[...,:3]*light[...,None],0,255).astype(np.uint8)
+    return arr
+
+
 def paint(layer, geom, data, scale):
     from .intensity import image_of
     from .series_field import _regular, _region, _axes
     f, config = layer._field, layer.opt["lic"]
     supplied = data.get("licTexture") if isinstance(data,dict) else None
+    rect = _region(f,layer._coord)
+    regular = _regular(f.x) and _regular(f.y) and np.array_equal(f.direction,np.eye(2))
+    if regular and not f.center:
+        dx,dy = rect.width()/(len(f.x)-1)/2,rect.height()/(len(f.y)-1)/2
+        rect.adjust(-dx,-dy,dx,dy)
     if supplied is None:
+        if regular and getattr(getattr(layer.chart,"_viewport",None),"field_passes",None) is not None:
+            from .lic_rhi import make_plane
+            plane = make_plane(layer,rect,scale,config)
+            if plane is not None:
+                geom.items.append(plane)
+                return
         if not hasattr(layer, "_lic"):
             layer._lic = Convolution()
         texture = layer._lic.update(f,layer._basis or "world",config)
@@ -159,16 +178,9 @@ def paint(layer, geom, data, scale):
     contrast = config.get("contrast",2.2)
 
     def rgba(speed, values, valid):
-        arr = scale.rgba(speed,valid)
-        light = np.clip(.86+contrast*(np.where(valid,values,.5)-.5),.18,1.45)
-        arr[...,:3] = np.clip(arr[...,:3]*light[...,None],0,255).astype(np.uint8)
-        return arr
+        return shaded(scale,contrast,speed,values,valid)
 
-    rect = _region(f, layer._coord)
-    if _regular(f.x) and _regular(f.y) and np.array_equal(f.direction, np.eye(2)):
-        if not f.center:
-            dx,dy = rect.width()/(len(f.x)-1)/2, rect.height()/(len(f.y)-1)/2
-            rect.adjust(-dx,-dy,dx,dy)
+    if regular:
         pixels = rgba(np.linalg.norm(f.values,axis=-1),texture,f.valid)
         geom.texture(rect,image_of(pixels[::-1]),smooth=bool(f.valid.all()))
         return
