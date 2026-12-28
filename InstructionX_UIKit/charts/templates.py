@@ -488,3 +488,60 @@ def wind_rose(directions, frequencies, *, calm=0., gap=.12, maximum=None, colors
     return _option(series,polar={"shape":"circle"},angleAxis={"type":"category","data":directions},
                    radiusAxis={"type":"value","min":0.,"max":maximum},
                    calm=calm,total=float(totals.sum()+calm),tooltip={"trigger":"item"})
+
+
+def nyquist(samples, *, name="", critical=(-1.,0.), critical_name="", arrow_interval=88.,
+            conjugate=False, line_style=None, aspect=1.):
+    """频率、实部、虚部按扫频顺序传入。只有显式指定共轭分支时才镜像。"""
+    if not isfinite(aspect) or aspect<=0:
+        raise ValueError("aspect 需要为正")
+    data = []
+    for i,(f,x,y) in enumerate(samples):
+        if f is None or x is None or y is None or not all(map(isfinite,(f,x,y))):
+            data.append(None)
+            continue
+        data.append(dict(value=[x,y], rawValue=[f,x,y],details=dict(frequency=f)))
+    layers = [dict(type="line", chartMode="profile",name=name,data=data,orderedPath=True,
+                   direction=True,arrowInterval=arrow_interval,lineStyle=line_style or {})]
+    if conjugate:
+        mirrored = [None if item is None else dict(value=[item["value"][0],-item["value"][1]],
+                    rawValue=item["rawValue"],details=dict(frequency=-item["details"]["frequency"],
+                    conjugate=True)) for item in reversed(data)]
+        layers.append(dict(type="line",chartMode="profile",name=name,data=mirrored,orderedPath=True,
+                           lineStyle={"type":"dashed",**(line_style or {})},direction=True,
+                           arrowInterval=arrow_interval,sourceIndices=list(reversed(range(len(data))))))
+    if critical is not None:
+        layers.append(dict(type="scatter",chartMode="samples",name=critical_name,symbol="cross",
+                           data=[dict(value=list(critical),accent=True)],symbolSize=13.))
+    return _option(layers,grid={"aspect":aspect},tooltip={"trigger":"item"})
+
+
+def phase_portrait(samples, *, name="", tail=None, until=None, arrow_interval=88., origin=True,
+                   line_style=None, gap=None):
+    """输入按时间排序的 [t,x,y]。按物理时刻截取回放段，保留原行索引。"""
+    if tail is not None and (not isinstance(tail,int) or tail<1):
+        raise ValueError("tail 需要正整数")
+    if gap is not None and (not isfinite(gap) or gap<=0):
+        raise ValueError("gap 需要正数")
+    data,ids = [],[]
+    prev = None
+    for i,(time,x,y) in enumerate(samples):
+        if not isfinite(time) or prev is not None and time<prev:
+            raise ValueError("时间需要单调不减")
+        if until is not None and time>until:
+            break
+        if x is None or y is None or not all(map(isfinite,(x,y))):
+            data.append(None)
+        else:
+            pause = gap is not None and prev is not None and time-prev>gap
+            data.append(dict(value=[x,y],rawValue=[time,x,y],breakBefore=pause,details=dict(time=time)))
+        ids.append(i)
+        prev = time
+    if tail is not None:
+        data,ids = data[-tail:],ids[-tail:]
+    layer = dict(type="line",chartMode="profile",name=name,data=data,orderedPath=True,
+                 direction=True,arrowInterval=arrow_interval,lineStyle=line_style or {},
+                 endpoints=True, sourceIndices=ids)
+    if origin:
+        layer["markLine"]={"data":[dict(xAxis=0),dict(yAxis=0)]}
+    return _option([layer],tooltip={"trigger":"item"})

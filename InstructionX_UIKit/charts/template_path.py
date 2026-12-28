@@ -48,6 +48,8 @@ class Profile(Layer):
     def validate(opt, option):
         if not isfinite(opt.get("baseline",0)):
             raise ValueError("baseline 需要有限值")
+        if not isfinite(opt.get("arrowInterval",84.)) or opt.get("arrowInterval",84.)<=0:
+            raise ValueError("arrowInterval 需要正数")
         if opt.get("step") not in (None,"start","end","middle"):
             raise ValueError("step 无效")
         previous = None

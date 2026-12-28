@@ -774,6 +774,16 @@ class GridCoord(Coord):
             max(10.0, rect.height() - self.m_top - self.m_bottom),
         )
 
+        ratio = (self.option.get("grid") or {}).get("aspect")
+        if ratio and self.option.get("chartStyle") and self.x_axis.type == self.y_axis.type == "value":
+            dx, dy = self.x_axis.vmax-self.x_axis.vmin, self.y_axis.vmax-self.y_axis.vmin
+            if dx > 0 and dy > 0:
+                center = self.plot.center()
+                scale = min(self.plot.width()/(ratio*dx), self.plot.height()/dy)
+                self.plot.setWidth(scale*ratio*dx)
+                self.plot.setHeight(scale*dy)
+                self.plot.moveCenter(center)
+
     def map_point(self, x, y=None) -> QPointF:
         px = self.x_axis.map(x, self.plot.left(), self.plot.right())
         py = self.y_axis.map(_to_float(y), self.plot.bottom(), self.plot.top())
