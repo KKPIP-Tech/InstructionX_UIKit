@@ -1440,7 +1440,9 @@ class EffectScatterSeriesRenderer(_AnimatedSeries, ScatterSeriesRenderer):
         self._period = max(0.2, _to_float(ripple.get("period"), 3.0))
         self._scale = max(1.2, _to_float(ripple.get("scale"), 2.6))
         from .routes import data_clock
-        if not data_clock(chart,ripple):
+        from .styles import preset
+        static = bool(preset(chart._option)) and ripple.get("static",False)
+        if not static and not data_clock(chart,ripple):
             self._create_effect_timer(self._TICK_MS)
 
     def _tick(self):

@@ -148,7 +148,12 @@ def validate(opt, path):
                 raise ValueError(f"{path}.colorScale {error}") from error
         if opt.get("rippleEffect") is not None and not isinstance(opt["rippleEffect"],Mapping):
             raise TypeError(f"{path}.rippleEffect 需要映射")
-        indices = (opt.get("rippleEffect") or {}).get("indices")
+        ripple = opt.get("rippleEffect") or {}
+        if "strength" in ripple:
+            _number(ripple["strength"],f"{path}.rippleEffect.strength",1.)
+        if "static" in ripple and type(ripple["static"]) is not bool:
+            raise TypeError(f"{path}.rippleEffect.static 需要布尔值")
+        indices = ripple.get("indices")
         if indices is not None and (not isinstance(indices,(list,tuple))
                                     or any(type(i) is not int or i<0 for i in indices)):
             raise ValueError(f"{path}.rippleEffect.indices 需要非负整数列表")

@@ -39,7 +39,7 @@ def enabled(r):
                     for opt in opts) or r._effect_opt().get("clock")=="data" or item.get("polyline") is True)
     if kind in ("scatter","effectScatter"):
         return any(any(k in opt for k in ("symbol","itemStyle","colorScale")) for opt in opts) or \
-            any(k in (item.get("rippleEffect") or {}) for k in ("indices","clock"))
+            any(k in (item.get("rippleEffect") or {}) for k in ("indices","clock","strength","static"))
     if kind in ("bar","pictorialBar"):
         return any("itemStyle" in opt or (opt.get("label") or {}).get("show") for opt in opts)
     return False
@@ -243,8 +243,12 @@ def _scatter(g,r,c,progress):
             phase = r._phase
             if i<len(rows) and isinstance(rows[i],dict):
                 phase = to_float(rows[i].get("phase"))%1.
-            spread = max(dot["r"],3.)*(1+phase*(r._scale-1.))
-            g.shape(symbol_path(symbol,p,spread),stroke=ink(base,opacity=.55*(1.-phase)*opacity),width=1.6)
+            static = ripple.get("static",False)
+            strength = ripple.get("strength",.55)
+            spread = max(dot["r"],3.)*(1+(1. if static else phase)*(r._scale-1.))
+            alpha = strength*(1. if static else 1.-phase)*opacity
+            if alpha>0:
+                g.shape(symbol_path(symbol,p,spread),stroke=ink(base,opacity=alpha),width=1.6)
     if getattr(r,"_scale_band",None) and getattr(r,"_scatter_scale",None):
         draw_scale(g,r._scale_band,r._scatter_scale)
 
