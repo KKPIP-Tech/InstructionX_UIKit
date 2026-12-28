@@ -1,0 +1,155 @@
+# -*- coding: utf-8 -*-
+"""图表扩展的共享几何。布局和命中在界面线程完成，绘制快照只持有值。"""
+
+from dataclasses import dataclass
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QPainterPath, QPen, QPolygonF
+
+from ..theme import T
+from .axes import chart_font
+
+
+def ink(value, default=None, opacity=1.0):
+    """保留调用方指定的透明度；无效颜色按当前主题回退。"""
+    color = QColor(value) if value is not None else QColor()
+    if not color.isValid():
+        color = QColor(default if default is not None else T("color.text.primary"))
+    color.setAlphaF(color.alphaF() * min(1., max(0., float(opacity))))
+    return color
+
+
+def path_of(points, closed=False):
+    path = QPainterPath()
+    if len(points):
+        path.addPolygon(QPolygonF(points))
+        if closed:
+            path.closeSubpath()
+    return path
+
+
+def rectangle(rect, radius=0):
+    path = QPainterPath()
+    if radius:
+        path.addRoundedRect(rect.normalized(), radius, radius)
+    else:
+        path.addRect(rect.normalized())
+    return path
+
+
+def ellipse(center, rx, ry=None):
+    path = QPainterPath()
+    path.addEllipse(center, rx, rx if ry is None else ry)
+    return path
+
+
+@dataclass(frozen=True, slots=True)
+class Shape:
+    path: QPainterPath
+    fill: QColor | None
+    stroke: QColor | None
+    width: float
+
+
+@dataclass(frozen=True, slots=True)
+class Label:
+    text: str
+    rect: QRectF
+    color: QColor
+    size: float
+
+
+class Geometry:
+    """按调用顺序记录几何和文字。Canvas 与软件参考使用相同裁剪和形状。"""
+
+    def __init__(self, plot):
+        self.plot = QRectF(plot)
+        self.items = []
+
+    def shape(self, path, fill=None, stroke=None, width=1.0):
+        if path.isEmpty() or not self.plot.intersects(path.boundingRect().adjusted(-1, -1, 1, 1)):
+            return
+        self.items.append(Shape(path, fill, stroke, float(width)))
+
+    def line(self, points, color, width=1.0):
+        if len(points) > 1 and width > 0:
+            self.shape(path_of(points), stroke=color, width=width)
+
+    def polyline(self, points, style, base):
+        color = ink(style.get("color"), base, style.get("opacity", 1.0))
+        width = float(style.get("width", 1.5))
+        kind = style.get("type", "solid")
+        if kind not in ("dashed", "dotted") or len(points) < 2 or width <= 0:
+            self.line(points, color, width)
+            return
+        # 以累计弧长划分，跨越折点时不复位相位，两条绘制路径完全一致。
+        import math
+        dash, gap = (width * 4, width * 3) if kind == "dashed" else (.1, width * 2.5)
+        path = QPainterPath(points[0])
+        drawing, remaining = True, dash
+        for a, b in zip(points, points[1:]):
+            size = math.hypot(b.x() - a.x(), b.y() - a.y())
+            if not size:
+                continue
+            cursor = 0
+            while cursor < size:
+                step = min(size - cursor, remaining)
+                cursor += step
+                target = a + (b - a) * (cursor / size)
+                if drawing:
+                    path.lineTo(target)
+                else:
+                    path.moveTo(target)
+                remaining -= step
+                if remaining < 1e-6:
+                    drawing = not drawing
+                    remaining = dash if drawing else gap
+        self.shape(path, stroke=color, width=width)
+
+    def box(self, rect, fill, stroke=None, width=1.0, radius=0):
+        self.shape(rectangle(rect, radius), fill, stroke, width)
+
+    def dot(self, center, radius, color, stroke=None, width=1.0):
+        if radius > 0:
+            self.shape(ellipse(center, radius), color, stroke, width)
+
+    def label(self, rect, text, color=None, size=None):
+        if text is not None and str(text) and self.plot.intersects(rect):
+            self.items.append(Label(str(text), QRectF(rect), ink(color), size or T("font.xs")))
+
+    def reference(self, painter):
+        painter.save()
+        try:
+            painter.setClipRect(self.plot, Qt.IntersectClip)
+            for item in self.items:
+                if isinstance(item, Label):
+                    painter.setPen(item.color)
+                    painter.setFont(chart_font(item.size))
+                    painter.drawText(item.rect, Qt.AlignCenter, item.text)
+                    continue
+                if item.fill is not None:
+                    painter.fillPath(item.path, item.fill)
+                if item.stroke is not None and item.width > 0:
+                    pen = QPen(item.stroke, item.width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+                    painter.strokePath(item.path, pen)
+        finally:
+            painter.restore()
+
+    def canvas(self):
+        from PySide6.QtCanvasPainter import QCanvasPainter
+        from .canvas_paths import path_from_qpainter
+        from .canvas_static import CanvasStaticScene, _text
+
+        commands = [("clip_rect", QRectF(self.plot))]
+        for item in self.items:
+            if isinstance(item, Label):
+                _text(commands, item.text, item.rect, chart_font(item.size), item.color,
+                      QCanvasPainter.TextAlign.Center, QCanvasPainter.TextBaseline.Middle)
+                continue
+            path = path_from_qpainter(item.path)
+            if item.fill is not None:
+                commands.append(("fill", path, QColor(item.fill)))
+            if item.stroke is not None and item.width > 0:
+                commands.append(("stroke_pen", path, QColor(item.stroke), item.width,
+                                 QCanvasPainter.LineCap.Round, QCanvasPainter.LineJoin.Round))
+        return CanvasStaticScene(commands, None)

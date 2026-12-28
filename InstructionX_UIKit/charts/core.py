@@ -207,6 +207,10 @@ def _needs_grid_coord(series_opts) -> bool:
             continue
         if str(s.get("type") or "line") in GRID_SERIES_TYPES:
             return True
+        from .extensions import adapter
+        cls = adapter(s)
+        if cls is not None and cls.grid:
+            return True
     return False
 
 
@@ -368,6 +372,8 @@ def _screen_primitives(renderer):
     points = getattr(renderer, "_points", None)
     if points is not None:
         return len(points)
+    if hasattr(renderer, "_geometry_version") and hasattr(getattr(renderer, "_geometry", None), "items"):
+        return len(renderer._geometry.items)
     groups = _SCREEN_GROUPS.get(renderer.opt.get("type"), ())
     if groups and all(hasattr(renderer, key) for key in groups):
         return sum(len(getattr(renderer, key)) for key in groups)
@@ -1085,6 +1091,8 @@ class ChartWidget(QWidget):
             self._option = {}
         else:
             _validate_option_schema(option)
+            from .extensions import validate
+            validate(option)
             stripped, buffers = _strip_big_data(option)
             self._option = copy.deepcopy(stripped)
             _reattach_big_data(self._option, buffers)
@@ -1123,6 +1131,8 @@ class ChartWidget(QWidget):
         if not isinstance(option, dict):
             return
         _validate_option_schema(option)
+        from .extensions import validate
+        validate({**self._option, **option})
         prev_list = [_prev_view(r) for r in self._series]
         # 仅非空 name 参与名字匹配：空名是缺省态，入字典会互相覆盖错配
         prev_by_name = {r.name: prev_list[i]
@@ -1588,6 +1598,11 @@ class ChartWidget(QWidget):
     def _validate_batch(self, changes):
         for i, (value, _) in changes.items():
             frames.validate_container(value, i)
+        from .extensions import validate
+        series = list(self._option["series"])
+        for i, (value, _) in changes.items():
+            series[i] = dict(series[i], data=value)
+        validate({**self._option, "series": series})
 
     def _accept_batch(self, changes):
         # 各系列共享一次量程计算和一次重绘，保留布局实例与既有流式调用语义。
@@ -1649,6 +1664,12 @@ class ChartWidget(QWidget):
                 return False
         except (TypeError, KeyError, IndexError):
             return False
+        from .extensions import direct
+        if direct(renderers[idx]):
+            try:
+                self._validate_batch({renderers[idx]._series_index: (values, None)})
+            except (TypeError, ValueError):
+                return False
         previous = series_option.get("data")
         renderers[idx].opt["data"] = data
         renderers[idx]._stream_revision += 1

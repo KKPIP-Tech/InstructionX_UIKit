@@ -1,0 +1,96 @@
+# -*- coding: utf-8 -*-
+"""按渲染器真实类型选择可选适配器。插件覆盖注册后不会误走内置实现。"""
+
+from __future__ import annotations
+
+from .core import SERIES_REGISTRY, SeriesRenderer, register_series
+from .primitives import Geometry
+
+
+_TYPES = {}
+
+
+def builtin(name):
+    def add(cls):
+        _TYPES[name] = cls
+        register_series(name, cls)
+        return cls
+    return add
+
+
+def adapter(option):
+    key = option.get("type")
+    cls = _TYPES.get(key)
+    return cls if cls is not None and SERIES_REGISTRY.get(key) is cls else None
+
+
+def direct(renderer):
+    return type(renderer) is adapter(renderer.opt)
+
+
+def validate(option):
+    """检查已安装的新系列，旧类型与宿主扩展的未知字段继续透传。"""
+    series = option.get("series")
+    if not isinstance(series, (list, tuple)):
+        return
+    for index, item in enumerate(series):
+        if not isinstance(item, dict):
+            continue
+        cls = adapter(item)
+        if cls is not None:
+            try:
+                cls.validate(item, option)
+            except (ValueError, TypeError) as exc:
+                raise type(exc)(f"series[{index}].{item['type']} {exc}") from exc
+
+
+def extent_series(series):
+    """仅替换量程计算所见的输入，不改变原始记录、索引或图层顺序。"""
+    result = []
+    for item in series:
+        cls = adapter(item)
+        if cls is not None and cls.grid:
+            bounds = cls.bounds(item)
+            result.append({"type": "line", "data": bounds,
+                           "coordinateSystem": item.get("coordinateSystem")})
+        else:
+            result.append(item)
+    return result
+
+
+class Layer(SeriesRenderer):
+    """派生类型只计算一次屏幕几何。动画帧可用同一接口生成过渡形状。"""
+
+    grid = True
+
+    def __init__(self, chart, opt):
+        super().__init__(chart, opt)
+        self._geometry = Geometry(chart.rect())
+        self._geometry_version = 0
+        self._hits = []
+
+    def layout(self, rect):
+        self._coord = self.chart.coord_for(self.opt)
+        plot = self._coord.plot if self.grid and self._coord is not None else rect
+        self._hits = []
+        self._geometry = Geometry(plot)
+        self._geometry_version += 1
+        if not plot.isEmpty():
+            self.build(self._geometry)
+
+    def geometry(self, progress):
+        return self._geometry
+
+    def paint(self, p, anim_t):
+        self.geometry(anim_t).reference(p)
+
+    def hit_test(self, pos):
+        if self._geometry.plot.contains(pos):
+            for shape, info in reversed(self._hits):
+                if shape.contains(pos):
+                    return dict(info)
+        return None
+
+    def hit(self, shape, index, value, pos, **fields):
+        self._hits.append((shape, dict(series=self.name, dataIndex=index, index=index,
+                                       value=value, pos=pos, **fields)))

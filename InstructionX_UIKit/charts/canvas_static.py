@@ -37,7 +37,9 @@ class CanvasStaticScene:
             painter.setAntialias(1.0)
             for command in self.commands:
                 kind = command[0]
-                if kind == "fill_rect":
+                if kind == "clip_rect":
+                    painter.setClipRect(command[1])
+                elif kind == "fill_rect":
                     _kind, rect, color = command
                     painter.setFillStyle(color)
                     painter.fillRect(rect)
