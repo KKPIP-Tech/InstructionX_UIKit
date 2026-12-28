@@ -293,7 +293,7 @@ class BarSeriesRenderer(SeriesRenderer):
             self._bars.append({
                 "index": i, "rect": r, "v0": v0, "y": y, "prev_y": prev_y,
                 "row": cat_axis.local_index(x) if cat_axis.type == "category" else i,
-                "center": slot_center, "w": bar_w, "label": label,
+                "center": slot_center, "w": bar_w, "label": label, "endpoint": pb,
                 "radius": radius,
             })
 
@@ -403,11 +403,11 @@ class BarSeriesRenderer(SeriesRenderer):
             if bar["row"] == index:
                 r = bar["rect"]
                 if self._horizontal:
-                    pos = QPointF(r.right() if bar["y"] >= 0 else r.left(), r.center().y())
+                    pos = QPointF(bar["endpoint"], r.center().y())
                 else:
-                    pos = QPointF(r.center().x(), r.top() if bar["y"] >= 0 else r.bottom())
-                return {"name": bar["label"], "value": bar["y"],
-                        "series": self.name, "pos": pos}
+                    pos = QPointF(r.center().x(), bar["endpoint"])
+                return {"name": bar["label"], "value": bar["y"], "rect": QRectF(r),
+                        "series": self.name, "pos": pos, "dataIndex": bar["index"]}
         return None
 
 

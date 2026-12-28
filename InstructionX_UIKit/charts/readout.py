@@ -174,6 +174,62 @@ def value_text(chart, renderer, info):
     return text
 
 
+def axis_rows(view, coord, pos, candidates, numeric, anchor):
+    """只汇总同一横坐标。比较屏幕距离，双纵轴也不直接比较两个不同量纲的数值。"""
+    from .links import measured_hit, point_distance
+    from .series_field import FieldLayer, MeshField
+
+    selected = None
+    best = focus = None
+    rows = []
+    for renderer, info in candidates:
+        if isinstance(renderer, (FieldLayer, MeshField)):
+            rows.append((renderer, info, None, None))
+            continue
+        x = info.get("x") if numeric else None
+        slot = x if isinstance(x, Real) else None
+        point = info.get("pos")
+        distance = point_distance(pos, info)
+        # 稀疏曲线的端点可能离鼠标很远。用所见笔画选系列，数值继续来自原始采样。
+        rank = (2, distance)
+        kind = renderer.opt.get("type", "line")
+        if not info.get("missing") and kind in ("line","scatter","effectScatter"):
+            match = measured_hit(view, renderer, pos)
+            if match and match[0] is not None:
+                delta, hit = match
+                # 横坐标重复时区分同一列的不同纵坐标，非重复点沿用原始数据反查。
+                if (slot is not None and hit.get("x") == slot
+                        and point_distance(pos, hit) < distance and point_distance(pos, hit)<=100):
+                    info, point = hit, hit["pos"]
+                rank = (0, delta)
+        elif info.get("rect") is not None and info["rect"].contains(pos):
+            rank = (1, 0.)
+        if slot is not None:
+            px = coord.x_axis.map(slot, coord.plot.left(), coord.plot.right())
+            gap = abs(px-pos.x())
+            # 精确指向缺测行时保留缺测文字，不能借用相邻时刻的数据。
+            score = ((-1,0.) if info.get("missing") and _near(slot,anchor)
+                     else rank if rank[0]==0 else (2,gap))
+            key = score, gap, slot
+            if best is None or key < best:
+                best, selected = key, slot
+        rows.append((renderer, info, rank, slot))
+
+    lines = []
+    marker = active = None
+    for renderer, info, rank, slot in rows:
+        if selected is not None and slot is not None and slot != selected:
+            continue
+        color = swatch(renderer, info)
+        point = info.get("pos")
+        if (rank is not None and point is not None
+                and (not isinstance(coord,GridCoord) or coord.plot.contains(point))
+                and (focus is None or rank <= focus)):
+            focus, marker, active = rank, point, len(lines)
+        lines.append((color, str(info.get("series") or renderer.name), value_text(view, renderer, info)))
+    return lines, selected, marker, active
+
+
 def missing_at(chart, renderer, coord, anchor, local):
     """只在配置缺测文案后读取显式空行。没有该横坐标的其他采样率系列不补空行。"""
     if not enabled(chart,renderer) or "missingText" not in settings(chart,renderer,{}):
