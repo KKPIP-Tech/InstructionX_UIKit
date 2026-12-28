@@ -9,6 +9,7 @@ import json
 import os
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 import sys
 from unittest import TestCase
@@ -118,9 +119,43 @@ def check_parallel() -> None:
     print("[通过] CPU 核数、并行补位、结果顺序、日志隔离与并行度校验")
 
 
+def check_inherited_streams() -> None:
+    """脚本已退出时，仍在关闭中的辅助进程不应延迟主进程返回。"""
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        (root / "tests").mkdir()
+        (root / "tests" / "test_output.py").write_text(
+            "import subprocess, sys\n"
+            "print('脚本日志')\n"
+            "print('另一条输出', file=sys.stderr)\n"
+            "subprocess.Popen([sys.executable, '-u', 'helper.py'], stdout=sys.stdout, stderr=sys.stderr)\n",
+            encoding="utf-8")
+        # 通过文件握手覆盖继承句柄的情况，辅助程序有独立退出期限。
+        (root / "helper.py").write_text(
+            "from pathlib import Path\n"
+            "import time\n"
+            "end = time.monotonic() + 6\n"
+            "while not Path('release').exists() and time.monotonic() < end:\n"
+            "    time.sleep(.02)\n"
+            "Path('done').write_text('ok' if Path('release').exists() else 'late')\n",
+            encoding="utf-8")
+        log = StringIO()
+        with redirect_stderr(log):
+            results = run_test_wall(root, timeout_seconds=4)
+        (root / "release").touch()
+        end = time.monotonic()+10
+        while (not (root / "done").exists() or not (root / "done").stat().st_size) and time.monotonic() < end:
+            time.sleep(.02)
+        check((root / "done").read_text() == "ok", "已退出的测试不能等待辅助进程关闭输出流")
+        check(results[0].returncode == 0 and not results[0].timed_out, "只按被测脚本的生命周期判定")
+        check("脚本日志" in log.getvalue() and "另一条输出" in log.getvalue(), "两条日志应独立回收")
+    print("[通过] 辅助进程仍持有输出流时可以收集脚本结果")
+
+
 def main() -> int:
     check_qt_lock()
     check_parallel()
+    check_inherited_streams()
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
         tests_dir = root / "tests"
