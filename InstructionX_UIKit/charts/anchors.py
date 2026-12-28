@@ -100,6 +100,8 @@ def _native(r, i):
         if c is None or y is None or x is None or isinstance(x,Real) and not isfinite(x):
             return None
         pos = c.map_point(y) if c.kind=="singleAxis" else c.map_point(x,y)
+        if c.kind == "singleAxis" and kind in ("scatter","effectScatter"):
+            pos.setY(pos.y()+getattr(r,"_single_offset",0.))
         return dict(pos=pos, value=y, x=x, dataIndex=i)
     if kind in ("bar","pictorialBar"):
         bar = r._bars[i]
