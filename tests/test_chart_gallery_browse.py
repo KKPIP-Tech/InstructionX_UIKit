@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""图表手册首屏可直接浏览全部条目，不新增驻留绘图窗口。"""
+"""图表手册的分组目录、按需创建、切页状态和双主题布局。"""
 
 from pathlib import Path
 import sys
@@ -32,7 +32,7 @@ class Browser(unittest.TestCase):
         w.navigate("charts")
         QTest.qWait(66)
         self.page=w._stack._current
-        self.g=self.page.gallery
+        self.g=self.page.gallery.directory
         self.addCleanup(self.shutdown)
 
     def shutdown(self):
@@ -41,59 +41,81 @@ class Browser(unittest.TestCase):
         APP.sendPostedEvents(None,QEvent.DeferredDelete)
         ThemeManager.instance().set_mode("light")
 
-    def test_categories_pages(self):
-        g=self.g
-        self.assertEqual(g.matches,ORDER)
-        self.assertIn("120",g.count.text())
-        self.assertIn("参数演示",self.page.article.chooser.choices.itemText(0))
-        self.assertEqual(len(self.page.findChildren(ch.ChartWidget)),28)
-        self.assertEqual(len(self.page.findChildren(ChartDemoCard)),27)
-        self.assertTrue(g.tiles[0].isVisible())
-        paths=[]
+    def test_categories(self):
+        g = self.g
+        r = self.page.article.charts
+        self.assertEqual(list(g.groups), [t.key for t in TOPICS])
+        self.assertEqual(g.count.text(), "120 项")
+        self.assertEqual(len(self.page.findChildren(ch.ChartWidget)), 1)
+        self.assertFalse(self.page.findChildren(ChartDemoCard))
+        self.assertIsNone(r.massive)
+        self.assertIsNone(r.lab)
+        self.assertIsNone(r.wall)
+        self.assertEqual(r.panel.entry.key, "line")
+        self.assertTrue(g.groups["trend"].isExpanded())
+        self.assertTrue(g.tree.viewport().rect().contains(g.tree.visualItemRect(g.groups["trend"])))
+        g.fold.click()
+        self.assertTrue(all(not node.isExpanded() for node in g.groups.values()))
+        paths = []
         for topic in TOPICS:
-            g.buttons[topic.key].click()
-            self.assertTrue(g.buttons[topic.key].isChecked())
-            self.assertEqual(g.matches,topic.entries)
-            self.assertEqual(g.pages.current(),1)
-            for i in range(g.pages.page_count()):
-                if i:
-                    g.next.click()
-                APP.processEvents()
-                paths += [tile.entry for tile in g.tiles if tile.isVisible()]
-        self.assertCountEqual(paths,ENTRIES)
-        g.clear()
-        for i in range(1,11):
-            g.pages.set_current(i)
-            self.assertEqual(g.tiles[0].entry,ORDER[(i-1)*12])
-        g.previous.click()
-        self.assertEqual(g.pages.current(),9)
+            group = g.groups[topic.key]
+            self.assertEqual(group.childCount(), len(topic.entries))
+            g.tree.scrollToItem(group)
+            APP.processEvents()
+            QTest.mouseClick(g.tree.viewport(), Qt.LeftButton, pos=g.tree.visualItemRect(group).center())
+            self.assertTrue(group.isExpanded())
+            for i, entry in enumerate(topic.entries):
+                leaf = group.child(i)
+                self.assertEqual(leaf.text(0), entry.title)
+                self.assertEqual(leaf.data(0, Qt.UserRole), "atlas/"+entry.key)
+                paths.append(entry)
+            g.tree.setCurrentItem(group.child(0))
+            QTest.keyClick(g.tree, Qt.Key_Return)
+            self.assertEqual(r.panel.entry, topic.entries[0])
+            self.assertEqual(g.matches, topic.entries)
+            self.assertTrue(r.panel.isVisible() and g.isVisible())
+            APP.sendPostedEvents(None, QEvent.DeferredDelete)
+        self.assertCountEqual(paths, ENTRIES)
         g.search.setText("完全无效的编号")
         self.assertTrue(g.empty.isVisible())
-        self.assertFalse(g.wall.isVisible())
+        self.assertFalse(g.tree.isVisible())
+        self.assertTrue(g.massive.isVisible() and g.wall.isVisible())
         g.reset.click()
-        self.assertTrue(g.wall.isVisible())
-        g.search.setText("置信区间")
-        self.assertEqual(g.tiles[0].entry.key,"rangeArea")
-        self.assertEqual(len(self.page.findChildren(ch.ChartWidget)),28)
+        self.assertTrue(g.tree.isVisible())
+        for word, key in (("置信区间","rangeArea"), ("图 072","pie"), ("K线","candlestick"),
+                          ("sUrFace_3D","surface3D"), ("饼图","pie")):
+            g.search.setText(word)
+            QTest.keyClick(g.search, Qt.Key_Return)
+            APP.sendPostedEvents(None, QEvent.DeferredDelete)
+            self.assertEqual(r.panel.entry.key, key)
+            self.assertEqual(g.tree.currentItem().data(0, Qt.UserRole), "atlas/"+key)
+        self.assertEqual(len(self.page.findChildren(ch.ChartWidget)), 1)
 
     def test_adapt(self):
-        g=self.g
-        for mode,width in (("light",1080),("dark",1360),("light",1920),("dark",1140)):
+        g = self.g
+        r = self.page.article.charts
+        for mode, width in (("light",1080), ("dark",1360), ("light",1920), ("dark",1140)):
             ThemeManager.instance().set_mode(mode)
-            self.host.resize(width,738)
+            self.host.resize(width, 738)
             QTest.qWait(60)
-            self.assertEqual(self.page.horizontalScrollBar().maximum(),0)
-            self.assertTrue(all(t.rect().width()>=200 for t in g.tiles))
-            self.assertTrue(all(g.wall.rect().contains(t.geometry()) for t in g.tiles))
-            for button in g.buttons.values():
-                self.assertTrue(button.isVisible())
-                self.assertTrue(button.parent().rect().contains(button.geometry()))
+            self.assertEqual(self.page.horizontalScrollBar().maximum(), 0)
+            self.assertEqual(g.tree.horizontalScrollBar().maximum(), 0)
+            self.assertGreater(r.panel.player.widget.width(), g.width()*2)
+            for control in (g.tabs, g.search, g.tree, g.massive, g.wall):
+                self.assertTrue(control.isVisible())
+                self.assertTrue(self.page.viewport().rect().contains(
+                    control.mapTo(self.page.viewport(), control.rect().bottomRight())))
             self.assertFalse(g.grab().isNull())
-        g.scenes.click()
-        self.assertGreaterEqual(self.page.findChild(Launchers).mapTo(self.page.viewport(),QPoint()).y(),0)
-        g.parameters.click()
-        y=self.page.article.chooser.mapTo(self.page.viewport(),QPoint()).y()
-        self.assertTrue(0<=y<50,y)
+        g.tabs.set_current(2)
+        self.assertEqual(len(g.items), 5)
+        self.assertTrue(r.lab.isVisible())
+        g.tabs.set_current(1)
+        self.assertEqual(len(g.items), 27)
+        self.assertTrue(r.form.isVisible())
+        self.assertFalse(r.lab.current.clock.isActive())
+        g.tabs.set_current(0)
+        self.assertEqual(len(g.items), 120)
+        self.assertTrue(r.panel.isVisible())
 
 
 if __name__ == "__main__":

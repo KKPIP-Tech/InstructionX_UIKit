@@ -19,6 +19,7 @@ from PySide6.QtTest import QTest
 from demo.chart_lab.atlas.catalog import ENTRIES
 from tests.perf.qt_window_check import checked_callbacks,wait_for_scene
 from tests.perf.native_screen import read_window_client
+from tests.perf.qt_workspace import passive, dispose
 from demo.main_window import MainWindow
 APP = QApplication.instance() or QApplication([])
 ThemeManager.instance().apply(APP)
@@ -49,10 +50,10 @@ class Gallery(unittest.TestCase):
         out=Path(os.environ.get("IX_CHART_EVIDENCE",ROOT/"temp"/"charts"/datetime.now().strftime("%m%d-%H%M%S")))
         out.mkdir(parents=True,exist_ok=True)
         w=MainWindow()
-        w.setAttribute(Qt.WA_ShowWithoutActivating)
+        passive(w)
         w.resize(1360,864)
         w.show()
-        self.addCleanup(w.close)
+        self.addCleanup(dispose, w)
         keys=os.environ.get("IX_CHART_KEYS","line rangeArea surface3D scalarField fieldSlice volume3D priceVolume gantt").split()
         if keys==["all"]:
             keys=[e.key for e in ENTRIES]
@@ -60,19 +61,25 @@ class Gallery(unittest.TestCase):
             w.navigate("charts")
             wait_for_scene(lambda:w.windowHandle().isExposed(),"手册首次显示")
             page=w._stack._current
-            g=page.gallery
+            g=page.gallery.directory
             r=page.article.charts
             for mode in ("light","dark"):
                 ThemeManager.instance().set_mode(mode)
-                g.clear()
+                g.search.clear()
+                w.navigate("charts#atlas/line")
+                g.tree.verticalScrollBar().setValue(0)
                 page.verticalScrollBar().setValue(0)
                 QTest.qWait(270)
                 self.assertTrue(read_window_client(w).save(str(out/("gallery-"+mode+".png"))))
                 for key in keys:
                     with self.subTest(mode=mode,key=key):
                         g.search.setText(key)
-                        self.assertEqual(g.tiles[0].entry.key,key)
-                        QTest.mouseClick(g.tiles[0],Qt.LeftButton)
+                        target = g.items["atlas/"+key]
+                        g.tree.scrollToItem(target)
+                        APP.processEvents()
+                        box = g.tree.visualItemRect(target)
+                        self.assertTrue(g.tree.viewport().rect().contains(box.center()))
+                        QTest.mouseClick(g.tree.viewport(), Qt.LeftButton, pos=box.center())
                         APP.sendPostedEvents(None,QEvent.DeferredDelete)
                         wait_for_scene(lambda:r.panel and all(ready(v) for v in r.panel.player.views),
                                        key+" 原生视口",timeout_ms=3600)
@@ -108,11 +115,11 @@ class Gallery(unittest.TestCase):
                             self.assertGreater(image.std(),3)
                         if key in ("surface3D","priceVolume","volume3D","rangeArea"):
                             read_window_client(w).save(str(out/(key+"-"+mode+".png")))
-                        r.back.click()
                         APP.sendPostedEvents(None,QEvent.DeferredDelete)
                         APP.processEvents()
                         self.assertTrue(g.isVisible())
-                        self.assertEqual(len(page.findChildren(ch.ChartWidget)),28)
+                        self.assertEqual(len(page.findChildren(ch.ChartWidget)),
+                                         sum(isinstance(v,ch.ChartWidget) for v in p.player.views))
 
 
 if __name__ == "__main__":

@@ -32,7 +32,7 @@ class ReaderTest(unittest.TestCase):
         w.navigate("charts")
         QTest.qWait(66)
         self.page=w._stack._current
-        self.g=self.page.gallery
+        self.g=self.page.gallery.directory
         self.addCleanup(self.shutdown)
 
     def shutdown(self):
@@ -43,12 +43,12 @@ class ReaderTest(unittest.TestCase):
 
     def test_return(self):
         g=self.g
-        g.buttons["finance"].click()
+        self.host.navigate("charts#category/finance")
         g.search.setText("蜡烛")
         QTest.keyClick(g.search, Qt.Key_Return)
         r=self.page.article.charts
         APP.processEvents()
-        self.assertFalse(g.isVisible())
+        self.assertTrue(g.isVisible())
         self.assertEqual(self.host._location,"atlas/candlestick")
         self.assertIsNone(r.launcher.atlas)
         self.assertTrue(r.panel.isVisible())
@@ -71,17 +71,16 @@ class ReaderTest(unittest.TestCase):
         self.host.back()
         self.assertEqual(r.panel.entry.key,"candlestick")
         self.assertTrue(r.parameters.isVisible())
-        old=r.panel
-        r.back.click()
-        QTest.qWait(42)
-        self.assertTrue(g.isVisible())
-        self.assertFalse(isValid(old))
-        self.assertEqual((g.topic,g.search.text()),("finance","蜡烛"))
-        self.assertEqual(len(self.page.findChildren(ch.ChartWidget)),28)
+        self.host.forward()
+        self.assertEqual(r.panel.entry.key, "priceVolume")
+        self.assertEqual(g.search.text(), "蜡烛")
+        self.host.back()
+        APP.sendPostedEvents(None, QEvent.DeferredDelete)
+        self.assertEqual(len(self.page.findChildren(ch.ChartWidget)), 1)
 
     def test_expand_and_form(self):
         r=self.page.article.charts
-        self.g.tiles[0].click()
+        self.assertEqual(self.g.route, "atlas/line")
         r.expand.click()
         self.assertTrue(r.launcher.atlas.isVisible())
         self.assertEqual(r.launcher.atlas.entry.key,"line")
@@ -89,10 +88,10 @@ class ReaderTest(unittest.TestCase):
         APP.sendPostedEvents(None,QEvent.DeferredDelete)
         r.parameters.click()
         APP.processEvents()
-        self.assertIsNone(r.panel)
+        self.assertFalse(r.panel.isVisible())
         self.assertEqual(self.page.article.chooser._current.name,"line")
         self.assertEqual(sum(x.isVisible() for x in self.page.findChildren(ChartDemoCard)),1)
-        self.page.article.chooser.all.click()
+        r.back.click()
         QTest.qWait(44)
         self.assertTrue(self.g.isVisible())
 
@@ -115,7 +114,7 @@ class ReaderTest(unittest.TestCase):
                 self.assertGreaterEqual(p.guide.height(),p.guide.heightForWidth(p.guide.width()))
                 viewport=self.page.viewport()
                 self.assertLess(p.play.mapTo(viewport,QPoint()).y()+p.play.height(),viewport.height())
-        r.back.click()
+        self.host.navigate("charts#atlas/line")
         QTest.qWait(46)
         self.assertTrue(self.g.isVisible())
 

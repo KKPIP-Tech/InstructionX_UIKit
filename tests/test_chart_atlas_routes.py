@@ -43,18 +43,24 @@ class Routes(unittest.TestCase):
         launcher=page.findChild(Launchers)
         self.assertIsNotNone(launcher)
         self.assertIsNone(launcher.atlas)
-        self.assertEqual(len(page.findChildren(ch.ChartWidget)),28)
-        launcher.browse.click()
-        atlas=launcher.atlas
-        self.assertEqual(atlas.entry.key,"rangeArea")
+        self.assertEqual(len(page.findChildren(ch.ChartWidget)), 1)
+        reader = page.article.charts
+        self.assertTrue(reader.panel.isVisible())
+        reader.expand.click()
+        atlas = launcher.atlas
+        self.assertEqual(atlas.entry.key, "line")
         self.assertTrue(page.article.locate("atlas/surface3D"))
-        self.assertIs(atlas,launcher.atlas)
-        self.assertEqual(atlas.entry.key,"surface3D")
+        self.assertIs(atlas, launcher.atlas)
+        self.assertEqual(reader.panel.entry.key, "surface3D")
+        self.assertEqual(atlas.entry.key, "line")
+        reader.expand.click()
+        self.assertEqual(atlas.entry.key, "surface3D")
         self.assertFalse(page.article.locate("atlas/不存在"))
         atlas.close()
-        APP.sendPostedEvents(None,QEvent.DeferredDelete)
+        APP.sendPostedEvents(None, QEvent.DeferredDelete)
         self.assertIsNone(launcher.atlas)
-        self.assertEqual(len(page.findChildren(ch.ChartWidget)),28)
+        self.assertTrue(reader.panel.isVisible())
+        self.assertEqual(len(page.findChildren(ch.ChartWidget)), 0)
 
 
 if __name__ == "__main__":

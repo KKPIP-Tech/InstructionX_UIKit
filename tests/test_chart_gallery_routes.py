@@ -35,7 +35,7 @@ class Categories(unittest.TestCase):
         w.navigate("charts")
         QTest.qWait(66)
         self.page=w._stack._current
-        self.g=self.page.gallery
+        self.g=self.page.gallery.directory
         self.addCleanup(self.shutdown)
 
     def shutdown(self):
@@ -57,7 +57,8 @@ class Categories(unittest.TestCase):
             APP.processEvents()
             self.assertEqual(self.g.matches,topic.entries)
             self.assertTrue(self.g.isVisible())
-            self.assertFalse(self.page.article.charts.isVisible())
+            self.assertTrue(self.page.article.charts.isVisible())
+            self.assertEqual(self.page.article.charts.panel.entry, topic.entries[0])
             hit = find_symbols(normalized("图鉴"+topic.title))["charts"]
             self.assertEqual(hit.location,"category/"+topic.key)
             w.back()
