@@ -86,7 +86,7 @@ def build_tooltip_scene(chart):
     shadow = shadow_key("sm")
     key = (
         chart.width(), chart.height(), ThemeManager.instance().effective_mode, shadow,
-        chart._label_revision, linked_key,
+        chart._label_revision, linked_key, tooltip._outline,
         pos.x(), pos.y(), marker.x(), marker.y(), tooltip._active_row, tooltip._crosshair,
         tuple((color.getRgb() if color is not None else None, name, str(value))
               for color, name, value in tooltip._lines),
@@ -94,6 +94,10 @@ def build_tooltip_scene(chart):
     coord = chart._coord_at(marker)
     if tooltip._crosshair and coord is not None:
         _marker(commands, coord, marker)
+    if tooltip._outline is not None:
+        from .hover_scale import outlines
+        for path, color, width in outlines(tooltip):
+            commands.append(("stroke",path_from_qpainter(path),color,width))
     if (focus := tooltip.focus_dot()) is not None:
         pt, color = focus
         for r, ink in ((5., QColor(T("color.bg.elevated"))), (3.5, color)):
