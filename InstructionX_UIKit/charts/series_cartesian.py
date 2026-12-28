@@ -1893,10 +1893,15 @@ class HeatmapSeriesRenderer(SeriesRenderer):
                     if cell["rect"].contains(pos):
                         return info(self,cell)
             return None
-        for cell in self._cells:
+        coord = self.chart.coord_for(self.opt)
+        if isinstance(coord, GridCoord) and not coord.plot.contains(pos):
+            return None
+        # 无效项和日历范围外日期已经过滤。以绘制时保留的源行号反查，重叠时取最上层。
+        for cell in reversed(self._cells):
             if cell["rect"].adjusted(-1, -1, 1, 1).contains(pos):
                 return {"name": cell["label"], "value": cell["value"],
-                        "series": self.name}
+                        "series": self.name, "dataIndex": cell["index"],
+                        "pos": cell["rect"].center()}
         return None
 
 
