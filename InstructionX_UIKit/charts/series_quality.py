@@ -60,6 +60,9 @@ class ErrorBar(Layer):
         symbol = self.opt.get("symbol", "circle")
         style = self.opt.get("lineStyle") or {}
         self._points = {}
+        from .error_lines import draw
+        if draw(self,geom,style,cap,size,symbol):
+            return
         for i, row, x, center, low, high in _errors(self.opt):
             point = c.map_point(x, center)
             color = ink((row.get("itemStyle") or self.opt.get("itemStyle") or {}).get("color"), self.color())
