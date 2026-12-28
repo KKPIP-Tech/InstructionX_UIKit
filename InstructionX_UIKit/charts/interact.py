@@ -110,9 +110,28 @@ class DataZoomComponent(QObject):
     # -- 轴窗口 ------------------------------------------------------------
     def apply(self) -> None:
         """按 start/end 幂等重放轴窗口（每次布局调用）。"""
-        coord = self.chart.primary_coord()
-        if not self.entries or not isinstance(coord, GridCoord):
+        if not self.entries:
             return
+        for coord in self._targets():
+            self._apply_to(coord)
+
+    def _targets(self):
+        """按横轴编号选择缩放目标，同轴的左右面板共享一次范围变更。"""
+        panels = getattr(self.chart, "_panels", None)
+        if panels is None:
+            coord = self.chart.primary_coord()
+            return [coord] if isinstance(coord, GridCoord) else []
+        targets = set()
+        for item in self.entries:
+            target = item.get("xAxisIndex", 0)
+            targets.update(target if isinstance(target, (list, tuple)) else (target,))
+        unique = {}
+        for pair, coord in panels.coords.items():
+            if pair.x in targets:
+                unique.setdefault(pair.x, coord)
+        return list(unique.values())
+
+    def _apply_to(self, coord):
         axis = coord.x_axis
         start, end = self.start, self.end
         if axis.type == "category":
@@ -147,9 +166,13 @@ class DataZoomComponent(QObject):
         self.apply()
 
     def _commit_window(self):
-        self.chart._links.bounds = None
+        primary = self.chart.primary_coord()
+        broadcast = any(c.x_axis is getattr(primary, "x_axis", None) for c in self._targets())
+        if broadcast:
+            self.chart._links.bounds = None
         self.apply()
-        self.chart._links.notify(self.chart)
+        if broadcast:
+            self.chart._links.notify(self.chart)
 
     def restore(self) -> None:
         """还原初始窗口（toolbox restore 调用）。"""
@@ -233,9 +256,12 @@ class DataZoomComponent(QObject):
     def _inside_enabled(self) -> bool:
         return self.has_inside and bool(getattr(self.chart, "datazoom_enabled", True))
 
-    def _plot(self) -> QRectF:
-        coord = self.chart.primary_coord()
-        if isinstance(coord, GridCoord):
+    def _plot(self, pos=None) -> QRectF:
+        if pos is None:
+            coord = getattr(self, "_pan_coord", None) or self.chart.primary_coord()
+        else:
+            coord = self.chart._coord_at(pos)
+        if isinstance(coord, GridCoord) and any(c.x_axis is coord.x_axis for c in self._targets()):
             return coord.plot
         return QRectF()
 
@@ -244,13 +270,13 @@ class DataZoomComponent(QObject):
         if not delta or not self._inside_enabled():
             return False
         pos = event.position()
-        if not self._plot().contains(pos):
+        if not self._plot(pos).contains(pos):
             return False
         self._wheel_zoom(delta, pos)
         return True
 
     def _wheel_zoom(self, delta_y: float, pos: QPointF) -> None:
-        plot = self._plot()
+        plot = self._plot(pos)
         if plot.width() <= 0:
             return
         old_span = self.end - self.start
@@ -309,7 +335,8 @@ class DataZoomComponent(QObject):
                 self._drag = ("move", pos.x())
                 return True
         if self._inside_enabled() and not self._brush_active() \
-                and self._plot().contains(pos):
+                and self._plot(pos).contains(pos):
+            self._pan_coord = self.chart._coord_at(pos)
             self._drag = ("pan", pos.x())
             return True
         return False
@@ -348,6 +375,7 @@ class DataZoomComponent(QObject):
     def on_mouse_release(self, pos: QPointF) -> bool:
         if self._drag is not None:
             self._drag = None
+            self._pan_coord = None
             return True
         return False
 
@@ -394,12 +422,16 @@ class BrushComponent(QObject):
         self.selected_items = []
 
     def _plot(self) -> QRectF:
-        coord = self.chart.primary_coord()
+        coord = getattr(self, "_panel", None) or self.chart.primary_coord()
         if isinstance(coord, GridCoord):
             return coord.plot
         return QRectF()
 
     def on_mouse_press(self, pos: QPointF) -> bool:
+        candidate = self.chart._coord_at(pos)
+        if not isinstance(candidate, GridCoord) or not candidate.plot.contains(pos):
+            return False
+        self._panel = candidate
         plot = self._plot()
         if plot.isNull() or not plot.contains(pos):
             return False
@@ -443,11 +475,13 @@ class BrushComponent(QObject):
         直接跳过（不映射，避免坍缩到边缘 band 被误选）。
         """
         self.selected_items = []
-        coord = self.chart.primary_coord()
-        if self._rect is None or not isinstance(coord, GridCoord):
+        from .panels import same_panel
+        selected_panel = getattr(self, "_panel", None) or self.chart.primary_coord()
+        if self._rect is None or not isinstance(selected_panel, GridCoord):
             return
         for r in self.chart.series_renderers:
-            if not r.visible:
+            coord = self.chart.coord_for(r.opt)
+            if not r.visible or not same_panel(coord, selected_panel):
                 continue
             from .extensions import direct
             if direct(r) and hasattr(r, "selected_in"):
@@ -466,7 +500,7 @@ class BrushComponent(QObject):
                     pt = coord.map_point(x, y)
                 except Exception:
                     continue
-                if self._rect.contains(pt):
+                if self._rect.contains(pt) and coord.plot.contains(pt):
                     self.selected_items.append({
                         "series": r.name, "dataIndex": i, "value": y, "x": x,
                     })
@@ -482,6 +516,9 @@ class BrushComponent(QObject):
         for item in self.selected_items:
             r = renderers.get(item.get("series"))
             if r is None or not r.visible:
+                continue
+            coord = self.chart.coord_for(r.opt)
+            if not isinstance(coord, GridCoord):
                 continue
             if "pos" in item:
                 out.append((item["pos"], r.color()))

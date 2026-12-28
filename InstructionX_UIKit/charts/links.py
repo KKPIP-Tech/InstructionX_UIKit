@@ -147,6 +147,8 @@ class Links:
         if span > 0:
             for comp in view._components:
                 if getattr(comp, "option_key", "") == "dataZoom":
+                    if hasattr(comp, "_targets") and not any(c.x_axis is axis for c in comp._targets()):
+                        continue
                     comp.start = 100 * (start - lo) / span
                     comp.end = 100 * (end - lo + (axis.type == "category")) / span
 
@@ -180,8 +182,9 @@ class Links:
     def track(self, view, pos):
         if not view.receivers(SIGNAL("cursor_changed(PyObject)")):
             return
-        coord = view.primary_coord()
-        if pos is not None and isinstance(coord, GridCoord) and coord.plot.contains(pos):
+        coord = view._coord_at(pos)
+        if (pos is not None and isinstance(coord, GridCoord) and coord.plot.contains(pos)
+                and coord.x_axis is view.primary_coord().x_axis):
             x = coord.invert_x(pos)
             if coord.x_axis.type == "category":
                 x += coord.x_axis.window_offset()
@@ -192,18 +195,23 @@ class Links:
             self.move(view, None, None)
 
     def marker(self, view):
-        coord = view.primary_coord()
-        if self.cursor is None or not isinstance(coord, GridCoord):
-            return None
-        plot = coord.plot
-        x = coord.x_axis.map(self.cursor, plot.left(), plot.right())
-        if plot.left() <= x <= plot.right():
-            return (QPointF(x, plot.top()), QPointF(x, plot.bottom()), QColor(T("color.primary")))
-        return None
+        return next(self.markers(view), None)
+
+    def markers(self, view):
+        primary = view.primary_coord()
+        if self.cursor is None or not isinstance(primary, GridCoord):
+            return
+        for coord in view._coords:
+            if (not isinstance(coord, GridCoord) or getattr(coord, "_right_axis", False)
+                    or coord.x_axis is not primary.x_axis):
+                continue
+            plot = coord.plot
+            x = coord.x_axis.map(self.cursor, plot.left(), plot.right())
+            if plot.left() <= x <= plot.right():
+                yield (QPointF(x, plot.top()), QPointF(x, plot.bottom()), QColor(T("color.primary")))
 
     def draw(self, view, painter):
-        marker = self.marker(view)
-        if marker:
+        for marker in self.markers(view):
             a, b, color = marker
             painter.save()
             painter.setPen(QPen(color, 1, Qt.DashLine))
