@@ -71,7 +71,8 @@ def draw(layer,items,geom,horizontal):
     bounds = start+(stop-start)*((data[ids,1:].astype(float,copy=False)-axis.vmin)/(axis.vmax-axis.vmin))
     if np.max(np.abs(bounds))>1.e5 or not np.isfinite(bounds).all():
         return False
-    a,b = bounds.T if horizontal else bounds.T[::-1]
+    # 顺序由条形方向和数值轴方向共同决定。源数据的起止值保持不变。
+    a,b = bounds.T if horizontal == (axis.vmax>axis.vmin) else bounds.T[::-1]
     span = b-a
     if (span<=0.).any():
         return False
