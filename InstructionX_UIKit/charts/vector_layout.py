@@ -106,8 +106,11 @@ class Vectors:
         on_y = (py>=p.top()) & (py<=p.bottom())
         self.valid = field.valid
         mask = field.valid & on_x[None,:] & on_y[:,None]
-        u,v = components(field,basis)
-        self.speed = speed = np.hypot(u,v)
+        if basis == "grid":
+            u, v = components(field, basis)
+        else:
+            u, v = field.values[..., 0], field.values[..., 1]
+        self.speed = speed = np.hypot(u, v, dtype=np.float64)
         cols = np.floor((px-p.left())/density)
         rows = np.floor((py-p.top())/density)
         cells = cols+stride*rows[:,None]
@@ -120,7 +123,8 @@ class Vectors:
         j,i = np.divmod(chosen,len(x))
         self.ids = chosen if original is None else original[chosen]
         self.center = np.column_stack((px[i],py[j]))
-        self.velocity = np.column_stack((u[j,i]*self.sx,v[j,i]*self.sy))
+        self.velocity = np.column_stack((u[j,i].astype(float, copy=False) * self.sx,
+                                         v[j,i].astype(float, copy=False) * self.sy))
         self.amplitude = speed[j,i]
 
 
