@@ -311,7 +311,11 @@ def _revised(option, patch):
     kind = option.get("type")
     relation = (kind == "chord" and adapter(option) is not None
                 or kind in ("sankey","graph") and option.get("relationFrame") is True and native(kind))
-    if (relation and isinstance(patch,Mapping) and patch and set(patch) <= {"nodes","links"}
+    if (kind in ("sunburst","treemap","tree") and option.get("chartMode")=="branches"
+            and adapter(option) is not None and isinstance(patch,Mapping) and set(patch)=={"paths"}):
+        from .branches import revise as revise_paths
+        data = revise_paths(original,patch["paths"])
+    elif (relation and isinstance(patch,Mapping) and patch and set(patch) <= {"nodes","links"}
             and isinstance(original,Mapping)):
         data = dict(original)
         for key, items in patch.items():
