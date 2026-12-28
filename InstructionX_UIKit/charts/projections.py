@@ -311,6 +311,6 @@ class Smith(ProjectionLayer):
                 best = hit[0], dict(self._hits[offset+hit[1]][1])
         return best
 
-    @staticmethod
-    def tooltip_value(hit):
-        return f"f={hit['frequency']:g}  Z={complex(*hit['value']):.4g} Ω  Γ={complex(*hit['reflection']):.4g}"
+    def tooltip_value(self, hit):
+        frequency = f"{hit['frequency']:g} {self.opt.get('frequencyUnit','')}".strip()
+        return f"f={frequency}  Z={complex(*hit['value']):.4g} Ω  Γ={complex(*hit['reflection']):.4g}"

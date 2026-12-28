@@ -149,7 +149,17 @@ def item_name(chart, renderer, info, value):
     series = str(info.get("series") or renderer.name or "")
     name = str(info.get("name") or "")
     kind = renderer.opt.get("type", "line")
-    if kind in ("line", "scatter", "effectScatter", "bar", "rangeBar", "waterfall",
+    if kind in ("line","scatter","effectScatter","bar","pictorialBar") and name in ("", series):
+        i = info.get("dataIndex")
+        if isinstance(i, (int, np.integer)):
+            data = renderer.data_view()
+            if 0 <= i < len(data) and isinstance(data[i], Mapping):
+                name = str(data[i].get("name") or name)
+    if renderer.opt.get("chartMode") in ("profile","samples","smith","ternary") and (
+            callable(getattr(renderer, "tooltip_value", None))
+            and "valueFormat" not in renderer.opt and "valueFormat" not in chart.tooltip.opt):
+        return " · ".join(dict.fromkeys(filter(None,(series, name))))
+    if kind in ("line", "scatter", "effectScatter", "bar", "pictorialBar", "rangeBar", "waterfall",
                 "boxplot", "candlestick", "rangeArea", "errorBar", "bullet", "eventRaster"):
         c = chart.coord_for(renderer.opt)
         if isinstance(c, GridCoord):
@@ -159,6 +169,8 @@ def item_name(chart, renderer, info, value):
                 from .series_cartesian import _axis_label
                 if name in ("", series, str(x)):
                     name = str(_axis_label(axis, x))
+                    if axis.type == "value" and not hasattr(axis, "label"):
+                        name = render(x, {"unit": str(axis.opt.get("unit") or "")})
             if name and name != series and series and (
                     len(chart._series)>1 or kind in ("line","scatter","effectScatter")):
                 return f"{series} · {name}"
@@ -178,7 +190,21 @@ def item_lines(chart, renderer, info):
     if kind in ("graph", "tree") and info.get("hasValue") is False:
         return [(swatch(renderer, info), "", info["name"] or renderer.name)]
     if kind == "themeRiver" and "x" in info and hasattr(renderer, "_times"):
-        return [(None, "", str(info["x"])), (swatch(renderer, info), info["name"], value)]
+        if not value.startswith(str(info["x"]) + " "):
+            return [(None, "", str(info["x"])), (swatch(renderer, info), info["name"], value)]
+    if kind == "parallel" and hasattr(renderer, "_axes") and "value" in info:
+        axes = chart._option.get("parallelAxis") or renderer._axes
+        title = str(info.get("name") or renderer.name)
+        if renderer.name and not title.startswith(renderer.name):
+            title = " · ".join((renderer.name, title))
+        rows = [(swatch(renderer, info), "", title)]
+        fmt = settings(chart, renderer, info)
+        for j, desc in enumerate(renderer._axes):
+            i = desc.get("index",j)
+            if i < len(info["value"]):
+                label = axes[i].get("name") if i < len(axes) and isinstance(axes[i], Mapping) else None
+                rows.append((None, str(label or desc.get("name") or i+1), render(info["value"][i],fmt)))
+        return rows
     if kind == "radar" and hasattr(renderer, "_indicators") and "comparisons" not in info:
         fmt = settings(chart, renderer, info)
         rows = [(swatch(renderer, info), "", info["name"])]

@@ -177,13 +177,19 @@ class Profile(Layer):
                 best = nearest[0], self._info(run[nearest[1]])
         return best
 
-    @staticmethod
-    def tooltip_value(hit):
-        text = f"{hit['x']}   {hit['value']:.5g}"
+    def tooltip_value(self, hit):
+        from .readout import render
+        x = render(hit["x"], {"_source":True, "_significant":6})
+        text = render(hit["value"], {"unit":self.opt.get("unit") or "", "_source":True, "_significant":6})
+        if self._coord.x_axis.type != "category" and not (
+                self.chart.tooltip.trigger == "axis" and hasattr(self._coord.x_axis, "label")):
+            text = f"{x}   {text}"
         if "threshold" in hit:
             text = f"≤ {hit['threshold']:.5g}   {hit['value']:.2%}"
         if "quantity" in hit:
             text += f"   Δ {hit['quantity']:.5g}"
-        if "frequency" in hit:
+        if "frequency" in hit and (hit["frequency"] != hit["x"] or self.chart.tooltip.trigger != "axis"):
             text += f"   f={hit['frequency']:.5g}"
+        if "time" in hit:
+            text += f"   t={hit['time']:.5g}"
         return text

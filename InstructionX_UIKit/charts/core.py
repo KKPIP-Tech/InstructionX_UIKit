@@ -2943,7 +2943,7 @@ class ChartWidget(QWidget):
             elif numeric and selected is not None:
                 if axis.opt.get("unit"):
                     from .readout import render
-                    title = render(selected, {"unit": str(axis.opt["unit"])})
+                    title = render(selected, {"unit": str(axis.opt["unit"]), "_source":True, "_significant":6})
                 elif hasattr(axis, "label"):
                     title = axis.label(selected)
         if title:
