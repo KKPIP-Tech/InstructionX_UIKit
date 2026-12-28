@@ -154,7 +154,7 @@ class Reader(QWidget):
         from ...pages.charts import MassiveDataDemo, MultiChartWallDemo
         if key == "massive":
             if self.massive is None:
-                self.massive = MassiveDataDemo(self.pages)
+                self.massive = MassiveDataDemo(self.pages, embedded=True)
                 self.massive_page = _scroll(self.pages, self.massive)
                 self.massive._watch_scroll_area(self.massive_page)
                 self.pages.addWidget(self.massive_page)

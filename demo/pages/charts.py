@@ -29,6 +29,7 @@ import numpy as np
 from PySide6.QtCore import QEvent, QPoint, QRect, Qt, QThread, QTimer
 from PySide6.QtWidgets import (
     QApplication,
+    QHBoxLayout,
     QFrame,
     QGridLayout,
     QSizePolicy,
@@ -39,8 +40,8 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.charts import ChartWidget
-from InstructionX_UIKit.components import Button
-from InstructionX_UIKit.theme import set_font, set_property
+from InstructionX_UIKit.components import Button, CheckBox
+from InstructionX_UIKit.theme import T, set_font, set_property
 
 from .common import Section, hint_label, make_page
 from .playground import ParamForm, PlaygroundPanel, ResponsiveCardGrid, add_specs
@@ -1287,6 +1288,84 @@ class _ChartReadout(QLabel):
             self.setText(text)
 
 
+class _MassiveControls(QFrame):
+    """点数、常用规模和实时采集参数共用一套控件，切换时只替换当前行。"""
+
+    def __init__(self, demo):
+        super().__init__(demo)
+        from ..manual.primitives import Link, label
+        self.setFrameShape(QFrame.Shape.StyledPanel)
+        layout = QVBoxLayout(self)
+        x, y = T("space.3"), T("space.2")
+        layout.setContentsMargins(x, y, x, y)
+        layout.setSpacing(T("space.2"))
+        modes = QHBoxLayout()
+        modes.setSpacing(T("layout.inline.gap"))
+        self.live = CheckBox("实时滚动流", parent=self)
+        self.threaded = CheckBox("后台线程生成", checked=True, parent=self)
+        self.threaded.setToolTip("启用后，达到 50 万点的曲线由后台线程生成。")
+        modes.addWidget(self.live)
+        modes.addWidget(self.threaded)
+        modes.addStretch()
+        self.reset_button = Button("重置", size="sm", parent=self)
+        modes.addWidget(self.reset_button)
+        layout.addLayout(modes)
+        self.points = ParamForm(self)
+        spin = self.points.add_int("数据点数", demo._n, 50_000, _MASSIVE_MAX_N, demo._on_points,
+                                  key="points", step=50_000)
+        spin.setAccessibleName("数据点数")
+        spin.setGroupSeparatorShown(True)
+        spin.setKeyboardTracking(False)
+        spin.parent().slider.setAccessibleName("数据点数")
+        spin.parent().slider.setSingleStep(50_000)
+        layout.addWidget(self.points)
+        self.presets = QWidget(self)
+        choices = QHBoxLayout(self.presets)
+        choices.setContentsMargins(0, 0, 0, 0)
+        choices.setSpacing(T("layout.inline.gap"))
+        choices.addWidget(label(self.presets, "常用规模", "md", role="secondary"))
+        self.sizes = {}
+        for size in (5, 50, 150, 500):
+            button = Link(f"{size} 万", parent=self.presets, scale="md")
+            button.setAccessibleName(f"显示 {size} 万点")
+            button.clicked.connect(self._choose)
+            choices.addWidget(button)
+            self.sizes[button] = size*10_000
+        choices.addStretch(1)
+        layout.addWidget(self.presets)
+        self.stream = ParamForm(self)
+        window = self.stream.add_choice("滚动窗口", [
+            ("500 点（约 0.5 秒）", 500), ("2,000 点（约 2 秒）", 2_000),
+            ("20,000 点（约 20 秒）", 20_000), ("100,000 点（约 100 秒）", 100_000),
+        ], _LIVE_WINDOW, demo._on_window, key="window")
+        window.setAccessibleName("滚动窗口")
+        layout.addWidget(self.stream)
+        self.controls = {"points": spin, "window": window, "live": self.live, "threaded": self.threaded}
+        self.live.toggled.connect(self._mode)
+        self.live.toggled.connect(demo._on_live)
+        self.threaded.toggled.connect(demo._on_threaded)
+        self.reset_button.clicked.connect(self.reset)
+        self._mode(False)
+
+    def _mode(self, live):
+        self.points.setVisible(not live)
+        self.presets.setVisible(not live)
+        self.threaded.setVisible(not live)
+        self.stream.setVisible(live)
+
+    def _choose(self):
+        self.controls["points"].setValue(self.sizes[self.sender()])
+
+    def reset(self):
+        self.threaded.setChecked(True)
+        self.points.reset()
+        self.live.setChecked(False)
+        self.stream.reset()
+
+
+_STATIC_HINT = "每个像素列保留峰值和谷值。参考耗时只计离屏绘制，屏幕帧率需单独测量。"
+
+
 class MassiveDataDemo(QWidget):
     """巨量数据综合演示：实时滚动流 + 参考光栅化测量 + 后台线程生成。
 
@@ -1304,7 +1383,7 @@ class MassiveDataDemo(QWidget):
     既看不到也点不到，关掉只会让单帧从毫秒级涨到秒级并令窗口失去响应。
     """
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, embedded=False):
         super().__init__(parent)
         self._n = _MASSIVE_DEFAULT_N
         self._ys = None
@@ -1322,17 +1401,13 @@ class MassiveDataDemo(QWidget):
         # -- 读数条 --------------------------------------------------------
         self.readout = _ChartReadout(self)
         lay.addWidget(self.readout)
-        lay.addWidget(hint_label(
-            "长曲线按像素列保留极值。静态数据达到 50 万点时默认在后台生成。"
-            f"实时流由 Demo 模拟，目标每秒 {int(_LIVE_RATE):,} 点，窗口写满后覆盖最旧的点。"
-            "采集按有效运行时间统计，入图频率取最近 60 个成功提交间隔的均值再取倒数。"
-            "绘制耗时只计对应阶段，均不代表屏幕帧率。",
-            role="tertiary"))
+        self.hint = hint_label(_STATIC_HINT, role="tertiary")
+        lay.addWidget(self.hint)
 
         # -- 图表 ----------------------------------------------------------
         # 先保留最终图表的布局尺寸，首份数据到达前不显示空的原生画布。
         self._plot = QStackedWidget(self)
-        self._plot.setMinimumHeight(340)
+        self._plot.setMinimumHeight(T("layout.sidebar.w") if embedded else 340)
         self._plot.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.chart = ChartWidget(self._plot)
         self._loading = hint_label("正在准备曲线…", role="secondary")
@@ -1343,20 +1418,8 @@ class MassiveDataDemo(QWidget):
         lay.addWidget(self._plot, 1)
 
         # -- 参数面板 ------------------------------------------------------
-        panel = PlaygroundPanel("巨量数据参数", width=280)
-        form = panel.form
-        form.add_int("点数", self._n, 50_000, _MASSIVE_MAX_N, self._on_points,
-                     key="points", step=50_000)
-        form.add_bool("实时滚动流", False, self._on_live, key="live")
-        form.add_choice("滚动窗口", [("500 点（约 0.5 秒）", 500),
-                                 ("2,000 点（约 2 秒）", 2_000),
-                                 ("20,000 点（约 20 秒）", 20_000),
-                                 ("100,000 点（约 100 秒）", 100_000)],
-                        _LIVE_WINDOW, self._on_window, key="window")
-        form.add_bool("后台线程生成", True, self._on_threaded, key="threaded")
-        lay.addWidget(panel)
-        self.panel = panel
-        self.form = form
+        self.form = self.panel = _MassiveControls(self)
+        lay.addWidget(self.panel)
 
         # 读数刷新计时器：只负责按节奏刷新读数条（不驱动重绘——重绘由流式
         # 会话在有新数据时发起）。间隔取 _LIVE_READOUT_MS，不能是 0。
@@ -1386,8 +1449,10 @@ class MassiveDataDemo(QWidget):
     def _on_live(self, enabled) -> None:
         """切换实时滚动流：开则接上模拟传感器，关则回到巨量静态数据。"""
         if enabled:
+            self.hint.setText(f"模拟采集目标为每秒 {_LIVE_RATE:,} 点，窗口写满后覆盖最旧的点。入图频率按最近 60 次提交间隔计算。")
             self._start_live()
         else:
+            self.hint.setText(_STATIC_HINT)
             self._stop_live()
             self._plot.setCurrentWidget(self._loading)
             self._rebuild()
