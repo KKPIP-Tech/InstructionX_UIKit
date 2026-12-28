@@ -50,13 +50,15 @@ def _dependencies(function):
     return imports, definitions
 
 
-def source(entry, *, runnable=False, frame=0, dark=False, preset=None):
+def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60):
     """最小版生成示例输入和创建语句。独立版另带应用、主题、更新与生命周期。"""
     entry = resolve(entry)
     if not isinstance(frame,int) or frame<0:
         raise ValueError("帧号需要非负整数")
     if preset not in (None,"report","analysis","monitor"):
         raise ValueError("不支持的图表预设")
+    if rate not in (30,60):
+        raise ValueError("演示速度需要每秒 30 或 60 次")
     imports, definitions = _dependencies(entry.source)
     if entry.mode=="3d":
         imports.add("from InstructionX_UIKit.charts.three import Chart3DWidget")
@@ -73,7 +75,7 @@ def source(entry, *, runnable=False, frame=0, dark=False, preset=None):
         create = "chart = ChartWidget()\nchart.set_option(option)"
     if runnable:
         imports.update(("from PySide6.QtWidgets import QApplication",
-                        "from PySide6.QtCore import QTimer",
+                        "from PySide6.QtCore import QObject, Qt, QTimer, QEvent, Signal",
                         "from InstructionX_UIKit.theme import ThemeManager",
                         "from time import monotonic_ns"))
     parts = ["# -*- coding: utf-8 -*-\n"+f'"""{entry.title} · InstructionX UIKit"""',
@@ -112,21 +114,36 @@ def source(entry, *, runnable=False, frame=0, dark=False, preset=None):
             if entry.key=="timeline":
                 commit = ('period = next(c.current for c in chart.components if c.option_key == "timeline")\n'
                           '    next_option = next_option["options"][period]\n    '+commit)
+        from ..cadence import PlaybackClock
+        parts.append(getsource(PlaybackClock).rstrip())
         parts.extend([f"""number = {frame}
+phase = float(number)
 
 
-def advance():
-    global number
+def advance(elapsed=1/{rate}):
+    global number, phase
     if not chart.isVisible() or chart.window().isMinimized():
         return False
     number += 1
-    next_option = {entry.key}(number)
+    phase += 4 * elapsed
+    next_option = {entry.key}(phase)
     {commit}""",f"""if __name__ == "__main__":
     chart.setWindowTitle({entry.title!r})
     chart.resize(960, 600)
+    class PreviewClock(PlaybackClock):
+        def eventFilter(self, watched, event):
+            if event.type() in (QEvent.Hide, QEvent.Close):
+                self.stop()
+            elif event.type() in (QEvent.Show, QEvent.WindowStateChange):
+                if watched.isVisible() and not watched.isMinimized():
+                    self.start()
+                else:
+                    self.stop()
+            return False
+
+    timer = PreviewClock(chart, rate={rate})
+    timer.tick.connect(advance)
+    chart.installEventFilter(timer)
     chart.show()
-    timer = QTimer(chart)
-    timer.timeout.connect(advance)
-    timer.start(250)
     app.exec()"""])
     return "\n\n\n".join(parts)+"\n"

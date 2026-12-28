@@ -2,6 +2,7 @@
 """按需载入的交互图鉴。控件、代码与回放都使用同一条目。"""
 
 import json
+from time import monotonic_ns
 
 from PySide6.QtCore import QEvent, QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter
@@ -15,6 +16,7 @@ from InstructionX_UIKit.theme import T, ThemeManager, set_property
 from ...manual.primitives import Paper, Rule, column, label
 from .catalog import ENTRIES, resolve
 from .browse import OWNER, TOPICS, search
+from ..cadence import PlaybackClock
 from .player import Player
 from .sources import source
 
@@ -56,9 +58,9 @@ class AtlasWindow(Paper):
         self._in_tick = False
         self._code = ""
         self._compact = None
-        self.clock = QTimer(self)
-        self.clock.setInterval(250)
-        self.clock.timeout.connect(self._tick)
+        self.clock = PlaybackClock(self)
+        self.clock.tick.connect(self._tick)
+        self._next_state = 0
         self.refresh = QTimer(self)
         self.refresh.setSingleShot(True)
         self.refresh.setInterval(160)
@@ -80,6 +82,7 @@ class AtlasWindow(Paper):
             self._catalog()
         layout.addWidget(self.detail,1)
         self._article()
+        self.detail.installEventFilter(self)
         self._compact_layout()
         self.select(entry)
         ThemeManager.instance().theme_changed.connect(self._on_theme)
@@ -168,6 +171,11 @@ class AtlasWindow(Paper):
         controls = _row()
         self.play = _button(self.preview,"播放",self._play,primary=True)
         self.step = _button(self.preview,"单步",self._step)
+        self.rate = ComboBox(["60 Hz","30 Hz"],parent=self.preview)
+        self.rate.setSizePolicy(QSizePolicy.Fixed,QSizePolicy.Fixed)
+        self.rate.setAccessibleName("演示数据更新频率")
+        self.rate.setToolTip("每秒更新数据的目标次数。播放速度保持一致，实际显示受绘制耗时与设备限制。")
+        self.rate.currentIndexChanged.connect(self._speed)
         self.patch = _button(self.preview,"局部修订",self._patch)
         self.rejoin = _button(self.preview,"重连",self._reconnect)
         self.reset = _button(self.preview,"重置",self._reset)
@@ -177,7 +185,7 @@ class AtlasWindow(Paper):
         self.preset.currentIndexChanged.connect(self._restyle)
         self.nav = _button(self.preview,"隐藏导航",self._navigator)
         self.projection = _button(self.preview,"切换投影",self._project)
-        for b in (self.play,self.step,self.patch,self.rejoin):
+        for b in (self.play,self.rate,self.step,self.patch,self.rejoin):
             controls.addWidget(b)
         controls.addStretch()
         self.tools = _row()
@@ -233,7 +241,10 @@ class AtlasWindow(Paper):
             else:
                 self.sidebar.setFixedWidth(T("layout.sidebar.w"))
             self._sync()
-        stack = self.width()<T("breakpoint.md")
+        self._fit_tools()
+
+    def _fit_tools(self):
+        stack = self.detail.width()<T("breakpoint.md")+T("space.12")
         if stack != self._stack_tools:
             self._stack_tools = stack
             if stack:
@@ -242,7 +253,12 @@ class AtlasWindow(Paper):
             else:
                 self.preview_box.removeItem(self.tools)
                 self.transport.addLayout(self.tools)
-        self.identifier.setVisible(self.width()>=T("breakpoint.md"))
+        self.identifier.setVisible(self.detail.width()>=T("breakpoint.sm"))
+
+    def eventFilter(self, watched, event):
+        if watched is self.detail and event.type()==QEvent.Resize:
+            self._fit_tools()
+        return super().eventFilter(watched,event)
 
     def resizeEvent(self,event):
         super().resizeEvent(event)
@@ -426,11 +442,11 @@ class AtlasWindow(Paper):
                 self.editor.set_language("python")
                 self.code_box.addWidget(self.editor,1)
             full = index==2
-            self._code = source(self.entry,runnable=full,preset=self.player.preset,
+            self._code = source(self.entry,runnable=full,preset=self.player.preset,rate=self.clock.rate,
                                 dark=ThemeManager.instance().effective_mode=="dark")
             self.editor.set_text(self._code)
             self.copy.setText("复制脚本" if full else "复制配置")
-            self.explain.setText("保存为 Python 文件即可运行。脚本按固定节拍替换数据，隐藏时暂停。"
+            self.explain.setText(f"保存为 Python 文件即可运行。目标每秒更新 {self.clock.rate} 次，隐藏时暂停。"
                                  if full else "示例初始配置，需先创建 QApplication。数据由调用方生成。")
         self._sync()
 
@@ -446,17 +462,25 @@ class AtlasWindow(Paper):
             self._page(2)
         self.refresh.start()
 
+    def _speed(self,index):
+        self.clock.set_rate((60,30)[index])
+
     def _play(self):
         self._playing = not self._playing
         self.play.setText("暂停" if self._playing else "播放")
         self._sync()
 
-    def _change(self,*,local=False,reconnect=False):
+    def _change(self,*,local=False,reconnect=False,elapsed=None):
         if self._in_tick or not self.player:
             return
         self._in_tick = True
         try:
-            ok = self.player.reconnect() if reconnect else self.player.advance(local=local,steps=6 if local else 1)
+            if elapsed is not None:
+                ok = self.player.play(elapsed)
+            elif reconnect:
+                ok = self.player.reconnect()
+            else:
+                ok = self.player.advance(local=local,steps=6 if local else 1)
             if not ok:
                 self._playing = False
                 self.play.setText("播放")
@@ -464,13 +488,18 @@ class AtlasWindow(Paper):
                 self._message("本次输入被拒绝，已保留上一帧")
             elif local or reconnect:
                 self._message("已在新数据源接收完整帧" if reconnect else "已按基准版本修订数据")
-            self._state()
+            now = monotonic_ns()
+            if elapsed is None or now>=self._next_state:
+                self._state()
+                self._next_state = now+250_000_000
         finally:
             self._in_tick = False
 
-    def _tick(self):
-        if self.isVisible() and not self.isMinimized() and self._playing:
-            self._change()
+    def _tick(self,elapsed):
+        if self.isVisible() and not self.window().isMinimized() and self._playing:
+            self._change(elapsed=elapsed)
+        else:
+            self.clock.stop()
 
     def _step(self):
         if self._playing:
