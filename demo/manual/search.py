@@ -42,9 +42,11 @@ def _symbols():
             records.append((names, "example/" + entry.name, entry.label))
         if key=="charts":
             from ..chart_lab.atlas.catalog import ENTRIES
+            from ..chart_lab.atlas.browse import aliases
             for item in ENTRIES:
                 names = tuple(normalized(s) for s in (item.key,item.title,"charts."+item.key,
-                              "图鉴"+item.key,"图鉴"+item.title,"图鉴"+f"{item.number:03d}"))
+                              "图鉴"+item.key,"图鉴"+item.title,"图鉴"+f"{item.number:03d}",
+                              *aliases(item)))
                 records.append((names,"atlas/"+item.key,"图鉴 · "+item.title))
         for member in reference(key):
             name = member.name
