@@ -30,3 +30,50 @@ def contour(data, levels, *, name="", project_base=True, **style):
 def terrain(data, *, name="", baseline=0., exaggeration=1., levels=(), **style):
     return single("surface3D", data, name, baseline=baseline, exaggeration=exaggeration,
                   levels=levels, **{"showEdges": False, **style})
+
+
+def ribbon(left, right, *, name="", **style):
+    """左右边界按行配对，含缺测的任一侧同时断带。可追加 [n,2,3] 批次。"""
+    pairs = np.stack((left, right), axis=1).astype(float)
+    return single("line3D", pairs, name, mode="ribbon", **style)
+
+
+def waterfall(frequency, time, amplitude, *, name="", spacing=1., **style):
+    """按采集时间保留间隔，后续可直接追加 [time, *amplitudes] 行。"""
+    return single("line3D", np.column_stack((time, amplitude)).astype(float), name,
+                  mode="waterfall", frequency=frequency, spacing=spacing, **style)
+
+
+def parametric(points, *, values=None, name="", closed_u=False, closed_v=False,
+               reverse=False, cap_ends=False, **style):
+    """展开宿主采样的 [v,u,3] 参数面。周向闭合时末列不重复首列。"""
+    from .surfaces import grid_indices, grid_edges
+    p = np.asarray(points, float)
+    if p.ndim != 3 or p.shape[-1] != 3 or min(p.shape[:2]) < 2:
+        raise ValueError("参数位置需要 [v,u,3]")
+    v, u = p.shape[:2]
+    if (closed_u and u < 3) or (closed_v and v < 3):
+        raise ValueError("闭合边需要至少三个样点")
+    valid = np.ones((v, u), bool)
+    triangles, _ = grid_indices((v, u), valid, closed=(closed_u, closed_v))
+    edges = grid_edges((v, u), valid, style.get("interval", 1))
+    ids = np.arange(v*u).reshape(v, u)
+    if closed_u:
+        edges = np.vstack((edges, ids[:, [0, -1]]))
+    if closed_v:
+        edges = np.vstack((edges, ids[[0, -1], :].T))
+    z = np.asarray(values if values is not None else p[:, :, 2], float)
+    if z.shape != p.shape[:2]:
+        raise ValueError("参数属性形状与位置矩阵不一致")
+    pts = p.reshape(-1, 3)
+    z = z.ravel()
+    if cap_ends:
+        if not closed_u or closed_v:
+            raise ValueError("端部封口要求 u 闭合且 v 开放")
+        for ring in (ids[0, ::-1], ids[-1]):
+            i = np.full(u, len(pts))
+            triangles = np.vstack([triangles, np.column_stack((ring, np.roll(ring, -1), i))])
+            pts = np.vstack((pts, pts[ring].mean(axis=0)))
+            z = np.r_[z, z[ring].mean()]
+    data = dict(V=pts, F=triangles[:, ::-1] if reverse else triangles, values=z, edges=edges)
+    return single("mesh3D", data, name, **style)
