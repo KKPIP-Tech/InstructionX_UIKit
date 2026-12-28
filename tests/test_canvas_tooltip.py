@@ -123,7 +123,9 @@ def _():
         assert viewport._static_scene is cached
         assert scene.box.right() <= chart.tooltip._pos.x() - 13
         texts = {command[1] for command in scene.commands if command[0] == "text"}
-        assert any(text.startswith("输入:") for text in texts)
+        assert "输入 · 日: 0" in texts, texts
+        assert chart.tooltip._marker_pos == point
+        assert chart.tooltip._lines[0][0] == chart.series_renderers[0].color()
         actual = grab(viewport)
         expected = reference(chart, viewport.devicePixelRatioF())
         actual.save(str(destination / "item.png"))
@@ -174,7 +176,13 @@ def _():
         scene = viewport._tooltip_scene
         assert scene is not None and scene is not light_scene
         assert any(cmd[0] == "text" and cmd[1] == "输入: 1.25" for cmd in scene.commands)
-        assert chart.tooltip._marker_pos == chart.primary_coord().map_point(3, 1.25)
+        # 指针仍在第四列的零点，更新输入值后焦点应留在离指针最近的输出曲线。
+        assert chart.tooltip._marker_pos == chart.primary_coord().map_point(3, 0)
+        assert chart.tooltip._lines[chart.tooltip._active_row][1] == "输出"
+        hover(viewport, chart.primary_coord().map_point(3,1.25))
+        viewport._sync_now()
+        assert chart.tooltip._marker_pos == chart.primary_coord().map_point(3,1.25)
+        assert chart.tooltip._lines[chart.tooltip._active_row][1] == "输入"
         chart.set_series_visible("输入", False)
         viewport._sync_now()
         assert not any(cmd[0] == "text" and cmd[1].startswith("输入:")
