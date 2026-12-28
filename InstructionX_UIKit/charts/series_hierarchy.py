@@ -603,7 +603,7 @@ class GaugeSeriesRenderer(SeriesRenderer):
                                             half, half) - 8.0)
         rows = _indexed_values(self.data())
         self._entries = [(name, value) for name, value, _ in rows]
-        self._source_index = rows[0][2] if rows else None
+        self._gauge_row = rows[0][2] if rows else None
         self._value = self._entries[0][1] if self._entries else self._vmin()
 
     # 屏幕坐标：a 为自 3 点方向顺时针度数
@@ -749,7 +749,7 @@ class GaugeSeriesRenderer(SeriesRenderer):
         if not self._entries:
             return None
         return {"name": self._entries[0][0], "value": self._value, "series": self.name,
-                "dataIndex": self._source_index}
+                "dataIndex": self._gauge_row}
 
 
 # ---------------------------------------------------------------------------
