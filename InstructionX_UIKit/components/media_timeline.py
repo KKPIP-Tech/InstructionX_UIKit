@@ -148,6 +148,7 @@ class MediaTimeline(QWidget):
                 raise ValueError
         except (ValueError, TypeError, ZeroDivisionError, OverflowError):
             self._valid = False
+            self._queue.pending.clear()
             self._refresh()
             return False
         self._queue.reset(self._queue.epoch+1 if epoch is None else epoch, playback_id)
@@ -167,6 +168,14 @@ class MediaTimeline(QWidget):
             raise ValueError("范围至少需要一帧")
         self._view.cancel()
         self._bounds = bounds
+        # 直播窗口可滚动。仍在窗口内的请求可以完成，窗口外的旧回执不能再改播放头。
+        pending = self._queue.pending
+        seek = pending.get("position")
+        if seek and (not bounds or self._clamp(seek.value) != seek.value):
+            pending.pop("position")
+        loop = pending.get("loop")
+        if loop and (not bounds or not self._valid_loop(loop.value)):
+            pending.pop("loop")
         self._window = self._window.bounded(bounds)
         if self._loop and (not bounds or self._loop[0] < self._start_frame()
                            or self._loop[1] > self._end_frame()):

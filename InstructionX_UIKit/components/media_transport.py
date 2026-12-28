@@ -71,6 +71,7 @@ class MediaTransport(QWidget):
     def __init__(self, parent=None, *, compact=False, inline=False):
         super().__init__(parent)
         self._queue = CommandQueue()
+        self._confirmed_frame = self._confirmed_play = self._confirmed_status = 0
         self._clock = FrameClock(1)
         self._frame = self._length = 0
         self._pts = self._preview = None
@@ -204,6 +205,9 @@ class MediaTransport(QWidget):
     def set_capabilities(self, capabilities, *, reason=""):
         """只启用明确允许的动作。可独立禁用定位、逐帧、变速、音量等能力。"""
         self._capabilities = set(capabilities)
+        for domain, command in tuple(self._queue.pending.items()):
+            if command.kind not in self._capabilities:
+                del self._queue.pending[domain]
         self._reason = str(reason)
         self._refresh()
 
@@ -214,6 +218,10 @@ class MediaTransport(QWidget):
         self._speeds = speeds
         self._speed_view.set_items([f"{float(v):g} ×" for v in speeds])
         self._speed_view.setCurrentIndex(speeds.index(self._speed) if self._speed in speeds else -1)
+        pending = self._queue.pending.get("speed")
+        if pending and pending.value not in speeds:
+            del self._queue.pending["speed"]
+            self._refresh()
 
     def set_state(self, *, length, frame_rate, position=0, epoch=None, playing=False,
                   live=False, status="", loop_span=None, mode="once", name="", pts=(), playback_id=None):
@@ -332,14 +340,38 @@ class MediaTransport(QWidget):
         if frame is not None and (type(frame) is not int or frame < 0 or
                                   (self._length is not None and frame >= self._length)):
             return False
+        if not error and pts is not None:
+            try:
+                pts = rational(pts)
+            except (TypeError, ValueError, OverflowError, ZeroDivisionError):
+                return False
         if not self._queue.accept(command):
             return False
         if not error:
             if command.kind in ("mode", "speed", "volume"):
                 setattr(self, "_" + command.kind, command.value)
             if command.domain in ("position", "transport"):
+                # 暂停回执可能只带播放状态，定位回执也可能包含播放状态。
+                # 按字段保留最新的确认，避免晚到的一侧覆盖另一侧已生效的值。
+                serial = command.request_id
+                located = frame is not None or pts is not None
+                update_frame = located and serial > self._confirmed_frame
+                update_play = playing is not None and serial > self._confirmed_play
+                if (located or playing is not None) and not (update_frame or update_play):
+                    self._refresh()
+                    return False
+                if update_frame:
+                    self._confirmed_frame = serial
+                else:
+                    frame, pts = None, self._pts
+                if update_play:
+                    self._confirmed_play = serial
+                if serial > self._confirmed_status:
+                    self._confirmed_status = serial
+                else:
+                    status = None
                 self.set_position(self._frame if frame is None else frame,
-                                  playing=playing, pts=pts, status=status)
+                                  playing=playing if update_play else None, pts=pts, status=status)
         self._reload_icons()
         self._refresh()
         if error:

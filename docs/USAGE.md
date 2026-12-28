@@ -5982,6 +5982,8 @@ transport.command_requested.connect(handle)
 连续更新 `set_position` 时也可以传入 `playback_id` 与 `epoch`，不匹配会返回 `False`。
 可用 `widget.playback_id()` 和 `widget.sender_id()` 建立接收方映射。每个 `MediaCommand` 同时携带播放域 `playback_id`、组件实例 `sender_id`、动作类别 `domain` 和请求号。
 即便多个视图共享一个播放域，命令回执也只能交回发出请求的控件。
+回执中的播放状态与画面位置按各自最近一次确认的请求号更新。只确认暂停时可以省略 `frame` 和 `pts`，
+这样保留最后一帧的实际呈现时间。撤销某项控制能力或倍速后，相应未确认命令失效，其他请求仍可确认。
 
 ### MediaTimeline 时间标尺与共享视野
 
@@ -6003,7 +6005,7 @@ timeline.display_unit("samples")
 
 点击或拖动标尺发出 `seek_requested(cmd)`。宿主用 `set_position(frame, request=cmd, pts=actual_seconds)`
 回报实际帧。循环用 `loop_requested` 与 `set_loop((start, end), request=cmd)` 同步，清除时传 `None`。
-`set_bounds()` 表示没有回看窗口，使用 `live_requested` 订阅回到直播。
+`set_bounds()` 表示没有回看窗口，使用 `live_requested` 订阅回到直播。调整范围时，失去可回看目标的定位和循环请求不再接受回执。
 `TimeSegment` 提供线性、倒速、定格段的源时刻映射，定格的反向查询返回完整时间窗。
 
 #### 剪辑候选与工程版本
