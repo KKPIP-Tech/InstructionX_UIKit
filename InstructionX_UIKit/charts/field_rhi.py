@@ -1,0 +1,273 @@
+# -*- coding: utf-8 -*-
+"""在图表本身的 QRhi 命令缓冲中采样标量场，结果以外部纹理交给同一个 Canvas。"""
+
+from pathlib import Path
+
+import numpy as np
+from PySide6.QtCore import QPoint, QSize, Qt
+from PySide6.QtGui import (
+    QColor, QRhi, QRhiBuffer, QRhiColorAttachment, QRhiDepthStencilClearValue,
+    QRhiGraphicsPipeline as Pipeline, QRhiSampler as Sampler, QRhiShaderResourceBinding as Binding,
+    QRhiShaderStage as Stage, QRhiTexture as Texture, QRhiTextureRenderTargetDescription,
+    QRhiTextureSubresourceUploadDescription as Upload, QRhiTextureUploadDescription as Description,
+    QRhiTextureUploadEntry as Entry, QRhiVertexInputAttribute as Attr, QRhiVertexInputBinding,
+    QRhiVertexInputLayout, QRhiViewport, QShader,
+)
+from shiboken6 import isValid
+
+from ..theme import T
+from .primitives import ink
+
+_QUAD = np.array([[-1,-1],[1,-1],[1,1],[1,1],[-1,1],[-1,-1]],np.float32)
+
+
+def _shader(stage):
+    src = Path(__file__).with_name("shaders") / f"field.{stage}.qsb"
+    value = QShader.fromSerialized(src.read_bytes())
+    if not value.isValid():
+        raise RuntimeError(f"场图着色器无法读取 {src.name}")
+    return value
+
+
+def _create(item):
+    if not item.create():
+        raise RuntimeError(f"场图设备资源创建失败 {type(item).__name__}")
+    return item
+
+
+def _release(resource):
+    if resource is not None and isValid(resource):
+        resource.deleteLater()
+
+
+def _dirty(before,after,step=64):
+    """按源格比较并合并相邻横条。密集全量变化只提交一次。"""
+    h,w = after.shape
+    if before is None:
+        yield 0,0,after
+        return
+    changed = before != after
+    if not changed.any():
+        return
+    if np.count_nonzero(changed) > h*w//2:
+        yield 0,0,after
+        return
+    cols = np.arange(0,w,step)
+    for y in range(0,h,step):
+        touched = np.logical_or.reduceat(changed[y:y+step].any(axis=0),cols)
+        breaks = np.flatnonzero(np.diff(touched,prepend=False,append=False))*step
+        for left,right in breaks.reshape(-1,2):
+            yield y,int(left),after[y:y+step,left:right]
+
+
+def _upload(update,texture,old,new,stats,key):
+    entries = []
+    for j,i,block in _dirty(old,new):
+        msg = Upload(block.tobytes())
+        msg.setDestinationTopLeft(QPoint(i,j))
+        msg.setSourceSize(QSize(block.shape[1],block.shape[0]))
+        entries.append(Entry(0,0,msg))
+        stats[key] += block.nbytes
+        stats["regions"] += 1
+    if entries:
+        desc = Description()
+        desc.setEntries(entries)
+        update.uploadTexture(texture,desc)
+
+
+def _params(device,plane):
+    scale = plane.scale
+    def rgba(key,default=None):
+        arg = scale.opt.get(key)
+        if arg is None and default is None:
+            return [0.,0.,0.,-1.]
+        return ink(arg,default).getRgbF()
+    params = np.empty((8,4),np.float32)
+    params[0] = plane.region()
+    # QRhi 的纹理原点与图像原点不一定相同，D3D / Metal / Vulkan 使用各自的裁剪空间。
+    sign = -1 if device.isYUpInNDC()!=device.isYUpInFramebuffer() else 1
+    params[1] = *scale.domain,scale.mode=="log",sign
+    params[2] = plane.smooth,plane.renormalize,scale.opacity,0.
+    params[3] = rgba("missingColor",QColor(Qt.transparent))
+    params[4] = rgba("under")
+    params[5] = rgba("over")
+    params[6] = rgba("nonPositive",T("color.border"))
+    params[7] = len(plane.field.x)-1,len(plane.field.y)-1,0.,0.
+    return params.tobytes()
+
+
+class _Pass:
+    """每个视口内的一个标量层持有一套资源。缩放仅替换物理输出，源网格保持独立。"""
+
+    def __init__(self):
+        self.output = self.target = self.desc = self.pipeline = None
+        self.numeric = self.validity = self.ramp = None
+        self.old = self.bits = self.lut = self.uniform = self.vertex = None
+        self.sampler = self.bindings = self.image = self.painter = None
+        self.frame = None
+        self.params = None
+
+    def _drop_output(self):
+        if self.image is not None and self.painter is not None and isValid(self.painter):
+            self.painter.removeImage(self.image)
+        self.painter = self.image = None
+        for obj in (self.pipeline,self.target,self.desc,self.output):
+            _release(obj)
+        self.output = self.target = self.desc = self.pipeline = None
+        self.frame = None
+
+    def clear(self):
+        self._drop_output()
+        for obj in (self.bindings,self.sampler,self.numeric,self.validity,self.ramp,self.uniform,self.vertex):
+            _release(obj)
+        self.__init__()
+
+    def _inputs(self,device,shape):
+        size = QSize(shape[1],shape[0])
+        if self.numeric is not None and self.numeric.pixelSize()==size:
+            return
+        self.clear()
+        self.numeric = _create(device.newTexture(Texture.Format.R32F,size))
+        self.validity = _create(device.newTexture(Texture.Format.R8,size))
+        self.ramp = _create(device.newTexture(Texture.Format.RGBA8,QSize(1024,1)))
+        nearest,clamp = Sampler.Filter.Nearest,Sampler.AddressMode.ClampToEdge
+        self.sampler = _create(device.newSampler(nearest,nearest,Sampler.Filter.None_,clamp,clamp,clamp))
+        self.vertex = _create(device.newBuffer(QRhiBuffer.Type.Dynamic,QRhiBuffer.UsageFlag.VertexBuffer,_QUAD.nbytes))
+        self.uniform = _create(device.newBuffer(QRhiBuffer.Type.Dynamic,QRhiBuffer.UsageFlag.UniformBuffer,128))
+        frag = Binding.StageFlag.FragmentStage
+        self.bindings = device.newShaderResourceBindings()
+        self.bindings.setBindings([Binding.uniformBuffer(0,frag,self.uniform),
+            Binding.sampledTexture(1,frag,self.numeric,self.sampler),
+            Binding.sampledTexture(2,frag,self.validity,self.sampler),
+            Binding.sampledTexture(3,frag,self.ramp,self.sampler)])
+        _create(self.bindings)
+
+    def _output(self,device,size):
+        if self.target is not None and self.output.pixelSize()==size:
+            return
+        self._drop_output()
+        self.output = _create(device.newTexture(Texture.Format.RGBA8,size,1,Texture.Flag.RenderTarget))
+        self.target = device.newTextureRenderTarget(QRhiTextureRenderTargetDescription(QRhiColorAttachment(self.output)))
+        self.desc = self.target.newCompatibleRenderPassDescriptor()
+        self.target.setRenderPassDescriptor(self.desc)
+        _create(self.target)
+        pipe = self.pipeline = device.newGraphicsPipeline()
+        pipe.setShaderStages([Stage(Stage.Type.Vertex,_shader("vert")),Stage(Stage.Type.Fragment,_shader("frag"))])
+        layout = QRhiVertexInputLayout()
+        layout.setBindings([QRhiVertexInputBinding(8)])
+        layout.setAttributes([Attr(0,0,Attr.Format.Float2,0)])
+        pipe.setVertexInputLayout(layout)
+        pipe.setTopology(Pipeline.Topology.Triangles)
+        pipe.setShaderResourceBindings(self.bindings)
+        pipe.setRenderPassDescriptor(self.desc)
+        _create(pipe)
+
+    def prepare(self,device,cb,plane,stats):
+        if self.frame is plane:
+            return
+        field = plane.field
+        size = plane.size
+        max_size = device.resourceLimit(QRhi.ResourceLimit.TextureSizeMax)
+        if max(*size.toTuple(),*field.values.shape,1024)>max_size:
+            raise ValueError("场数据或输出超过设备纹理上限")
+        self._inputs(device,field.values.shape)
+        self._output(device,size)
+        params = _params(device,plane)
+        # 先将所有空值归零，着色器根据独立有效位决定是否允许内插。
+        values = np.where(field.valid,field.values,0.).astype(np.float32,copy=False)
+        mask = field.valid.astype(np.uint8)*255
+        lut = plane.scale.lut.view(np.uint32).reshape(1,-1)
+        updates = device.nextResourceUpdateBatch()
+        try:
+            old_regions = stats["regions"]
+            _upload(updates,self.numeric,self.old,values,stats,"values")
+            _upload(updates,self.validity,self.bits,mask,stats,"mask")
+            _upload(updates,self.ramp,self.lut,lut,stats,"table")
+            if old_regions==stats["regions"] and self.params==params and self.frame is not None:
+                self.frame = plane
+                updates.release()
+                return
+            if self.params is None:
+                updates.updateDynamicBuffer(self.vertex,0,_QUAD.tobytes())
+            if self.params!=params:
+                updates.updateDynamicBuffer(self.uniform,0,params)
+        except Exception:
+            updates.release()
+            raise
+        cb.beginPass(self.target,QColor(Qt.transparent),QRhiDepthStencilClearValue(1.,0),updates)
+        try:
+            cb.setGraphicsPipeline(self.pipeline)
+            cb.setViewport(QRhiViewport(0.,0.,*size.toTuple()))
+            cb.setShaderResources(self.bindings)
+            cb.setVertexInput(0,[(self.vertex,0)])
+            cb.draw(6)
+        finally:
+            cb.endPass()
+        stats["draws"] += 1
+        self.frame,self.params = plane,params
+        self.old,self.bits,self.lut = values,mask,lut
+
+    def draw(self,painter,rect):
+        if self.painter is not painter or self.image is None:
+            from PySide6.QtCanvasPainter import QCanvasPainter
+            self.image = painter.addImage(self.output,QCanvasPainter.ImageFlag.Nearest)
+            if self.image.isNull():
+                raise RuntimeError("场图输出无法绑定到 Canvas")
+            self.painter = painter
+        painter.drawImage(self.image,rect)
+
+
+class FieldPasses:
+    def __init__(self):
+        self.device = None
+        self.layers = {}
+        self.error = None
+        self.generation = 0
+        self.stats = {}
+        self.last = {}
+
+    def clear(self):
+        for layer in self.layers.values():
+            layer.clear()
+        self.layers.clear()
+        self.device = self.error = None
+
+    def prepare(self,device,cb,frames):
+        if self.device is not device:
+            self.clear()
+            self.device = device
+            self.generation += 1
+        for k in self.layers.keys()-frames.keys():
+            self.layers.pop(k).clear()
+        if not frames or self.error:
+            return
+        counters = dict(values=0,mask=0,table=0,regions=0,draws=0)
+        try:
+            if not device.isTextureFormatSupported(Texture.Format.R32F):
+                raise RuntimeError("当前设备不支持单精度数值纹理")
+            for k,plane in frames.items():
+                if k not in self.layers:
+                    self.layers[k] = _Pass()
+                self.layers[k].prepare(device,cb,plane,counters)
+            if counters["draws"]:
+                self.last = counters
+                for k,v in counters.items():
+                    self.stats[k] = self.stats.get(k,0)+v
+        except Exception as exc:
+            self.failed(exc)
+
+    def failed(self,exc):
+        from ._utils import warn_once
+        self.error = str(exc)
+        warn_once("chart:field-device",f"场图改由数值参考路径采样 {exc}")
+
+    def draw(self,painter,plane):
+        layer = self.layers.get(plane.key)
+        if self.error is None and layer is not None and layer.frame is plane:
+            try:
+                layer.draw(painter,plane.rect)
+                return
+            except Exception as exc:
+                self.failed(exc)
+        from .primitives import Texture
+        painter._chart_images.draw(painter,Texture(plane.rect,plane.reference(),False))

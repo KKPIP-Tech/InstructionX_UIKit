@@ -139,10 +139,15 @@ class Geometry:
             self.items.append(Label(str(text), QRectF(rect), ink(color), size or T("font.xs")))
 
     def reference(self, painter):
+        from .field_plane import FieldPlane
         painter.save()
         try:
             painter.setClipRect(self.plot, Qt.IntersectClip)
             for item in self.items:
+                if isinstance(item,FieldPlane):
+                    painter.setRenderHint(QPainter.SmoothPixmapTransform,False)
+                    painter.drawImage(item.rect,item.reference())
+                    continue
                 if isinstance(item, Texture):
                     painter.setRenderHint(QPainter.SmoothPixmapTransform, item.smooth)
                     painter.drawImage(item.rect, item.image)
@@ -169,9 +174,13 @@ class Geometry:
     def canvas(self):
         from PySide6.QtCanvasPainter import QCanvasPainter, QCanvasPath
         from .canvas_static import CanvasStaticScene, _text
+        from .field_plane import FieldPlane
 
         commands = [("clip_rect", QRectF(self.plot))]
         for item in self.items:
+            if isinstance(item,FieldPlane):
+                commands.append(("field_plane",item))
+                continue
             if isinstance(item, Texture):
                 commands.append(("field_texture", item))
                 continue

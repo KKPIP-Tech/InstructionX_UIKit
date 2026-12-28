@@ -28,6 +28,8 @@ class _CanvasLayer(_CanvasHierarchyView):
     def set_geometry(self, renderer, anim_t):
         self._reset(renderer, anim_t)
         self._scene = renderer.geometry(anim_t).canvas()
+        if getattr(renderer,"components",0)==1:
+            self._scene.field_planes = tuple(c[1] for c in self._scene.commands if c[0]=="field_plane")
         self._signature = self._sync_key(renderer)
 
 
@@ -90,6 +92,40 @@ class CanvasComponentsChartViewport(CanvasNetworkChartViewport):
     """支持地图及全部既有系列的共享 Scene Graph 视口。"""
 
     _prepare_on_paint = True
+
+    def __init__(self,chart,parent=None):
+        from .field_rhi import FieldPasses
+        self.field_passes = FieldPasses()
+        super().__init__(chart,parent)
+        self.destroyed.connect(self.field_passes.clear)
+
+    def render(self, *args, **kwargs):
+        from PySide6.QtGui import QRhiCommandBuffer
+        if args and isinstance(args[0],QRhiCommandBuffer) and self._ready:
+            frames = {}
+            for model in self._line_views:
+                if isinstance(model,_CanvasLayer) and model._visible and model._scene is not None:
+                    for plane in getattr(model._scene,"field_planes",()):
+                        frames[plane.key] = plane
+            if frames or self.field_passes.layers:
+                self.field_passes.prepare(self.rhi(),args[0],frames)
+        super().render(*args,**kwargs)
+
+    def graphicsResourcesInvalidated(self):  # noqa: N802
+        self.field_passes.clear()
+        super().graphicsResourcesInvalidated()
+
+    def releaseResources(self):  # noqa: N802
+        self.field_passes.clear()
+        super().releaseResources()
+
+    def _draw_canvas(self,painter):
+        previous = getattr(painter,"_chart_fields",None)
+        painter._chart_fields = self.field_passes
+        try:
+            super()._draw_canvas(painter)
+        finally:
+            painter._chart_fields = previous
 
     def paintEvent(self, event):  # noqa: N802
         # 流式入图不改变 option 版本，常规同步和真正开画之间也可能有新数据。

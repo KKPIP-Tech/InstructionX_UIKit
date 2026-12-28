@@ -129,33 +129,22 @@ class ScalarField(FieldLayer):
                 overlay(self, geom)
 
     def paint_field(self, geom, f, scale):
-        rect = _region(f, self._coord)
-        smooth = self.opt.get("interpolation", "bilinear") == "bilinear"
-        if (_regular(f.x) and _regular(f.y) and np.array_equal(f.direction, np.eye(2))
-                and (not smooth or f.valid.all() and scale.mode == "linear")):
-            pixels = scale.rgba(f.values, f.valid)
-            if not f.center:
-                dx = rect.width() / (len(f.x) - 1) / 2
-                dy = rect.height() / (len(f.y) - 1) / 2
-                rect.adjust(-dx, -dy, dx, dy)
-            geom.texture(rect, image_of(pixels[::-1]), smooth=smooth)
-            return
-        # 非等距或有旋转时按真实像素逆映射。掩码随数值一同处理，不能跨洞着色。
-        rect = rect.intersected(geom.plot)
+        from .axes import AxisModel
+        from .field_plane import FieldPlane, compatible, sampled
+        rect = _region(f, self._coord).intersected(geom.plot)
         if rect.isEmpty():
             return
         ratio = self.chart.devicePixelRatioF()
-        width, height = max(1, round(rect.width() * ratio)), max(1, round(rect.height() * ratio))
-        rgba = np.empty((height, width, 4), np.uint8)
-        x0, y0 = _axes(self._coord, rect.topLeft())
-        x1, y1 = _axes(self._coord, rect.bottomRight())
-        x = x0 + (np.arange(width) + .5) * (x1 - x0) / width
-        for j in range(0, height, 128):
-            y = y0 + (np.arange(j, min(j + 128, height)) + .5) * (y1 - y0) / height
-            z, valid, _ = f.sample(x, y[:, None], "bilinear" if smooth else "nearest",
-                                   renormalize=self.opt.get("renormalize", False))
-            rgba[j:j+len(y)] = scale.rgba(z, valid)
-        geom.texture(rect, image_of(rgba))
+        size = max(1,round(rect.width()*ratio)),max(1,round(rect.height()*ratio))
+        bounds = (*_axes(self._coord,rect.topLeft()),*_axes(self._coord,rect.bottomRight()))
+        smooth = self.opt.get("interpolation","bilinear")=="bilinear"
+        renormalize = bool(self.opt.get("renormalize",False))
+        if (getattr(self.chart._viewport,"field_passes",None) is not None and compatible(f,scale)
+                and type(self._coord.x_axis).map is type(self._coord.y_axis).map is AxisModel.map
+                and self._coord.x_axis.type == self._coord.y_axis.type == "value"):
+            geom.items.append(FieldPlane(self._series_index,f,scale,rect,bounds,size,smooth,renormalize))
+            return
+        geom.texture(rect,sampled(f,scale,size,bounds,smooth,renormalize))
 
 
 def vector_entries(data):
