@@ -392,7 +392,7 @@ class Chart3DWidget(QWidget):
                 if not damage.isEmpty():
                     self._overlay.update(damage)
                 return
-            self._surface.update()
+            self._surface.refresh_all()
         else:
             self.update()
         self._overlay.update()
