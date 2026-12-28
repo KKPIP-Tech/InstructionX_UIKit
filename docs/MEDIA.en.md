@@ -77,6 +77,8 @@ sys.exit(app.exec())
 
 ### Scrubbing and cancelling a preview
 
+Assign a distinct `playback_id` to each source or program monitor with `set_state` or `set_timebase`. If several views share a clock, route the original command back to the widget identified by `cmd.sender_id`. Publish the confirmed time to the other views with `set_position`.
+
 Use `MediaTransport.scrubbed` for preview frames. On release, handle the seek from `command_requested` and acknowledge the frame the player actually reached. Bind your own cancel action to `cancel_scrub()`. When `scrub_cancelled` fires, dismiss the preview and read the last confirmed position. Playback continues in its current state.
 
 ### GPU frames and video scopes

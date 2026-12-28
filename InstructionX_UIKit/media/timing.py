@@ -4,6 +4,7 @@
 from dataclasses import dataclass
 from fractions import Fraction
 from math import floor
+from uuid import uuid4
 
 
 def rational(value):
@@ -189,6 +190,8 @@ class MediaCommand:
     request_id: int
     epoch: int
     domain: str
+    sender_id: str = ""
+    playback_id: str = ""
 
 
 class CommandQueue:
@@ -196,20 +199,26 @@ class CommandQueue:
 
     def __init__(self):
         self.epoch = self.serial = 0
+        self.sender_id = self.playback_id = uuid4().hex
         self.pending = {}
 
-    def reset(self, epoch):
+    def reset(self, epoch, playback_id=None):
+        if playback_id is not None:
+            if not isinstance(playback_id, str) or not playback_id.strip():
+                raise ValueError("播放域标识须为非空字符串")
+            self.playback_id = playback_id
         self.epoch = epoch
         self.pending.clear()
 
     def request(self, kind, value=None, *, domain=None):
         self.serial += 1
-        cmd = MediaCommand(kind, value, self.serial, self.epoch, domain or kind)
+        cmd = MediaCommand(kind, value, self.serial, self.epoch, domain or kind,
+                           self.sender_id, self.playback_id)
         self.pending[cmd.domain] = cmd
         return cmd
 
     def accept(self, cmd):
-        if self.pending.get(cmd.domain) != cmd:
+        if not isinstance(cmd, MediaCommand) or self.pending.get(cmd.domain) != cmd:
             return False
         del self.pending[cmd.domain]
         return True
