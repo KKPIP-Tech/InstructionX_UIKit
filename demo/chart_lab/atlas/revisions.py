@@ -58,6 +58,13 @@ def revision(key, series):
     if isinstance(data,dict):
         return _matrix(key,data)
     n = len(data)
+    if key in ("tree","sunburst","treemap"):
+        node = data[0]
+        path = [node.get("id",node["name"])]
+        while node.get("children"):
+            node = node["children"][0]
+            path.append(node.get("id",node["name"]))
+        return dict(paths=[dict(path=path,set=dict(node))])
     if key in ("bullet","gantt","bubble3D","streamline","beeswarm"):
         return dict(items={row["id"]:row for row in data[:max(1,n//3)]})
     if key in ("line3D","waterfall3D","sparkline","priceVolume","bode","ohlcBar","candlestick"):

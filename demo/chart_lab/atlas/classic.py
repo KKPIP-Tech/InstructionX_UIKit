@@ -179,25 +179,27 @@ def funnel(frame):
 
 
 def sunburst(frame):
-    """以部门和团队分两层展示人员分布。"""
+    """点选内环查看部门内各团队，点击圆心返回。人数从团队逐级相加。"""
     data = []
     for i,(dept,teams) in enumerate((("研发",["平台","终端","算法"]),("设计",["体验","视觉"]),
                                     ("运营",["内容","产品","服务"]))):
         data.append(dict(name=dept,children=_parts(teams,frame+9*i)))
-    return _one("sunburst","人员",data,label=dict(show=True))
+    return _one("sunburst","人员",data,chartMode="branches",innerRadius="32%",
+                gap=2,minAngle=10,centerText="总人数",label=dict(show=True))
 
 
 def treemap(frame):
-    """项目文件夹按实际容量分配面积。"""
+    """面积表示目录容量。点选目录标题下钻，通过上方的路径返回。"""
     data = []
     for i,(dept,teams) in enumerate((("构建",["安装包","调试","符号"]),("文档",["手册","设计图"]),
                                     ("源文件",["资源","组件","测试"]))):
         data.append(dict(name=dept,children=_parts(teams,frame+7*i)))
-    return _one("treemap","文件",data,breadcrumb=dict(show=True),label=dict(show=True))
+    return _one("treemap","文件",data,chartMode="branches",gap=4,minLabelArea=920,
+                breadcrumb=dict(show=True,rootLabel="全部目录"),label=dict(show=True))
 
 
 def tree(frame):
-    """服务拓扑中标签给出实例数，叶子直径随负载连续变化。"""
+    """点选分支可收起或展开。标签显示实例数，圆点大小随负载变化。"""
     data = []
     for i,(label,names) in enumerate((("接入",["认证","网关"]),("计算",["队列","任务","检索"]),
                                      ("存储",["缓存","归档"]))):
@@ -208,7 +210,8 @@ def tree(frame):
                                value=round(load,2),symbolSize=9.+.24*load))
         data.append(dict(name=label,id=label,children=leaves))
     root = dict(name="服务",id="root",children=data)
-    return _one("tree","架构",[root],orient="LR",edge="curve",symbolSize=31,label=dict(show=True))
+    return _one("tree","架构",[root],chartMode="branches",orient="LR",edge="curve",
+                symbolSize=24,collapsible=True,label=dict(show=True))
 
 
 def sankey(frame):
