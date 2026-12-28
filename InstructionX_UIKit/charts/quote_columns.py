@@ -9,15 +9,19 @@ import numpy as np
 class QuoteRows(list):
     """保留原始记录及其精度。只有成功校验的旧行才允许复用。"""
 
-    __slots__ = ("quantity","start","end","ready","low","high","valid","extent","native")
+    __slots__ = ("quantity","start","end","ready","low","high","valid","extent","native",
+                 "token","predecessor")
 
     def __init__(self, revised, previous, start, end, quantity):
         super().__init__(revised)
         self.quantity = quantity
         self.ready = False
+        self.token = object()
+        self.predecessor = None
         if (isinstance(previous,QuoteRows) and previous.ready and previous.quantity == quantity
                 and len(previous) == len(self)):
             self.native = previous.native
+            self.predecessor = previous.token
             self.start,self.end = start,end
             self.low = previous.low.copy()
             self.high = self.low if quantity else previous.high.copy()

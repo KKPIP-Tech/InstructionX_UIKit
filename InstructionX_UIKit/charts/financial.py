@@ -47,8 +47,9 @@ def groups(r,c,*,quantity=False):
         return
     columns = min(n,columns)
     if isinstance(data,QuoteRows) and data.ready and data.native and data.quantity==quantity:
-        yield from _revised_groups(data,begin,end,columns,c,cell)
+        yield from _revised_groups(data,begin,end,columns,c,cell,r)
         return
+    r._quote_view = None
     for k in range(columns):
         a = begin+(k*n+columns-1)//columns
         b = begin+((k+1)*n+columns-1)//columns
@@ -77,15 +78,11 @@ def groups(r,c,*,quantity=False):
             yield part
 
 
-def _revised_groups(data,begin,end,columns,c,cell):
-    """用列缓存取得每组极值，成交量保持与独立重建相同的 fsum 累加次序。"""
+def _revised_groups(data,begin,end,columns,c,cell,r):
+    """相同投影与分箱只重算修订涉及的列。跳过中间帧或停盘边界改变时重建。"""
     import numpy as np
     edges,active = data.intervals(begin,end,columns)
-    starts,ends = edges[:-1][active].tolist(),edges[1:][active].tolist()
-    if not data.quantity:
-        offsets = edges[:-1]-begin
-        lows = np.minimum.reduceat(data.low[begin:end],offsets)[active].tolist()
-        highs = np.maximum.reduceat(data.high[begin:end],offsets)[active].tolist()
+    starts,ends = edges[:-1][active],edges[1:][active]
     x,plot = c.x_axis,c.plot
     left,right = plot.left(),plot.right()
     if x.type=="category" and x._band_count():
@@ -93,7 +90,29 @@ def _revised_groups(data,begin,end,columns,c,cell):
         step = (right-left)/x._band_count()
     else:
         step = None
-    for k,(a,b) in enumerate(zip(starts,ends)):
+    key = (begin,end,columns,cell,step,left,right,x.window_offset(),data.quantity)
+    # 仅保存一版的标记、列边界和值，避免旧行或历史版本串联。
+    old = getattr(r,"_quote_view",None)
+    first_col,last_col = 0,len(starts)
+    rows = []
+    if (step is not None and old is not None and old[0]==key
+            and np.array_equal(starts,old[2]) and np.array_equal(ends,old[3])):
+        if old[1] is data.token:
+            yield from old[4]
+            return
+        if old[1] is data.predecessor:
+            first_col = int(ends.searchsorted(data.start,side="right"))
+            last_col = int(starts.searchsorted(data.end,side="left"))
+            rows.extend(old[4][:first_col])
+    if not data.quantity and first_col<last_col:
+        if last_col-first_col <= 8:
+            lows = [float(data.low[a:b].min()) for a,b in zip(starts[first_col:last_col],ends[first_col:last_col])]
+            highs = [float(data.high[a:b].max()) for a,b in zip(starts[first_col:last_col],ends[first_col:last_col])]
+        else:
+            offsets = edges[:-1]-begin
+            lows = np.minimum.reduceat(data.low[begin:end],offsets)[active][first_col:last_col].tolist()
+            highs = np.maximum.reduceat(data.high[begin:end],offsets)[active][first_col:last_col].tolist()
+    for k,(a,b) in enumerate(zip(starts[first_col:last_col].tolist(),ends[first_col:last_col].tolist())):
         if step is None:
             x1,x2 = x.map(a,left,right),x.map(b-1,left,right)
         else:
@@ -106,7 +125,11 @@ def _revised_groups(data,begin,end,columns,c,cell):
         else:
             opening,closing = _prices(first)[0],_prices(last)[1]
             up,value = closing>=opening,[opening,closing,lows[k],highs[k]]
-        yield dict(index=a,end=b,cx=(x1+x2)*.5,band=x2-x1+cell,up=up,value=value)
+        rows.append(dict(index=a,end=b,cx=(x1+x2)*.5,band=x2-x1+cell,up=up,value=value))
+    if last_col < len(starts):
+        rows.extend(old[4][last_col:])
+    r._quote_view = (key,data.token,starts,ends,rows)
+    yield from rows
 
 
 def make_info(r, c, part, i=None):
