@@ -119,6 +119,9 @@ def _native(r, i):
         return dict(pos=bar["rect"].center(), name=bar["label"], value=bar["y"], dataIndex=index, x=x)
     if kind in ("candlestick","boxplot"):
         node = r._items[i]
+        if getattr(r,"_box_style",False):
+            from .boxes import info
+            return info(r,c,node)
         if hasattr(r,"_quote_groups"):
             from .financial import make_info
             return make_info(r,c,node)

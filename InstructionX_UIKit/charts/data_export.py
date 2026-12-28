@@ -61,6 +61,9 @@ def _row_inside(r, c, i, row):
         if not isinstance(data, (list, tuple, np.ndarray)) or len(data) < n:
             return _contains(a, i)
         x = data[0] if len(data) > n else i
+        if (kind=="boxplot" and getattr(r,"_box_style",False) and isinstance(row,dict)
+                and any(_contains(b,y) for y in row.get("outliers",()))):
+            return _contains(a,x)
         lo, hi = data[-2:] if n == 4 else (data[-5], data[-1])
         return _contains(a, x) and (lo is None or hi is None or _overlap(b, lo, hi))
     if kind == "histogram":

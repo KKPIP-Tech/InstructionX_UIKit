@@ -1638,7 +1638,15 @@ class BoxplotSeriesRenderer(SeriesRenderer):
             band = coord.plot.width() / max(1, len(self.data()))
         w = _to_float(self.opt.get("barWidth"), None)
         w = max(4.0, min(w, band * 0.9)) if w else min(band * 0.5, 28.0)
-        for i, item in enumerate(self.data()):
+        from .cartesian_style import enabled
+        self._box_style = enabled(self)
+        data = self.data_view()
+        start,stop = 0,len(data)
+        if self._box_style:
+            from .financial import _window
+            start,stop,_ = _window(coord,len(data))
+        for i in range(start,stop):
+            item = data[i]
             nums = _datum_list(item)
             if not nums or len(nums) < 5:
                 continue
@@ -1648,12 +1656,16 @@ class BoxplotSeriesRenderer(SeriesRenderer):
                 cx += band * _to_float(self.opt["bandOffset"], 0.)
             self._items.append({"cx": cx, "w": w, "vals": nums[:5],
                                 "x": x, "index": i})
+            if self._box_style:
+                self._items[-1]["meta"] = item if isinstance(item,dict) else {}
 
     def paint(self, p: QPainter, anim_t: float) -> None:
         if not self._items:
             return
         coord = self.chart.coord_for(self.opt)
         if not isinstance(coord, GridCoord):
+            return
+        if self._paint_styled(p,anim_t):
             return
         ax = coord.y_axis
         color = self.color()
@@ -1694,6 +1706,9 @@ class BoxplotSeriesRenderer(SeriesRenderer):
         coord = self.chart.coord_for(self.opt)
         if not isinstance(coord, GridCoord):
             return None
+        if getattr(self,"_box_style",False):
+            from .boxes import hit
+            return hit(self,coord,pos)
         ax = coord.y_axis
         for it in self._items:
             y_min = ax.map(it["vals"][0], coord.plot.bottom(), coord.plot.top())
@@ -1709,6 +1724,9 @@ class BoxplotSeriesRenderer(SeriesRenderer):
         idx = self._full_index(index)  # dataZoom 窗口偏移换算
         for it in self._items:
             if it["index"] == idx:
+                if getattr(self,"_box_style",False):
+                    from .boxes import info
+                    return info(self,coord,it)
                 pos = None
                 if isinstance(coord, GridCoord):
                     y_med = coord.y_axis.map(it["vals"][2], coord.plot.bottom(),

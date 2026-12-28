@@ -664,18 +664,26 @@ class GridCoord(Coord):
             s.get("type") in ("bar", "pictorialBar")
             or getattr(adapter(s), "horizontal", False) for s in grid_series)
         grid_series = extent_series(grid_series)
+        value_series = grid_series
+        if self.option.get("chartStyle") and any(s.get("type")=="boxplot" for s in grid_series):
+            from .styles import preset
+            from .extensions import native
+            from .boxes import extent
+            if preset(self.option) and native("boxplot"):
+                extra = [extent(s.get("data",[])) for s in grid_series if s.get("type")=="boxplot"]
+                value_series = grid_series+[dict(type="line",data=list(e)) for e in extra if e]
         value_axis = self.x_axis if self._horizontal_bars else self.y_axis
         if value_axis.type == "value":
             if value_axis._fixed_range():
                 value_axis.set_extent()
             elif hasattr(value_axis, "label"):
-                value_axis.set_extent(*_grid_value_extent(grid_series, padding=False))
+                value_axis.set_extent(*_grid_value_extent(value_series, padding=False))
             elif self._stream_y_range is not None and value_axis is self.y_axis:
                 low, high = self._stream_y_range
                 value_axis.vmin, value_axis.vmax = low, high
                 _, _, value_axis._ticks = nice_ticks(low, high)
             else:
-                value_axis.set_extent(*_grid_value_extent(grid_series))
+                value_axis.set_extent(*_grid_value_extent(value_series))
         if self._horizontal_bars:
             # 水平条的值在 x 轴，必须在 dataZoom 保存并裁剪完整范围前确定。
             if not self.y_axis.categories:

@@ -220,6 +220,12 @@ def validate(option):
                 continue
             path = f"series[{i}].data.{key}"
             ext = _limits(item, key)
+            if key=="y" and item.get("type")=="boxplot" and option.get("chartStyle") and native("boxplot"):
+                from .boxes import extent
+                outliers = extent(item.get("data",[]))
+                if outliers is not None:
+                    for v in outliers:
+                        check(v,path+".outliers")
             if ext is not None:
                 for v in ext:
                     check(v, path)
