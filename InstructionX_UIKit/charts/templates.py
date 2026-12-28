@@ -196,3 +196,11 @@ def slope_field(samples, solutions=(), *, initial=(), length=16., density=24., n
     if len(initial):
         series.append(dict(type="scatter", data=initial, symbolSize=8, frameGroup=group))
     return _option(series, preset="analysis")
+
+
+def field_slice(data, *, path=None, step=None, parent=None, **kwargs):
+    """创建可交互的双图剖面。返回的 QWidget 支持 set_data、set_path 和 patch_data。"""
+    from .field_slice import FieldSliceWidget
+    widget = FieldSliceWidget(parent, **kwargs)
+    widget.set_data(data, path=path, step=step)
+    return widget

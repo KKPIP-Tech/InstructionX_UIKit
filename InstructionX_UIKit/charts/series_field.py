@@ -132,6 +132,9 @@ class ScalarField(FieldLayer):
             scale = self.scale(f)
             self.paint_field(geom, f, scale)
             self.color_bar(geom, scale)
+            overlay = getattr(self.chart, "_section_overlay", None)
+            if callable(overlay):
+                overlay(self, geom)
 
     def paint_field(self, geom, f, scale):
         rect = _region(f, self._coord)
