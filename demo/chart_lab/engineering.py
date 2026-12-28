@@ -21,7 +21,7 @@ class Engineering(Session):
         self.grid.setRowStretch(0, 2)
         self.grid.setRowStretch(1, 3)
         self.at = None
-        self.time = [str(i*8) if i % 6 == 0 else "" for i in range(self.count)]
+        self.time = [f"{i*8} ms" for i in range(self.count)]
         self.freq = np.arange(1, self.bins+1)*10
         self.link(self.wave, self.map)
 
@@ -41,10 +41,10 @@ class Engineering(Session):
         self.update_data("channels", chart_options(
             dict(type="line", name="通道 A", data=[None if off else float(v) for off, v in zip(invalid, a[:, 3])]),
             dict(type="line", name="通道 B", data=[None if off else float(v) for off, v in zip(invalid, b[:, 3])]),
-            categories=self.time, dataZoom=[{"type": "inside"}], yAxis={"min": -1.2, "max": 1.2}))
+            categories=self.time, dataZoom=[{"type": "inside"}], yAxis={"min": -1.2, "max": 1.2, "unit": "V"}))
         self.update_data("map", chart_options(
-            dict(type="heatmap", name="幅值", data=cells), categories=self.time,
-            yAxis={"type": "category", "data": [str(y) if y % 40 == 0 else "" for y in self.freq]},
+            dict(type="heatmap", name="幅值", data=cells, unit="V"), categories=self.time,
+            yAxis={"type": "category", "data": [f"{y} Hz" for y in self.freq]},
             visualMap={"min": 0., "max": self.amplitude_limit, "show": True}, tooltip={"trigger": "item"}))
         self.readout(self.at)
 
@@ -55,7 +55,8 @@ class Engineering(Session):
         data = [[float(f), None if not np.isfinite(v) else float(v)] for f, v in zip(self.freq, values)]
         if self._submitting:
             self.update_data("spectrum", chart_options(dict(type="line", data=data, name="频率响应",
-                        showSymbol=True, symbolSize=5), yAxis={"min": 0, "max": self.amplitude_limit}))
+                        showSymbol=True, symbolSize=5), xAxis={"type": "value", "unit": "Hz"},
+                        yAxis={"min": 0, "max": self.amplitude_limit, "unit": "V"}))
         else:
             self.slice.set_series_data(0, data)
         if not np.isfinite(values).any():
