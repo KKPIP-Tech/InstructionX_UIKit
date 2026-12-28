@@ -11,7 +11,7 @@ from PySide6.QtGui import QImage, QPainterPath, QPen, QRhiCommandBuffer
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 from shiboken6 import isValid
 
-from ..accessibility import _announce
+from ..media._accessibility import _announce
 from ..i18n import bind_text, tr, watch
 from ..icons import get_icon
 from ..media._rows import ToolRow

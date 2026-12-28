@@ -6,16 +6,9 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent
 from PySide6.QtWidgets import QWidget
 
 __all__ = ["set_accessible", "accessibility_state"]
-
-
-def _announce(widget: QWidget, text: str) -> None:
-    """只有可见组件的离散状态变化才向已开启的读屏服务主动播报。"""
-    if text and widget.isVisible() and QAccessible.isActive():
-        QAccessible.updateAccessibility(QAccessibleAnnouncementEvent(widget, text))
 
 
 def set_accessible(

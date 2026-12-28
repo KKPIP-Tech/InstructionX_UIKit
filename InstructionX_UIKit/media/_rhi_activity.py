@@ -6,7 +6,7 @@ from PySide6.QtGui import QPaintEvent
 from PySide6.QtWidgets import QWidget
 from shiboken6 import isValid
 
-from ._viewport_activity import ViewportActivity
+from .._viewport_activity import ViewportActivity
 
 
 class RhiActivity(ViewportActivity):
@@ -38,17 +38,11 @@ class RhiActivity(ViewportActivity):
     def _active(self, view):
         return self._initialized(view) and not view.window().isMinimized()
 
-    def _can_queue(self, view):
-        return True
-
-    def _scene_ready(self, view):
-        return True
-
     def request(self, view):
         if self._pending:
             return
         window = self._window_ref() if self._window_ref is not None else None
-        if (not self._submitted or not self._can_queue(view) or self._dispatching
+        if (not self._submitted or self._dispatching
                 or window is None or window is not view.window()):
             QWidget.update(view)
             return
@@ -59,7 +53,7 @@ class RhiActivity(ViewportActivity):
 
     def _can_dispatch(self, view, window):
         handle = window.windowHandle()
-        if (not self._submitted or not self._scene_ready(view)
+        if (not self._submitted
                 or self._target != (view.size(), view.devicePixelRatioF())
                 or handle is None or not handle.isExposed() or window.isMinimized()
                 or view.nativeParentWidget() is not window or view.testAttribute(Qt.WA_NativeWindow)

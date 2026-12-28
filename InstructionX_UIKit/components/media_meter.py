@@ -10,7 +10,7 @@ from PySide6.QtGui import QTransform
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from .._viewport_activity import ViewportActivity
-from ..accessibility import _announce
+from ..media._accessibility import _announce
 from ..i18n import bind_text, tr, watch
 from ..media._rows import ToolRow
 from ..media._surface import Surface, ink
