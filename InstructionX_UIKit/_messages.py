@@ -292,6 +292,7 @@ MESSAGES = {
     "media.gradeBand": ("色轮区域", "Wheel range"),
     "media.gradeAdd": ("添加控制点", "Add point"),
     "media.scopeDisplay": ("波形设置", "Waveform settings"),
+    "media.scopeEnvelope": ("峰值轮廓", "Peak envelope"),
     "media.scopeLayout": ("RGB 排列", "RGB layout"),
     "media.scopeParade": ("RGB 并排", "RGB parade"),
     "media.scopeOverlay": ("RGB 叠加", "RGB overlay"),

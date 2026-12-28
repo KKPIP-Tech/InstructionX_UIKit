@@ -113,11 +113,11 @@ class _ScopePlot(Surface):
         width = max(1, round(area.width()*dpr/parts))
         height = max(1, round(area.height()*dpr))
         gain = self.v._gain
-        stamp = (mode, lo, hi, width, height, gain)
+        stamp = (mode, lo, hi, width, height, self.v._envelope, gain)
         cached = self.images.get("trace")
         if cached is None or cached[0] != stamp:
             trace = Trace.project(data, size, lo, hi, width, height)
-            image = trace.texture(gain, overlay=mode == "scopeOverlay")
+            image = trace.texture(gain, overlay=mode == "scopeOverlay", envelope=self.v._envelope)
             cached = self.images["trace"] = (stamp, trace, image)
         _, trace, image = cached
         p.image(area, image)
@@ -210,6 +210,8 @@ class _ScopePlot(Surface):
             self._histogram(p, area, data, lo, hi)
         else:
             title += "  ·  "+("IRE" if known else tr(v, "media.scopeRaw"))
+            if v._envelope:
+                title += "  ·  "+tr(v, "media.scopeEnvelope")
             self._grid(p, outer, area, r, lo, hi, mode == "scopeRGB")
             if data is not None:
                 data = self._trace(p, area, mode, data, size, lo, hi)
@@ -311,6 +313,7 @@ class VideoScopes(QWidget):
         self._mode, self._target = self._modes[0], .75
         self._gain = 1.
         self._overlay_rgb = False
+        self._envelope = False
         self._paused = self._queued = False
         self._version = 0
         self._pending = self._ready = None
@@ -421,6 +424,9 @@ class VideoScopes(QWidget):
             col = QVBoxLayout(body)
             col.setContentsMargins(0, 0, 0, 0)
             col.setSpacing(T("layout.inline.gap"))
+            self._edge_toggle = CheckBox(parent=body, checked=self._envelope)
+            bind_text(self._edge_toggle, "media.scopeEnvelope")
+            self._edge_toggle.toggled.connect(self.set_envelope)
             self._gain_label = QLabel(body)
             self._gain_label.setTextFormat(Qt.PlainText)
             self._slider = Slider(minimum=-30, maximum=30, parent=body)
@@ -433,7 +439,7 @@ class VideoScopes(QWidget):
             default = Button(parent=body)
             bind_text(default, "media.scopeResetGain")
             default.clicked.connect(self._reset_gain)
-            for item in (self._rgb_switch, self._gain_label, self._slider, default):
+            for item in (self._rgb_switch, self._edge_toggle, self._gain_label, self._slider, default):
                 col.addWidget(item)
             popup.set_content(body)
         self._sync_options()
@@ -463,6 +469,20 @@ class VideoScopes(QWidget):
 
     def _reset_gain(self):
         self.set_trace_gain(1.)
+
+    def set_envelope(self, enabled):
+        """标出本帧每个显示列中非空信号的上下界。只改变波形显示，不累积历史峰值。"""
+        if bool(enabled) == self._envelope:
+            return
+        self._envelope = bool(enabled)
+        if self._popup:
+            with QSignalBlocker(self._edge_toggle):
+                self._edge_toggle.setChecked(self._envelope)
+        self._plot.redraw()
+
+    def envelope(self):
+        """当前是否显示亮度和 RGB 各通道的瞬时峰值轮廓。"""
+        return self._envelope
 
     def set_trace_gain(self, gain):
         """设置亮度和 RGB 示波迹线增益（1/8 至 8），保留原始计数和冻结状态。"""

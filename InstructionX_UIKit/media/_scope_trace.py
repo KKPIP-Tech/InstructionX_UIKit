@@ -56,9 +56,18 @@ class Trace:
         energy /= np.diff(self.rows).astype(np.float32)[None, :, None]
         return -np.expm1(-energy)
 
-    def texture(self, gain, *, overlay=False):
+    def texture(self, gain, *, overlay=False, envelope=False):
         power = self.strength(gain)
         channels, h, w = power.shape
+        if envelope:
+            # 逐通道只提亮本帧实际命中的上下界。空列不连线，不能把越界样本折回参考线。
+            present = self.counts != 0
+            planes, cols = np.nonzero(present.any(axis=1))
+            low = np.argmax(present, axis=1)[planes, cols]
+            high = h-1-np.argmax(present[:, ::-1], axis=1)[planes, cols]
+            for rows in (low, high):
+                index = planes, rows, cols
+                power[index] = np.maximum(power[index], -np.expm1(-gain*1.35))
         if overlay:
             # 同一位置的三路是真实加色。等强 RGB 同时命中时呈中性灰白，未命中处网格可见。
             image = QImage(w, h, QImage.Format_RGBA8888)

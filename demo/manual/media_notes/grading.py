@@ -73,6 +73,8 @@ NOTES = {
         "set_mode": "切换 dual、luma、rgb 并排、rgb_overlay 叠加、vector 或 histogram，可指定矢量色靶幅度。",
         "set_trace_gain": "设置示波迹线亮度倍数。只改变亮度波形和 RGB 波形的显示，不改变测量或调色。",
         "trace_gain": "读取当前迹线增益，默认值为 1。",
+        "set_envelope": "提亮当前画面每列信号的上下界，空列不补线，默认关闭。",
+        "envelope": "读取亮度与 RGB 波形的峰值轮廓开关。",
         "analysis_key": "读取当前请求的分析条件，可与实际显示的统计键核对。",
         "scope_frame": "返回最近一次采纳的统计帧。",
         "set_hold": "冻结当前统计结果，解除时按最新目标请求更新。",
