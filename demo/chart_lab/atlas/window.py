@@ -135,7 +135,7 @@ class AtlasWindow(Paper):
         self.identifier.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
         top.addWidget(self.heading)
         top.addWidget(self.identifier,1)
-        self.tab = SegmentedControl(["预览","配置","脚本"],parent=self.detail)
+        self.tab = SegmentedControl(["预览","配置","脚本","数据"],parent=self.detail)
         self.tab.setAccessibleName("展示内容")
         self.tab.currentChanged.connect(self._page)
         top.addStretch(1)
@@ -197,6 +197,9 @@ class AtlasWindow(Paper):
         self.copy = _button(self.code,"复制",self._copy,primary=True)
         code_top.addWidget(self.copy)
         self.code_box.addLayout(code_top)
+        from .records import Records
+        self.records = Records(self.pages)
+        self.pages.addWidget(self.records)
         body.addWidget(Rule(self.detail))
         self.shape = label(self.detail,"","md",role="secondary",wrap=True)
         self.style = label(self.detail,"","md",role="secondary",wrap=True)
@@ -302,6 +305,7 @@ class AtlasWindow(Paper):
 
     def _load(self,entry):
         self.clock.stop()
+        self.records.release()
         old = self.player
         self._playing = False
         self.play.setText("播放")
@@ -332,7 +336,14 @@ class AtlasWindow(Paper):
         if entry.mode=="section":
             self.player.widget.probe_changed.connect(self._read_probe)
         self._message("拖动旋转  ·  Shift 拖动平移  ·  滚轮缩放  ·  点击读值" if entry.spatial
-                      else "点选图中数据查看原始读数")
+                      else "点选查看读数  ·  方向键换点和系列  ·  Enter 固定  ·  Esc 清除")
+        if self.tab.current()==3:
+            # 在数据页切换到另一张图时，先为尚未显示过的视图分配预览尺寸。
+            self.pages.setCurrentWidget(self.preview)
+            self.preview.layout().activate()
+            self.graph.activate()
+            if self.player.widget.layout():
+                self.player.widget.layout().activate()
         self._page(self.tab.current())
         self.refresh.start()
 
@@ -400,7 +411,12 @@ class AtlasWindow(Paper):
         self._state()
 
     def _page(self,index):
-        self.pages.setCurrentIndex(0 if index==0 else 1)
+        self.pages.setCurrentIndex((0,1,1,2)[index])
+        if index==3 and self.player:
+            self._sync()
+            self.records.show_data(self.player)
+            return
+        self.records.release()
         if index and self.player:
             if self.editor is None:
                 from InstructionX_UIKit.code_editor import CodeEditor
