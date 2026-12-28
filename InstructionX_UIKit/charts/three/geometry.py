@@ -161,8 +161,14 @@ def scatter(obj, opt, data, palette):
         weights = values if sizes is None else size
         if weights is None or (weights < 0).any():
             raise ValueError("面积映射需要非负数量")
-        size = np.sqrt(weights / (float(np.max(weights)) or 1.)) * opt.get("maxSize", 40.)
-        obj.meta["sizeRange"] = (0., float(np.max(weights)))
+        lo, hi = opt.get("sizeRange", (0., float(np.max(weights)) or 1.))
+        low, high = opt.get("minSize", 0.), opt.get("maxSize", 40.)
+        if not np.isfinite([lo, hi, low, high]).all() or not (0 <= lo < hi and 0 <= low <= high):
+            raise ValueError("面积或直径范围无效")
+        part = np.clip((weights-lo)/(hi-lo), 0., 1.)
+        size = np.sqrt(low**2+part*(high**2-low**2))
+        obj.meta["sizeRange"] = (lo, hi)
+        obj.meta["legend"] = f"○ {lo:g} – {hi:g} {opt.get('sizeUnit', '')}".strip()
     colors, obj.scale = colors_for(opt, values, int(valid.sum()), palette, obj.index)
     obj.batches.append(Batch("point", vertices[valid, None], colors, ids[valid], size,
                             values, {"rows": np.flatnonzero(valid), "sphere": opt.get("sphere", True)}))

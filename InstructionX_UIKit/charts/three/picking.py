@@ -37,7 +37,7 @@ def _weights(batch, projected, point, tolerance):
 
 def pick_batch(batch, projection, pos, tolerance=0.):
     """面用重心权重，轨迹用段内比例，散点返回原始位置而非球壳位置。"""
-    if not len(batch.vertices):
+    if not len(batch.vertices) or not batch.meta.get("pickable", True):
         return None
     projected = projection.project(batch.vertices)
     indices, weights = _weights(batch, projected, (pos.x(), pos.y()), tolerance)
@@ -62,7 +62,8 @@ def pick_batch(batch, projection, pos, tolerance=0.):
     value = None
     if raw is not None:
         value = np.asarray(raw[i])
-        if value.ndim and value.shape[0] == len(factors) and batch.kind != "point":
+        if (value.ndim and value.shape[0] == len(factors) and batch.kind != "point"
+                and not batch.meta.get("constant")):
             value = np.tensordot(factors, value, axes=1)
         value = np.asarray(value).tolist()
     item_id = batch.ids[i]
@@ -71,6 +72,10 @@ def pick_batch(batch, projection, pos, tolerance=0.):
                   id=item_id.item() if isinstance(item_id, np.generic) else item_id,
                   dataIndex=int(source[i]) if source is not None else int(i),
                   weights=factors.tolist(), interpolated=len(factors) > 1, value=value)
+    for field, values in batch.meta.get("attributes", {}).items():
+        result[field] = np.asarray(values[i]).tolist()
+    if batch.meta.get("constant"):
+        result["interpolated"] = False
     if "source" in batch.meta:
         raw = batch.meta["source"][i]
         result["original"] = (np.asarray(raw) * factors[:, None]).sum(axis=0).tolist()
