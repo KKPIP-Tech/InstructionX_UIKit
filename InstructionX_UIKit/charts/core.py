@@ -1749,6 +1749,11 @@ class ChartWidget(QWidget):
         series = list(self._option["series"])
         for i, (value, _) in changes.items():
             series[i] = dict(series[i], data=value, **(retired or {}).get(i, {}))
+        groups = {series[i].get("frameGroup") for i in changes if series[i].get("alignedField")}
+        if groups and any(isinstance(s, dict) and s.get("alignedField")
+                          and s.get("frameGroup") in groups and i not in changes
+                          for i, s in enumerate(series)):
+            raise ValueError("同域场图请使用 submit_frame 同步提交全部源")
         validate({**self._option, "series": series})
 
     def _accept_batch(self, changes, retired=None):

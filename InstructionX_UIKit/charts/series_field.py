@@ -278,7 +278,10 @@ class VectorField(FieldLayer):
                 1., speed[idx]/max(np.finfo(float).eps, scale.domain[1]))
             delta = QPointF(dx, dy) * (fraction*length / step)
             self._arrows.append((int(ids[idx]), center, delta))
-            arrow(geom, center - delta*.5, center + delta*.5, color, self.opt.get("width", 1.5))
+            if self.opt.get("showHead", True):
+                arrow(geom, center - delta*.5, center + delta*.5, color, self.opt.get("width", 1.5))
+            else:
+                geom.line([center-delta*.5, center+delta*.5], color, self.opt.get("width", 1.5))
         self.color_bar(geom, scale)
 
     def probe(self, x, y):
@@ -468,3 +471,26 @@ class MeshField(Layer):
         if self._geometry.plot.contains(pos):
             return self.probe(*_axes(self._coord, pos))
         return None
+
+
+def validate_alignment(series, adapter):
+    """只检查显式同域的源。既有独立系列可以使用不同采样网格。"""
+    groups = {}
+    for opt in series:
+        cls = adapter(opt) if isinstance(opt, dict) else None
+        if cls not in (ScalarField, VectorField) or not opt.get("alignedField"):
+            continue
+        key = opt.get("frameGroup")
+        if not isinstance(key, str) or not key:
+            raise ValueError("共用网格需要非空 frameGroup")
+        source = opt.get("data")
+        f = None if _empty(source) else Field.read(source, cls.components)
+        stamp = source.get("timestamp_ns") if isinstance(source, dict) else None
+        if key in groups:
+            g, prev = groups[key]
+            if (stamp != prev or (g is None) != (f is None)
+                    or f is not None and (g.center != f.center or not np.array_equal(g.origin, f.origin) or
+                    not all(np.array_equal(a, b) for a, b in (
+                        (f.x, g.x), (f.y, g.y), (f.direction, g.direction))))):
+                raise ValueError(f"frameGroup {key} 的时刻、位置或网格不一致")
+        groups[key] = f, stamp

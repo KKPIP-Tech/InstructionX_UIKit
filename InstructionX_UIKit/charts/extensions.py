@@ -69,6 +69,9 @@ def validate(option):
         return
     from . import styles
     mode = styles.preset(option)
+    if any(isinstance(s, dict) and s.get("alignedField") for s in series):
+        from .series_field import validate_alignment
+        validate_alignment(series, adapter)
     for index, item in enumerate(series):
         if not isinstance(item, dict):
             continue
