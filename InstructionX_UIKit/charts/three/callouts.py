@@ -10,11 +10,13 @@ from .picking import _weights
 class Visibility:
     """单次重绘内共享投影。候选点才计算重心，透明部分不遮蔽后方标注。"""
 
-    def __init__(self, owner, projection):
+    def __init__(self, owner, projection, *, points=True):
         self.q = projection
         self.layers = []
         for obj in owner._visible():
             for batch in obj.batches:
+                if not points and batch.kind=="point":
+                    continue
                 if not batch.meta.get("pickable", True) or not len(batch.vertices):
                     continue
                 if not np.any(batch.colors[...,3] >= .9999):

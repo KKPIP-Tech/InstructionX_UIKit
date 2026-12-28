@@ -111,6 +111,8 @@ def annotations(p, owner):
     for rect, label in notes:
         p.fillRect(rect, QColor(T("color.bg.elevated")))
         p.drawText(rect, Qt.AlignCenter, label)
+    from .selection import selection_overlay
+    selection_overlay(owner,p,q)
     lines = [str(grid.get("unit", ""))]
     for obj in owner._visible():
         if obj.meta.get("legend"):
