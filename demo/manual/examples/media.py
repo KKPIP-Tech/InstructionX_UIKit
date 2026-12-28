@@ -1263,16 +1263,16 @@ def _scope_values(img, key):
 def video_scopes():
     """观察同一画面的亮度分布和 RGB 信号。横向对应源列，纵向对应电平，同一位置的样本越集中，迹线越亮。
 
-    移动到原画查看对应的亮度与颜色，移动到波形反查原画列。对照插画、色条与灰阶，点击「上下翻转」比较波形。在波形设置中切换峰值轮廓、RGB 并排与叠加，调整迹线亮度。选择区域后在画面框选。
+    移动到原画查看对应的亮度与颜色，移动到波形反查原画列。对照插画、色条与灰阶，点击「上下翻转」比较波形。在波形设置中切换峰值轮廓、RGB 并排与叠加，调整迹线亮度。打开「单行分析」，拖动滑块或点击画面切换扫描行。
 
-    示例采用 BT.709 亮度系数与全量程 8 位 RGB。上下翻转整幅画面后，每列含有的电平不变。选区只统计框内像素。已有分析服务可直接回填 ScopeFrame。
+    示例采用 BT.709 亮度系数与全量程 8 位 RGB。上下翻转整幅画面后，每列含有的电平不变。框选时只统计框内像素。单行模式只取标记线经过的一行像素。
     """
     import numpy as np
-    from PySide6.QtCore import Qt
+    from PySide6.QtCore import QSignalBlocker, Qt
     from PySide6.QtGui import QImage
     from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
     from InstructionX_UIKit import T
-    from InstructionX_UIKit.components import Button, ComboBox, VideoScopes, VideoViewer
+    from InstructionX_UIKit.components import Button, ComboBox, Slider, SpinBox, VideoScopes, VideoViewer
     from InstructionX_UIKit.media import AnalysisKey, MediaFrame, SignalRange
 
     class Example(QWidget):
@@ -1293,8 +1293,26 @@ def video_scopes():
             controls = QHBoxLayout()
             controls.setSpacing(T("layout.inline.gap"))
             controls.addWidget(self.sources, 1)
+            self.single = Button("单行分析", parent=self)
+            self.single.setCheckable(True)
+            self.single.clicked.connect(self.toggle_line)
+            controls.addWidget(self.single)
             controls.addWidget(self.advance)
             col.addLayout(controls)
+            self.line_bar = QWidget(self)
+            line = QHBoxLayout(self.line_bar)
+            line.setContentsMargins(0, 0, 0, 0)
+            line.setSpacing(T("layout.inline.gap"))
+            self.row_slider = Slider(minimum=1, maximum=540, value=112, parent=self.line_bar)
+            self.row_input = SpinBox(minimum=1, maximum=540, value=112, parent=self.line_bar)
+            self.row_input.setSuffix(" 行")
+            self.row_input.setKeyboardTracking(False)
+            for widget in (self.row_slider, self.row_input):
+                widget.setAccessibleName("扫描行号")
+                widget.valueChanged.connect(self.set_line)
+                line.addWidget(widget, int(widget is self.row_slider))
+            col.addWidget(self.line_bar)
+            self.line_bar.hide()
             self.scopes = VideoScopes(self)
             self.scopes.setMinimumHeight(318)
             self.scopes.set_trace_gain(.65)
@@ -1302,8 +1320,10 @@ def video_scopes():
             self.scopes.attach(self.viewer)
             self.planes = None
             self.viewer.pointer_moved.connect(self.sample)
-            self.viewer.pointer_clicked.connect(self.sample)
+            self.viewer.pointer_clicked.connect(self.choose_pixel)
             self.scopes.analysis_requested.connect(self.analyze)
+            self.scopes.hold_changed.connect(self.freeze)
+            self.scopes.region_requested.connect(self.sync_line)
             col.addWidget(self.scopes, 3)
             self.number, self.epoch = 755, 0
             self.choose(0)
@@ -1323,6 +1343,12 @@ def video_scopes():
 
         def choose(self, index):
             self.original = self.pattern(index)
+            self.single.setChecked(False)
+            self.line_bar.hide()
+            for control in (self.row_slider, self.row_input):
+                with QSignalBlocker(control):
+                    control.setMaximum(self.original.height())
+                    control.setValue(min(112, self.original.height()))
             self.epoch += 1
             self.advance.setChecked(False)
             self.viewer.set_view(fit="contain", zoom=1., pan=(0, 0))
@@ -1341,7 +1367,38 @@ def video_scopes():
                 frame, r, region=previous.region if same else None,
                 region_version=previous.region_version if same else 0))
 
+        def freeze(self, held):
+            self.single.setEnabled(not held)
+            self.line_bar.setEnabled(not held)
+
+        def toggle_line(self, active):
+            if active:
+                self.set_line(self.row_input.value())
+            else:
+                self.scopes.set_region(None)
+                self.sync_line(self.scopes.analysis_key())
+
+        def choose_pixel(self, hit):
+            if self.single.isChecked():
+                self.set_line(hit.pixel[1]+1)
+            self.sample(hit)
+
+        def set_line(self, number):
+            self.scopes.set_region((0, number-1, self.image.width(), 1))
+            self.sync_line(self.scopes.analysis_key())
+
+        def sync_line(self, key):
+            x, y, w, h = key.region
+            active = x == 0 and w == key.size[0] and h == 1
+            self.single.setChecked(active)
+            self.line_bar.setVisible(active)
+            if active:
+                for control in (self.row_slider, self.row_input):
+                    with QSignalBlocker(control):
+                        control.setValue(y+1)
+
         def analyze(self, key):
+            self.sync_line(key)
             if self.planes is None:
                 self.planes = _scope_planes(self.image)
             self.scopes.set_planes(key, columns=min(1920, self.image.width()), **self.planes)

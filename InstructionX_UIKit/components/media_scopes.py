@@ -833,12 +833,17 @@ class VideoScopes(QWidget):
             self.original_requested.emit(replace(self._key, step=1))
 
     def _clear(self):
+        self._region.setChecked(False)
         self.set_region(None, notify=True)
 
     def set_region(self, rect, *, notify=False):
         if not self._key or self._hold.isChecked():
             return False
         area = scope_region(rect, self._key.size)
+        if area[3] == 1 and area[2] == self._key.size[0]:
+            # 单行定位由检视器取点驱动，不能继续拦截点击作为框选。
+            self._region.setChecked(False)
+            self._drag = None
         if area == self._key.region:
             return False
         self._version += 1
@@ -900,6 +905,16 @@ class VideoScopes(QWidget):
         if not region or region == (0, 0, *self._key.size):
             return
         path = QPainterPath()
+        x, y, w, h = region
+        if h == 1:
+            path.moveTo(x, y+.5)
+            path.lineTo(x+w, y+.5)
+            path = mapping.forward.map(path)
+            painter.setPen(QPen(ink("media.scope.field", .8), 3))
+            painter.drawPath(path)
+            painter.setPen(QPen(ink("media.scope.luma"), 1))
+            painter.drawPath(path)
+            return
         path.addRect(QRectF(*region))
         painter.setPen(QPen(ink("primary"), 2, Qt.DashLine))
         painter.setBrush(ink("primary", .14))
@@ -920,6 +935,7 @@ class VideoScopes(QWidget):
                 return False
             hit = v.map_to_source(event.position())
             if hit:
+                self.clear_sample()
                 self._drag = (hit.pixel, v._shown, None)
                 return True
         if self._drag and typ in (QEvent.MouseMove, QEvent.MouseButtonRelease):
