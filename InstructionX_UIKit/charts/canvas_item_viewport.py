@@ -163,6 +163,42 @@ class _CanvasPaintModel:
         self._visible = model._visible
 
 
+class _LayerImages:
+    """当前窗口画笔持有纹理。本帧仍要用的图像在提交后才可释放。"""
+
+    def __init__(self):
+        self.painter = None
+        self.images = {}
+        self.used = set()
+
+    def reset(self):
+        self.painter = None
+        self.images.clear()
+        self.used.clear()
+
+    def begin(self, painter):
+        if self.painter is not painter:
+            self.reset()
+            self.painter = painter
+        for key in tuple(self.images):
+            if key not in self.used:
+                painter.removeImage(self.images.pop(key))
+        self.used.clear()
+
+    def draw(self, painter, texture):
+        from PySide6.QtCanvasPainter import QCanvasPainter
+        key = texture.image.cacheKey(), texture.smooth
+        image = self.images.get(key)
+        if image is None:
+            image = (painter.addImage(texture.image) if texture.smooth
+                     else painter.addImage(texture.image, QCanvasPainter.ImageFlag.Nearest))
+            if image.isNull():
+                raise RuntimeError("场图纹理创建失败")
+            self.images[key] = image
+        self.used.add(key)
+        painter.drawImage(image, *texture.rect.getRect())
+
+
 class _CanvasItemRenderer:
     def __init__(self):
         self._views = ()
@@ -262,6 +298,7 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         self._overlay_scene = None
         self._tooltip_scene = None
         self._canvas_renderer = _CanvasItemRenderer()
+        self._layer_images = _LayerImages()
         self._activity = _CanvasActivity(self)
         self._view = self
         self.sync_times = []
@@ -365,6 +402,7 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
 
     def graphicsResourcesInvalidated(self):  # noqa: N802
         self._activity.invalidate()
+        self._layer_images.reset()
         super().graphicsResourcesInvalidated()
 
     def showEvent(self, event):  # noqa: N802
@@ -431,7 +469,14 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
             painter._uikit_labels = previous
 
     def _draw_canvas(self, painter):
-        self._canvas_renderer.paint(painter)
+        images = self._layer_images
+        images.begin(painter)
+        previous = getattr(painter, "_chart_images", None)
+        painter._chart_images = images
+        try:
+            self._canvas_renderer.paint(painter)
+        finally:
+            painter._chart_images = previous
         # 蓝图也复用这条绘制路径，只有完成图表场景准备后才有配置版本。
         # 命令计时不含图形设备执行及窗口合成。
         if self._prepared_version is not None:
