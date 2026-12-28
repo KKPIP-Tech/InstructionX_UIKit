@@ -9,16 +9,15 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
-from tempfile import TemporaryDirectory, TemporaryFile
+from tempfile import TemporaryDirectory
 import time
 from dataclasses import asdict, dataclass
-from typing import BinaryIO, Iterator, Sequence
+from typing import Iterator, Sequence
 
 if __package__:
     from .check_qt_lock import verify_environment
@@ -66,29 +65,19 @@ def _jobs(jobs: int | None, fail_fast: bool) -> int:
     return jobs or os.process_cpu_count() or os.cpu_count() or 1
 
 
-def _read_log(stream: BinaryIO) -> str:
-    """按子进程结束时的长度取日志，不等孙进程关闭继承的输出句柄。"""
-    end = stream.seek(0, os.SEEK_END)
-    stream.seek(0)
-    return stream.read(end).decode("utf-8", errors="replace").replace("\r\n", "\n")
-
-
 def _collect(
-    process: subprocess.Popen, name: str, started: float, timeout: float | None,
-    out: BinaryIO, err: BinaryIO,
+    process: subprocess.Popen[str], name: str, started: float, timeout: float | None,
 ) -> tuple[TestResult, str]:
-    """以脚本进程为计时边界。退出与超时两条路径都回收独立日志。"""
+    """子进程独立计时，超时后回收进程并保留截止时已经写出的完整日志。"""
     timed_out = False
-    with out, err:
-        try:
-            remaining = None if timeout is None else max(0.0, timeout - (time.monotonic() - started))
-            code = process.wait(timeout=remaining)
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            process.kill()
-            process.wait(timeout=5)
-            code = 124
-        stdout, stderr = _read_log(out), _read_log(err)
+    try:
+        remaining = None if timeout is None else max(0.0, timeout - (time.monotonic() - started))
+        stdout, stderr = process.communicate(timeout=remaining)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        process.kill()
+        stdout, stderr = process.communicate()
+    code = 124 if timed_out else process.returncode
     reason = None
     lines = stdout.strip().splitlines()
     if code == 0 and len(lines) == 1 and lines[0].startswith("[跳过] "):
@@ -155,17 +144,12 @@ def run_test_wall(
                     env = dict(environment, TMPDIR=str(folder), TEMP=str(folder), TMP=str(folder))
                     print(f"START {name}", file=sys.stderr, flush=True)
                     started = time.monotonic()
-                    # Windows 启动器退出后，Qt 辅助进程仍可能持有输出管道，导致超时后
-                    # 再次 communicate() 无限等待。每项只持有两份独立的临时文件。
-                    with ExitStack() as logs:
-                        out = logs.enter_context(TemporaryFile())
-                        err = logs.enter_context(TemporaryFile())
-                        process = subprocess.Popen(
-                            [sys.executable, "-X", "faulthandler", "-u", str(test_path), *arguments],
-                            cwd=root, env=env, stdout=out, stderr=err,
-                        )
-                        future = pool.submit(_collect, process, name, started, timeout_seconds, out, err)
-                        logs.pop_all()  # 启动成功后由收集线程关闭。
+                    process = subprocess.Popen(
+                        [sys.executable, "-X", "faulthandler", "-u", str(test_path), *arguments],
+                        cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                        text=True, encoding="utf-8", errors="replace",
+                    )
+                    future = pool.submit(_collect, process, name, started, timeout_seconds)
                     running[future] = (index, process)
                 if not running:
                     break
@@ -185,7 +169,7 @@ def run_test_wall(
                     if fail_fast and result.returncode:
                         return [results[i] for i in sorted(results)]
         finally:
-            # 用户中断或调度失败时，先停止仍在运行的子进程，再等线程回收日志。
+            # 用户中断或调度失败时，先停止仍在运行的子进程，再等线程回收管道。
             for _, process in running.values():
                 if process.poll() is None:
                     process.kill()
