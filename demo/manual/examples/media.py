@@ -913,7 +913,7 @@ def filmstrip():
 
     在选框外拖动新建选区，拖动两端精修。滚轮缩放，移动指针进行掠览，点击确认定位。插入按钮把选段发送给示例宿主。
 
-    开始时监看项目第 100 帧。掠览期间临时显示素材帧，移开后恢复项目画面。示例按请求尺寸提供缩略图和显示帧。"""
+    开始时监看项目第 100 帧。掠览期间临时显示素材帧，移开或调用 cancel_scrub() 后恢复项目画面。示例按请求尺寸提供缩略图和显示帧。"""
     import numpy as np
     from PySide6.QtWidgets import QWidget, QLabel, QVBoxLayout
     from InstructionX_UIKit import T

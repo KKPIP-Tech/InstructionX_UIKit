@@ -6142,6 +6142,8 @@ bucket、low_index、high_index 和最后一个有效样本之后的 end。缺�
 `set_waveform_visible(False)` 仅收起波形，不更改选段中的声道组。
 宿主可订阅 `request_cancelled` 释放工作。`scrubbed(None)` 代表退出掠览，
 `seek_requested` 为精确定位。选段通过 `range_requested` 请求，宿主确认后调用 `set_selection`。
+点击定位或结束取段时会先撤销已显示的掠览，再发对应请求。移动到两端自动滚动时，预览跟随
+当前指针对应的帧。宿主可用 `cancel_scrub()` 同时撤销临时画面、取段草稿和边缘滚动。
 `insert_requested` 返回带素材版本和声道组的 `SourceRange`，不自动写入时间轴。
 
 ### MediaBin 素材库
