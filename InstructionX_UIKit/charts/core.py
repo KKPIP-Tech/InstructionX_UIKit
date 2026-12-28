@@ -1147,6 +1147,15 @@ class ChartWidget(QWidget):
             return
         self._apply_option(option)
 
+    def export_image(self, *, size=None, dpr=None, background=None):
+        """按逻辑尺寸和像素比重新排版输出 QImage。保留当前视窗、图例可见性与数据版本。"""
+        from .printing import render
+        return render(self, size, dpr, background)
+
+    def save_png(self, filename, *, size=None, dpr=None, background=None):
+        """一次性导出 PNG，写入失败返回 False。"""
+        return self.export_image(size=size, dpr=dpr, background=background).save(str(filename), "PNG")
+
     def set_view_range(self, start, end, *, origin=None):
         """设置横轴闭区间。类目使用全量下标，越界部分会被裁剪。"""
         return self._links.range(self, start, end, origin)

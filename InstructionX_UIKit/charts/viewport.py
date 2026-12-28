@@ -113,7 +113,7 @@ def create_viewport(chart) -> QWidget:
     app = QGuiApplication.instance()
     platform = app.platformName() if app is not None else ""
     requested = os.environ.get("UIKIT_CHART_BACKEND", "canvas").strip().lower()
-    if platform in _SOFTWARE_PLATFORMS or requested == "raster":
+    if platform in _SOFTWARE_PLATFORMS or requested == "raster" or getattr(chart, "_print_view", False):
         return _RasterViewport(chart)
     if requested == "canvas":
         try:
