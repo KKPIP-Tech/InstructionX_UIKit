@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QWidget
 
 from ...theme import T
 from ..axes import chart_font
-from ..intensity import image_of
+from .legends import area_key, sizes, color_key, caption
 
 
 def draw_symbol(painter, center, diameter, symbol):
@@ -90,24 +90,12 @@ def annotations(p, owner):
     text = title.get("text") if isinstance(title, dict) else title
     if text:
         p.setFont(chart_font(T("font.sm")))
-        p.drawText(QRectF(12, 4, max(0, q.plot.width()-12), 28),
-                   Qt.AlignLeft | Qt.AlignVCenter, str(text))
+        caption(p,owner,[str(text)],title=True)
         p.setFont(chart_font(T("font.xs")))
     if owner._has_scale():
-        obj = next(o for o in owner._visible() if o.scale is not None)
-        scale = obj.scale
-        y = owner._legend_top()
-        r = QRectF(owner.width()-80, y+24, 14, max(8., owner.height()-y-60.))
-        p.drawImage(r, image_of(scale.lut[::-1, None, :]))
-        p.drawText(QRectF(r.left()-12, y, 88, 22), Qt.AlignCenter, str(scale.unit))
-        for f in (0., .5, 1.):
-            lo, hi = scale.domain
-            value = lo + f*(hi-lo)
-            if scale.mode == "log":
-                value = lo * (hi/lo)**f
-            p.drawText(QRectF(r.right()+6, r.bottom()-r.height()*f-10, 58, 20),
-                       Qt.AlignLeft | Qt.AlignVCenter, f"{value:.4g}")
+        color_key(p,owner)
     selected, notes = callouts(owner, q, QFontMetricsF(p.font()), labels)
+    sizes(p,area_key(owner,q,QFontMetricsF(p.font()),labels,notes),draw_symbol)
     for rect, label in notes:
         p.fillRect(rect, QColor(T("color.bg.elevated")))
         p.drawText(rect, Qt.AlignCenter, label)
@@ -129,8 +117,7 @@ def annotations(p, owner):
             coords = ", ".join(f"{v:.5g}" for v in hit.get("original",hit["world"]))
             lines.append(f"{hit['series']}  ({coords})")
     p.setPen(QColor(T("color.text.secondary")))
-    p.drawText(QRectF(12, owner.height()-30, owner.width()-24, 22), Qt.AlignVCenter | Qt.AlignLeft,
-               "   ".join(s for s in lines if s))
+    caption(p,owner,lines)
     p.restore()
 
 
