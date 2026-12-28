@@ -6123,6 +6123,11 @@ bucket、low_index、high_index 和最后一个有效样本之后的 end。缺�
 `set_amplitude` 调整显示比例。控件通过 `range_requested(SourceRange)` 返回精确半开区间，
 由宿主决定是否同步到循环或项目，`set_selection` 不会再次发送请求。
 
+拖动期间 `scrubbed(sample, seconds, revision)` 提供可试听的样本、精确秒数和版本。即使拖到末尾，
+试听也只到最后一个有效样本。松手时先发 `scrub_finished()` 撤下试听，再请求确认新范围或位置。
+单击直接发送 `seek_requested`。宿主可以调用 `cancel_scrub()` 取消正在进行的拖动，保留原选区。
+切换声源、丢失鼠标捕获、窗口失活或隐藏时也会中止手势。
+
 ### Filmstrip 胶片时间线
 
 `set_source(MediaAsset(...), cuts=..., waveform=...)` 装载源时间范围和可选的镜头边界、波形摘要。

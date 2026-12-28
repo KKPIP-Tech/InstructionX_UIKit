@@ -81,6 +81,8 @@ Assign a distinct `playback_id` to each source or program monitor with `set_stat
 
 Use `MediaTransport.scrubbed` for preview frames. On release, handle the seek from `command_requested` and acknowledge the frame the player actually reached. Bind your own cancel action to `cancel_scrub()`. When `scrub_cancelled` fires, dismiss the preview and read the last confirmed position. Playback continues in its current state.
 
+Use `AudioWaveform.scrubbed` to preview a valid sample, its exact time in seconds and the source revision. End the preview on `scrub_finished` and handle `seek_requested` and `range_requested` separately. Call `cancel_scrub()` to discard a gesture without changing the confirmed range.
+
 Pass an integer frame `offset` to the transport or timeline to set the timecode origin. To use drop-frame numbering, pass an exact rate such as `Fraction(30000, 1001)` and set `drop_frame=True`. The counter follows [FFmpeg’s timecode convention](https://ffmpeg.org/doxygen/trunk/timecode_8c_source.html). Frame indices, timestamps and sample positions stay unchanged.
 
 ### GPU frames and video scopes

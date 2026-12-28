@@ -127,7 +127,7 @@ class _Waves(Surface):
             p.text(QRectF(2, r.top()+i*h, 56, h), key, ("primary", "success", "warning", "danger")[i % 4],
                    "center", bold=True)
 
-    def _update_gesture(self, x):
+    def _update_gesture(self, x, *, preview=True):
         v = self.owner
         kind, initial, span = self.gesture
         at = self.index(x)
@@ -139,12 +139,15 @@ class _Waves(Surface):
             t = v.snap_sample(at)
             fixed = span[1-self.edge] if kind == "edge" else initial
             self.preview = tuple(sorted((fixed, t)))
-        v.scrubbed.emit(at, Fraction(at, v._rate), v._revision)
-        v._refresh()
-        self.redraw()
+        if preview:
+            v._refresh()
+            self.redraw()
+            # 区间可以到排除端，试听永远指向一个真实样本。
+            sample = min(at, v._length-1)
+            v.scrubbed.emit(sample, Fraction(sample, v._rate), v._revision)
 
     def mousePressEvent(self, event):
-        if event.button() != Qt.LeftButton or not self.owner._channels:
+        if self.gesture or event.button() != Qt.LeftButton or not self.owner._channels:
             return
         self.setFocus(Qt.MouseFocusReason)
         x, span = event.position().x(), self.owner._selection
@@ -173,16 +176,24 @@ class _Waves(Surface):
             self.setToolTip("\n".join(text))
 
     def mouseReleaseEvent(self, event):
-        if self.gesture:
-            self._update_gesture(event.position().x())
-            a, b = self.preview
-            self.gesture = self.preview = None
-            if a == b:
-                self.owner.seek_requested.emit(min(a, self.owner._length-1))
-            elif (a, b) != self.owner._selection:
-                self.owner.request_range(a, b)
-            self.owner._refresh()
-            self.redraw()
+        if not self.gesture or event.button() != Qt.LeftButton:
+            return
+        v = self.owner
+        serial = v._source_serial
+        was_previewing = self.preview is not None
+        self._update_gesture(event.position().x(), preview=False)
+        a, b = self.preview
+        self.gesture = self.preview = None
+        v._refresh()
+        self.redraw()
+        if was_previewing:
+            v.scrub_finished.emit()
+        if serial != v._source_serial or self.gesture is not None:
+            return
+        if a == b:
+            v.seek_requested.emit(min(a, v._length-1))
+        elif (a, b) != v._selection:
+            v.request_range(a, b)
 
     def wheelEvent(self, event):
         if self.owner._channels and not self.gesture:
@@ -197,10 +208,9 @@ class _Waves(Surface):
         self.owner._schedule()
 
     def event(self, event):
-        if event.type() in (QEvent.Hide, QEvent.FocusOut) and getattr(self, "gesture", None):
-            self.gesture = self.preview = None
-            self.owner._refresh()
-            self.redraw()
+        if (event.type() in (QEvent.Hide, QEvent.FocusOut, QEvent.UngrabMouse, QEvent.WindowDeactivate)
+                and getattr(self, "gesture", None)):
+            self.owner.cancel_scrub()
         if event.type() == QEvent.DevicePixelRatioChange and hasattr(self, "owner"):
             self.owner._schedule()
         return super().event(event)
@@ -214,6 +224,7 @@ class AudioWaveform(QWidget):
     range_requested = Signal(object)
     seek_requested = Signal(object)
     scrubbed = Signal(object, object, object)
+    scrub_finished = Signal()
     window_changed = Signal(object)
 
     def __init__(self, parent=None, *, backend="auto"):
@@ -225,7 +236,7 @@ class AudioWaveform(QWidget):
         self._amplitude, self._radius = 1., 0
         self._pending, self._cache, self._visible = {}, OrderedDict(), {}
         self._memo, self._bytes = {}, 0
-        self._request_epoch = 0
+        self._request_epoch = self._source_serial = 0
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._fetch)
@@ -291,6 +302,8 @@ class AudioWaveform(QWidget):
             raise ValueError("无效的波形源")
         if (source_id, stream_id) == (self._id, self._stream) and revision < self._revision:
             return False
+        was_previewing = self._view.preview is not None
+        self._source_serial += 1
         pending = self._detach_requests()
         self._cache.clear()
         self._visible.clear()
@@ -306,6 +319,8 @@ class AudioWaveform(QWidget):
         self._schedule()
         self._view.invalidate_layer()
         # 先完成换源。宿主如在取消回调中再次换源，不能用外层状态覆盖后者。
+        if was_previewing:
+            self.scrub_finished.emit()
         for cmd in pending:
             self.request_cancelled.emit(cmd)
         return True
@@ -336,6 +351,18 @@ class AudioWaveform(QWidget):
         self._selection = tuple(span) if span else None
         self._refresh()
         self._view.redraw()
+
+    def cancel_scrub(self):
+        """撤销波形拖动，保留已确认的选区。只有进入过试听才会通知宿主结束。"""
+        if self._view.gesture is None:
+            return False
+        was_previewing = self._view.preview is not None
+        self._view.gesture = self._view.preview = None
+        self._refresh()
+        self._view.redraw()
+        if was_previewing:
+            self.scrub_finished.emit()
+        return True
 
     def request_range(self, a, b):
         if 0 <= a < b <= self._length:
