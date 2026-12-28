@@ -130,23 +130,32 @@ class NumericBand:
         return self.px[i],self.bottom[i],self.top[i]
 
     def draw(self, geom, t, opt, base, fill, line):
+        from PySide6.QtGui import QPainterPath
         from .canvas_paths import array_painter_path
 
         for run in self.runs:
-            ids = np.asarray(run, dtype=np.intp)
+            contiguous = run[-1]-run[0]+1==len(run)
+            ids = slice(run[0],run[-1]+1) if contiguous else np.asarray(run,dtype=np.intp)
             x = self.px[ids]
             lo, hi = self.bottom[ids], self.top[ids]
             if t != 1.:
                 shift = (lo-hi)*(.5*(1.-t))
-                hi += shift
-                lo -= shift
+                hi = hi+shift
+                lo = lo-shift
             if len(run)==1:
                 geom.line([QPointF(x[0],hi[0]), QPointF(x[0],lo[0])],base,line.get("width",1.5))
                 continue
-            area = array_painter_path(np.concatenate((x,x[::-1])),np.concatenate((hi,lo[::-1])))
+            upper = array_painter_path(x,hi)
+            lower = array_painter_path(x,lo)
+            # 已有上下边的路径，直接在 Qt 中首尾相接。边界同点时保留原始重复顶点。
+            if hi[-1]==lo[-1]:
+                area = array_painter_path(np.concatenate((x,x[::-1])),np.concatenate((hi,lo[::-1])))
+            else:
+                area = QPainterPath(upper)
+                area.connectPath(lower.toReversed())
             area.closeSubpath()
             geom.shape(area,fill)
-            for y, name in ((hi,"upperLineStyle"),(lo,"lowerLineStyle")):
+            for y, name, path in ((hi,"upperLineStyle",upper),(lo,"lowerLineStyle",lower)):
                 style = {**line, **(opt.get(name) or {})}
                 width = float(style.get("width",1.5))
                 if not style.get("show",True) or width<=0:
@@ -155,7 +164,7 @@ class NumericBand:
                     geom.polyline([QPointF(i,j) for i,j in zip(x,y)],style,base)
                 else:
                     stroke = ink(style.get("color"),base,style.get("opacity",1.))
-                    geom.shape(array_painter_path(x,y),stroke=stroke,width=width,
+                    geom.shape(path,stroke=stroke,width=width,
                                cap=style.get("cap","round"),join=style.get("join","round"))
 
 
