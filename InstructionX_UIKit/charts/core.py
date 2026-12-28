@@ -929,7 +929,7 @@ class Tooltip:
         if not self.shown or not self.active:
             return
         marker = self._marker_pos if self._marker_pos is not None else self._pos
-        coord = self.chart.primary_coord()
+        coord = self.chart._coord_at(marker)
         if coord is not None:
             coord.paint_tooltip_marker(p, marker)
 
@@ -993,6 +993,7 @@ class ChartWidget(QWidget):
         self._syncing_option_model = False
         self._series = []        # [SeriesRenderer]
         self._coords = []        # [Coord]
+        self._panels = None
         self._components = []    # [C4 组件实例]
         self._series_state = {}  # name -> bool（legend 显隐状态）
         self._label_revision = 0
@@ -1343,7 +1344,17 @@ class ChartWidget(QWidget):
         """
         snapshot = _unwrap_option(self._input_option())
         coord = self.primary_coord()
-        if isinstance(coord, GridCoord) and coord._stream_y_range is not None:
+        if self._panels is not None:
+            for pair, current in self._panels.coords.items():
+                if current._stream_y_range is None:
+                    continue
+                low, high = current._stream_y_range
+                specs = snapshot.get("yAxis")
+                if isinstance(specs, list):
+                    specs[pair.y] = dict(specs[pair.y], min=low, max=high)
+                else:
+                    snapshot["yAxis"] = dict(specs or {}, min=low, max=high)
+        elif isinstance(coord, GridCoord) and coord._stream_y_range is not None:
             low, high = coord._stream_y_range
             snapshot["yAxis"] = dict(snapshot.get("yAxis") or {}, min=low, max=high)
         return snapshot
@@ -1412,6 +1423,11 @@ class ChartWidget(QWidget):
         """主坐标系（coords[0]，无则 None）。"""
         return self._coords[0] if self._coords else None
 
+    def _coord_at(self, pos):
+        if self._panels is not None and pos is not None:
+            return self._panels.at(pos) or self.primary_coord()
+        return self.primary_coord()
+
     def gpu_claims(self, renderer) -> bool:
         """返回系列是否已由 RHI 几何层接管，防止与纹理层重复绘制。"""
         owner = getattr(self, "_rhi_owner", None)
@@ -1426,6 +1442,8 @@ class ChartWidget(QWidget):
         want = None
         if isinstance(series_opt, dict):
             want = series_opt.get("coordinateSystem")
+            if self._panels is not None and want in (None, "cartesian2d", "grid"):
+                return self._panels.for_item(series_opt) or self.primary_coord()
         alias = {"cartesian2d": "grid", "grid": "grid", "polar": "polar",
                  "singleAxis": "singleAxis", "calendar": "calendar", None: None}
         want = alias.get(want, want)
@@ -1538,12 +1556,18 @@ class ChartWidget(QWidget):
                 self._coords.append(c)
         need_grid = ("xAxis" in opt or "yAxis" in opt or "grid" in opt
                      or _needs_grid_coord(series_opts))
-        if need_grid:
+        from .panels import Panels, indexed
+        self._panels = Panels(opt) if need_grid and indexed(opt) else None
+        if self._panels is not None:
+            self._coords[0:0] = self._panels.build(self)
+            self._panels.set_series(series_opts)
+        elif need_grid:
             grid = self._make_coord(GridCoord, "grid")
             if grid is not None:
                 self._coords.insert(0, grid)
         for c in self._coords:
-            c.set_series(series_opts)
+            if not hasattr(c, "_panel"):
+                c.set_series(series_opts)
 
         # 重建时立即释放旧定时器。隐藏时不再有下一次 timeout 可用于清理。
         reusable = {}
@@ -1646,9 +1670,10 @@ class ChartWidget(QWidget):
         if self.legend.shown and self.legend.orient == "horizontal":
             bands += self.legend.preferred_size(self.width(), self.height())[1]
         required = self._base_min_height
-        if bands:
-            grid_height = max((coord._reserve_labels(toolbar) for coord in self._coords
-                               if isinstance(coord, GridCoord)), default=toolbar)
+        if bands or self._panels is not None:
+            grid_height = (self._panels.heights(toolbar) if self._panels is not None else
+                           max((coord._reserve_labels(toolbar) for coord in self._coords
+                                if isinstance(coord, GridCoord)), default=toolbar))
             required = max(required, math.ceil(self.title.height() + bands + grid_height))
         if (self.minimumHeight() != self._managed_min_height
                 or self.minimumHeight() == self.maximumHeight()):
@@ -1957,7 +1982,11 @@ class ChartWidget(QWidget):
         """
         opts = [s for s in (self._option.get("series") or [])
                 if isinstance(s, dict)]
+        if self._panels is not None:
+            self._panels.set_series(opts)
         for c in self._coords:
+            if hasattr(c, "_panel"):
+                continue
             fn = getattr(c, "set_series", None)
             if not callable(fn):
                 continue
@@ -1995,8 +2024,11 @@ class ChartWidget(QWidget):
         content = self._content_rect(component_rects=component_rects)
         from .intensity import reserve_scales
         reserve_scales(content, self._series)
+        if self._panels is not None:
+            self._panels.layout(content)
         for c in self._coords:
-            c.layout(content)
+            if not hasattr(c, "_panel"):
+                c.layout(content)
         # 先确定可视窗口，避免首帧和流式刷新按旧坐标放点、再按新坐标画轴。
         self._prepare_axes()
         for r in self._series:
@@ -2511,7 +2543,7 @@ class ChartWidget(QWidget):
             p.setRenderHint(QPainter.Antialiasing)
         self._layout_all()
         for c in self._coords:
-            if isinstance(c, GridCoord) and styles.preset(self._option) and not (self._option.get(
+            if isinstance(c, GridCoord) and styles.preset(self._option) and not (c.option.get(
                     "grid") or {}).get("show", True):
                 continue
             c.paint_axes(p)
@@ -2661,7 +2693,8 @@ class ChartWidget(QWidget):
         self.tooltip.hide()
 
     def _tooltip_axis(self, pos: QPointF) -> None:
-        coord = self.primary_coord()
+        from .panels import same_panel
+        coord = self._coord_at(pos)
         if isinstance(coord, GridCoord) and not coord.plot.contains(pos):
             self.tooltip.hide()
             return
@@ -2682,12 +2715,13 @@ class ChartWidget(QWidget):
             numeric = isinstance(coord, GridCoord) and not horizontal and coord.x_axis.type == "value"
             candidates = []
             for r in self._series:
-                if not r.visible or self.coord_for(r.opt) is not coord:
+                own_coord = self.coord_for(r.opt)
+                if not r.visible or not same_panel(own_coord, coord):
                     continue
                 info = None
                 try:
                     lookup = getattr(r, "_nearest_value", None) if numeric else None
-                    info = lookup(coord, anchor) if lookup else r.value_at_index(idx)
+                    info = lookup(own_coord, anchor) if lookup else r.value_at_index(idx)
                 except Exception:
                     info = None
                 if info:
