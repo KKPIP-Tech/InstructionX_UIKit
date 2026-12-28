@@ -21,8 +21,8 @@ from .primitives import ink
 _QUAD = np.array([[-1,-1],[1,-1],[1,1],[1,1],[-1,1],[-1,-1]],np.float32)
 
 
-def _shader(stage):
-    src = Path(__file__).with_name("shaders") / f"field.{stage}.qsb"
+def _shader(stage,program="field"):
+    src = Path(__file__).with_name("shaders") / f"{program}.{stage}.qsb"
     value = QShader.fromSerialized(src.read_bytes())
     if not value.isValid():
         raise RuntimeError(f"场图着色器无法读取 {src.name}")
@@ -152,15 +152,18 @@ class _Pass:
         self.target.setRenderPassDescriptor(self.desc)
         _create(self.target)
         pipe = self.pipeline = device.newGraphicsPipeline()
+        self._stages(pipe)
+        pipe.setTopology(Pipeline.Topology.Triangles)
+        pipe.setShaderResourceBindings(self.bindings)
+        pipe.setRenderPassDescriptor(self.desc)
+        _create(pipe)
+
+    def _stages(self,pipe):
         pipe.setShaderStages([Stage(Stage.Type.Vertex,_shader("vert")),Stage(Stage.Type.Fragment,_shader("frag"))])
         layout = QRhiVertexInputLayout()
         layout.setBindings([QRhiVertexInputBinding(8)])
         layout.setAttributes([Attr(0,0,Attr.Format.Float2,0)])
         pipe.setVertexInputLayout(layout)
-        pipe.setTopology(Pipeline.Topology.Triangles)
-        pipe.setShaderResourceBindings(self.bindings)
-        pipe.setRenderPassDescriptor(self.desc)
-        _create(pipe)
 
     def prepare(self,device,cb,plane,stats):
         if self.frame is plane:
@@ -210,7 +213,10 @@ class _Pass:
     def draw(self,painter,rect):
         if self.painter is not painter or self.image is None:
             from PySide6.QtCanvasPainter import QCanvasPainter
-            self.image = painter.addImage(self.output,QCanvasPainter.ImageFlag.Nearest)
+            flags = QCanvasPainter.ImageFlag.Nearest
+            if getattr(self,"premultiplied",False):
+                flags |= QCanvasPainter.ImageFlag.Premultiplied
+            self.image = painter.addImage(self.output,flags)
             if self.image.isNull():
                 raise RuntimeError("场图输出无法绑定到 Canvas")
             self.painter = painter
@@ -243,11 +249,20 @@ class FieldPasses:
             return
         counters = dict(values=0,mask=0,table=0,regions=0,draws=0)
         try:
-            if not device.isTextureFormatSupported(Texture.Format.R32F):
-                raise RuntimeError("当前设备不支持单精度数值纹理")
+            from .vector_rhi import ArrowPlane,ArrowPass
             for k,plane in frames.items():
+                if isinstance(plane,ArrowPlane):
+                    if not device.isFeatureSupported(QRhi.Feature.Instancing):
+                        raise RuntimeError("当前设备不支持实例绘制")
+                    kind = ArrowPass
+                else:
+                    if not device.isTextureFormatSupported(Texture.Format.R32F):
+                        raise RuntimeError("当前设备不支持单精度数值纹理")
+                    kind = _Pass
+                if k in self.layers and type(self.layers[k]) is not kind:
+                    self.layers.pop(k).clear()
                 if k not in self.layers:
-                    self.layers[k] = _Pass()
+                    self.layers[k] = kind()
                 self.layers[k].prepare(device,cb,plane,counters)
             if counters["draws"]:
                 self.last = counters
