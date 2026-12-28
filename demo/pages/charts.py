@@ -12,6 +12,7 @@
 - 组件综合：markPoint + markLine + markArea + visualMap +
   dataZoom（slider + inside）+ brush + toolbox + timeline 三帧切换。
 
+主页面以目录浏览交互图。参数区按需创建当前演示卡，同屏对照再加载全组。
 每个系列一张演示卡（``ChartDemoCard``：ChartWidget 最小约 384x264、宽度随
 卡片伸缩 + 下方 ``ParamForm`` 精简参数行，每图 2-4 个有意义参数），参数
 变化即按新参数 ``set_option`` 重建图表。卡片由 ``ResponsiveCardGrid``
@@ -1749,15 +1750,6 @@ class MassiveDataDemo(QWidget):
         super().closeEvent(event)
 
 
-def _massive_data_section() -> Section:
-    """巨量数据综合演示（Qt 自动选择平台 RHI 后端）。"""
-    box = Section("巨量数据综合演示（RHI 自动后端 · 150 万点起）")
-    demo = MassiveDataDemo()
-    box.layout().addWidget(demo)
-    box.demo = demo       # 便于测试访问
-    return box
-
-
 def _applications_section():
     from ..chart_lab.window import Launchers
     box = Section("应用场景", description="打开工作台查看多图联动，或在独立图鉴窗口逐项播放、修订数据和复制脚本。")
@@ -1765,10 +1757,8 @@ def _applications_section():
     return box
 
 
-def create_page() -> QWidget:
-    from ..chart_lab.atlas.gallery import Gallery
-    gallery = Gallery()
-    applications = _applications_section()
+def create_comparison_page() -> QWidget:
+    """按需并排对照参数示例，巨量曲线和同屏性能演示单独启动。"""
     sec_cart = Section("直角坐标系列（11 种 · grid / 平行 / 日历）")
     sec_cart.layout().addWidget(ResponsiveCardGrid(_make_cards(_CARTESIAN_CARDS)))
 
@@ -1781,16 +1771,16 @@ def create_page() -> QWidget:
     sec_coord = Section("坐标系与地图（4 坐标系 + map 系列）")
     sec_coord.layout().addWidget(ResponsiveCardGrid(_make_cards(_COORD_CARDS)))
 
-    sec_multi = Section("同屏组合与长稳入口")
-    sec_multi.layout().addWidget(MultiChartWallDemo())
+    return make_page(
+        "参数对照", "分别调整各图参数，比较不同表现方式。",
+        [sec_cart, sec_hier, sec_rel, sec_coord, _comprehensive_section()])
 
-    massive = _massive_data_section()
+
+def create_page() -> QWidget:
+    from ..chart_lab.atlas.gallery import Gallery
+    gallery = Gallery()
     page = make_page(
-        "图表",
-        "按用途选择图表，查看交互效果、数据格式和可运行的 Python 示例。",
-        [gallery, applications, sec_cart, sec_hier, sec_rel, sec_coord,
-         _comprehensive_section(), sec_multi, massive])
+        "图表", "从左侧选择图表，查看动态预览、参数示例和可运行的 Python 代码。", [gallery])
     page.gallery = gallery
-    gallery.attach(page, applications, sec_cart)
-    massive.demo._watch_scroll_area(page)
+    gallery.attach(page)
     return page

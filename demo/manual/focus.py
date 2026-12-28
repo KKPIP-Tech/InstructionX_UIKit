@@ -71,12 +71,7 @@ class Chooser(QWidget):
         self._register(examples)
         self._setup(examples)
         self._make_notes()
-        if article.key == "charts":
-            cards = self._targets[examples[0].name][0]
-            article.layout.insertWidget(article.layout.indexOf(cards), self)
-            article.page.gallery.set_parameters_target(self)
-        else:
-            article.layout.insertWidget(1, self)
+        article.layout.insertWidget(1, self)
 
     def _register(self, examples):
         if self.article.key == "basic_widgets":
@@ -109,8 +104,7 @@ class Chooser(QWidget):
         tools.setSpacing(T("layout.gutter"))
         self.choices = ComboBox(parent=self)
         self.choices.setAccessibleName("选择单个示例")
-        title = "参数演示" if self.article.key == "charts" else "全部示例"
-        self.choices.addItem(f"{title}（{len(examples)}）", self.article.key)
+        self.choices.addItem(f"全部示例（{len(examples)}）", self.article.key)
         for entry in examples:
             self.choices.addItem(entry.label, entry.route)
         self.choices.setMinimumWidth(T("layout.sidebar.w") + T("space.10"))
@@ -118,16 +112,13 @@ class Chooser(QWidget):
         tools.addWidget(self.choices)
         self.previous = Link("上一个", parent=self, symbol="arrow-left", scale="md")
         self.next = Link("下一个", parent=self, after="arrow-right", scale="md")
-        back = "返回图鉴" if self.article.key == "charts" else "返回全部示例"
-        self.all = Link(back, self.article.key, self, symbol="view-grid", scale="md")
+        self.all = Link("返回全部示例", self.article.key, self, symbol="view-grid", scale="md")
         for button in (self.previous, self.next, self.all):
             button.requested.connect(self.article.navigate_requested)
             tools.addWidget(button)
             button.hide()
         tools.addStretch(1)
         route = "group/" + self.article.topic.group
-        if self.article.key == "charts":
-            route += "#examples/charts"
         self.index = Link("按用途查找", route, self,
                           after="nav-arrow-right", scale="md")
         self.index.requested.connect(self.article.navigate_requested)
@@ -184,8 +175,6 @@ class Chooser(QWidget):
         if not entry:
             for section in article._sections:
                 section.show()
-            if article.key == "charts":
-                article.scroll_to(article._head)
             return True
         self.previous.setEnabled(index > 1)
         self.next.setEnabled(index + 1 < self.choices.count())

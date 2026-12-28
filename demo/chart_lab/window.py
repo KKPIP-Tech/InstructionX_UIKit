@@ -51,19 +51,22 @@ def script(key, rate=60):
 
 
 class LabWindow(Paper):
-    def __init__(self, key="monitor", parent=None):
-        super().__init__(parent, Qt.Window)
-        self.setAttribute(Qt.WA_DeleteOnClose)
-        self.setWindowTitle("图表应用场景 · InstructionX UIKit")
-        self.resize(1240, 786)
+    def __init__(self, key="monitor", parent=None, *, embedded=False):
+        super().__init__(parent, Qt.Widget if embedded else Qt.Window)
+        self.embedded = embedded
+        if not embedded:
+            self.setAttribute(Qt.WA_DeleteOnClose)
+            self.setWindowTitle("图表应用场景 · InstructionX UIKit")
+            self.resize(1240, 786)
         self.current = self.key = None
         self.body = QVBoxLayout(self)
-        pad = T("layout.page.pad")
+        pad = 0 if embedded else T("layout.page.pad")
         self.body.setContentsMargins(pad, pad, pad, pad)
         self.body.setSpacing(T("layout.gutter"))
         header = QHBoxLayout()
         header.setSpacing(T("layout.card.gap"))
-        header.addWidget(label(self, "应用场景", "title.sm", "semibold"))
+        self.title = label(self, "应用场景", "title.lg" if embedded else "title.sm", "semibold")
+        header.addWidget(self.title)
         self.selector = ComboBox([entry[1] for entry in SCENES.values()], parent=self)
         self.selector.setAccessibleName("选择图表工作台")
         header.addWidget(self.selector)
@@ -74,6 +77,9 @@ class LabWindow(Paper):
         theme = Button("切换主题", parent=self)
         theme.clicked.connect(self._toggle_theme)
         header.addWidget(theme)
+        if embedded:
+            self.selector.hide()
+            theme.hide()
         self.body.addLayout(header)
         self.body.addWidget(Rule(self))
         self.guide = label(self, "", "lg", role="secondary", wrap=True)
@@ -99,6 +105,8 @@ class LabWindow(Paper):
             old.deleteLater()
         self.key = key
         self.current = view
+        if self.embedded:
+            self.title.setText(SCENES[key][1])
         self.guide.setText(SCENES[key][2])
         self.copy.setText("复制完整脚本")
         self.body.addWidget(view, 1)
