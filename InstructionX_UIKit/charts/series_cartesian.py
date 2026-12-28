@@ -218,20 +218,24 @@ class BarSeriesRenderer(SeriesRenderer):
         val_axis = coord.x_axis if self._horizontal else coord.y_axis
         self._plot = coord.plot
 
-        # 槽位：grid 内全部 bar 系列按 stack 名 / 自身序号分槽。
+        # 普通柱按 stack 分槽，象形柱始终各占一槽，不参与普通柱的堆叠。
+        def slot_key(opt, index):
+            if opt.get("type") == "bar" and opt.get("stack"):
+                return "stack", str(opt["stack"])
+            return "own", index
+
         # 自身定位优先用 core 注入的 ``_series_index``（对象语义，未命名 /
         # 内容相同系列不碰撞）；兜底回退字典相等扫描（手工构造路径）。
         slot_keys = []
         series_opts = self.chart._option_ref().get("series") or []
         for idx, s in enumerate(series_opts):
-            if not isinstance(s, dict) or str(s.get("type") or "") != "bar":
+            if not isinstance(s, dict) or s.get("type") not in ("bar", "pictorialBar"):
                 continue
             if s.get("coordinateSystem") not in (None, "cartesian2d", "grid"):
                 continue
             if hasattr(coord, "_panel") and self.chart.coord_for(s) is not coord:
                 continue
-            key = ("stack", str(s.get("stack"))) if s.get("stack") \
-                else ("own", idx)
+            key = slot_key(s, idx)
             if key not in slot_keys:
                 slot_keys.append(key)
         my_index = getattr(self, "_series_index", None)
@@ -241,8 +245,7 @@ class BarSeriesRenderer(SeriesRenderer):
                 if isinstance(s, dict) and s == self.opt:
                     my_index = idx
                     break
-        my_key = ("stack", str(self.opt.get("stack"))) \
-            if self.opt.get("stack") else ("own", my_index)
+        my_key = slot_key(self.opt, my_index)
         slot_idx = slot_keys.index(my_key) if my_key in slot_keys else 0
         n_slots = max(1, len(slot_keys))
 
@@ -326,7 +329,7 @@ class BarSeriesRenderer(SeriesRenderer):
         for r in self.chart.series_renderers:
             if r is self:
                 break
-            if not isinstance(r, BarSeriesRenderer) or not r.visible:
+            if not isinstance(r, BarSeriesRenderer) or not r.visible or r.opt.get("type") != "bar":
                 continue
             if str(r.opt.get("stack") or "") != str(stack):
                 continue
@@ -452,6 +455,60 @@ class PictorialBarSeriesRenderer(BarSeriesRenderer):
             return max(2.0, w), max(2.0, h)
         v = _to_float(ss, 10.0)
         return max(2.0, v), max(2.0, v)
+
+    def _symbol_center(self, bar, pos=None):
+        """取最接近指针的实际符号中心。没有指针时取中间一格供键盘使用。"""
+        from .cartesian_style import enabled
+        sw, sh = self._symbol_size()
+        unit = sw if self._horizontal else sh
+        rect = bar["rect"]
+        total = rect.width() if self._horizontal else rect.height()
+        start = rect.left()+rect.right() if self._horizontal else rect.top()+rect.bottom()
+        start -= bar["endpoint"]
+        direction = 1 if bar["endpoint"] >= start else -1
+        repeat = self.opt.get("symbolRepeat")
+        styled = enabled(self)
+        if repeat:
+            n = max(1, int(total // unit) if repeat is True else int(_to_float(repeat, 1)))
+            if styled:
+                n = min(n, int(total)+1)
+            step = unit if repeat is True and not styled and total >= unit else total / n
+            at = (pos.x() if self._horizontal else pos.y()) if pos is not None else start+direction*total*.5
+            k = min(n-1, max(0, int((at-start)*direction / step))) if step else 0
+            offset = (k+.5)*step
+        else:
+            offset = total-min(unit,total)*.5 if styled else max(unit*.5,total-unit*.5)
+        along = start + direction * offset
+        return QPointF(along,bar["center"]) if self._horizontal else QPointF(bar["center"],along)
+
+    def _bar_hit(self, pos):
+        if not self._plot.contains(pos):
+            return None
+        sw, sh = self._symbol_size()
+        nearest = None
+        score = math.inf
+        for bar in reversed(self._bars):
+            rect = bar["rect"]
+            if rect.isEmpty():
+                continue
+            across = abs((pos.y() if self._horizontal else pos.x()) - bar["center"])
+            if across > (sh if self._horizontal else sw)*.5 + 2:
+                continue
+            center = self._symbol_center(bar, pos)
+            dx = max(0., abs(pos.x()-center.x())-sw*.5)
+            dy = max(0., abs(pos.y()-center.y())-sh*.5)
+            gap = dx*dx + dy*dy
+            # 保留既有的柱中线读数，但让符号间的留白优先交给下层真实图元。
+            if gap > 4 and not rect.contains(pos):
+                continue
+            if gap < score:
+                score = gap
+                nearest = {"name":bar["label"], "value":bar["y"], "series":self.name,
+                           "dataIndex":bar["index"], "pos":center}
+                if not gap:
+                    break
+        if nearest is not None:
+            return score, nearest
 
     def _draw_symbol(self, p, cx, cy, w, h):
         """以 (cx, cy) 为中心绘制一个小图形（w×h 外接框）。"""
