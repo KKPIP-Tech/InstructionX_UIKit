@@ -19,6 +19,7 @@ from PySide6.QtWidgets import QApplication, QLineEdit, QTableView, QWidget
 from InstructionX_UIKit import components as C
 from InstructionX_UIKit.theme import ThemeManager, T
 from tests.perf.qt_window_check import checked_callbacks
+from tests._media_interactions import check_media
 
 
 def flush():
@@ -804,6 +805,7 @@ def main():
         check_feedback(a)
         check_instruments(a)
         check_spatial_view(a)
+        check_media(a)
         assert a.seen == exported, f"控件清单与逐项验证不一致：{sorted(a.seen ^ exported)}"
         print(f"[通过] {mode} 主题逐项核对 {len(a.seen)} 种组件的行为与画面")
     host.close()
