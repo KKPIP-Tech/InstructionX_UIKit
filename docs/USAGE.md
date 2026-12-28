@@ -6119,6 +6119,8 @@ def detach(sequence, clip_id, instance_id, audio_track):
 指定单声道计数的源，`set_window(a, b)`、`set_selection((a, b))` 使用半开采样范围。
 原始数据通过 `put_peaks(channel, PeakBlock(first, samples))` 传入。摘要还需提供 maximum、
 bucket、low_index、high_index 和最后一个有效样本之后的 end。缺样传 NaN，静音传零。
+当分块重叠时，较细的采样覆盖粗略摘要，同一精度的区间采用最后回填的数据。缺样统计只计算当前
+参考声道的可见区间。过零吸附可跨越相邻的原始样本块，遇到缺口、未加载区或摘要时停止。
 
 按需加载时订阅 `peaks_requested`，在 GUI 线程将原请求以 `request=...` 回传。
 `request_cancelled` 通知宿主停止解码。`set_snap_radius(n)` 在参考声道的原始采样上查找过零位置，

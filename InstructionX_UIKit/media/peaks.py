@@ -86,28 +86,51 @@ class PeakBlock:
         """按距离、较早采样位置排序。间隙两侧不视为符号翻转。"""
         if radius <= 0 or self.bucket != 1 or not self.start <= target < self.end:
             return target
-        a = max(self.start, target-radius)
-        b = min(self.end, target+radius+1)
-        data = self.minimum[a-self.start:b-self.start]
+        return self._crossing(self.minimum, self.start, target, radius)
+
+    @staticmethod
+    def _crossing(samples, start, target, radius):
+        a = max(start, target-radius)
+        b = min(start+len(samples), target+radius+1)
+        data = samples[a-start:b-start]
         valid = np.isfinite(data)
         if not valid[target-a]:
             return target
         valid[:target-a] &= np.logical_and.accumulate(valid[:target-a][::-1])[::-1]
         valid[target-a:] &= np.logical_and.accumulate(valid[target-a:])
         mask = data == 0
-        prev = self.minimum[max(0, a-self.start-1):b-self.start-1]
+        prev = samples[max(0, a-start-1):b-start-1]
         if len(prev):
             cur = data[-len(prev):]
             mask[-len(prev):] |= ((prev > 0) & (cur < 0)) | ((prev < 0) & (cur > 0))
         indices = np.flatnonzero(mask & valid)+a
         return int(indices[np.abs(indices-target).argmin()]) if len(indices) else target
 
+    def _missing_in(self, start, end):
+        """调用方已将边界限制在当前块内。首尾两个桶按可见采样数计。"""
+        if not self.missing:
+            return 0
+        if (start, end) == (self.start, self.end):
+            return self.missing
+        first = (start-self.start)//self.bucket
+        last = (end-self.start-1)//self.bucket
+        count = int(np.isnan(self.minimum[first:last+1]).sum())*self.bucket
+        if np.isnan(self.minimum[first]):
+            count -= start-(self.start+first*self.bucket)
+        if np.isnan(self.minimum[last]):
+            count -= self.start+(last+1)*self.bucket-end
+        return count
+
     def columns(self, start, end, width):
         """返回有效物理列号、最小/大值与对应样本。含缺口的列拆为独立段。"""
         if width <= 0 or end <= start:
             raise ValueError("视区无效")
-        lo = max(0, (start-self.start)//self.bucket)
-        hi = min(len(self.minimum), ceil((end-self.start)/self.bucket))
+        return self._columns(start, end, width, start, end)
+
+    def _columns(self, start, end, width, first_sample, after_sample):
+        """只读取有效子区间，仍用整个视窗计算列号。"""
+        lo = max(0, (first_sample-self.start)//self.bucket)
+        hi = min(len(self.minimum), ceil((after_sample-self.start)/self.bucket))
         if hi <= lo:
             return ()
         if self.bucket == 1:
@@ -149,9 +172,13 @@ class PeakBlock:
             index = self.start+i*self.bucket
             left = index if self.bucket == 1 else int(self.low_index[i])
             right = index if self.bucket == 1 else int(self.high_index[i])
-            if not start <= left < end or not start <= right < end:
-                continue
-            x = max(0, min(width-1, (index-start)*width//(end-start)))
+            if not first_sample <= left < after_sample:
+                if not first_sample <= right < after_sample:
+                    continue
+                left, low = right, high
+            elif not first_sample <= right < after_sample:
+                right, high = left, low
+            x = max(0, min(width-1, (max(first_sample, index)-start)*width//(end-start)))
             if x == previous:
                 _, v, w, p, q = out[-1]
                 out[-1] = (x, min(low, v), max(high, w), left if low < v else p, right if high > w else q)
