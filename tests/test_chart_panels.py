@@ -30,6 +30,14 @@ class Panels(unittest.TestCase):
         w.resize(920,610)
         w.set_option(opt)
         w._layout_all()
+        from PySide6.QtCore import Qt
+        from tests.perf.qt_window_check import wait_for_scene
+        w.setAttribute(Qt.WA_ShowWithoutActivating)
+        w.show()
+        APP.processEvents()
+        wait_for_scene(lambda: w.isVisible() and not w._resize_preview.active and (
+                       APP.platformName() in ("offscreen","minimal") or w.windowHandle().isExposed()),
+                       "图表窗口完成首帧布局")
         return w
 
     def test_pair(self):
