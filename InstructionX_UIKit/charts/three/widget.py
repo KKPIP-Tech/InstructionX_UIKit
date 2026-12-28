@@ -274,7 +274,8 @@ class Chart3DWidget(QWidget):
         self._option, objects = self._candidate
         self._candidate = None
         if self._selected and self._selected["seriesIndex"] in changes:
-            self._selected = None
+            if objects[self._selected["seriesIndex"]].kind != "network3D":
+                self._selected = None
         self._install(objects)
 
     def _theme(self, *_):
@@ -286,6 +287,8 @@ class Chart3DWidget(QWidget):
 
     def _install(self, objects):
         self._objects = objects
+        if self._selected and self._selected.get("role") in ("edge","node"):
+            self._network_focus()
         grid = self._option.get("grid3D", {})
         box = union(o.bounds() for o in self._visible())
         if "bounds" in grid:
@@ -450,6 +453,25 @@ class Chart3DWidget(QWidget):
         if old:
             old.cancel(self.camera)
 
+    def _network_focus(self):
+        from .network import emphasize
+        selected = self._selected or {}
+        changed = False
+        for obj in self._objects:
+            if obj.kind!="network3D":
+                continue
+            if selected.get("seriesIndex")==obj.index:
+                fields = emphasize(obj,selected.get("role"),selected.get("id"))
+                if fields is None:
+                    self._selected = None
+                else:
+                    selected.update(fields,revision=self._frames.revisions.get(obj.index,0),
+                                    geometryRevision=self._geometry_version+1)
+            else:
+                emphasize(obj,None,None)
+            changed = True
+        return changed
+
     def _finish(self, point, select=True):
         gesture, self._gesture = self._gesture, None
         if gesture is None:
@@ -458,6 +480,9 @@ class Chart3DWidget(QWidget):
         if gesture.dragged or not select:
             return
         self._selected = self.item_at(point)
+        if self._network_focus():
+            self._geometry_version += 1
+            self._request()
         self._overlay.update()
         if self._selected:
             self.item_clicked.emit(copy.deepcopy(self._selected))
