@@ -77,3 +77,14 @@ def parametric(points, *, values=None, name="", closed_u=False, closed_v=False,
             z = np.r_[z, z[ring].mean()]
     data = dict(V=pts, F=triangles[:, ::-1] if reverse else triangles, values=z, edges=edges)
     return single("mesh3D", data, name, **style)
+
+
+def streamtube(vertices, radii, *, offsets=(), values=None, field_revision=None,
+               name="", sides=12, caps=True, **style):
+    """分段表为各路径在顶点表中的起止下标。半径为物理单位。"""
+    data = {"vertices":vertices,"radii":radii,"offsets":list(offsets)}
+    if values is not None:
+        data["values"]=values
+    if field_revision is not None:
+        data["fieldRevision"]=field_revision
+    return single("streamline3D",data,name,mode="tube",sides=sides,caps=caps,**style)
