@@ -13,8 +13,14 @@ def _weights(batch, projected, point, tolerance, *, subset=None):
     delta = projected[:, :, :2] - (x, y)
     if batch.kind == "point":
         radius = widths() * .5
-        d2 = np.sum(delta[:, 0]**2, axis=1)
-        return np.flatnonzero((radius > 0) & (d2 <= (radius + tolerance)**2)), None
+        symbol = batch.meta.get("symbol")
+        if symbol=="square":
+            inside = np.max(np.abs(delta[:,0]),axis=1) <= radius+tolerance
+        elif symbol=="diamond":
+            inside = np.abs(delta[:,0]).sum(axis=1) <= radius+np.sqrt(2.)*tolerance
+        else:
+            inside = np.sum(delta[:,0]**2,axis=1) <= (radius+tolerance)**2
+        return np.flatnonzero((radius>0) & inside), None
     if batch.kind == "line":
         d = delta[:, 1] - delta[:, 0]
         ll = np.sum(d*d, axis=1)

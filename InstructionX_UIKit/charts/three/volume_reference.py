@@ -25,7 +25,13 @@ def _rasterize(projection, batch, zbuf, image, dpr):
         y,x = np.ogrid[top:bottom,left:right]
         a = vertices[0]
         if len(vertices)==1:
-            valid = (x-a[0])**2+(y-a[1])**2 <= rad**2
+            symbol = batch.meta.get("symbol")
+            if symbol=="square":
+                valid = np.maximum(abs(x-a[0]),abs(y-a[1])) <= rad
+            elif symbol=="diamond":
+                valid = abs(x-a[0])+abs(y-a[1]) <= rad
+            else:
+                valid = (x-a[0])**2+(y-a[1])**2 <= rad**2
             weights = np.ones((*valid.shape,1))
         elif len(vertices)==2:
             u = vertices[1]-a

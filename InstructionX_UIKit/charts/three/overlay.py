@@ -13,6 +13,18 @@ from ..axes import chart_font
 from ..intensity import image_of
 
 
+def draw_symbol(painter, center, diameter, symbol):
+    r = diameter*.5
+    x,y = center.x(),center.y()
+    if symbol=="square":
+        painter.drawRect(QRectF(x-r,y-r,diameter,diameter))
+    elif symbol=="diamond":
+        painter.drawPolygon(QPolygonF([QPointF(x-r,y),QPointF(x,y-r),
+                                      QPointF(x+r,y),QPointF(x,y+r)]))
+    else:
+        painter.drawEllipse(center,r,r)
+
+
 def reference(painter, projection, batches):
     """按图元中心排序的兼容参考，用于无图形设备和离屏文档。"""
     groups = []
@@ -28,16 +40,16 @@ def reference(painter, projection, batches):
             colors = colors.mean(axis=1)
         for row, color, w in zip(projected, colors, width):
             if np.isfinite(row).all() and w > 0 and color[-1] > 0:
-                groups.append((float(row[:, 2].mean()), row, color, w))
+                groups.append((float(row[:, 2].mean()), row, color, w, batch.meta.get("symbol")))
     painter.save()
     painter.setClipRect(projection.plot)
-    for _, row, rgba, width in sorted(groups, key=lambda entry: entry[0]):
+    for _, row, rgba, width, symbol in sorted(groups, key=lambda entry: entry[0]):
         color = QColor.fromRgbF(*np.clip(rgba, 0, 1))
         points = [QPointF(x, y) for x, y, _ in row]
         painter.setBrush(color)
         painter.setPen(Qt.NoPen)
         if len(points) == 1:
-            painter.drawEllipse(points[0], width*.5, width*.5)
+            draw_symbol(painter,points[0],width,symbol)
         elif len(points) == 2:
             painter.setPen(QPen(color, width, Qt.SolidLine, Qt.RoundCap))
             painter.drawLine(*points)
