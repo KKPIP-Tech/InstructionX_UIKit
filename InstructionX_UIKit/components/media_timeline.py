@@ -137,7 +137,7 @@ class MediaTimeline(QWidget):
         self._units_view.set_current(self._units.index(self._unit), animate=False, emit=False)
         self._refresh()
 
-    def set_timebase(self, frame_rate, *, sample_rate=None, offset=0, epoch=None):
+    def set_timebase(self, frame_rate, *, sample_rate=None, offset=0, epoch=None, playback_id=None):
         """设置正有理帧率、可选采样率与时码帧偏移。时基变更撤销未确认的旧手势。"""
         if epoch is not None and epoch < self._queue.epoch:
             return False
@@ -150,10 +150,10 @@ class MediaTimeline(QWidget):
             self._valid = False
             self._refresh()
             return False
+        self._queue.reset(self._queue.epoch+1 if epoch is None else epoch, playback_id)
         self._view.cancel()
         self._clock, self._sample_rate, self._origin = clock, sample_rate, offset
         self._valid = True
-        self._queue.reset(self._queue.epoch+1 if epoch is None else epoch)
         self._loop = None
         if self._unit == "samples" and not sample_rate:
             self.display_unit("tc")
@@ -261,7 +261,9 @@ class MediaTimeline(QWidget):
         self.seek_requested.emit(command)
         return command
 
-    def set_position(self, frame, *, epoch=None, request=None, pts=None):
+    def set_position(self, frame, *, epoch=None, request=None, pts=None, playback_id=None):
+        if playback_id is not None and playback_id != self._queue.playback_id:
+            return False
         if epoch is not None and epoch != self._queue.epoch:
             return False
         if type(frame) is not int:
@@ -273,6 +275,14 @@ class MediaTimeline(QWidget):
         self._error = ""
         self._refresh()
         return True
+
+    def playback_id(self):
+        """返回当前播放域。多个组件可由宿主绑定到同一时钟。"""
+        return self._queue.playback_id
+
+    def sender_id(self):
+        """返回当前组件的命令来源标识，跨素材和世代保持不变。"""
+        return self._queue.sender_id
 
     def position(self):
         return self._clock.frame_at(self._pts)

@@ -216,7 +216,7 @@ class MediaTransport(QWidget):
         self._speed_view.setCurrentIndex(speeds.index(self._speed) if self._speed in speeds else -1)
 
     def set_state(self, *, length, frame_rate, position=0, epoch=None, playing=False,
-                  live=False, status="", loop_span=None, mode="once", name="", pts=()):
+                  live=False, status="", loop_span=None, mode="once", name="", pts=(), playback_id=None):
         """载入完整时钟快照。长度用帧数，循环用左闭右开帧号，直播可不传总帧数。"""
         clock = FrameClock(frame_rate, pts)
         if ((length is not None and (type(length) is not int or length < 0))
@@ -235,9 +235,9 @@ class MediaTransport(QWidget):
             epoch = self._queue.epoch + 1
         elif epoch < self._queue.epoch:
             return False
+        self._queue.reset(epoch, playback_id)
         cancelled = self._seek.cancel_drag()
         self._preview = None
-        self._queue.reset(epoch)
         with QSignalBlocker(self._seek):
             self._seek.setRange(0, max(0, min((length or 0) - 1, 2**30)))
         self._clock, self._length, self._frame = clock, length, position
@@ -254,8 +254,10 @@ class MediaTransport(QWidget):
             self.scrub_cancelled.emit()
         return True
 
-    def set_position(self, frame, *, epoch=None, pts=None, playing=None, status=None):
+    def set_position(self, frame, *, epoch=None, pts=None, playing=None, status=None, playback_id=None):
         """来自宿主的实际呈现帧。异步请求回执应使用 acknowledge。"""
+        if playback_id is not None and playback_id != self._queue.playback_id:
+            return False
         if epoch is not None and epoch != self._queue.epoch:
             return False
         if type(frame) is not int or frame < 0 or (self._length is not None and frame >= self._length):
@@ -273,6 +275,14 @@ class MediaTransport(QWidget):
         if changed:
             self._refresh()
         return True
+
+    def playback_id(self):
+        """返回当前播放域。多个组件可由宿主绑定到同一时钟。"""
+        return self._queue.playback_id
+
+    def sender_id(self):
+        """返回当前组件的命令来源标识，跨素材和世代保持不变。"""
+        return self._queue.sender_id
 
     def position(self):
         return self._frame

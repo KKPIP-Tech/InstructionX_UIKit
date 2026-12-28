@@ -5965,7 +5965,7 @@ operation_id=edit.operation_id)` 接收，或用 `reject_edit` 恢复。组件�
 from InstructionX_UIKit.components import MediaTransport
 
 transport = MediaTransport()
-transport.set_state(length=1920, frame_rate=60, position=756)
+transport.set_state(length=1920, frame_rate=60, position=756, playback_id="program")
 transport.set_capabilities({"step", "seek"})
 def handle(cmd):
     target = cmd.value if cmd.kind == "seek" else transport.position() + cmd.value
@@ -5976,6 +5976,12 @@ transport.command_requested.connect(handle)
 使用通用信号或对应的单项信号订阅一次。保存收到的 `MediaCommand`，异步完成后在 GUI 线程原样交给
 `acknowledge`，失败时传 `error`。播放回报用 `set_position(frame, pts=..., epoch=...)`。
 `activity_changed` 供宿主暂停隐藏页面的画面订阅，播放本身由宿主决定。
+
+可在 `MediaTransport.set_state` 和 `MediaTimeline.set_timebase` 传入非空字符串 `playback_id`，
+例如 `"source"` 和 `"program"`。未指定时以独立实例的标识为初值，后续省略沿用当前值。
+连续更新 `set_position` 时也可以传入 `playback_id` 与 `epoch`，不匹配会返回 `False`。
+可用 `widget.playback_id()` 和 `widget.sender_id()` 建立接收方映射。每个 `MediaCommand` 同时携带播放域 `playback_id`、组件实例 `sender_id`、动作类别 `domain` 和请求号。
+即便多个视图共享一个播放域，命令回执也只能交回发出请求的控件。
 
 ### MediaTimeline 时间标尺与共享视野
 

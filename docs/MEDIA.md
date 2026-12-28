@@ -77,6 +77,8 @@ sys.exit(app.exec())
 
 ### 拖动与取消定位
 
+素材监看与节目监看可在 `set_state` 或 `set_timebase` 指定不同的 `playback_id`。多视图共享一个时钟时，用 `cmd.sender_id` 找到发送请求的控件。把原命令交回它，再用 `set_position` 将已确认的时间广播给同域其他视图。
+
 `MediaTransport.scrubbed` 提供预览帧。用 `command_requested` 接收松手后发出的定位请求，交给播放器并回填实际到达的帧号。宿主可把自己的取消操作绑定至 `cancel_scrub()`。收到 `scrub_cancelled` 后撤下预览，读取最新确认位置即可。取消预览不改变播放器的运行状态。
 
 ### 已有 GPU 画面或分析结果
