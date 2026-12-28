@@ -66,7 +66,11 @@ def cells(volume, start, end, level, sign, limit):
     states = code[z,y,x]
     groups = []
     for counts,table in _lookup(int(nx),int(ny)):
-        row,col = np.nonzero(np.arange(6)<counts[states,None])
+        rows = counts[states]
+        limit -= int(rows.sum())
+        if limit < 0:
+            raise ValueError("提取结果超过 maxTriangles 预算")
+        row,col = np.nonzero(np.arange(6)<rows[:,None])
         groups.append(origin[row,None]+table[states[row],col])
     return np.concatenate(groups),None
 
