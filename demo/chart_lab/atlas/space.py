@@ -55,8 +55,9 @@ def line3D(frame):
     x,y = np.cos(angle),np.sin(angle)
     z = 1.8*(time-time[0])/10.
     path = np.column_stack((time,x,y,z))
-    opt = space.single("line3D",path,"轨迹",width=3.,colorScale={"unit":"s"})
-    opt["series"].append(dict(type="scatter3D",name="探针",data=path[-1:,1:],symbolSize=14))
+    opt = space.single("line3D",path,"轨迹",width=3.,colorScale={"unit":"s"},
+                       showSymbol=True,symbolInterval=20,symbolSize=6.,
+                       timeCursor="last",cursorSize=14.,maxTimeGap=.1)
     return _space(opt,labels=("x","y","高度"),bounds=[[-1.2,-1.2,0.],[1.2,1.2,1.8]])
 
 

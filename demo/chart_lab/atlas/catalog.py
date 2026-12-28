@@ -61,10 +61,10 @@ def _entries(rows):
 
 ENTRIES = tuple(_entries((
     ("surface3D", "三维曲面图", "x、y 与 values[行, 列]", "interval、lineStyle、colorScale"),
-    ("scatter3D", "三维散点图", "ids 与 vertices[N, 3]", "symbolSize、grid3D.bounds"),
-    ("line3D", "三维轨迹图", "[时间, x, y, z] 与探针 xyz", "width、symbolSize、colorScale"),
+    ("scatter3D", "三维散点图", "ids 与 vertices[N, 3]", "symbolSize、brush3D、grid3D.bounds"),
+    ("line3D", "三维轨迹图", "[时间, x, y, z]", "timeCursor、maxTimeGap、symbolInterval"),
     ("bar3D", "三维柱状图", "[x, y, 起点, 终点]", "barWidth、zeroPlane"),
-    ("bubble3D", "三维气泡图", "[id, x, y, z, 权重]", "sizeRange、minSize、maxSize"),
+    ("bubble3D", "三维气泡图", "[id, x, y, z, 权重]", "sizeRange、minSize、maxSize、brush3D"),
     ("mesh3D", "非规则三角曲面", "vertices、faces 与顶点值", "showEdges、lineStyle"),
     ("wireframe3D", "三维线框图", "x、y 与高度矩阵", "interval、hiddenLine"),
     ("parametric3D", "参数曲面图", "参数曲面 P[v, u, 3]", "interval、showEdges"),
