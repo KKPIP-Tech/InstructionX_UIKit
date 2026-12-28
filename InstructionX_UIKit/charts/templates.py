@@ -575,3 +575,10 @@ def ternary(samples, *, vertices, name="", total=100., tolerance=1.e-6, division
                  vertices=list(vertices),total=total,tolerance=tolerance,divisions=divisions,
                  highlight=highlight,**style)
     return _option([layer],legend={"show":False},tooltip={"trigger":"item"},rejected=rejected)
+
+
+def smith(samples, *, reference, name="", highlight=None, frequency_unit="Hz", **style):
+    """每行为 [频率,电阻,电抗] 或 [频率,复阻抗]。缺测和圆盘外负载中断曲线。"""
+    layer = dict(type="line",chartMode="smith",coordinateSystem="smith",data=samples,
+                 reference=reference,name=name,highlight=highlight,frequencyUnit=frequency_unit,**style)
+    return _option([layer],legend={"show":False},tooltip={"trigger":"item"})
