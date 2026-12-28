@@ -41,7 +41,8 @@ def capabilities(view):
         "graphicsApi": viewport.rhi_api() if ready else None,
         "fallbackReason": getattr(view, "_backend_fallback_reason", ""),
         "options": ("set_series_data", "append_series_data", "patch_series_data",
-                    "submit_frame", "patch_frame", "update_series", "data_channel", "set_view_range", "set_cursor"),
+                    "submit_frame", "patch_frame", "update_series", "data_channel", "set_view_range", "set_cursor",
+                    "export_image", "save_png"),
     }
 
 
