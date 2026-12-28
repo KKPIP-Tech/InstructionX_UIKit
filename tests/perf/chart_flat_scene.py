@@ -143,4 +143,7 @@ def chart_scene(key, profile):
         if key=="E02" and profile!="view":
             raise ValueError("静态热图使用 view 回放")
         return FlatScene(key,profile,HeatView() if key=="E02" else SpectrumInput())
+    if key=="G01":
+        from tests.perf.chart_price_input import Price
+        return FlatScene(key,profile,Price())
     raise ValueError(f"未知二维负载 {key}")
