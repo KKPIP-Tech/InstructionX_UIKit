@@ -112,6 +112,12 @@ def validate(option):
         cls = adapter(item)
         if cls is not None or mode and native(item.get("type", "line")):
             styles.validate(item, f"series[{index}]")
+        if mode and item.get("progressFrame") is True and item.get("type")=="pie" and native("pie"):
+            from .templates import check_progress
+            try:
+                check_progress(item)
+            except (TypeError,ValueError,KeyError) as exc:
+                raise ValueError(f"series[{index}].pie {exc}") from exc
         if (item.get("relationFrame") is True and item.get("type") in ("sankey","graph")
                 and native(item["type"])):
             from .relation_data import relation
