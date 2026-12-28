@@ -166,7 +166,7 @@ class _Film(Surface):
 
     def mousePressEvent(self, event):
         v = self.owner
-        if not v._source:
+        if not v._source or self.gesture:
             return
         if event.button() == Qt.RightButton:
             for rect, req in self._failed:
@@ -186,6 +186,7 @@ class _Film(Surface):
                 kind = "left" if abs(x-a) <= abs(x-b) else "right"
             elif a < x < b:
                 kind = "insert"
+        self.probe.stop()
         self.gesture = kind, self.at(x), event.position(), span
 
     def mouseMoveEvent(self, event):
@@ -208,7 +209,7 @@ class _Film(Surface):
             else:
                 self.scroll.stop()
             self._preview()
-        if not self.probe.isActive():
+        if self.hover is not None and not self.probe.isActive():
             self.probe.start(16)
         self.redraw()
 
@@ -216,49 +217,67 @@ class _Film(Surface):
         if not self.gesture:
             return
         kind, anchor, start, span = self.gesture
-        t = self.at(self.cursor_pos.x())
+        t = self.hover = self.at(self.cursor_pos.x())
         if kind == "left":
             self.hover = min(t, span[1]-1)
             self.preview = self.hover, span[1]
         elif kind == "right":
             self.hover = max(span[0], t)
             self.preview = span[0], self.hover+1
-        elif kind == "new" and (start-self.cursor_pos).manhattanLength() > 2:
+        elif kind == "new" and (self.preview or (start-self.cursor_pos).manhattanLength() > 2):
             self.preview = min(anchor, t), max(anchor, t)+1
         self.owner._refresh()
 
     def _pan(self):
+        if not self.gesture:
+            self.scroll.stop()
+            return
         v, r = self.owner, self.film()
         direction = -1 if self.cursor_pos.x() < r.left() else 1
         w = v._window.moved(direction*max(v._step, v._window.duration/40))
-        v._set_times(w)
+        before = v._window
+        v._set_times(w, dragging=True)
+        if v._window == before:
+            self.scroll.stop()
+            return
         self._preview()
+        if self.hover is not None and not self.probe.isActive():
+            self.probe.start(16)
 
     def mouseReleaseEvent(self, event):
-        if self.gesture:
-            self.cursor_pos = event.position()
-            self._preview()
-            span = self.preview
-            self.gesture = self.preview = None
-            self.scroll.stop()
-            if span is None:
-                self.owner.seek_requested.emit(self.at(event.position().x()))
-            elif span != self.owner._selection:
-                self.owner.request_range(*span)
-            self.owner._refresh()
-            self.redraw()
+        if not self.gesture or event.button() != Qt.LeftButton:
+            return
+        v = self.owner
+        serial = v._source_serial
+        self.cursor_pos = event.position()
+        self._preview()
+        span, frame = self.preview, self.at(event.position().x())
+        # 先结束临时监看，防止最后一次延迟回调盖住已确认定位。
+        self.cancel()
+        if serial != v._source_serial or self.gesture:
+            return
+        if span is None:
+            v.seek_requested.emit(frame)
+        elif span != v._selection:
+            v.request_range(*span)
 
     def _skim(self):
         self._skimming = self.hover is not None
         self.owner.scrubbed.emit(self.hover)
 
     def cancel(self):
-        self.gesture = self.preview = self.hover = None
+        active = self.gesture is not None or self.hover is not None or self._skimming
+        restore = self.preview is not None
+        self.gesture = self.preview = self.hover = self.cursor_pos = None
         self.scroll.stop()
         self.probe.stop()
+        if restore:
+            self.owner._refresh()
+        elif active:
+            self.redraw()
         if self._skimming:
             self._skim()
-        self.redraw()
+        return active
 
     def leaveEvent(self, event):
         if not self.gesture:
@@ -279,7 +298,6 @@ class _Film(Surface):
         if (event.type() in (QEvent.FocusOut, QEvent.Hide, QEvent.WindowDeactivate, QEvent.UngrabMouse)
                 and (getattr(self, "gesture", None) or getattr(self, "hover", None) is not None)):
             self.cancel()
-            self.owner._refresh()
         return super().event(event)
 
 
@@ -297,6 +315,7 @@ class Filmstrip(QWidget):
         super().__init__(parent)
         self._source = self._selection = self._window = self._wave = None
         self._cuts = ()
+        self._source_serial = 0
         self._forward = True
         self._images = Thumbnails(self)
         self._images.requested.connect(self.thumbnail_requested)
@@ -372,8 +391,15 @@ class Filmstrip(QWidget):
             raise TypeError("需要 MediaAsset")
         if asset and self._source and asset.id == self._source.id and asset.revision < self._source.revision:
             return False
+        self._source_serial += 1
+        serial = self._source_serial
         self._view.cancel()
+        if serial != self._source_serial:
+            return False
         self._images.clear(reset=True)
+        if serial != self._source_serial:
+            return False
+        self._view._failed.clear()
         self._source, self._selection, self._wave = asset, None, waveform
         self._cuts = ()
         if asset:
@@ -405,11 +431,21 @@ class Filmstrip(QWidget):
         self._set_times(MediaWindow(presentation(w.start), presentation(w.end)))
         return True
 
-    def _set_times(self, w):
+    def _set_times(self, w, *, dragging=False):
         src = self._source
-        self._forward = w.start >= self._window.start
-        self._window = w.bounded(MediaWindow(src.at(src.start), src.at(src.end)))
+        window = w.bounded(MediaWindow(src.at(src.start), src.at(src.end)))
+        if window == self._window:
+            return
+        self._forward = window.start >= self._window.start
+        self._window = window
+        self._view._failed.clear()
+        if not dragging:
+            self._view.cancel()
         self._view.redraw()
+
+    def cancel_scrub(self):
+        """撤销胶片掠览和正在进行的取段，保留已确认的范围与项目位置。"""
+        return self._view.cancel()
 
     def set_selection(self, span):
         if span is not None:
