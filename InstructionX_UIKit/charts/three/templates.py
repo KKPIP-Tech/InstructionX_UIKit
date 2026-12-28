@@ -16,3 +16,17 @@ def bubble(data, *, name="", area_range=None, sizes=(0, 44), unit="", **style):
         area_range = (0., top or 1.)
     return single("scatter3D", rows, name, sizeMapping="area", sizeRange=area_range,
                   minSize=sizes[0], maxSize=sizes[1], sizeUnit=unit, **style)
+
+
+def wireframe(data, *, name="", interval=1, hidden_line=False, **style):
+    return single("surface3D", data, name, wireframe=True, interval=interval, hiddenLine=hidden_line, **style)
+
+
+def contour(data, levels, *, name="", project_base=True, **style):
+    return single("surface3D", data, name, levels=levels, projectBase=project_base,
+                  **{"showEdges": False, **style})
+
+
+def terrain(data, *, name="", baseline=0., exaggeration=1., levels=(), **style):
+    return single("surface3D", data, name, baseline=baseline, exaggeration=exaggeration,
+                  levels=levels, **{"showEdges": False, **style})

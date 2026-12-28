@@ -1,0 +1,186 @@
+# -*- coding: utf-8 -*-
+"""规则曲面和宿主三角网格。批次保留原始面号、重心插值与未变形坐标。"""
+
+import math
+import numpy as np
+
+from ...theme import T
+from ..field_data import Field, finite_array
+from ..intensity import Scale
+from ..primitives import ink
+from ..triangles import Triangles
+from .geometry import Batch, series_type
+
+
+def unit(a):
+    length = np.linalg.norm(a, axis=-1, keepdims=True)
+    return np.divide(a, length, out=np.zeros_like(a, dtype=float), where=length > 0)
+
+
+def normals(vertices, faces):
+    p = vertices[faces]
+    raw = np.cross(p[:, 1]-p[:, 0], p[:, 2]-p[:, 0])
+    result = np.zeros_like(vertices, dtype=float)
+    for j in range(3):
+        np.add.at(result, faces[:, j], raw)
+    return unit(result), unit(raw)
+
+
+def _edges(obj, points, pairs, opt, *, pickable=False, values=None):
+    if not len(pairs):
+        return
+    style = opt.get("lineStyle") or {}
+    c = ink(style.get("color"), T("color.text.primary"), style.get("opacity", .46))
+    obj.batches.append(Batch("line", points[pairs], np.tile(c.getRgbF(), (len(pairs), 1)),
+                             np.arange(len(pairs)), style.get("width", 1.),
+                             None if values is None else values[pairs],
+                             {"pattern": style.get("type", "solid"), "pickable": pickable}))
+
+
+def faces(obj, opt, palette, vertices, indices, values, valid, rows, *, cells=False,
+          original=None, normal=None, ids=None, attributes=None):
+    """默认双面着色。法向在物理坐标中计算，不受屏幕宽高影响。"""
+    if not len(indices):
+        return
+    vertex_n, face_n = normals(vertices, indices)
+    if normal is not None:
+        supplied = finite_array(normal, "normals", 2)
+        if supplied.shape != vertex_n.shape or not np.all(np.linalg.norm(supplied, axis=1) > 0):
+            raise ValueError("法向必须与顶点对应且非零")
+        vertex_n = unit(supplied)
+    obj.meta.update(normals=vertex_n, indices=indices)
+    if opt.get("wireframe") and not opt.get("hiddenLine"):
+        return
+    attr = values[rows] if cells else values[indices]
+    if opt.get("wireframe") or "color" in opt and "colorScale" not in opt:
+        c = ink(T("color.bg.elevated") if opt.get("wireframe") else opt["color"],
+                opacity=opt.get("opacity", 1.))
+        rgba = np.tile(c.getRgbF(), (len(indices), 3, 1)).astype(np.float32)
+    else:
+        scale = Scale(opt, values, valid, palette)
+        obj.scale = scale
+        colors = scale.rgba(values, valid).astype(np.float32)/255
+        rgba = np.repeat(colors[rows, None], 3, axis=1) if cells else colors[indices]
+    if opt.get("shading", True) and not opt.get("wireframe"):
+        light = finite_array(opt.get("light", [-.4, -.5, .78]), "light", 1)
+        if light.shape != (3,) or not np.any(light):
+            raise ValueError("光照方向必须为非零三维向量")
+        n = face_n[:, None] if opt.get("flatShading") else vertex_n[indices]
+        intensity = n @ unit(light)
+        diffuse = abs(intensity) if opt.get("doubleSided", True) else np.maximum(intensity, 0.)
+        rgba[:, :, :3] *= (.62+.38*diffuse)[:, :, None]
+    columns = {"faceIndex": rows, "vertices": indices, **(attributes or {})}
+    meta = {"rows": rows, "constant": cells, "attributes": columns}
+    if original is not None:
+        meta["source"] = original[indices]
+    obj.batches.append(Batch("triangle", vertices[indices], rgba, rows if ids is None else ids,
+                             values=attr, meta=meta))
+
+
+def grid_indices(shape, valid, *, closed=(False, False)):
+    ny, nx = shape
+    ids = np.arange(ny*nx, dtype=np.int32).reshape(shape)
+    if closed[0]:
+        ids = np.column_stack([ids, ids[:, 0]])
+    if closed[1]:
+        ids = np.vstack([ids, ids[0]])
+    corners = np.stack((ids[:-1, :-1], ids[:-1, 1:], ids[1:, 1:], ids[1:, :-1]), axis=-1).reshape(-1, 4)
+    rows = np.flatnonzero(valid.ravel()[corners].all(axis=1))
+    return corners[rows][:, [[0, 1, 2], [0, 2, 3]]].reshape(-1, 3), np.repeat(rows, 2)
+
+
+def grid_edges(shape, valid, every):
+    if not isinstance(every, int) or every < 1:
+        raise ValueError("interval 必须为正整数")
+    ids = np.arange(np.prod(shape), dtype=np.int32).reshape(shape)
+    pairs = []
+    for a in (ids, ids.T):
+        selected = a[np.unique(np.r_[np.arange(0, len(a), every), len(a)-1])]
+        pairs.append(np.stack([selected[:, :-1], selected[:, 1:]], axis=-1).reshape(-1, 2))
+    pairs = np.vstack(pairs)
+    return pairs[valid.ravel()[pairs].all(axis=1)]
+
+
+@series_type("mesh3D")
+def mesh(obj, opt, data, palette):
+    m = Triangles.read(data, 3)
+    rows = np.flatnonzero(m.active())
+    ids = np.asarray(data.get("ids", np.arange(len(m.faces))))
+    if ids.shape != (len(m.faces),) or len(set(ids.tolist())) != len(ids):
+        raise ValueError("面 ID 必须唯一且与拓扑一致")
+    indices = m.faces[rows]
+    faces(obj, opt, palette, m.points, indices, m.values, m.valid, rows,
+          cells=m.cells, normal=data.get("normals"), ids=ids[rows])
+    if opt.get("showEdges") or opt.get("wireframe"):
+        if "edges" in data:
+            pairs = np.asarray(data["edges"])
+            if (pairs.ndim != 2 or pairs.shape[1] != 2 or pairs.dtype.kind not in "iu"
+                    or np.any(pairs < 0) or np.any(pairs >= len(m.points))):
+                raise ValueError("edges 需要有效边索引")
+        else:
+            pairs = np.stack((indices.ravel(), np.roll(indices, -1, axis=1).ravel()), axis=1)
+            pairs = np.unique(np.sort(pairs, axis=1), axis=0)
+        _edges(obj, m.points, pairs, opt, pickable=bool(opt.get("wireframe")))
+
+
+def height(z, factor, base):
+    return base+(z-base)*factor
+
+
+def _contours(obj, f, opt, factor, base):
+    from ..isolines import Contours
+    levels = opt.get("levels")
+    if levels is None or not len(levels):
+        return
+    focus = opt.get("focusLevel")
+    style = opt.get("contourStyle") or {}
+    table = Contours().extract(f, levels)
+    obj.meta["paths"] = table
+    for level, paths in table.items():
+        if not paths:
+            continue
+        color = obj.scale.color(level) if obj.scale and opt.get("colorByLevel") else ink(T("color.text.primary"))
+        color = ink(style.get("color"), color, .25 if focus is not None and level != focus else 1.)
+        z = height(level, factor, base)
+        for target in ([z, base] if opt.get("projectBase", False) else [z]):
+            chains = [np.column_stack([p, np.full(len(p), target)]) for p in paths]
+            parts = np.concatenate([np.stack((p[:-1], p[1:]), axis=1) for p in chains])
+            segment_count = len(parts)
+            obj.batches.append(Batch("line", parts, np.tile(color.getRgbF(), (segment_count, 1)),
+                                     np.arange(segment_count), style.get("width", 2 if z == target else 1.),
+                                     np.full(segment_count, level), {"constant": True, "pickable": z == target}))
+            if z == target and opt.get("showLabels", True) and focus in (None, level):
+                path = max(chains, key=len)
+                obj.meta.setdefault("labels", []).append((path[len(path)//2], f"{level:g}"))
+
+
+@series_type("surface3D")
+def surface(obj, opt, data, palette):
+    f = Field.read(data)
+    z = f.values.astype(float)
+    factor, base = float(opt.get("exaggeration", 1.)), float(opt.get("baseline", 0.))
+    if not math.isfinite(factor) or not math.isfinite(base) or factor <= 0:
+        raise ValueError("基准面必须有限，垂向倍率需为有限正数")
+    x, y = f.world(*np.meshgrid(f.x, f.y))
+    source = np.stack((x, y, z), axis=-1).reshape(-1, 3)
+    p = source.copy()
+    p[:, 2] = height(p[:, 2], factor, base)
+    if factor != 1:
+        obj.meta["legend"] = f"Z × {factor:g}"
+    if f.valid.any():
+        keep = p[f.valid.ravel()]
+        obj.meta["bounds"] = np.stack((keep.min(axis=0), keep.max(axis=0)))
+        if opt.get("projectBase"):
+            obj.meta["bounds"][0, 2] = min(obj.meta["bounds"][0, 2], base)
+            obj.meta["bounds"][1, 2] = max(obj.meta["bounds"][1, 2], base)
+    faces_idx, rows = grid_indices(z.shape, f.valid)
+    row, col = np.divmod(rows, len(f.x)-1)
+    faces(obj, opt, palette, p, faces_idx, z.ravel(), f.valid.ravel(), rows,
+          original=source if factor != 1 else None,
+          attributes={"cell": np.column_stack((len(f.y)-2-row if f.reversed_y else row,
+                                                len(f.x)-2-col if f.reversed_x else col))})
+    if opt.get("wireframe") or opt.get("showEdges", True):
+        _edges(obj, p, grid_edges(z.shape, f.valid, opt.get("interval", 1)), opt,
+               pickable=bool(opt.get("wireframe")), values=z.ravel())
+    obj.meta["field"] = f
+    _contours(obj, f, opt, factor, base)

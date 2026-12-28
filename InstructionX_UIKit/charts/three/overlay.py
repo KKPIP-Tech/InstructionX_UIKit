@@ -82,6 +82,16 @@ def annotations(p, owner):
                 value = lo * (hi/lo)**f
             p.drawText(QRectF(r.right()+6, r.bottom()-r.height()*f-10, 58, 20),
                        Qt.AlignLeft | Qt.AlignVCenter, f"{value:.4g}")
+    marked = []
+    for obj in owner._visible():
+        for xyz, label in obj.meta.get("labels", ()):
+            x, y, _ = q.project(xyz)
+            rect = QRectF(x-27, y-10, 54, 20)
+            if not q.plot.contains(rect) or any(r.intersects(rect) for r in marked):
+                continue
+            marked.append(rect)
+            p.fillRect(rect, QColor(T("color.bg.elevated")))
+            p.drawText(rect, Qt.AlignCenter, str(label))
     lines = [str(grid.get("unit", ""))]
     for obj in owner._visible():
         if obj.meta.get("legend"):

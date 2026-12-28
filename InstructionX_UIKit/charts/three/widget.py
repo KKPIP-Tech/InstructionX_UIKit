@@ -385,6 +385,16 @@ class Chart3DWidget(QWidget):
                        unit=self._option.get("grid3D", {}).get("unit", ""))
         return hit
 
+    def surface_section(self, path, *, step, series=0):
+        """沿二维物理路径返回距离、采样位置和未夸张的实际高度。"""
+        index = frames._index(self, series)
+        f = None if index is None else self._objects[index].meta.get("field")
+        if f is None:
+            return None
+        distance, points, values = f.section(path, step)
+        return dict(distance=distance, points=points, values=values, unit=f.unit,
+                    revision=self._frames.revisions.get(index, 0))
+
     def path_length(self, series=0):
         """原始轨迹的物理长度，断点、显示倍率和投影不进入计算。"""
         index = frames._index(self, series)
@@ -518,6 +528,7 @@ class Chart3DWidget(QWidget):
             p.end()
         image.setText("backend", backend)
         image.setText("camera", json.dumps(self.camera.snapshot()))
+        image.setText("legend", json.dumps([o.meta["legend"] for o in self._visible() if "legend" in o.meta]))
         image.setText("cameraRevision", str(self.camera.revision))
         image.setText("dataRevisions", json.dumps(self._frames.revisions))
         image.setText("unit", str(self._option.get("grid3D", {}).get("unit", "")))
