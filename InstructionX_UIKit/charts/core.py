@@ -1164,6 +1164,24 @@ class ChartWidget(QWidget):
         fn = getattr(self._series[pos], "probe", None)
         return frames.owned(fn(x, y)) if callable(fn) else None
 
+    def project(self, values, *, series=0):
+        """把组合坐标的成分或阻抗投影为控件内位置。超出定义域时返回 None。"""
+        return self._projected("project",values,series)
+
+    def unproject(self, pos, *, series=0):
+        """在三角形或反射圆盘内反算数据值。"""
+        return self._projected("unproject",pos,series)
+
+    def _projected(self, method, arg, series):
+        from .extensions import direct
+        pos = _series_position(self._series,series)
+        if pos<0:
+            return None
+        self._layout_all()
+        layer = self._series[pos]
+        fn = getattr(layer,method,None) if direct(layer) else None
+        return fn(arg) if callable(fn) else None
+
     def item_at(self, pos):
         """按绘制的反序命中，返回本次数据版本的独立快照。"""
         self._layout_all()

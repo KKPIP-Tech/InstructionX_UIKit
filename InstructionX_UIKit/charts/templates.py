@@ -563,3 +563,15 @@ def stem(samples, *, name="", baseline=0., interval=1., symbol="circle", size=7.
                          showGaps=show_gaps,lineStyle={"width":width},**common),
                     dict(type="scatter",chartMode="samples",symbol=symbol,symbolSize=size,**common)],
                    keyboardNavigation=bool(keyboard), legend={"show":False},tooltip={"trigger":"item"})
+
+
+def ternary(samples, *, vertices, name="", total=100., tolerance=1.e-6, divisions=5,
+            highlight=None, **style):
+    """三元相图。无效分量按原始下标单列，不归一化修正错误记录。"""
+    from .projections import composition
+    rejected = [i for i,row in enumerate(samples)
+                if composition(row["value"] if isinstance(row,dict) else row,total,tolerance) is None]
+    layer = dict(type="scatter",chartMode="ternary",coordinateSystem="ternary",name=name,data=samples,
+                 vertices=list(vertices),total=total,tolerance=tolerance,divisions=divisions,
+                 highlight=highlight,**style)
+    return _option([layer],legend={"show":False},tooltip={"trigger":"item"},rejected=rejected)
