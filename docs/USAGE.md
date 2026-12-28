@@ -6312,6 +6312,11 @@ meter.push_levels(MeterBlock(1, 0, 2, (1.0, .5), (1., .25), (True, False)))
 叠加模式的 `probe_changed` 字典另含按 R、G、B 排列的 `counts`，`count` 取三者最大值。
 设置增益和排列不改变素材、分析帧或计数，不请求重新解码。
 
+检视器取点时可调用 `set_sample(key, (x, y), luma, rgb=(r, g, b), chroma=(cb, cr))`。传入原片的零基整数像素与同一分析阶段的整数码值。
+RGB 和色度均可省略。标记只落在有样本的波形桶上，信息栏按给定黑白参考换算 IRE。移出画面时调用 `clear_sample()`。
+过期、冻结、隐藏或区域外的取样返回 `False`。改变分析目标会清空旧标记。亮度和 RGB 的 `probe_changed` 字典还提供
+`columns`、`codes` 两个左闭右开区间和 `channel`。已绑定的检视器同步标出这一段源列。不从密度反推行号。
+
 `set_hold(True)` 冻结读数，
 保留独立播放时钟。原片复查由 `original_requested` 交给宿主，采样区间和桶计数通过
 `probe_changed` 读取。未知信号范围下只显示原始码值。

@@ -95,6 +95,8 @@ Call `set_target(key)` on the scope panel to specify the frame and region. Respo
 
 Try a procedurally drawn coast, color bars or a grayscale step chart in Video Scopes. Flip the whole frame vertically and the waveform stays the same because each column still contains the same samples. Use Waveform settings to adjust trace intensity or switch between RGB parade and overlay. Call `set_mode("rgb_overlay")` to inspect overlapping channels and `set_trace_gain(2)` to double display gain. The peak envelope highlights the highest and lowest occupied levels in each column of the current frame. Use `set_envelope(False)` for density alone. These display options preserve the source values and counts.
 
+Point at the sun to find its highlight on the luma waveform. Hover over the waveform to see which source columns contributed to a bin. Pass the source pixel and its signal values to `set_sample`. Call `clear_sample` on pointer exit.
+
 ### Masks and tracking
 
 Call `set_tool("mask")`, then pass the ordered layers to `set_masks(paths, revision=7)`. The inspector lets you edit the outline, feathering, inversion and blend operation. Use the node list to select an obscured point and enter its source coordinates and tangent offsets. Listen for `mask_edit_requested` on a single path and `mask_stack_requested` when the order of the whole stack changes.
