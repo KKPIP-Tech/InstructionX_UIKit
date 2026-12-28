@@ -17,7 +17,7 @@ def vectorField3D(frame):
                   .45*np.sin(2.*x+angle)*np.cos(y*2.)],axis=-1)
     return _space(space.single("vectorField3D",dict(P=p,U=u.reshape(-1,3)),"速度",
                   length=.285,equalLength=True,anchor="center",colorScale=dict(min=0,max=1.8),
-                  legend="等长箭头  ·  颜色表示模长"))
+                  legend="等长箭头  ·  颜色表示模长"),bounds=[[-1.2,-1.2,-.9],[1.2,1.2,.9]])
 
 
 def _paths(frame, count):
@@ -36,14 +36,16 @@ def streamline3D(frame):
     points,speed,offsets = _paths(frame,11)
     data = dict(vertices=points,offsets=offsets,values=speed,fieldRevision=round(frame*1000))
     return _space(space.single("streamline3D",data,"流线",showSeed=True,arrowInterval=18,
-                  arrowLength=.145,width=2.4,colorScale=dict(min=.36,max=1.16,unit="m/s")))
+                  arrowLength=.145,width=2.4,colorScale=dict(min=.36,max=1.16,unit="m/s")),
+                  bounds=[[-1.2,-1.2,-.1],[1.2,1.2,1.7]])
 
 
 def streamtube3D(frame):
     """沿轨迹移动局部截面，分别传入半径和色标值。"""
     points,speed,offsets = _paths(frame,4)
     return _space(space.streamtube(points,.05*speed+.025,offsets=offsets,values=speed,
-                  field_revision=round(frame*1000),name="流管",colorScale=dict(min=.36,max=1.16,unit="m/s")))
+                  field_revision=round(frame*1000),name="流管",colorScale=dict(min=.36,max=1.16,unit="m/s")),
+                  bounds=[[-1.2,-1.2,-.1],[1.2,1.2,1.8]])
 
 
 def _concentration(frame,n):
@@ -109,7 +111,7 @@ def deformation3D(frame):
                 values=np.linalg.norm(delta,axis=1))
     return _space(space.single("deformation3D",data,"位移",factor=28.,showOriginal=True,
                   showEdges=True,lineStyle=dict(opacity=.4),colorScale=dict(min=0,max=3.25,unit="mm")),
-                  unit="mm")
+                  unit="mm",bounds=[[0.,-42.,-90.],[210.,42.,0.]])
 
 
 def tensor3D(frame):
@@ -123,7 +125,8 @@ def tensor3D(frame):
                         .26*s*s+.083*c*c,zero,.092+.052*np.cos(x)],axis=-1)
     data = dict(P=p,tensors=elements.reshape(-1,6),order=["xx","xy","xz","yy","yz","zz"],
                 basis="world")
-    return _space(space.single("tensor3D",data,"主方向",detail=14,axisWidth=1.6))
+    return _space(space.single("tensor3D",data,"主方向",detail=14,axisWidth=1.6),
+                  bounds=[[-1.8,-1.5,-.45],[1.8,1.5,.45]])
 
 
 def uncertainty3D(frame):
@@ -138,7 +141,8 @@ def uncertainty3D(frame):
         observations.append(p)
         counts.append(len(p))
     return _space(space.uncertainty(means,cov,counts=counts,observations=np.concatenate(observations),
-                       factor=2.,name="观测",detail=24,pointSize=5.,opacity=.56))
+                       factor=2.,name="观测",detail=24,pointSize=5.,opacity=.56),
+                  bounds=[[-2.,-1.5,-1.5],[2.,1.5,1.5]])
 
 
 def network3D(frame):
