@@ -736,19 +736,6 @@ def _series_reader(parent, *, controls=True):
     return Preview(parent)
 
 
-def _scan_only(doc, token):
-    """自选 DICOM 只预览扫描影像，排除可见光摄影、内镜和二次截屏。"""
-    if token.source_id != "manual":
-        return
-    modality = doc.value(0x00080060, "")
-    storage = doc.value(0x00080016, "")
-    if (modality not in ("CT", "MR", "DX", "CR", "IO", "PX", "US", "XA", "RF", "MG", "PT", "NM")
-            or not isinstance(storage, str)
-            or storage.startswith(("1.2.840.10008.5.1.4.1.1.77.", "1.2.840.10008.5.1.4.1.1.7."))
-            or storage == "1.2.840.10008.5.1.4.1.1.7"):
-        raise ValueError("示例仅支持扫描影像")
-
-
 def _series_index(source, token, cancel):
     """仅在授权目录内按序列整理引用，不把整套像素预先放入内存。"""
     from InstructionX_UIKit.medical import SeriesEntry, dicom_index
@@ -760,7 +747,6 @@ def _series_index(source, token, cancel):
         modality = group.datasets[0].value(0x00080060, "")
         selection = []
         for doc in group.datasets:
-            _scan_only(doc, token)
             count = doc.number(0x00280008, 1, integer=True)
             if count < 1 or len(selection)+count > source.limits.max_frames:
                 raise ValueError("frames")
@@ -807,9 +793,7 @@ def medical_image(parent=None, *, root=None):
 def _dicom_image(source, token, cancel):
     """在后台读取一个本地文件的首帧。"""
     from InstructionX_UIKit.medical import read_dicom, read_dicom_frame
-    doc = read_dicom(source, cancel=cancel)
-    _scan_only(doc, token)
-    return read_dicom_frame(doc, token, cancel=cancel)
+    return read_dicom_frame(read_dicom(source, cancel=cancel), token, cancel=cancel)
 
 
 def medical_orientation(parent=None, *, root=None):
@@ -1078,8 +1062,6 @@ def _dicom_volume(source, token, cancel):
     if not index.series:
         raise ValueError("volume")
     series = index.series[0]
-    for doc in series.datasets:
-        _scan_only(doc, token)
     if len(series.datasets) == 1:
         doc = series.datasets[0]
         if doc.value(0x00080016) == "1.2.840.10008.5.1.4.1.1.13.1.2":
@@ -1255,8 +1237,7 @@ def _scan_files(source, token, cancel):
         if is_dicom(source.read(length=132,cancel=cancel)):
             doc = read_dicom(source,cancel=cancel)
             return (read_encapsulated_model(doc,token,cancel=cancel).mesh,)
-    # 示例只展示几何与顶点颜色，避免读取模型引用的外部照片。
-    return (read_mesh(source, token, cancel=cancel),)
+    return (read_mesh(source, token, cancel=cancel, materials=True),)
 
 
 def medical_mesh(parent=None, *, root=None):
@@ -1264,7 +1245,7 @@ def medical_mesh(parent=None, *, root=None):
 
     中键拖动旋转，Shift 或 Ctrl 加中键平移，滚轮围绕光标缩放。旋转工具也可用左键，右键始终平移。着色加网格只在所选层叠加线框。剖切模式下左键左右拖动改变位置。
 
-    上下颌的间距只为展示方便，未声明共同标定。自选文件支持 STL、PLY、OBJ 和 DICOM 封装 STL / OBJ。示例只展示几何与顶点颜色，不加载模型引用的外部贴图。
+    上下颌的间距只为展示方便，未声明共同标定。自选文件支持 STL、PLY、OBJ 和 DICOM 封装 STL / OBJ。封装对象不加载外部材质。确认模型目录已获授权，OBJ 同目录及子目录内的 MTL 和贴图可随模型载入。单击右上方材质按钮切换。
     """
     from InstructionX_UIKit.medical import MeshView
 
@@ -1277,7 +1258,7 @@ def medical_mesh(parent=None, *, root=None):
         else:
             view.set_document(meshes)
 
-    return _file_example(parent, MeshView, _scan_files, apply, prompt="打开模型",
+    return _file_example(parent, MeshView, _scan_files, apply, prompt="打开模型及同包材质",
                          sample=_tanner(root), gpu=True)
 
 
@@ -1286,7 +1267,7 @@ def medical_surface_measure(parent=None, *, root=None):
 
     点选两处创建路径，拖动端点调整。角度和剖面各需三点，点云只支持顶点量测。中键拖动旋转，Shift 或 Ctrl 加中键平移，右键也可平移。
 
-    Shift 加方向键移动键盘光标，回车选点。按 Esc 取消，Ctrl 加 Z 撤销，翻页键切换记录。模型未提供标尺时只显示模型单位。示例只载入几何与顶点颜色，不加载外部贴图。
+    Shift 加方向键移动键盘光标，回车选点。按 Esc 取消，Ctrl 加 Z 撤销，翻页键切换记录。模型未提供标尺时只显示模型单位。打开 OBJ 前请确认同目录及其子目录内的材质和贴图已授权。切换材质时保留原来的量测锚点。
     """
     from InstructionX_UIKit.medical import MeshView, SurfaceMeasureLayer
 
@@ -1311,7 +1292,7 @@ def medical_surface_measure(parent=None, *, root=None):
             return "沿网格边求近似路径，原始 STL 未提供物理标尺。"
         view.set_document(meshes)
 
-    return _file_example(parent, build, _scan_files, apply, prompt="打开模型",
+    return _file_example(parent, build, _scan_files, apply, prompt="打开模型及同包材质",
                          sample=_tanner(root), gpu=True)
 
 
@@ -1966,11 +1947,8 @@ def _edlow_movie(root=None):
     size = (plane+32)*count
     index_sha = "ae109a28a5261c237905afc25a26284cc2ffc8171b0fd952ade3848adad7a681"
 
-    original_size = 146587234
-    original_sha = "2ac394a45d91afb2b4216c6f8fbf34c098a7c06ee34c8ba30852847335ff9a7f"
-
     def verify(cancel=None):
-        if movie.resolve(strict=True) != movie or movie.stat().st_size != original_size:
+        if movie.resolve(strict=True) != movie or movie.stat().st_size != 146587234:
             raise ValueError("原件大小")
         h = sha256()
         with movie.open("rb") as source:
@@ -1978,7 +1956,7 @@ def _edlow_movie(root=None):
                 if cancel:
                     cancel.check()
                 h.update(data)
-        if h.hexdigest() != original_sha:
+        if h.hexdigest() != "2ac394a45d91afb2b4216c6f8fbf34c098a7c06ee34c8ba30852847335ff9a7f":
             raise ValueError("原件版本")
 
     class Movie:
@@ -2005,7 +1983,6 @@ def _edlow_movie(root=None):
                             window=(126., 221.), timestamp_ns=point.timestamp_ns)
 
     return dict(key="edlow-video", path=path, load=Movie, verify=verify, movie=movie, directory=directory,
-                original_size=original_size, original_sha=original_sha,
                 name=name, count=count, index_sha=index_sha, title="高清轴位视频",
                 hint="放入原始视频后运行 tools/prepare_medical_movie.py 生成本地索引。",
                 url="https://zenodo.org/records/5132897")
@@ -2172,7 +2149,7 @@ def medical_frame_navigator(parent=None, *, root=None):
 
     拖动缩略条或按左右键逐帧定位，在时间序列中按 I 和 O 设置循环两端，空格播放或暂停。
 
-    视频仅限校验通过的轴位 MR 示例或 DICOM 超声。也可打开三维 .nii 或四维 NIfTI。空间层只读取当前切片及缩略图，切换文件会关闭旧解码器。
+    可打开本地单轨 MP4、受支持的 DICOM 视频、三维 .nii 或四维 NIfTI。空间层只读取当前切片及缩略图，切换文件会关闭旧解码器。
     """
     from PySide6.QtWidgets import QVBoxLayout, QWidget
     from InstructionX_UIKit.medical import (
@@ -2351,23 +2328,13 @@ def medical_frame_navigator(parent=None, *, root=None):
         return points, movie, initial, previews, None, []
 
     def load(source, token, cancel):
-        if token.source_id in ("manual", "axial-video"):
-            from hashlib import sha256
-            from InstructionX_UIKit.medical import SourceSet, is_dicom, open_dicom_video, open_video, read_dicom
+        if token.source_id in ("manual","axial-video"):
+            from InstructionX_UIKit.medical import is_dicom, open_dicom_video, open_video, read_dicom
             header = source.prefix()
             if is_dicom(header):
-                doc = read_dicom(source, cancel=cancel)
-                if doc.value(0x00080060) != "US":
-                    raise ValueError("帧导航只接受超声视频")
-                return open_dicom_video(doc, token, cancel=cancel)
-            if header[4:8] == b"ftyp" or token.source_id == "axial-video":
-                if source.size() != movie["original_size"]:
-                    raise ValueError("示例视频大小不符")
-                raw = source.read(cancel=cancel)
-                if sha256(raw).hexdigest() != movie["original_sha"]:
-                    raise ValueError("示例视频版本不符")
-                # 解码已核验的同一批字节，防止路径被替换后再次读取。
-                return open_video(SourceSet({"axial": raw}), token, key="local-video", cancel=cancel)
+                return open_dicom_video(read_dicom(source, cancel=cancel), token, cancel=cancel)
+            if header[4:8] == b"ftyp":
+                return open_video(source, token, key="local-video", cancel=cancel)
         if token.source_id == "edlow-video":
             return filmstrip(source, token, cancel)
         volume = echo = None
@@ -2465,15 +2432,12 @@ def medical_frame_navigator(parent=None, *, root=None):
     if not movie["path"].is_file():
         def original(cancel):
             from InstructionX_UIKit.medical import SourceSet
-            cancel.check()
-            path = movie["movie"]
-            if path.resolve(strict=True) != path:
-                raise ValueError("目录不符")
-            return SourceSet.local(path)
+            movie["verify"](cancel)
+            return SourceSet.local(movie["movie"])
         movie = dict(movie, key="axial-video", path=movie["movie"], load=original,
-                     hint="请放入轴位 MR 原始 MP4 文件，或选择超声与 NIfTI 数据。")
+                     hint="请放入原始 MP4 文件，或选择本地视频。")
 
-    return _file_example(parent, Panel, load, apply, prompt="打开轴位 MR、超声或 NIfTI",
+    return _file_example(parent, Panel, load, apply, prompt="打开视频或 NIfTI",
                          sample=(movie, _edlow_volume(root), dict(_mesoscale(root), title="0.5 mm · 空间层"),
                                  _openneuro(root)))
 
@@ -2911,7 +2875,7 @@ def medical_fusion(parent=None, *, root=None):
 
 
 def _tooth_masks(source, token, cancel):
-    """只从校验通过的牙片发布包读取同一版本的原片和标注。"""
+    """原片与无损标注逐像素核对，只在相同发布版本或宿主明确指定的图像对上使用。"""
     from io import BytesIO
     from zipfile import ZipFile
     import numpy as np
@@ -2919,19 +2883,25 @@ def _tooth_masks(source, token, cancel):
         SourceSet, FrameRef, Segment, Segmentation, DocumentRef, read_photo,
     )
 
-    with ZipFile(BytesIO(_denpar_bytes(source, cancel))) as archive:
-        files = {"image.jpg": archive.read("Dataset/Training/Images/503.jpg")}
-        for i in range(1, 6):
-            name = f"mask{i}.png"
-            files[name] = archive.read("Dataset/Training/Masks (Tooth-wise)/503/"+name)
-    source = SourceSet(files)
-    frame = read_photo(source, token, key="image", name="image.jpg", cancel=cancel)
+    if token.source_id == "denpar":
+        with ZipFile(BytesIO(_denpar_bytes(source, cancel))) as archive:
+            files = {"image.jpg": archive.read("Dataset/Training/Images/503.jpg")}
+            for i in range(1, 6):
+                name = f"mask{i}.png"
+                files[name] = archive.read("Dataset/Training/Masks (Tooth-wise)/503/"+name)
+        source = SourceSet(files)
+    names = [key for key in ("image.jpg", "image.png") if key in source.names]
+    if len(names) != 1:
+        raise ValueError("请选择有且仅有一个原片的目录")
+    frame = read_photo(source, token, key="image", name=names[0], cancel=cancel)
     shape = frame.pixels.shape[:2]
     source.limits.product(*shape, itemsize=4)
     labels = np.zeros(shape, np.uint8)
     segments = []
     for i in range(1, 6):
         key = f"mask{i}.png"
+        if key not in source.names:
+            continue
         plane = read_photo(source, token, key=key, name=key, cancel=cancel)
         a = plane.pixels
         if (a.shape != shape or plane.dimensions["lossy"] or
@@ -2948,7 +2918,7 @@ def medical_segmentation(parent=None, *, root=None):
 
     复选框控制显隐，按钮选择编辑目标。拖动落笔，Ctrl+Z 撤销。画笔直径按屏幕逻辑像素，写入在原图的像素坐标中进行。
 
-    所有修改都留在内存。示例只读取校验通过的牙片原包，选用其中一组牙片和五份二值掩膜。
+    所有修改都留在内存。可选择自行核对的同网格目录，提供一份 image.jpg 或 image.png 和一到五份编号 mask1.png 至 mask5.png 的单通道二值掩膜，前景为 255。
     """
     from PySide6.QtCore import QSignalBlocker
     from PySide6.QtWidgets import QWidget, QLabel, QVBoxLayout, QHBoxLayout, QBoxLayout
@@ -3126,7 +3096,8 @@ def medical_segmentation(parent=None, *, root=None):
         def failed(self, reason):
             self.status.setText("无法应用这一笔，请核对编辑范围。")
 
-    return _file_example(parent, Panel, _tooth_masks, Panel.install, prompt="打开牙片原包", sample=_denpar(root))
+    return _file_example(parent, Panel, _tooth_masks, Panel.install, directory=True,
+                         prompt="选择影像和掩膜", sample=_denpar(root))
 
 
 def medical_landmarks(parent=None, *, root=None):
@@ -3361,7 +3332,6 @@ def medical_report(parent=None, *, root=None):
                 if modality == "SEG":
                     segments.append(read_seg(doc, token, cancel=cancel))
                 else:
-                    _scan_only(doc, token)
                     for i in range(n):
                         frames.append(read_dicom_frame(doc, token, index=i, cancel=cancel))
         if len(reports) != 1:
