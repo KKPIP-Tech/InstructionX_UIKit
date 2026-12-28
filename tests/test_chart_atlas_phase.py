@@ -51,8 +51,30 @@ class Phase(unittest.TestCase):
 
     def test_discrete_ids(self):
         for key in ("tree","effectScatter","lines"):
-            src=Player(key).source
-            self.assertEqual(src(.5),src(0))
+            p = Player(key)
+            try:
+                before,after = [p.source(f)["series"][0]["data"] for f in (0,.5)]
+                self.assertNotEqual(before,after)
+                if key=="tree":
+                    def leaves(root):
+                        return [(leaf["id"],leaf["name"]) for branch in root[0]["children"]
+                                for leaf in branch["children"]]
+                    self.assertEqual(leaves(before),leaves(after))
+                else:
+                    field = "value" if key=="effectScatter" else "coords"
+                    self.assertEqual([(d["id"],d[field]) for d in before],
+                                     [(d["id"],d[field]) for d in after])
+                    self.assertIsNone(p.widget.series_renderers[0]._timer)
+                p.widget.resize(700,440)
+                p.widget._layout_all()
+                images = set()
+                for _ in range(30):
+                    self.assertTrue(p.play(1/60))
+                    image = p.widget.export_image()
+                    images.add(hash(bytes(image.constBits())))
+                self.assertEqual(len(images),30,key)
+            finally:
+                delete(p.widget)
         for key,attr in (("streamtube3D","fieldRevision"),("streamline3D","fieldRevision"),("deformation3D","step")):
             p=Player(key)
             try:
