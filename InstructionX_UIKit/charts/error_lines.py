@@ -51,7 +51,7 @@ def draw(layer,geom,style,cap,size,symbol):
     for i,(u,v,h,l) in enumerate(zip(px.tolist(),pos.tolist(),hi.tolist(),lo.tolist())):
         t,mid,lower,upper = data[i]
         box = QRectF(u-pad,h-size-2,pad*2,l-h+2*size+4)
-        layer.hit(rectangle(box),i,mid,QPointF(u,v),low=lower,high=upper,center=mid,x=t,
+        layer.hit(rectangle(box),i,mid,QPointF(u,v),low=lower,high=upper,center=mid,color=color,x=t,
                   id=i,definition=desc,sampleCount=count)
         layer._points[i] = layer._hits[-1][1]
     return True

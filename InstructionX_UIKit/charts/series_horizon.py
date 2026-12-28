@@ -92,7 +92,9 @@ class Horizon(Layer):
         count = self.opt.get("bands", 3)
         return dict(series=self.name, pos=self._coord.map_point(t, .5), dataIndex=int(index), value=float(v),
                     x=float(t), baseline=base, band=min(level, count), overflow=level > count,
-                    deviation=float(v-base), unit=self.opt.get("unit", ""))
+                    deviation=float(v-base), unit=self.opt.get("unit", ""),
+                    color=ink(self.opt.get("negativeColor" if v<base else "positiveColor"),
+                              T("color.danger" if v<base else "color.primary")))
 
     def _nearest_value(self, coord, anchor):
         xs = self._samples[:, 0]

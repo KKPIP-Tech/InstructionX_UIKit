@@ -1408,6 +1408,8 @@ class ScatterSeriesRenderer(_XYSeriesRenderer):
         if index and not self.chart.coord_for(self.opt).plot.contains(pos):
             return None
         for d in index.near(pos) if index else self._dots:
+            if d["r"] <= 0 or "color" in d and not d["color"].alpha():
+                continue
             dist = math.hypot(d["pt"].x() - pos.x(), d["pt"].y() - pos.y())
             if dist <= max(d["r"], 4.0) + 3 and (dist < best_d or (
                     best and dist==best_d and d["index"]<best["index"])):
@@ -1417,7 +1419,7 @@ class ScatterSeriesRenderer(_XYSeriesRenderer):
             return None
         return {"name": self.name, "value": best["value"],
                 "series": self.name, "dataIndex": best["index"], "x": best["x"],
-                "pos": QPointF(best["pt"])}
+                "pos": QPointF(best["pt"]), "color": best.get("color")}
 
     def value_at_index(self, index: int):
         coord = self.chart.coord_for(self.opt)
@@ -1612,7 +1614,7 @@ class CandlestickSeriesRenderer(SeriesRenderer):
                     and min(yh, yl) - 3 <= pos.y() <= max(yh, yl) + 3:
                 return {"name": _axis_label(coord.x_axis, it["x"]),
                         "value": [it["open"], it["close"], it["low"], it["high"]],
-                        "series": self.name, "dataIndex": it["index"]}
+                        "up": it["close"]>=it["open"], "series": self.name, "dataIndex": it["index"]}
         return None
 
     def value_at_index(self, index: int):
@@ -1629,8 +1631,8 @@ class CandlestickSeriesRenderer(SeriesRenderer):
                                           coord.plot.top())
                     pos = QPointF(it["cx"], yc)
                 return {"name": _axis_label(coord.x_axis, it["x"]),
-                        "value": it["close"],
-                        "series": self.name, "pos": pos}
+                        "value": it["close"], "up": it["close"]>=it["open"],
+                        "series": self.name, "pos": pos, "dataIndex": it["index"]}
         return None
 
 

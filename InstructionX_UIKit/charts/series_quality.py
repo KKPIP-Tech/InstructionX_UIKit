@@ -84,7 +84,7 @@ class ErrorBar(Layer):
                 geom.shape(path_of([point-d, point-e, point+d, point+e], True), color)
             pad = max(size+2, cap)
             hit = QRectF(a, b).normalized().adjusted(-pad, -size-2, pad, size+2)
-            self.hit(rectangle(hit), i, center, point, low=low, high=high, center=center, x=x,
+            self.hit(rectangle(hit), i, center, point, low=low, high=high, center=center, color=color, x=x,
                      id=row.get("id", i), definition=row.get("definition", self.opt.get("definition", "")),
                      sampleCount=row.get("sampleCount", self.opt.get("sampleCount")))
             self._points[i] = self._hits[-1][1]
@@ -169,8 +169,9 @@ class Bullet(Layer):
             extent = QRectF(locate(min(value, target, cuts[0]), -size),
                             locate(max(value, target, cuts[-1]), size)).normalized()
             self.hit(rectangle(extent), i, value, locate(value), difference=value-target, target=target,
-                     id=item.get("id", i), label=item.get("name", ""), ranges=thresholds.tolist())
+                     id=item.get("id", i), label=item.get("name", ""), ranges=thresholds.tolist(),
+                     category=i, color=ink(item.get("color"), self.color()))
 
     @staticmethod
     def tooltip_value(hit):
-        return f"{hit['label']}   {hit['value']:g} / {hit['target']:g}   Δ {hit['difference']:+g}"
+        return f"{hit['label']}   {hit['value']:g} / {hit['target']:g}   Δ {hit['difference']:+g}".strip()
