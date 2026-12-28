@@ -135,6 +135,10 @@ def assemble(r,g,quantity):
     previous = r._quote_batches if getattr(r,"_quote_batches",None) else (None,())
     old = previous[1] if type(y) is AxisModel and previous[0]==key else ()
     parts,hits = [],[]
+    projector = None
+    simple = (type(x) is AxisModel and x.type=="category" and x._band_count()
+              and type(y) is AxisModel and y.type=="value" and y.vmax>y.vmin
+              and (quantity or not r.opt.get("ticks",True)))
     data = r._quote_groups
     if not quantity:
         width = r.opt.get("bodyWidth",20.)
@@ -146,7 +150,13 @@ def assemble(r,g,quantity):
             batch = old[len(parts)]
         else:
             batch = _Batch(rows,Geometry(g.plot),[],[])
-            build_rows(r,batch.geometry,rows,batch.hits,quantity,batch.starts)
+            if simple:
+                if projector is None:
+                    from .quote_projection import Projector
+                    projector = Projector(r.opt,y,g.plot,quantity)
+                projector.build(batch)
+            else:
+                build_rows(r,batch.geometry,rows,batch.hits,quantity,batch.starts)
         parts.append(batch)
         hits.extend(batch.hits)
     r._quote_batches = key,parts
