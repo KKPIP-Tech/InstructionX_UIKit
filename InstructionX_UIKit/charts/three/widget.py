@@ -142,6 +142,7 @@ class Chart3DWidget(QWidget):
                     raise ValueError("fieldRef 目标不存在或重名")
                 source = matches[0]
             obj = build_object(index, item, palette, source.get("data"))
+            obj.meta["generation"] = self._frames.generation
             objects.append(obj)
         return objects
 
@@ -151,6 +152,8 @@ class Chart3DWidget(QWidget):
         objects = self._build(candidate)
         self.cancel_gesture()
         self._frames.reset()
+        for obj in objects:
+            obj.meta["generation"] = self._frames.generation
         self._selected = None
         self._option = candidate
         self._install(objects)
@@ -169,6 +172,8 @@ class Chart3DWidget(QWidget):
         objects = self._build(candidate) if any(k in option for k in ("series", "color", "grid3D")) else None
         if "series" in option:
             self._frames.reset()
+            for obj in objects:
+                obj.meta["generation"] = self._frames.generation
             self._selected = None
         self._option = candidate
         if objects is not None:
@@ -259,7 +264,8 @@ class Chart3DWidget(QWidget):
         for index in changes:
             old, new = self._objects[index].meta, objects[index].meta
             if (self._objects[index].kind == "streamline3D" and "fieldRevision" in old
-                    and index in self._frames.revisions and new.get("fieldRevision",-1)<old["fieldRevision"]):
+                    and old.get("generation")==self._frames.generation
+                    and new.get("fieldRevision",-1)<old["fieldRevision"]):
                 raise ValueError(f"series[{index}] 拒绝过期流线")
         self._candidate = candidate, objects
 
