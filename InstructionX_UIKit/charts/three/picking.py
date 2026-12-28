@@ -62,7 +62,7 @@ def pick_batch(batch, projection, pos, tolerance=0., *, with_color=False):
     return _pick(batch, projection, pos, tolerance, selected, with_color)
 
 
-def _pick(batch, projection, pos, tolerance, selected, with_color):
+def _pick(batch, projection, pos, tolerance, selected, with_color=False):
     if selected is None:
         vertices = batch.vertices
     elif isinstance(batch, IndexedFaces):
