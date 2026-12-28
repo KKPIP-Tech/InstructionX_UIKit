@@ -57,3 +57,12 @@ class QuoteRows(list):
             edges = np.union1d(edges,gaps)
         active = self.valid[edges[:-1]]
         return edges,active
+
+
+def structured(option):
+    """量价的整行缺口有别于标量 NaN。自定义覆盖的系列继续按原协议处理。"""
+    if option.get("chartMode") not in ("ohlc","volume"):
+        return False
+    from .extensions import adapter
+    from .quotes import OHLC, Volume
+    return adapter(option) in (OHLC,Volume)

@@ -67,9 +67,11 @@ def ohlc(data, *, start=0):
     for i,row in enumerate(rows(data),start):
         if isinstance(row,dict):
             row = row.get("value")
+        if row is not None and not hasattr(row, "__len__"):
+            raise ValueError(f"data[{i}] 需要开收低高四个值或空档")
         if row is None or not len(row) or all(v is None for v in row):
             continue
-        if len(row)!=4 or not all(map(isfinite,row)):
+        if len(row)!=4 or any(v is None or not isfinite(v) for v in row):
             raise ValueError(f"data[{i}] 需要开收低高四个值或空档")
         a,b,low,high = row
         if not low<=min(a,b)<=max(a,b)<=high:

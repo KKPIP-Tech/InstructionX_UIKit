@@ -321,7 +321,8 @@ def _strip_big_data(option: dict):
     for i, s in enumerate(series):
         if not isinstance(s, dict) or "data" not in s:
             continue
-        buf = to_buffer(s.get("data"))
+        from .quote_columns import structured
+        buf = None if structured(s) else to_buffer(s.get("data"))
         if buf is None:
             continue
         buffers[i] = buf
@@ -1322,7 +1323,8 @@ class ChartWidget(QWidget):
             self._mapped_columns = self._mapped_columns.difference((index,))
         if "data" in patch:
             item = updated["series"][index]
-            buf = to_buffer(item["data"])
+            from .quote_columns import structured
+            buf = None if structured(item) else to_buffer(item["data"])
             if buf is not None:
                 item["data"] = buf
             self._frames.drop(index)
@@ -1981,9 +1983,9 @@ class ChartWidget(QWidget):
             if retired and index in retired:
                 self._option["series"][index].update(retired[index])
                 r.opt.update(retired[index])
-            from .quote_columns import QuoteRows
+            from .quote_columns import structured
             # 空档行即使占满整个交易窗口，也不能转成一列标量 NaN。
-            buf = None if isinstance(value,QuoteRows) else to_buffer(value)
+            buf = None if structured(r.opt) else to_buffer(value)
             data = buf if buf is not None else value
             if (self._option.get("chartStyle") and r.opt.get("type")=="pie" and r.opt.get("progressFrame")
                     and isinstance(data,list) and data and isinstance(data[0],dict)
