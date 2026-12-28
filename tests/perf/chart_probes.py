@@ -116,7 +116,11 @@ class ChartProbe:
             self.pending.update(field_gpu=stats,field_gpu_delta={
                 k:v-self.previous_field.get(k,0) for k,v in stats.items()},
                 field_generation=manager.generation,field_error=manager.error,
-                field_sources=[dict(key=p.key,size=p.size.toTuple(),shape=p.field.values.shape) for p in planes])
+                field_sources=[dict(key=p.key,size=p.size.toTuple(),shape=p.field.values.shape)
+                               if hasattr(p,"field") else
+                               dict(key=p.key,size=p.size.toTuple(),arrows=len(p.arrows),
+                                    capacity=getattr(manager.layers.get(p.key),"capacity",0))
+                               for p in planes])
             self.previous_field = stats
 
     def spatial_sample(self):
