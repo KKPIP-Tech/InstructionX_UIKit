@@ -42,7 +42,7 @@ def capabilities(view):
         "fallbackReason": getattr(view, "_backend_fallback_reason", ""),
         "options": ("set_series_data", "append_series_data", "patch_series_data",
                     "submit_frame", "patch_frame", "update_series", "data_channel", "set_view_range", "set_cursor",
-                    "export_image", "save_png", "export_data", "create_data_table"),
+                    "export_image", "save_png", "export_data", "create_data_table", "focused_item"),
     }
 
 

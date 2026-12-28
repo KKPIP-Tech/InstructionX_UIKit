@@ -1694,9 +1694,10 @@ class HeatmapSeriesRenderer(SeriesRenderer):
 
     # -- 数据 -------------------------------------------------------------
     def _parse_items(self):
-        """→ [(x, y, value)]（日历模式 y 为 None，x 为日期）。"""
+        """同时记录过滤前的下标，以便从格子取回同一份原始值。"""
         out = []
-        for item in self.data():
+        self._cell_indices = []
+        for index,item in enumerate(self.data()):
             v = item.get("value") if isinstance(item, dict) else item
             if not isinstance(v, (list, tuple)) or len(v) < 2:
                 continue
@@ -1704,12 +1705,14 @@ class HeatmapSeriesRenderer(SeriesRenderer):
                 val = _to_float(v[1], None)
                 if val is not None:
                     out.append((v[0], None, val))
+                    self._cell_indices.append(index)
             else:
                 if len(v) < 3:
                     continue
                 val = _to_float(v[2], None)
                 if val is not None:
                     out.append((v[0], v[1], val))
+                    self._cell_indices.append(index)
         return out
 
     def _colors_and_range(self, items):
@@ -1743,7 +1746,7 @@ class HeatmapSeriesRenderer(SeriesRenderer):
             return
         colors, vmin, vmax = self._colors_and_range(items)
         span = vmax - vmin
-        for x, y, val in items:
+        for index,(x, y, val) in zip(self._cell_indices,items):
             t = 0.5 if span == 0 else (val - vmin) / span
             color = _ramp_color(colors, t)
             if self._calendar:
@@ -1762,7 +1765,7 @@ class HeatmapSeriesRenderer(SeriesRenderer):
                 label = f"{_axis_label(coord.x_axis, x)}, {_axis_label(coord.y_axis, y)}"
                 cell = QRectF(px - bw / 2 + 1, py - bh / 2 + 1,
                               bw - 2, bh - 2)
-            self._cells.append({"rect": cell, "value": val,
+            self._cells.append({"rect": cell, "value": val, "index": index,
                                 "label": label, "color": color})
 
     # -- 绘制 -------------------------------------------------------------

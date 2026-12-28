@@ -988,6 +988,7 @@ class ChartWidget(QWidget):
 
     def __init__(self, parent: QWidget = None):
         super().__init__(parent)
+        self._keyboard = None
         self._keyboard_policy = None
         self._links = links.Links()
         self._layer_drag = None
@@ -1211,6 +1212,14 @@ class ChartWidget(QWidget):
         fn = getattr(layer,method,None) if direct(layer) else None
         return fn(arg) if callable(fn) else None
 
+    def focused_item(self):
+        """返回方向键当前聚焦的数据项。焦点与刷选、鼠标选择独立。"""
+        self._layout_all()
+        if self._keyboard and self._keyboard.info is not None:
+            from .frames import owned
+            return dict(owned(self._keyboard.info), pinned=self._keyboard.pinned)
+        return None
+
     def item_at(self, pos):
         """按绘制的反序命中，返回本次数据版本的独立快照。"""
         self._layout_all()
@@ -1283,6 +1292,8 @@ class ChartWidget(QWidget):
             _reattach_big_data(candidate, buffers)
             from .dataset import bind
             self._option, self._mapped_columns = bind(candidate)
+        if self._keyboard:
+            self._keyboard.clear(self,notify=False)
         self.tooltip.hide()
         self._links.reset()
         self._frames.reset()
@@ -1549,12 +1560,18 @@ class ChartWidget(QWidget):
         self._stream_len.clear()
         if opt.get("keyboardNavigation") is True:
             if self._keyboard_policy is None:
+                from .keyboard import Keyboard
                 self._keyboard_policy = self.focusPolicy()
+                self._keyboard = Keyboard(self)
             self.setFocusPolicy(Qt.StrongFocus)
         elif self._keyboard_policy is not None:
+            self._keyboard.restore(self)
+            self._keyboard = None
             self.setFocusPolicy(self._keyboard_policy)
             self._keyboard_policy = None
         self.title.set_option(opt.get("title") or {})
+        if self._keyboard:
+            self._keyboard.configure(self)
         legend = opt.get("legend") or {}
         if styles.preset(opt) == "report" and isinstance(legend, dict):
             legend = {"overflow": "wrap", **legend}
@@ -1856,6 +1873,8 @@ class ChartWidget(QWidget):
     def reset_data_source(self):
         """切换至新序号域，保留上一幅完整画面。"""
         from .extensions import adapter
+        if self._keyboard:
+            self._keyboard.clear(self)
         self._frames.reset()
         self._frames.fresh_windows.update(r._series_index for r in self._series
                                           if getattr(adapter(r.opt), "fresh_window", False))
@@ -2073,7 +2092,9 @@ class ChartWidget(QWidget):
                     warn_once(f"component-layout:{comp.__class__.__name__}",
                               f"组件布局异常（{comp.__class__.__name__}）: {exc!r}")
         # 鼠标静止时也要更新旧浮层。只在几何完成后取数，不能在绘制中再次请求重绘。
-        if self.tooltip.active:
+        if self._keyboard and self._keyboard.info is not None:
+            self._keyboard.refresh(self)
+        elif self.tooltip.active:
             self._resolve_tooltip(self.tooltip._pos)
         self._perf.add("layout_ms", time.perf_counter() - started)
 
@@ -2167,7 +2188,10 @@ class ChartWidget(QWidget):
         self._layer_drag = None
         self._ui_active = False
         self._viewport._draw_times.clear()
-        self.tooltip.hide()
+        if self._keyboard and not self._keyboard.pinned:
+            self._keyboard.clear(self,notify=False)
+        if not self._keyboard or not self._keyboard.pinned:
+            self.tooltip.hide()
         self._resize_preview.cancel()
         self._sync_playback()
 
@@ -2200,6 +2224,8 @@ class ChartWidget(QWidget):
         self.on_ui_activated()
 
     def _retranslate(self) -> None:
+        if self._keyboard:
+            self._keyboard.configure(self)
         # 日历轴与标线都依赖文案度量。保留 option、选区、流式缓存和动画。
         self._label_revision += 1
         self._on_theme_changed(None)
@@ -2395,6 +2421,8 @@ class ChartWidget(QWidget):
                               f"组件绘制异常（{comp.__class__.__name__}）: {exc!r}")
         # 覆盖层：tooltip 压在最上（历史绘制顺序的最后一步）
         self._links.draw(self, p)
+        if self._keyboard:
+            self._keyboard.paint(p)
         self.tooltip.paint(p)
 
     def _series_cacheable(self, t) -> bool:
@@ -2580,15 +2608,18 @@ class ChartWidget(QWidget):
 
     # -- 鼠标：legend 点击 / tooltip 跟随 / C4 组件钩子 --------------------
     def keyPressEvent(self, event):
-        if self._keyboard_policy is not None and event.modifiers() == Qt.NoModifier:
-            from .extensions import direct
+        if self._keyboard and event.modifiers() == Qt.NoModifier:
             self._layout_all()
-            for renderer in self._series:
-                if renderer.visible and direct(renderer) and hasattr(renderer,"step_sample"):
-                    if renderer.step_sample(self._links.cursor, event.key()):
-                        event.accept()
-                        return
+            if self._keyboard.key(self, event.key()):
+                event.accept()
+                return
         super().keyPressEvent(event)
+
+    def focusOutEvent(self, event):
+        if self._keyboard and self._keyboard.info is not None and not self._keyboard.pinned:
+            self._keyboard.clear(self)
+            self.update()
+        super().focusOutEvent(event)
 
     def wheelEvent(self, event) -> None:
         """视口和父控件只把滚轮交给当前配置中的组件。"""
@@ -2600,6 +2631,8 @@ class ChartWidget(QWidget):
         super().wheelEvent(event)
 
     def mousePressEvent(self, event) -> None:
+        if self._keyboard and event.button() == Qt.LeftButton:
+            self.setFocus(Qt.MouseFocusReason)
         pos = event.position()
         self._links.press = QPointF(pos) if event.button() == Qt.LeftButton else None
         if self._links.press is not None:
@@ -2643,7 +2676,9 @@ class ChartWidget(QWidget):
             hook = getattr(comp, "on_mouse_move", None)
             if callable(hook) and hook(pos):
                 consumed = True
-        if not consumed:
+        if not consumed and not (self._keyboard and self._keyboard.pinned):
+            if self._keyboard and self._keyboard.info is not None:
+                self._keyboard.clear(self)
             self._links.track(self, pos)
             self._hover_extensions(pos)
             self._update_tooltip(pos)
@@ -2675,8 +2710,9 @@ class ChartWidget(QWidget):
 
     def leaveEvent(self, event) -> None:
         self._hover_extensions(None)
-        self._links.track(self, None)
-        self.tooltip.hide()
+        if not self._keyboard or self._keyboard.info is None:
+            self._links.track(self, None)
+            self.tooltip.hide()
         self.update()
         super().leaveEvent(event)
 
