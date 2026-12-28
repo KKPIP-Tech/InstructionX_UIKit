@@ -49,7 +49,7 @@ def _weights(batch, projected, point, tolerance, *, subset=None):
     return indices, np.stack((first[indices], second[indices], third[indices]), axis=1)
 
 
-def pick_batch(batch, projection, pos, tolerance=0.):
+def pick_batch(batch, projection, pos, tolerance=0., *, with_color=False):
     """面用重心权重，轨迹用段内比例，散点返回原始位置而非球壳位置。"""
     if not isinstance(batch, Heads) and not batch.meta.get("pickable", True):
         return None
@@ -59,10 +59,10 @@ def pick_batch(batch, projection, pos, tolerance=0.):
     if isinstance(batch, Heads) and selected is not None:
         batch = batch.select(selected)
         selected = None
-    return _pick(batch, projection, pos, tolerance, selected)
+    return _pick(batch, projection, pos, tolerance, selected, with_color)
 
 
-def _pick(batch, projection, pos, tolerance, selected):
+def _pick(batch, projection, pos, tolerance, selected, with_color):
     if selected is None:
         vertices = batch.vertices
     elif isinstance(batch, IndexedFaces):
@@ -98,6 +98,8 @@ def _pick(batch, projection, pos, tolerance, selected):
         probe = s.volume.probe(world, s.method)
         if probe is None or s.scale.color(probe["value"]).alpha() == 0:
             return None
+        if with_color:
+            probe = dict(probe, color=s.scale.color(probe["value"]))
         return dict(probe, primitive="slice", plane=s.label, depth=float(depth[best]),
                     id=probe["dataIndex"], weights=factors.tolist())
     if isinstance(batch, IndexedFaces):
@@ -129,19 +131,23 @@ def _pick(batch, projection, pos, tolerance, selected):
         corners = batch.meta["attributes"]["vertices"][i]
         for field,values in batch.meta["vertexFields"].items():
             result[field] = np.asarray(np.tensordot(factors,values[corners],axes=1)).tolist()
+    if with_color:
+        from PySide6.QtGui import QColor
+        tint = rgba[best] if rgba.ndim == 2 else factors @ rgba[best]
+        result["color"] = QColor.fromRgbF(*np.clip(tint, 0., 1.))
     if "source" in batch.meta:
         raw = batch.meta["source"][i]
         result["original"] = (np.asarray(raw) * factors[:, None]).sum(axis=0).tolist()
     return result
 
 
-def pick(objects, projection, pos, revisions, *, tolerance=1.5):
+def pick(objects, projection, pos, revisions, *, tolerance=1.5, with_color=False):
     if not projection.plot.contains(pos):
         return None
     winner = None
     for item in objects:
         for batch in item.batches:
-            hit = pick_batch(batch, projection, pos, tolerance)
+            hit = pick_batch(batch, projection, pos, tolerance, with_color=with_color)
             if hit is not None and (winner is None or hit["depth"] >= winner["depth"]):
                 if item.meta.get("axisTransform") and "original" not in hit:
                     # 等值线、线框等装饰图元不一定随批次携带未缩放顶点。
@@ -157,6 +163,10 @@ def pick(objects, projection, pos, revisions, *, tolerance=1.5):
         if "rays" in item.meta:
             hit = item.meta["rays"].pick(projection, pos, limit)
             if hit is not None and (winner is None or hit["depth"]>=winner["depth"]):
+                if with_color:
+                    from PySide6.QtGui import QColor
+                    rgb = np.asarray(hit["premultiplied"])/hit["opacity"]
+                    hit["color"] = QColor.fromRgbF(*np.clip(rgb,0.,1.))
                 winner = dict(hit,series=item.name,seriesIndex=item.index,
                               revision=revisions.get(item.meta.get("sourceIndex",item.index),0))
     return winner
