@@ -39,7 +39,7 @@ def _scissor(plot, logical, physical):
     return left,h-bottom,max(0,right-left),max(0,bottom-top)
 
 
-def _pipeline(device, target, bindings, kind, transparent):
+def _pipeline(device, target, bindings, kind, transparent, edges):
     result = device.newGraphicsPipeline()
     program = "slice" if kind == "slice" else PROGRAMS[kind]
     if kind == "slice":
@@ -64,6 +64,10 @@ def _pipeline(device, target, bindings, kind, transparent):
     result.setDepthTest(True)
     result.setDepthWrite(not transparent)
     result.setDepthOp(Pipeline.CompareOp.LessOrEqual)
+    if edges:
+        # 只给带共面线的面片加偏移。线宽覆盖像素跨过深度梯度时仍由深度测试保留遮挡。
+        result.setDepthBias(1)
+        result.setSlopeScaledDepthBias(1.)
     blend = Pipeline.TargetBlend()
     blend.enable = True
     result.setTargetBlends([blend])
@@ -259,9 +263,10 @@ class Surface(QRhiWidget):
                     r.materials[index].prepare(r, update, r.volumes[source], section, stats)
                 bindings = r.materials[index].bindings
                 signature = "slice", bool(np.any(r.materials[index].lut[:, 3] < 255))
-            pipeline_key = signature + (bool(rays),)
+            edges = bool(batch.meta.get("overlayEdges"))
+            pipeline_key = signature + (bool(rays),edges)
             if pipeline_key not in r.pipelines:
-                r.pipelines[pipeline_key] = _pipeline(r.device, scene_target, bindings, *signature)
+                r.pipelines[pipeline_key] = _pipeline(r.device, scene_target, bindings, *signature, edges)
             depth = 0.
             if signature[1]:
                 depth = q.project(batch.extent().mean(axis=0))[2]
