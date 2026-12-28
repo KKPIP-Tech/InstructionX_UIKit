@@ -86,7 +86,8 @@ class Lesson:
             source = source.replace(import_provider, "    # 复制完整脚本时一并附上 BayProvider 和湾区局部轮廓。\n")
         if self.build.__module__ == media.__name__:
             from textwrap import indent
-            for helper in (media._media_still, media._coastal_project, media._scope_values, media._scope_planes):
+            for helper in (media._media_still, media._fit_coast, media._coastal_project,
+                           media._scope_values, media._scope_planes):
                 if helper.__name__ + "(" in source:
                     code = indent(getsource(helper), "    ")
                     source = source.replace("    class ", code+"\n\n    class ", 1)
@@ -105,9 +106,9 @@ class Lesson:
         if self.build is media.media_workbench:
             from ... import media_project, media_workbench
             # 同一份宿主源码同时用于示例和复制，外部应用只需 UIKit 与约定依赖。
-            helpers = "\n\n".join(getsource(fn) for fn in (media._coastal_project, media._media_still))
+            helpers = "\n\n".join(getsource(fn) for fn in (media._coastal_project, media._fit_coast, media._media_still))
             project = getsource(media_project).replace("from demo.manual.examples.media import _coastal_project", helpers)
-            ui = getsource(media_workbench).replace("from demo.manual.examples.media import _media_still", "")
+            ui = getsource(media_workbench).replace("from demo.manual.examples.media import _fit_coast, _media_still", "")
             ui = ui.replace("from demo.media_project import _LIGHTHOUSE, _Project, _Shot", "")
             code += "\n\n\n" + project + "\n\n" + ui
         if self.build is desktop.showcase_workbench:
