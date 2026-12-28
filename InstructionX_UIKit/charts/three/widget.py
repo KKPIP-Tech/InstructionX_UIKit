@@ -644,14 +644,15 @@ class Chart3DWidget(QWidget):
                 p.drawPixmap(self.navigator.pos(), self.navigator.grab())
         finally:
             p.end()
-        image.setText("backend", backend)
-        image.setText("camera", json.dumps(self.camera.snapshot()))
-        image.setText("legend", json.dumps([o.meta["legend"] for o in self._visible() if "legend" in o.meta]))
-        image.setText("cameraRevision", str(self.camera.revision))
-        image.setText("volume", json.dumps([o.meta["rays"].parameters()
-                                             for o in self._visible() if "rays" in o.meta]))
-        image.setText("dataRevisions", json.dumps(self._frames.revisions))
-        image.setText("unit", str(self._option.get("grid3D", {}).get("unit", "")))
+        metadata = dict(
+            backend=backend, camera=json.dumps(self.camera.snapshot()), cameraRevision=str(self.camera.revision),
+            legend=json.dumps([o.meta["legend"] for o in self._visible() if "legend" in o.meta]),
+            volume=json.dumps([o.meta["rays"].parameters() for o in self._visible() if "rays" in o.meta]),
+            dataRevisions=json.dumps(self._frames.revisions), sourceGeneration=str(self._frames.generation),
+            unit=str(self._option.get("grid3D", {}).get("unit", "")),
+        )
+        for key, value in metadata.items():
+            image.setText(key, value)
         return image
 
     def save_png(self, filename, *, include_navigator=False):

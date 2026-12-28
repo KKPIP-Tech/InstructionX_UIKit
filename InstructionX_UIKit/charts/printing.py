@@ -103,12 +103,13 @@ def render(chart, size=None, dpr=None, background=None):
             if isinstance(c, GridCoord):
                 from .links import _window
                 ranges.append(dict(x=_window(c),y=(c.y_axis.vmin,c.y_axis.vmax)))
-        image.setText("ranges",json.dumps(ranges,default=float))
-        image.setText("dataRevisions",json.dumps(chart._frames.revisions))
-        image.setText("sourceGeneration",str(chart._frames.generation))
-        image.setText("optionVersion",str(chart._opt_version))
-        image.setText("backend","software-reference")
-        image.setText("dpr",str(float(ratio)))
+        metadata = dict(ranges=json.dumps(ranges, default=float),
+                        dataRevisions=json.dumps(chart._frames.revisions),
+                        sourceGeneration=str(chart._frames.generation),
+                        optionVersion=str(chart._opt_version), backend="software-reference",
+                        dpr=str(float(ratio)))
+        for key, value in metadata.items():
+            image.setText(key, value)
         return image
     finally:
         stage.close()
