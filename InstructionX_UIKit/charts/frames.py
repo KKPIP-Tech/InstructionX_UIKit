@@ -169,9 +169,16 @@ class FrameState:
 
     def __init__(self):
         self.generation = 0
+        self.channels = set()
         self.reset()
 
+    def set_active(self, active):
+        for channel in tuple(self.channels):
+            channel.set_active(active)
+
     def reset(self):
+        for channel in tuple(self.channels):
+            channel.close()
         self.generation += 1
         self.revisions = {}
         self.sequences = {}
@@ -183,6 +190,9 @@ class FrameState:
 
     def drop(self, index):
         """低频配置替换一份数据，只撤销此系列旧序号及其参与的同帧标识。"""
+        for channel in tuple(self.channels):
+            if channel._index in (None, index):
+                channel.close()
         for values in (self.revisions, self.sequences, self.offsets, self.groups):
             values.pop(index, None)
         if self.last and index in self.last[2]:
