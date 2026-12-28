@@ -630,7 +630,7 @@ class GridCoord(Coord):
         if self._horizontal_bars:
             # 水平条的值在 x 轴，必须在 dataZoom 保存并裁剪完整范围前确定。
             if not self.y_axis.categories:
-                count = max((len(_data_sequence(s.get("data"))) for s in grid_series),
+                count = max((s.get("_extentCount", len(_data_sequence(s.get("data")))) for s in grid_series),
                             default=0)
                 self.y_axis.vmin, self.y_axis.vmax = 0, count
             self._full_x_range = (self.x_axis.vmin, self.x_axis.vmax)
