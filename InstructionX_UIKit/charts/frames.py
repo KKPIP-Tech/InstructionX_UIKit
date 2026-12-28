@@ -303,7 +303,16 @@ def patch_data(owner, series, patch, base_revision, revision):
         return state.reject("stale-revision")
     option = owner._option["series"][index]
     original = option.get("data", [])
-    if (option.get("type") == "voxel3D" and isinstance(patch, Mapping)
+    from .extensions import adapter, native
+    kind = option.get("type")
+    relation = (kind == "chord" and adapter(option) is not None
+                or kind in ("sankey","graph") and option.get("relationFrame") is True and native(kind))
+    if (relation and isinstance(patch,Mapping) and patch and set(patch) <= {"nodes","links"}
+            and isinstance(original,Mapping)):
+        data = dict(original)
+        for key, items in patch.items():
+            data[key] = revise(original.get(key,[]),{"items":items})
+    elif (option.get("type") == "voxel3D" and isinstance(patch, Mapping)
             and patch and set(patch) <= {"voxels", "remove"}):
         from .three.voxels import revise_voxels
         data = revise_voxels(original, patch)
