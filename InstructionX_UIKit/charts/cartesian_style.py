@@ -28,7 +28,7 @@ def enabled(r):
                    or (opt.get("lineStyle") or {}).get("width")==0
                    or isinstance(opt.get("areaStyle"),dict) and "gradient" in opt["areaStyle"]
                    for opt in opts)
-    if kind=="candlestick":
+    if kind in ("candlestick","boxplot"):
         return True
     if kind=="lines":
         return (any("symbol" in opt or "endLabel" in opt or "symbolSize" in opt or
@@ -50,6 +50,9 @@ def geometry(r,progress):
         _bars(g,r,c,progress)
     elif kind in ("scatter","effectScatter"):
         _scatter(g,r,c,progress)
+    elif kind=="boxplot":
+        from .boxes import draw
+        draw(g,r,c,progress)
     elif kind=="candlestick":
         from .financial import candle
         for part in r._items:

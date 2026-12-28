@@ -103,7 +103,13 @@ def value_text(chart, renderer, info):
     if info.get("missing") or info.get("valid") is False:
         return fmt.get("missingText","—")
     kind = renderer.opt.get("type")
-    return render(value, fmt, kind in ("rangeArea","rangeBar") or "low" in info and "high" in info)
+    text = render(value, fmt, kind in ("rangeArea","rangeBar") or "low" in info and "high" in info)
+    if kind=="boxplot":
+        if info.get("approximate"):
+            text = renderer.opt.get("approximationLabel","≈ ")+text
+        if info.get("count") is not None:
+            text += "  "+renderer.opt.get("countLabel","n=")+str(info["count"])
+    return text
 
 
 def missing_at(chart, renderer, coord, anchor, local):

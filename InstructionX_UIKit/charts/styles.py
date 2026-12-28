@@ -105,6 +105,9 @@ def validate(opt, path):
         for k in ("color","background"):
             if k in opt["endLabel"]:
                 _color(opt["endLabel"][k],f"{path}.endLabel.{k}")
+    if opt.get("type")=="boxplot" and not opt.get("chartMode"):
+        from .boxes import validate as validate_boxes
+        validate_boxes(opt,path)
     if opt.get("type")=="candlestick" or opt.get("chartMode")=="volume":
         if "minBandWidth" in opt and _number(opt["minBandWidth"],f"{path}.minBandWidth")<1.:
             raise ValueError(f"{path}.minBandWidth 需要至少一个逻辑像素")
@@ -179,6 +182,10 @@ def validate(opt, path):
                 check_symbol(current["symbol"])
             except ValueError as error:
                 raise ValueError(f"{prefix}.{error}") from error
+        if opt.get("type")=="boxplot":
+            for field in ("whiskerStyle","medianLineStyle"):
+                if field in current:
+                    _check(current[field],f"{prefix}.{field}","boxplot")
         for key in _STYLES:
             if key in current and current[key] is not None:
                 kind = "profile" if opt.get("chartMode") == "profile" else opt.get("type", "line")
@@ -207,7 +214,7 @@ def effective(option, item, index, state=None):
                                    **(item.get("areaStyle") or {})}
     if state is not None and isinstance(item.get(state), Mapping):
         for key, value in item[state].items():
-            if key in _STYLES and isinstance(value, Mapping):
+            if (key in _STYLES or kind=="boxplot" and key in ("whiskerStyle","medianLineStyle")) and isinstance(value, Mapping):
                 result[key] = {**(result.get(key) or {}), **value}
             elif key in ("color", "symbol", "symbolSize", "showSymbol"):
                 result[key] = value
