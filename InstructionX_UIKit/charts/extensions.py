@@ -43,7 +43,7 @@ def capabilities(view):
         "options": ("set_series_data", "append_series_data", "patch_series_data",
                     "submit_frame", "patch_frame", "update_series", "data_channel", "set_view_range", "set_cursor",
                     "export_image", "save_png", "export_data", "create_data_table", "focused_item",
-                    "set_brush_range"),
+                    "set_brush_range", "set_series_selected", "is_series_selected"),
     }
 
 

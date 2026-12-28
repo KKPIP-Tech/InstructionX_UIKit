@@ -127,3 +127,109 @@ def effective(option, item, index, state=None):
             elif key in ("color", "symbol", "symbolSize", "showSymbol"):
                 result[key] = value
     return result
+
+
+def _available(item):
+    return {key for key in _STATES if isinstance(item.get(key), Mapping) and item[key]}
+
+
+class Interaction:
+    """只更新显式指定的系列样式。选择、悬停与源配置分开，键盘焦点独立。"""
+
+    def __init__(self):
+        self.selected = set()
+        self.hovered = None
+        self.states = {}
+        self.active = {}
+        self.hover = self.click = False
+
+    def reset(self):
+        self.selected.clear()
+        self.hovered = None
+        self.active.clear()
+
+    def bind(self, chart):
+        from .extensions import adapter, native
+        mode = preset(chart._option)
+        self.states = {}
+        items = chart._option.get("series") or ()
+        for r in chart._series:
+            i = r._series_index
+            item = items[i]
+            flags = _available(item)
+            if flags and (adapter(item) or mode and native(item.get("type","line"))):
+                self.states[i] = flags
+        self.hover = any(keys.intersection(("blur","emphasis")) for keys in self.states.values())
+        self.click = any("select" in keys for keys in self.states.values())
+        self.selected.intersection_update(i for i,k in self.states.items() if "select" in k)
+        self.hovered = None
+        self.active = {r._series_index:state for r in chart._series
+                       if (state:=getattr(r,"_chart_visual_state",None))}
+        self._apply(chart,initial=True)
+
+    def move(self,chart,pos):
+        if not self.hover:
+            return
+        current = None
+        if pos is not None:
+            for r in reversed(chart._series):
+                if not r.visible or r._series_index not in self.states:
+                    continue
+                if r.hit_test(pos):
+                    current = r._series_index
+                    break
+        if self.hovered!=current:
+            self.hovered = current
+            self._apply(chart)
+
+    def choose(self,chart,i,selected):
+        if "select" not in self.states.get(i,()):
+            return False
+        if selected is None:
+            selected = i not in self.selected
+        if selected:
+            self.selected.add(i)
+        else:
+            self.selected.discard(i)
+        self._apply(chart)
+        return True
+
+    def _apply(self,chart,initial=False):
+        if not self.states and not self.active:
+            return
+        emphasis = self.hovered
+        if emphasis is not None and not any(
+                r.visible and r._series_index==emphasis for r in chart._series):
+            emphasis = self.hovered = None
+        focused = emphasis is not None or any(r.visible and r._series_index in self.selected
+                                              for r in chart._series)
+        changed = False
+        for r in chart._series:
+            i = r._series_index
+            allowed = self.states.get(i,())
+            if i in self.selected:
+                state = "select"
+            elif emphasis==i:
+                state = "emphasis" if "emphasis" in allowed else None
+            elif focused and "blur" in allowed:
+                state = "blur"
+            else:
+                state = None
+            if state==self.active.get(i):
+                continue
+            original = chart._option["series"][i]
+            opt = effective(chart._option,original,i,state)
+            # 保留渲染器身份、流式缓冲、源版本以及组件引用，退出状态要删掉临时字段。
+            for name in (*_STYLES,"color","symbol","symbolSize","showSymbol"):
+                if name in opt:
+                    r.opt[name] = opt[name]
+                else:
+                    r.opt.pop(name,None)
+            r._chart_visual_state = state
+            self.active[i] = state
+            changed = True
+        if changed and not initial:
+            chart._opt_version += 1
+            chart.invalidate_layout()
+            chart.invalidate_series_layer()
+            chart.update()
