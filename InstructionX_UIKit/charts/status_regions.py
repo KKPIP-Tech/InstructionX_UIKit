@@ -36,6 +36,7 @@ class Projection:
         self.height = layer.height
         self.tops = {name:layer.point(name,layer._coord.x_axis.vmin).y()-layer.height*.5 for name in layer.names}
         axis = layer._coord.x_axis
+        self.reverse = axis.type == "value" and axis.vmax < axis.vmin
         if type(axis) is AxisModel and axis.type=="value" and axis.vmax!=axis.vmin:
             def project(values):
                 return p.left()+(p.right()-p.left())*((values-axis.vmin)/(axis.vmax-axis.vmin))
@@ -48,8 +49,12 @@ class Projection:
         def column(i):
             return np.fromiter(map(itemgetter(i),records),float,len(records))
         top = np.fromiter(map(self.tops.__getitem__,map(itemgetter(offset),records)),float,len(records))
-        left = self.project(column(2))
-        right = np.maximum(left+1.,self.project(column(3)))
+        start = self.project(column(2))
+        end = self.project(column(3))
+        if self.reverse:
+            left, right = np.minimum(start-1., end), start
+        else:
+            left, right = start, np.maximum(start+1., end)
         p = self.plot
         ids = np.flatnonzero((right>p.left())&(left<p.right())&
                              (top+self.height>p.top())&(top<p.bottom()))
