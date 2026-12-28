@@ -204,8 +204,8 @@ def graph(frame):
 def lines(frame):
     """配送中心到仓站的路线。坐标为合成平面距离，不引用地理底图。"""
     routes = [[4,5],[6,22],[16,30],[21,13],[27,4],[32,25],[41,11],[45,30],[48,18]]
-    data = [dict(name=f"仓站 {i+1}",coords=[[24.,18.],pt]) for i,pt in enumerate(routes)
-            if (i+frame)%4]
+    data = [dict(name=f"仓站 {i+1}",coords=[[24.,18.],routes[i]])
+            for i in ((frame+j)%len(routes) for j in range(6))]
     return _one("lines","配送",data,x=dict(type="value",min=0,max=52,name="km"),
                 y=dict(min=0,max=34,name="km"),lineStyle=dict(width=2.6,curveness=.27),
                 trailEffect=dict(show=True,period=3.5,symbolSize=7))
