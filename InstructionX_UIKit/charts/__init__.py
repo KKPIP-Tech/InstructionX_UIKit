@@ -96,6 +96,7 @@ for _mod in ("series_cartesian", "series_hierarchy", "components", "interact",
              "parallel",
              "river",
              "shares",
+             "meter",
              "projections"):
     try:
         _importlib.import_module(f"{__name__}.{_mod}")
