@@ -956,7 +956,7 @@ def filmstrip():
 def media_bin():
     """管理分箱、代理与项目中复用的源范围。
 
-    点击导入可在当前分箱生成一个演示镜头，也可将 MOV 或 MP4 文件拖到目标分箱，每项生成一段插画。选中镜头后设置首帧和最后可见帧，再点插入。重连会更新演示画面并保留标识和范围。
+    点击导入可在当前分箱生成一个演示镜头，也可将 MOV 或 MP4 文件拖到目标分箱，每项生成一段插画。选中镜头后设置首帧和最后可见帧，再点插入。点离线角标重连插画，保留素材标识和选段。
 
     示例只检查拖入项的扩展名，不打开文件。接入应用自行处理扫描、解码、原声组映射与插入。"""
     from dataclasses import replace
@@ -973,7 +973,8 @@ def media_bin():
             self.resize(980, 486)
             self.assets = [MediaAsset(str(i), text, length, 60, folder="镜头",
                                       dimensions=(3840, 2160), groups=("L", "R"),
-                                      proxy="HD" if i == 0 else "", proxy_mapped=True)
+                                      proxy="HD" if i == 0 else "", proxy_mapped=i == 0,
+                                      online=i not in (0, 3))
                            for i, (text, length) in enumerate((("远景_01.mov", 480), ("崖顶_02.mov", 720),
                                                             ("逆光_03.mov", 180), ("灯塔_04.mov", 180)))]
             self.assets.extend([MediaAsset("sea", "海浪.wav", 960, 60, folder="录音", kind="audio",

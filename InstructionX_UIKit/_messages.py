@@ -486,6 +486,7 @@ MESSAGES = {
     "media.importPreview": ("可接收 {accepted} 项  ·  不支持 {rejected} 项", "Accepted {accepted}  ·  Unsupported {rejected}"),
     "media.sourceSummary": ("可见 {shown} 项  ·  已选 {selected} 项", "{shown} visible  ·  {selected} selected"),
     "media.relink": ("重新链接", "Relink"),
+    "media.proxyOnly": ("仅代理在线", "Proxy only"),
     "media.offlineProxy": ("原片离线 · 代理", "Original offline · Proxy"),
     "media.references": ("当前引用 {count} 处", "{count} references"),
     "media.lastFrame": ("最后可见帧", "Last frame"),
