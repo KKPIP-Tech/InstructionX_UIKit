@@ -787,6 +787,10 @@ class LineSeriesRenderer(_XYSeriesRenderer):
     # -- 布局 -------------------------------------------------------------
     def layout(self, rect: QRectF) -> None:
         gpu_layout = getattr(getattr(self.chart, "_viewport", None), "layout_line", None)
+        if gpu_layout is not None and self.chart._option.get("chartStyle"):
+            from .cartesian_style import enabled
+            if enabled(self):
+                gpu_layout = None
         if gpu_layout is not None and gpu_layout(self, rect):
             return
         coord = self.chart.coord_for(self.opt)
@@ -1037,6 +1041,8 @@ class LineSeriesRenderer(_XYSeriesRenderer):
 
     # -- 绘制 -------------------------------------------------------------
     def paint(self, p: QPainter, anim_t: float) -> None:
+        if self._paint_styled(p,anim_t):
+            return
         pts = self._animated_points(anim_t)
         valid = [pt for pt in pts if pt is not None]
         self._last_symbol_count = 0

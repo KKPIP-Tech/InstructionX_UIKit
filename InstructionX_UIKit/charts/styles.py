@@ -72,8 +72,18 @@ def _check(obj, path, kind):
             raise ValueError(f"{key} 线帽不受支持")
         elif name == "join" and value not in ("bevel", "round", "miter"):
             raise ValueError(f"{key} 连接方式不受支持")
+        elif name=="thresholds" and kind=="line":
+            if not isinstance(value,(list,tuple)) or len(value)>64:
+                raise ValueError(f"{key} 需要不超过 64 个有序阈值")
+            previous = -float("inf")
+            for j,pair in enumerate(value):
+                if (not isinstance(pair,(list,tuple)) or len(pair)!=2 or not isinstance(pair[0],Real)
+                        or isinstance(pair[0],bool) or not isfinite(pair[0]) or pair[0]<=previous):
+                    raise ValueError(f"{key}[{j}] 需要严格递增的有限数与颜色")
+                _color(pair[1],f"{key}[{j}]")
+                previous = pair[0]
         elif name == "gradient":
-            if kind not in ("rangeArea", "rangeBar", "histogram", "waterfall", "profile","bar","pictorialBar"):
+            if kind not in ("rangeArea", "rangeBar", "histogram", "waterfall", "profile","bar","pictorialBar") and not (kind=="line" and path.endswith("areaStyle")):
                 raise ValueError(f"{key} 当前系列不支持该渐变")
             if not isinstance(value, (list, tuple)) or not 2 <= len(value) <= 32:
                 raise ValueError(f"{key} 需要 2 至 32 个渐变停靠点")
@@ -89,6 +99,12 @@ def _check(obj, path, kind):
 
 
 def validate(opt, path):
+    if opt.get("type","line")=="line" and "endLabel" in opt:
+        if not isinstance(opt["endLabel"],Mapping):
+            raise TypeError(f"{path}.endLabel 需要映射")
+        for k in ("color","background"):
+            if k in opt["endLabel"]:
+                _color(opt["endLabel"][k],f"{path}.endLabel.{k}")
     if opt.get("type") in ("scatter","effectScatter"):
         if opt.get("colorScale") is not None:
             from .intensity import Scale
@@ -117,7 +133,9 @@ def validate(opt, path):
         if not isinstance(current, Mapping):
             continue
         prefix = path if state is None else f"{path}.{state}"
-        if opt.get("type") in ("scatter","effectScatter") and "symbol" in current:
+        if opt.get("type","line")=="line" and not opt.get("chartMode") and "symbolSize" in current:
+            _number(current["symbolSize"],f"{prefix}.symbolSize")
+        if opt.get("type","line") in ("line","scatter","effectScatter") and "symbol" in current and not opt.get("chartMode"):
             from .template_layers import check_symbol
             try:
                 check_symbol(current["symbol"])
