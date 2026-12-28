@@ -481,6 +481,7 @@ MESSAGES = {
     "media.dropFiles": ("拖入文件或文件夹", "Drop files or folders"),
     "media.emptyBin": ("当前分箱为空", "Empty bin"),
     "media.nothingFound": ("无匹配项，可清除筛选", "No matches. Clear filters to see all assets."),
+    "media.scanning": ("扫描中", "Scanning"),
     "media.importStatus": ("导入 {completed} / {total}  ·  失败 {failed}", "Imported {completed} / {total}  ·  {failed} failed"),
     "media.importFolder": ("导入到 {folder}  ·  {counts}", "Import to {folder}  ·  {counts}"),
     "media.importPreview": ("可接收 {accepted} 项  ·  不支持 {rejected} 项", "Accepted {accepted}  ·  Unsupported {rejected}"),

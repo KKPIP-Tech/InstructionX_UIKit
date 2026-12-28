@@ -74,25 +74,31 @@ class _Shelf(Surface):
         items = v._shown
         columns, w, h, gap = self.grid()
         step = h+gap
-        self.maximum = max(0, ceil(len(items)/columns)*step-gap-self.height())
+        total = len(items)+v._pending_count()
+        self.maximum = max(0, ceil(total/columns)*step-gap-self.height())
         self.offset = min(self.maximum, self.offset)
         self.hits = []
         self._offline.clear()
         requested = []
-        if not items:
-            p.text(QRectF(self.rect()), tr(v, "media.nothingFound" if v._assets else "media.emptyBin"),
-                   "text.secondary", "center")
+        if not total:
+            p.text(QRectF(self.rect()), v._empty_message(), "text.secondary", "center")
         row0 = max(0, self.offset//step-1)
-        end = min(len(items), columns*(ceil((self.height()+self.offset)/step)+1))
+        end = min(total, columns*(ceil((self.height()+self.offset)/step)+1))
         for i in range(row0*columns, end):
-            key = items[i]
-            a = v._assets[key]
             y = (i//columns)*step-self.offset
             x = (i % columns)*(w+gap)
             r = QRectF(x+1, y+1, max(1, w-2), h-2)
             visible = r.intersects(QRectF(self.rect()))
-            selected = key in v._selected
             hero = QRectF(x+6, y+6, max(1, w-12) if columns > 1 else min(124, w*.4), 94 if columns > 1 else 70)
+            if i >= len(items):
+                if visible:
+                    p.box(r, "bg.subtle", T("radius.md"), border="border.subtle")
+                    p.box(hero, "bg.muted", T("radius.sm"))
+                    p.text(r, tr(v, "media.scanning"), "text.secondary", "center")
+                continue
+            key = items[i]
+            a = v._assets[key]
+            selected = key in v._selected
             frame = self.hover[1] if self.hover and self.hover[0] == key else _frame_at(a, .5)
             dpr = self.devicePixelRatioF()
             size = max(1, round(hero.width()*dpr)), max(1, round(hero.height()*dpr))
@@ -303,6 +309,8 @@ class MediaBin(QWidget):
         self._selected = self._shown = ()
         self._primary = self._batch = None
         self._results = {}
+        self._batch_paths = frozenset()
+        self._failed = 0
         self._accept = None
         self._import_hint = self._base_status = ""
         self._folders = ()
@@ -345,6 +353,10 @@ class MediaBin(QWidget):
         left.addWidget(self._query)
         left.addWidget(self._tree, 1)
         left.addWidget(self._hint)
+        self._clear_filter = Button(parent=panel)
+        bind_text(self._clear_filter, "media.clearFilter")
+        self._clear_filter.clicked.connect(self._reset_filter)
+        left.addWidget(self._clear_filter)
         self._view = _Shelf(self, backend)
         self._images.ready.connect(self._view.redraw)
         bind_text(self._view, "media.mediaBin", "accessibleName")
@@ -424,6 +436,28 @@ class MediaBin(QWidget):
             self._folder = item.data(0, Qt.UserRole)
             self._filter_items()
 
+    def _filtered(self):
+        return self._filter.current() > 0 or bool(self._query.text())
+
+    def _empty_message(self):
+        if self._filtered():
+            return tr(self, "media.nothingFound")
+        return (self._folder or tr(self, "media.allMedia"))+"  ·  "+tr(self, "media.emptyBin")
+
+    def _reset_filter(self):
+        self._filter.set_current(0, animate=False, emit=False)
+        if self._query.text():
+            self._query.clear()
+        else:
+            self._filter_items()
+
+    def _pending_count(self):
+        # 宿主尚未给出元数据。不能把路径当成素材标识，也不能猜测它匹配哪个筛选。
+        if (not self._batch or self._filtered() or
+                (self._folder and self._folder != self._batch.folder)):
+            return 0
+        return len(self._batch.paths)-len(self._results)
+
     def _filter_items(self):
         self._clear_target()
         kind = self._kinds[self._filter.current()]
@@ -431,6 +465,9 @@ class MediaBin(QWidget):
         self._shown = tuple(a.id for a in self._assets.values() if
                             (not self._folder or a.folder == self._folder) and
                             (kind == "allMedia" or a.kind == kind) and q in a.title.casefold())
+        reset = self._filtered() and not self._shown
+        self._clear_filter.setVisible(reset)
+        self._hint.setVisible(not reset)
         self._view.offset = 0
         self._view.invalidate_cards()
         self._images.clear()
@@ -539,6 +576,8 @@ class MediaBin(QWidget):
         for k in ("relink", "remove"):
             self._buttons[k].setEnabled(bool(asset))
         desc = [tr(self, "media.sourceSummary", shown=len(self._shown), selected=len(self._selected))]
+        if not self._shown and not self._pending_count():
+            desc.append(self._empty_message())
         for field in self._fields:
             field.setEnabled(bool(asset and asset.editable))
         if asset:
@@ -554,7 +593,7 @@ class MediaBin(QWidget):
                 desc.append(tr(self, "media.offlineProxy" if asset.proxy else "media.offline"))
                 if asset.proxy and not asset.proxy_mapped:
                     desc.append(tr(self, "media.noMapping"))
-        if self._batch and len(self._results) < len(self._batch.paths):
+        if self._batch and (self._failed or len(self._results) < len(self._batch.paths)):
             desc.append(self._import_status())
         self._set_status("  ·  ".join(desc))
 
@@ -663,28 +702,33 @@ class MediaBin(QWidget):
     def _start_import(self, paths, folder):
         batch = self._batch = MediaImport(paths, folder)
         self._results.clear()
+        self._failed = 0
+        self._batch_paths = frozenset(paths)
         self._set_status(self._import_status())
+        self._view.redraw()
         self.import_requested.emit(batch)
         return batch
 
     def _import_status(self):
         return tr(self, "media.importStatus", completed=len(self._results),
-                  total=len(self._batch.paths), failed=sum(map(bool, self._results.values())))
+                  total=len(self._batch.paths), failed=self._failed)
 
     def report_import(self, batch_id, results):
         """以路径合并宿主反馈。空错误文本表示单项成功，过期批次不会回写。"""
         if not self._batch or self._batch.batch_id != batch_id:
             return False
         for path, error in results.items():
-            if path in self._batch.paths:
+            if path in self._batch_paths:
+                self._failed += bool(error)-bool(self._results.get(path))
                 self._results[path] = error
         self._set_status(self._import_status())
+        self._view.redraw()
         return True
 
     def retry_failed(self):
         self._images.retry()
         paths = tuple(p for p, error in self._results.items() if error)
-        if paths and self._batch:
+        if paths and self._batch and len(self._results) == len(self._batch.paths):
             return self.request_import(paths, self._batch.folder)
         return None
 
