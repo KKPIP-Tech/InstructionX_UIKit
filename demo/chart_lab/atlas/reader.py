@@ -163,4 +163,5 @@ class Reader(QWidget):
             self.wall = MultiChartWallDemo(self.pages)
             self.wall_page = _scroll(self.pages, self.wall)
             self.pages.addWidget(self.wall_page)
+            self.wall.load_charts()
         return self.wall_page
