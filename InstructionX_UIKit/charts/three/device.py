@@ -103,6 +103,8 @@ class Resources:
         self.batches = {}
         self.volumes = {}
         self.materials = {}
+        self.opaque = None
+        self.rays = {}
         self.device = self.uniform = self.bindings = self.quad = self.origin = None
         self.initial = True
 
@@ -111,8 +113,10 @@ class Resources:
             _release(resource)
         for group in self.batches.values():
             group.clear()
-        for part in (*self.materials.values(), *self.volumes.values()):
+        for part in (*self.materials.values(), *self.rays.values(), *self.volumes.values()):
             part.clear()
+        if self.opaque is not None:
+            self.opaque.clear()
         for resource in (self.bindings, self.uniform, self.quad):
             _release(resource)
         self.__init__()
@@ -131,7 +135,8 @@ class Surface(QRhiWidget):
         self.stats = dict(backend="", generation=0, draws=0, frames=0, geometryBytes=0,
                           bufferBytes=0, lastGeometryBytes=0, regions=0, cameraRevision=0,
                           volumeBytes=0, maskBytes=0, lastVolumeBytes=0, lastMaskBytes=0,
-                          tableBytes=0, textureRegions=0, volumeAllocated=0)
+                          tableBytes=0, textureRegions=0, volumeAllocated=0, occupancyBytes=0,
+                          lastOccupancyBytes=0, depthPassBytes=0)
         self.error = None
         self.renderFailed.connect(self._fail)
 
@@ -189,6 +194,20 @@ class Surface(QRhiWidget):
         if r.initial:
             update.updateDynamicBuffer(r.quad, 0, QUAD.tobytes())
             r.initial = False
+        visible = owner._visible() if hasattr(owner, "_visible") else ()
+        rays = [o for o in visible if "rays" in o.meta]
+        rays.sort(key=lambda o: q.project(o.bounds().mean(axis=0))[2])
+        if rays:
+            from .ray_gpu import OpaquePass, VolumeMaterial
+            if r.opaque is None:
+                r.opaque = OpaquePass()
+            r.opaque.ensure(r.device,target.pixelSize())
+        elif r.opaque is not None:
+            r.opaque.clear()
+            r.opaque = None
+        scene_target = r.opaque.target if rays else target
+        stats["depthPassBytes"] = int(np.prod(target.pixelSize().toTuple()))*8 if rays else 0
+        stats["lastOccupancyBytes"] = 0
         active, draws = set(), []
         stats["lastVolumeBytes"] = stats["lastMaskBytes"] = 0
         sources, materials = set(), set()
@@ -219,13 +238,29 @@ class Surface(QRhiWidget):
                     r.materials[index].prepare(r, update, r.volumes[source], section, stats)
                 bindings = r.materials[index].bindings
                 signature = "slice", bool(np.any(r.materials[index].lut[:, 3] < 255))
-            if signature not in r.pipelines:
-                r.pipelines[signature] = _pipeline(r.device, target, bindings, *signature)
+            pipeline_key = signature + (bool(rays),)
+            if pipeline_key not in r.pipelines:
+                r.pipelines[pipeline_key] = _pipeline(r.device, scene_target, bindings, *signature)
             depth = 0.
             if signature[1]:
                 depth = q.project(batch.extent().mean(axis=0))[2]
-            draws.append((signature[1], depth, record, r.pipelines[signature], bindings))
-        for library, used in ((r.materials, materials), (r.volumes, sources)):
+            draws.append((signature[1], depth, record, r.pipelines[pipeline_key], bindings))
+        passes = []
+        for i, obj in enumerate(rays):
+            from .field_gpu import GpuVolume
+            source = obj.meta.get("sourceIndex",obj.index)
+            if source not in sources:
+                sources.add(source)
+                if source not in r.volumes:
+                    r.volumes[source] = GpuVolume()
+                r.volumes[source].upload(r.device, update, obj.meta["volume"], stats)
+            if obj.index not in r.rays:
+                r.rays[obj.index] = VolumeMaterial()
+            current = r.rays[obj.index]
+            current.prepare(r,update,r.volumes[source],obj.meta["rays"],stats,q,matrix,target,i == 0)
+            passes.append(current)
+        for library, used in ((r.materials, materials), (r.volumes, sources),
+                              (r.rays,{o.index for o in rays})):
             for key in tuple(library):
                 if key not in used:
                     library.pop(key).clear()
@@ -236,7 +271,7 @@ class Surface(QRhiWidget):
         stats["bufferBytes"] = sum(buf.size() for item in r.batches.values() for buf in item.buffers)
         stats["cameraRevision"] = owner.camera.revision
         stats["dataRevision"] = owner._geometry_version
-        return sorted(draws, key=lambda d: d[:2])
+        return sorted(draws, key=lambda d: d[:2]), scene_target, passes
 
     def render(self, cb):
         r = self._resources
@@ -249,11 +284,11 @@ class Surface(QRhiWidget):
                 return
             updates = r.device.nextResourceUpdateBatch()
             try:
-                draws = self._prepare(updates, target)
+                draws, scene_target, passes = self._prepare(updates, target)
             except Exception:
                 updates.release()
                 raise
-            cb.beginPass(target, QColor(T("color.bg.base")), QRhiDepthStencilClearValue(1., 0), updates)
+            cb.beginPass(scene_target, QColor(T("color.bg.base")), QRhiDepthStencilClearValue(1., 0), updates)
             try:
                 for _, _, record, pipeline, bindings in draws:
                     cb.setGraphicsPipeline(pipeline)
@@ -269,6 +304,18 @@ class Surface(QRhiWidget):
                     self.stats["draws"] += 1
             finally:
                 cb.endPass()
+            if passes:
+                cb.beginPass(target,QColor(T("color.bg.base")),QRhiDepthStencilClearValue(1.,0))
+                try:
+                    for material in passes:
+                        cb.setGraphicsPipeline(material.pipeline)
+                        cb.setViewport(QRhiViewport(0,0,w,h))
+                        cb.setShaderResources(material.bindings)
+                        cb.setVertexInput(0,[(r.quad,0)])
+                        cb.draw(6)
+                        self.stats["draws"] += 1
+                finally:
+                    cb.endPass()
             self.stats["frames"] += 1
         except Exception as exc:
             self._fail(exc)

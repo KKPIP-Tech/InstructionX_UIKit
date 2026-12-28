@@ -12,6 +12,7 @@ from . import network as _network
 from . import slices as _slices
 from . import isosurfaces as _isosurfaces
 from . import voxels as _voxels
+from . import raycast as _raycast
 from .navigator import ChartViewNavigator
 
 from .widget import Chart3DWidget
