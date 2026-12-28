@@ -6,7 +6,7 @@ from PySide6.QtCore import Signal, Qt
 from PySide6.QtGui import (
     QColor, QRhi, QRhiBuffer, QRhiDepthStencilClearValue, QRhiGraphicsPipeline as Pipeline,
     QRhiShaderResourceBinding as Binding, QRhiShaderStage as Stage, QRhiVertexInputAttribute as Attr,
-    QRhiVertexInputBinding as Stream, QRhiVertexInputLayout, QRhiViewport,
+    QRhiVertexInputBinding as Stream, QRhiVertexInputLayout, QRhiScissor, QRhiViewport,
 )
 from PySide6.QtWidgets import QRhiWidget
 from shiboken6 import isValid
@@ -26,6 +26,17 @@ def _buffer(device, size, *, uniform=False):
     if not buf.create():
         raise RuntimeError("三维图形缓冲分配失败")
     return buf
+
+
+def _scissor(plot, logical, physical):
+    """变换与投影矩阵共用窗口尺寸，直接使用实际目标的像素宽高，左下为原点。"""
+    w,h = physical.toTuple()
+    sx,sy = w/max(1,logical.width()),h/max(1,logical.height())
+    left = max(0,round(plot.left()*sx))
+    right = min(w,round(plot.right()*sx))
+    top = max(0,round(plot.top()*sy))
+    bottom = min(h,round(plot.bottom()*sy))
+    return left,h-bottom,max(0,right-left),max(0,bottom-top)
 
 
 def _pipeline(device, target, bindings, kind, transparent):
@@ -49,6 +60,7 @@ def _pipeline(device, target, bindings, kind, transparent):
     layout.setAttributes(attributes)
     result.setVertexInputLayout(layout)
     result.setTopology(Pipeline.Topology.Triangles)
+    result.setFlags(Pipeline.Flag.UsesScissor)
     result.setDepthTest(True)
     result.setDepthWrite(not transparent)
     result.setDepthOp(Pipeline.CompareOp.LessOrEqual)
@@ -179,6 +191,7 @@ class Surface(QRhiWidget):
         r = self._resources
         stats = self.stats
         stats["lastGeometryBytes"] = 0
+        stats["plotScissor"] = _scissor(q.plot,owner.size(),target.pixelSize())
         if r.origin is None or np.linalg.norm(q.origin - r.origin) > q.radius*64:
             r.origin = q.origin.copy()
             for group in r.batches.values():
@@ -296,11 +309,13 @@ class Surface(QRhiWidget):
             except Exception:
                 updates.release()
                 raise
+            clip = QRhiScissor(*self.stats["plotScissor"])
             cb.beginPass(scene_target, QColor(T("color.bg.base")), QRhiDepthStencilClearValue(1., 0), updates)
             try:
                 for _, _, record, pipeline, bindings in draws:
                     cb.setGraphicsPipeline(pipeline)
                     cb.setViewport(QRhiViewport(0, 0, w, h))
+                    cb.setScissor(clip)
                     cb.setShaderResources(bindings)
                     n = len(record.key.vertices)
                     if record.key.kind == "triangle":
@@ -318,6 +333,7 @@ class Surface(QRhiWidget):
                     for material in passes:
                         cb.setGraphicsPipeline(material.pipeline)
                         cb.setViewport(QRhiViewport(0,0,w,h))
+                        cb.setScissor(clip)
                         cb.setShaderResources(material.bindings)
                         cb.setVertexInput(0,[(r.quad,0)])
                         cb.draw(6)
