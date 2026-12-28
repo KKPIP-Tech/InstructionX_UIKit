@@ -57,7 +57,7 @@ class Triangles:
     vectors: np.ndarray | None = None
 
     @classmethod
-    def read(cls, data, dimension=2, *, _topology=None):
+    def read(cls, data, dimension=2, *, _topology=None, _geometry=None):
         if not isinstance(data, dict):
             raise ValueError("网格需要 vertices、faces 和 values")
         p = finite_array(data.get("vertices", data.get("P", data.get("V"))), "vertices", 2).astype(float)
@@ -76,7 +76,10 @@ class Triangles:
             f.flags.writeable = False
         vectors = None
         if dimension == 3:
-            vectors = area_vectors(p, f, check=True)
+            if _geometry is not None:
+                vectors = _geometry(p, f)
+            else:
+                vectors = area_vectors(p, f, check=True)
         else:
             a, b, c = p[f].transpose(1, 0, 2)
             u, v = b-a, c-a

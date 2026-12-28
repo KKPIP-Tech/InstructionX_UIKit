@@ -54,7 +54,11 @@ def faces(obj, opt, palette, vertices, indices, values, valid, rows, *, cells=Fa
     if not len(indices):
         return
     layout = obj.meta.get("_gridLayout")
-    if layout is not None and not opt.get("flatShading") and valid.all():
+    grid = obj.meta.get("_heightGrid")
+    if (grid is not None and grid.indices is indices and not opt.get("flatShading")
+            and valid.all() and normal is None):
+        vertex_n,face_n = grid.smooth.for_heights(vertices[:,2]),None
+    elif layout is not None and not opt.get("flatShading") and valid.all():
         if layout.smooth is None:
             layout.smooth = _RegularNormals(layout.xy, layout.axes[-1].shape)
         vertex_n,face_n = layout.smooth.for_heights(vertices[:,2]),None
@@ -128,12 +132,54 @@ def grid_edges(shape, valid, every):
     return pairs[valid.ravel()[pairs].all(axis=1)]
 
 
+class _HeightGrid:
+    """仅在面序和节点坐标都符合整张四边网格时复用平面分量。"""
+
+    def __init__(self, p, f, shape):
+        self.xy = p[:,:2].copy()
+        self.indices = f
+        self.smooth = _RegularNormals(self.xy, shape)
+        x,y = self.smooth.x,self.smooth.y
+        # 投影面积是空间面积下界，包围盒对角线是每条边的上界。
+        self.minimum = min(np.abs(x[i]*y[i+1]-x[i+1]*y[i]).min() for i in (0,1))
+        self.span = np.ptp(self.xy,axis=0)
+
+    @classmethod
+    def match(cls, previous, p, f):
+        if len(f)<2048 or len(f)%2:
+            return None
+        if previous is not None and previous.indices is f and np.array_equal(previous.xy,p[:,:2]):
+            return previous
+        nx = int(f[0,2])-1
+        if nx<2 or len(p)%nx or len(f)!=2*(nx-1)*(len(p)//nx-1):
+            return None
+        shape = len(p)//nx,nx
+        roots = np.arange(len(p),dtype=np.intp).reshape(shape)[:-1,:-1].ravel()
+        pairs = f.reshape(-1,6)
+        for col, offset in enumerate((0,1,nx+1,0,nx+1,nx)):
+            if not np.array_equal(pairs[:,col],roots+offset):
+                return None
+        return cls(p,f,shape)
+
+    def nondegenerate(self,p):
+        span = max(self.span.max(),np.ptp(p[:,2]))
+        return self.minimum > (4.*np.finfo(float).eps*span)*span
+
+
 @series_type("mesh3D")
 def mesh(obj, opt, data, palette):
     if opt.get("mode") == "radiation":
         from .radiation import radiation
         return radiation(obj,opt,data,palette)
-    m = Triangles.read(data, 3, _topology=obj.meta.pop("_topology", None))
+    previous = obj.meta.pop("_heightGrid", None)
+    def geometry(p, f):
+        grid = _HeightGrid.match(previous,p,f)
+        if grid is not None:
+            obj.meta["_heightGrid"] = grid
+            if grid.nondegenerate(p):
+                return None
+        return area_vectors(p, f, check=True)
+    m = Triangles.read(data, 3, _topology=obj.meta.pop("_topology", None), _geometry=geometry)
     obj.meta["_topology"] = m.faces
     count = len(m.faces)
     if m.valid.all():
@@ -149,7 +195,7 @@ def mesh(obj, opt, data, palette):
             raise ValueError("面 ID 必须唯一且与拓扑一致")
     faces(obj, opt, palette, m.points, indices, m.values, m.valid, rows,
           cells=m.cells, normal=data.get("normals"), ids=None if ids is None else ids[rows],
-          vectors=m.vectors if indices is m.faces else m.vectors[rows])
+          vectors=m.vectors if indices is m.faces or m.vectors is None else m.vectors[rows])
     if opt.get("showEdges") or opt.get("wireframe"):
         if "edges" in data:
             pairs = np.asarray(data["edges"])

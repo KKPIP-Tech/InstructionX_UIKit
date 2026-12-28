@@ -369,6 +369,7 @@ def build_object(index, option, palette, data=None, *, previous=None, volume=Non
             obj.meta["_gridLayout"] = previous.meta.get("_gridLayout")
         if previous is not None and previous.kind == kind == "mesh3D":
             obj.meta["_topology"] = previous.meta.get("_topology")
+            obj.meta["_heightGrid"] = previous.meta.get("_heightGrid")
         if previous is not None and previous.kind == kind and kind == "tensor3D":
             obj.meta["_axes"] = previous.meta.get("axes")
         if previous is not None and previous.kind == kind and kind in ("isosurface3D", "voxel3D", "volume3D"):
