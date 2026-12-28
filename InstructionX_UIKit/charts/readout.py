@@ -144,17 +144,26 @@ def swatch(renderer, info):
     return QColor(renderer.color())
 
 
+def _source_name(renderer, info):
+    if renderer.opt.get("type", "line") in ("line","scatter","effectScatter","bar","pictorialBar"):
+        i = info.get("dataIndex")
+        if isinstance(i, (int, np.integer)):
+            data = renderer.data_view()
+            if 0 <= i < len(data) and isinstance(data[i], Mapping):
+                return str(data[i].get("name") or "")
+    return ""
+
+
 def item_name(chart, renderer, info, value):
     """单项读数显示实际分类。多组共用分类或横轴时保留系列身份。"""
     series = str(info.get("series") or renderer.name or "")
     name = str(info.get("name") or "")
     kind = renderer.opt.get("type", "line")
-    if kind in ("line","scatter","effectScatter","bar","pictorialBar") and name in ("", series):
-        i = info.get("dataIndex")
-        if isinstance(i, (int, np.integer)):
-            data = renderer.data_view()
-            if 0 <= i < len(data) and isinstance(data[i], Mapping):
-                name = str(data[i].get("name") or name)
+    source = _source_name(renderer, info)
+    if source and name in ("", series):
+        name = source
+    elif source and source != name and kind in ("bar","pictorialBar"):
+        name = " · ".join((name, source))
     if renderer.opt.get("chartMode") in ("profile","samples","smith","ternary") and (
             callable(getattr(renderer, "tooltip_value", None))
             and "valueFormat" not in renderer.opt and "valueFormat" not in chart.tooltip.opt):
@@ -326,7 +335,11 @@ def axis_rows(view, coord, pos, candidates, numeric, anchor):
                 and (not isinstance(coord,GridCoord) or coord.plot.contains(point))
                 and (focus is None or rank <= focus)):
             focus, marker, active = rank, point, len(lines)
-        lines.append((color, str(info.get("series") or renderer.name), value_text(view, renderer, info)))
+        label = str(info.get("series") or renderer.name)
+        source = _source_name(renderer, info)
+        if source and source != label and source != info.get("x") and source != info.get("name"):
+            label = " · ".join(filter(None, (label,source)))
+        lines.append((color, label, value_text(view, renderer, info)))
     return lines, selected, marker, active
 
 

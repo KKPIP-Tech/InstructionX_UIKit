@@ -163,14 +163,14 @@ def _category_point(data, axis, index):
         if 0 <= full < len(data):
             x, y = parse_data_point(data[full], full)
             if y is not None:
-                return x, y
+                return x, y, full
         return None
     if _np is not None and isinstance(data, _np.ndarray) and data.ndim == 2 \
             and data.shape[1] >= 2 and data.dtype.kind in "iuf":
         matches = _np.flatnonzero(_np.trunc(data[:, 0]) == full)
         if matches.size:
             i = int(matches[0])
-            return parse_data_point(data[i], i)
+            return (*parse_data_point(data[i], i), i)
         return None
     # 比较名称时直接取目标类别，避免每行都在完整类别表里查找一次。
     name = axis.categories[index] if axis.categories else None
@@ -180,9 +180,9 @@ def _category_point(data, axis, index):
             continue
         if isinstance(x, numbers.Real) and not isinstance(x, bool):
             if math.isfinite(x) and int(x) == full:
-                return x, y
+                return x, y, i
         elif str(x) == name and axis.local_index(x) == index:
-            return x, y
+            return x, y, i
     return None
 
 
@@ -1196,7 +1196,7 @@ class LineSeriesRenderer(_XYSeriesRenderer):
             point = _category_point(data, coord.x_axis, index)
             if point is None:
                 return None
-            x, y = point
+            x, y, idx = point
         else:
             idx = self._full_index(index)
             if not isinstance(idx, int) or not (0 <= idx < len(data)):
@@ -1211,7 +1211,8 @@ class LineSeriesRenderer(_XYSeriesRenderer):
                     else coord.map_point(x, y)
             except Exception:
                 pos = None
-        return {"name": self.name, "value": y, "series": self.name, "pos": pos}
+        return {"name": self.name, "value": y, "series": self.name, "pos": pos,
+                "x": x, "dataIndex": idx}
 
 
 # ---------------------------------------------------------------------------
@@ -1432,14 +1433,15 @@ class ScatterSeriesRenderer(_XYSeriesRenderer):
             point = _category_point(self.data_view(), coord.x_axis, index)
             if point is None:
                 return None
-            x, y = point
+            x, y, idx = point
             return {"name": self.name, "value": y, "series": self.name,
-                    "pos": coord.map_point(x, y)}
+                    "pos": coord.map_point(x, y), "dataIndex": idx, "x": x}
         idx = self._full_index(index)
         for d in self._dots:
             if d["index"] == idx:
                 return {"name": self.name, "value": d["value"],
-                        "series": self.name, "pos": d["pt"]}
+                        "series": self.name, "pos": d["pt"], "x": d["x"], "dataIndex": idx,
+                        "color": d.get("color")}
         return None
 
 
