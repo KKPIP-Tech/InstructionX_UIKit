@@ -295,11 +295,10 @@ def _():
 
 @check("hover_lift 事件过滤器")
 def _():
-    from PySide6.QtCore import QAbstractAnimation, QEvent
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication, QGraphicsDropShadowEffect
 
     from InstructionX_UIKit.anim.property import hover_lift
-    from tests.perf.qt_window_check import wait_for_scene
 
     with DemoStage() as stage:
         btn = stage.button
@@ -307,9 +306,7 @@ def _():
         if filt is None or filt.parent() is not btn:
             raise AssertionError("hover_lift 应返回 parent 到目标的事件过滤器")
         QApplication.instance().sendEvent(btn, QEvent(QEvent.Enter))
-        # 并发渲染时系统可能延后首个动画时钟。始终核对动画自然结束后的实际位移。
-        wait_for_scene(lambda: filt._anim is not None and
-                       filt._anim.state() == QAbstractAnimation.Stopped, "悬停抬升动画完成")
+        pump(200)
         save_shot(stage.win, "hover_lift")
         # 快照叠加路径：抬升由叠加层绘制（ov.dy == -dy），目标本身不移动、
         # 也不安装 QGraphicsDropShadowEffect（见实现说明）
@@ -319,7 +316,7 @@ def _():
         if abs(ov.dy - (-4)) > 0.5:
             raise AssertionError(f"hover 后叠加层应上移 4px，实际 {-ov.dy}")
         QApplication.instance().sendEvent(ov, QEvent(QEvent.Leave))
-        wait_for_scene(lambda: filt.overlay is None, "离开后移除抬升叠加层")
+        pump(300)
         save_shot(stage.win, "hover_lift", suffix="_end")
         if filt.overlay is not None:
             raise AssertionError("leave 后叠加层应移除（目标还原）")

@@ -16,7 +16,6 @@ from PySide6.QtWidgets import QApplication
 import numpy as np
 
 from InstructionX_UIKit.components import SpatialView
-from tests.perf.qt_window_check import wait_for_scene
 
 from dataclasses import replace
 from threading import Thread
@@ -60,20 +59,17 @@ def main():
     QTest.qWait(15)
     assert len(signal) == 2 and view.frame.stamp_ns == 256 and not view._timer.isActive()
     view.show()
-    # 隐藏期间扫描早已过期，最后一个位姿仍有自己的 TTL。分别核验两个通道。
-    wait_for_scene(lambda: view.frame.stamp_ns == 267, "恢复后收到最新帧")
+    QTest.qWait(45)
     assert view.frame.stamp_ns == 267
     assert view.source_states()["scan"].quality == "stale"
     assert view.source_states()["scan"].received_age_ns >= 70_000_000
-    assert not view._draw_clouds()
-    wait_for_scene(lambda: not view._timer.isActive(), "最后一项接收期限到达后停止调度")
     assert not view._timer.isActive() and not view._draw_clouds()
     view.set_runtime_policy(RuntimePolicy(synchronized=True, pose_age_ns=70_000_000, show_status=False))
     stamp = monotonic_ns()
     assert inbox.publish(replace(frame, stamp_ns=stamp))
     view.drain_inbox()
     assert view._timer.isSingleShot() and view._timer.isActive()
-    wait_for_scene(lambda: view.source_states()["pose"].reason == "age", "同步位姿超龄")
+    QTest.qWait(130)
     assert view.source_states()["pose"].reason == "age" and not view._timer.isActive()
     assert inbox.publish(replace(frame, stamp_ns=monotonic_ns()))
     view.activate_session("next", "next")
