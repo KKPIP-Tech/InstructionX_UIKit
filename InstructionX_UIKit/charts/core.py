@@ -347,10 +347,34 @@ def _reattach_big_data(dst: dict, buffers: dict) -> None:
 # 系列渲染器协议
 # ---------------------------------------------------------------------------
 
-def _screen_point_count(renderer):
-    """折线可直接提供屏幕坐标数组，此时兼容点列可能为空或仍是上次布局。"""
+_SCREEN_GROUPS = {
+    "bar": ("_bars",), "pictorialBar": ("_bars",),
+    "scatter": ("_dots",), "effectScatter": ("_dots",),
+    "candlestick": ("_items",), "boxplot": ("_items",), "heatmap": ("_cells",),
+    "parallel": ("_rows",), "themeRiver": ("_streams",),
+    "pie": ("_sectors",), "radar": ("_polys",), "gauge": ("_entries",),
+    "funnel": ("_layers",), "sunburst": ("_nodes",), "treemap": ("_nodes",),
+    "tree": ("_nodes", "_edges"), "sankey": ("_nodes", "_bands"),
+    "graph": ("_nodes", "_edges"), "lines": ("_segments",), "map": ("_polys",),
+}
+
+
+def _screen_primitives(renderer):
+    """沿用折线屏幕点数，其他内置类型按实际布局图元计数。插件可无几何统计。"""
     geometry = getattr(renderer, "_gpu_geometry", None)
-    return len(geometry[0]) if geometry is not None else len(renderer._points)
+    if geometry is not None:
+        return len(geometry[0])
+    points = getattr(renderer, "_points", None)
+    if points is not None:
+        return len(points)
+    groups = _SCREEN_GROUPS.get(renderer.opt.get("type"), ())
+    if groups and all(hasattr(renderer, key) for key in groups):
+        return sum(len(getattr(renderer, key)) for key in groups)
+    return None
+
+
+def _screen_point_count(renderer):
+    return _screen_primitives(renderer) or 0
 
 
 class _AnimatedSeries:
@@ -992,6 +1016,7 @@ class ChartWidget(QWidget):
             "physical_height": physical.height(),
             "raw_points": sum(len(r.data_view()) for r in self._series),
             "screen_points": sum(_screen_point_count(r) for r in self._series),
+            "series_primitives": tuple(_screen_primitives(r) for r in self._series),
         })
         return result
 
