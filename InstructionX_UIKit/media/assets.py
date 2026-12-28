@@ -132,6 +132,7 @@ class Thumbnails(QObject):
         super().__init__(parent)
         self.wanted, self.pending, self.cache, self.failed = {}, {}, OrderedDict(), set()
         self.bytes = 0
+        self._dispatching = self._redispatch = False
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self._dispatch)
@@ -146,14 +147,28 @@ class Thumbnails(QObject):
             self.timer.start(0)
 
     def _dispatch(self):
-        for key in tuple(self.pending):
-            if key not in self.wanted:
-                self.cancelled.emit(self.pending.pop(key))
-        for key, req in sorted(self.wanted.items(), key=lambda kv: kv[1].priority):
-            if key not in self.cache and key not in self.pending and key not in self.failed and key in self.wanted:
+        # 宿主可能在收到请求或取消时同步切页、回填、换源或要求重试。
+        if self._dispatching:
+            self._redispatch = True
+            return
+        self._dispatching = True
+        try:
+            for key, old in tuple(self.pending.items()):
+                if key not in self.wanted and self.pending.get(key) is old:
+                    del self.pending[key]
+                    self.cancelled.emit(old)
+            for key, req in sorted(self.wanted.items(), key=lambda kv: kv[1].priority):
+                if (self.wanted.get(key) is not req or key in self.cache
+                        or key in self.pending or key in self.failed):
+                    continue
                 req = replace(req, request_id=identity())
                 self.pending[key] = req
                 self.requested.emit(req)
+        finally:
+            self._dispatching = False
+            if self._redispatch:
+                self._redispatch = False
+                self.timer.start(0)
 
     def get(self, cmd):
         entry = self.cache.get(cmd.key)
@@ -163,21 +178,25 @@ class Thumbnails(QObject):
         return None
 
     def put(self, cmd, image, *, actual_pts=None):
+        if not isinstance(cmd, ThumbnailRequest):
+            return False
         k = cmd.key
         if self.pending.get(k) != cmd or k not in self.wanted:
             return False
-        if image is not None and (not isinstance(image, QImage) or image.isNull()
-                                  or image.size().toTuple() != cmd.size):
-            return False
+        if image is not None:
+            if (not isinstance(image, QImage) or image.isNull()
+                    or image.size().toTuple() != cmd.size or image.sizeInBytes() > 32*1024*1024):
+                return False
+            try:
+                pts = cmd.pts if actual_pts is None else rational(actual_pts)
+            except (TypeError, ValueError, OverflowError, ZeroDivisionError):
+                return False
         del self.pending[k]
         if image is None:
             self.failed.add(k)
         else:
             size = image.sizeInBytes()
-            if size > 32*1024*1024:
-                self.failed.add(k)
-                return False
-            self.cache[k] = (QImage(image), cmd.pts if actual_pts is None else rational(actual_pts), size)
+            self.cache[k] = (QImage(image), pts, size)
             self.bytes += size
             while len(self.cache) > 512 or self.bytes > 48*1024*1024:
                 self.bytes -= self.cache.popitem(last=False)[1][2]
@@ -189,12 +208,13 @@ class Thumbnails(QObject):
         self.wanted.clear()
         pending = tuple(self.pending.values())
         self.pending.clear()
-        for req in pending:
-            self.cancelled.emit(req)
+        self._redispatch = False
         if reset:
             self.cache.clear()
             self.failed.clear()
             self.bytes = 0
+        for req in pending:
+            self.cancelled.emit(req)
 
     def retry(self, key=None):
         if key is None:
