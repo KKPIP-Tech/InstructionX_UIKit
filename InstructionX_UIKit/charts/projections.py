@@ -152,3 +152,143 @@ class Ternary(ProjectionLayer):
     @staticmethod
     def tooltip_value(info):
         return " / ".join(f"{x:.5g}" for x in info["components"])+f"   n={info['count']}"
+
+
+def reflection(impedance, reference):
+    """基准阻抗为正实数。只显示被动负载所在的单位反射圆盘。"""
+    if not isfinite(reference) or reference<=0:
+        raise ValueError("reference 需为正实数")
+    if impedance is None:
+        return None
+    z = complex(*impedance) if isinstance(impedance,(list,tuple,np.ndarray)) else complex(impedance)
+    if z.real<0 or not isfinite(z.real) or not isfinite(z.imag):
+        return None
+    return (z-reference)/(z+reference)
+
+
+def impedance(gamma, reference):
+    if not isfinite(reference) or reference<=0:
+        raise ValueError("reference 需为正实数")
+    gamma = complex(gamma)
+    if not isfinite(abs(gamma)) or abs(gamma)>1+1.e-10 or abs(1-gamma)<1.e-12:
+        return None
+    z = reference*(1+gamma)/(1-gamma)
+    return complex(max(0.,z.real),z.imag)
+
+
+def _scan(opt):
+    last = None
+    for i,row in enumerate(rows(opt.get("data",[]))):
+        if row is None:
+            yield None
+            last = None
+            continue
+        if len(row)==3:
+            freq,real,imag = row
+            z = complex(real,imag) if real is not None and imag is not None else None
+        elif len(row)==2:
+            freq,z = row
+        else:
+            raise ValueError(f"data[{i}] 需要频率和复阻抗")
+        gamma = reflection(z,opt["reference"])
+        if gamma is None or freq is None or not isfinite(freq):
+            yield None
+            last = None
+            continue
+        if last is not None and abs(freq-last)>opt.get("maxGap",float("inf")):
+            yield None
+        last = freq
+        yield i,freq,complex(z),gamma
+
+
+@mode("line","smith")
+class Smith(ProjectionLayer):
+    @staticmethod
+    def validate(opt,option):
+        reflection(0.,opt["reference"])
+        for key in ("resistance","reactance"):
+            if any(not isfinite(r) or r<=0 for r in opt.get(key,())):
+                raise ValueError(f"{key} 刻度应为正实数")
+        if "maxGap" in opt and (not isfinite(opt["maxGap"]) or opt["maxGap"]<=0):
+            raise ValueError("maxGap 需要正数")
+        list(_scan(opt))
+
+    def _point(self,w):
+        return self.center+QPointF(w.real*self.radius,-w.imag*self.radius)
+
+    def project(self,z):
+        w = reflection(z,self.opt["reference"])
+        return self._point(w) if w is not None else None
+
+    def unproject(self,p):
+        q = (p-self.center)/self.radius
+        z = impedance(complex(q.x(),-q.y()),self.opt["reference"])
+        return [z.real,z.imag] if z is not None else None
+
+    def build(self, geom):
+        from .series_field import arrow
+        p = self._area(geom)
+        self.radius,self.center = max(1.,min(p.width(),p.height())*.5),p.center()
+        border = ink(self.opt.get("gridColor"),T("color.border.strong"))
+        fine = ink(self.opt.get("gridColor"),T("color.border"))
+        circle = ellipse(self.center,self.radius)
+        geom.shape(circle,ink(T("color.bg.canvas"),opacity=.62),self.color(),1.7)
+        geom.line([self._point(-1),self._point(1)],border)
+        for r in self.opt.get("resistance",(.2,.5,1.,2.,5.)):
+            center = self._point(r/(1+r))
+            geom.shape(ellipse(center,self.radius/(1+r)),None,fine)
+            _label(geom,self._point((r-1)/(r+1))+QPointF(0,12),f"{r:g}")
+        for x in self.opt.get("reactance",(.2,.5,1.,2.,5.)):
+            for sign in (1.,-1.):
+                # 归一化电阻从零扫到无穷，参数 u=r/(1+r)，只取圆盘内部。
+                u = np.linspace(0.,1.,97)
+                v = u+(1-u)*(1j*x*sign)
+                w = (v-(1-u))/(v+(1-u))
+                geom.line([self._point(k) for k in w],fine)
+        for w,offset,label in ((1j,(0,-13),"+j"),(-1j,(0,13),"−j"),(1,(12,0),"∞"),(-1,(-12,0),"0")):
+            _label(geom,self._point(w)+QPointF(*offset),label)
+        self.runs,run = [],[]
+        for sample in _scan(self.opt):
+            if sample is None:
+                if run:
+                    self.runs.append(run)
+                run = []
+            else:
+                run.append(sample)
+        if run:
+            self.runs.append(run)
+        active = self.active()
+        style = self.opt.get("lineStyle") or {}
+        for run in self.runs:
+            points = [self._point(s[-1]) for s in run]
+            geom.polyline(points,style,self.color())
+            if len(run)>2 and self.opt.get("direction",True):
+                a,b = points[len(run)//3-1],points[len(run)//3]
+                if (b-a).manhattanLength()>1.e-7:
+                    d = (b-a)*(11/(b-a).manhattanLength())
+                    arrow(geom,b-d,b+d,self.color(),style.get("width",2.),7.)
+            for point,(i,f,z,w) in zip(points,run):
+                if self.opt.get("showSymbol") is True or len(run)==1:
+                    geom.dot(point,2.5,self.color())
+                self.hit(ellipse(point,7.),i,[z.real,z.imag],point,frequency=f,reference=self.opt["reference"],
+                         reflection=[w.real,w.imag],rawValue=[f,z.real,z.imag])
+        readout = [("Z₀",f"{self.opt['reference']:g} Ω")]
+        if self._hits:
+            chosen = next((row for _,row in self._hits if row["index"]==active),None)
+            if chosen:
+                geom.dot(chosen["pos"],6,ink(self.opt.get("accentColor"),T("color.danger")),
+                         ink(T("color.bg.elevated")),2.)
+                readout += [("f",f"{chosen['frequency']:g} {self.opt.get('frequencyUnit','')}"),
+                            ("Z",f"{complex(*chosen['value']):.3g} Ω"),("Γ",f"{complex(*chosen['reflection']):.3g}")]
+        self._panel(geom,readout)
+
+    def hit_test(self,pos):
+        if not self._geometry.plot.contains(pos):
+            return None
+        hit = min((info for _,info in self._hits),key=lambda info:(info["pos"]-pos).manhattanLength(),
+                  default=None)
+        return dict(hit) if hit and (hit["pos"]-pos).manhattanLength()<=12 else None
+
+    @staticmethod
+    def tooltip_value(hit):
+        return f"f={hit['frequency']:g}  Z={complex(*hit['value']):.4g} Ω  Γ={complex(*hit['reflection']):.4g}"
