@@ -4,7 +4,7 @@
 from PySide6.QtCore import Qt
 from shiboken6 import isValid
 
-from .._rhi_activity import RhiActivity
+from ._rhi_activity import RhiActivity
 
 
 class MediaComposition:

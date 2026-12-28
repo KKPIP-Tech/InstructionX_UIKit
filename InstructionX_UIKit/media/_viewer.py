@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QApplication, QGridLayout, QLabel, QWidget
 
 from .planes import NV12, cpu_image, frame_sides
 from .._viewport_activity import ViewportActivity
-from ..accessibility import _announce
+from ._accessibility import _announce
 from ..components.button import Button
 from ..i18n import bind_text, tr
 from ..theme import T, set_font, set_property
