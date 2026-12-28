@@ -80,7 +80,8 @@ class _Waves(Surface):
     def _static_key(self):
         v = self.owner
         return (v._window, v._channels, v._mode.current(), v._reference(), v._amplitude,
-                self.preview or v._selection, tr(v, "media.loading"), tr(v, "media.noAudio"))
+                self.preview or v._selection, tr(v, "media.waveLoading"), tr(v, "media.waveGap"),
+                tr(v, "media.noAudio"))
 
     def _draw(self, p):
         v, r = self.owner, self.field()
@@ -89,6 +90,33 @@ class _Waves(Surface):
             with p.clip(r):
                 x = self.x(v._position)
                 p.line(x, r.top(), x, r.bottom(), "warning", 2)
+
+    def _draw_availability(self, p, rect, key, a, b, empty):
+        """只给尚未送达的区间加斜纹，真实缺样保持断开。叠加模式各声道占自己的提示带。"""
+        cursor = a
+        holes = []
+        for lo, hi, _ in self.owner._segments(key, a, b):
+            if lo > cursor:
+                holes.append((cursor, lo))
+            cursor = hi
+        if cursor < b:
+            holes.append((cursor, b))
+        spacing = T("layout.gutter")
+        for start, end in holes:
+            left, right = self.x(start), self.x(end)
+            area = rect.intersected(QRectF(left, rect.y(), right-left, rect.height()))
+            if area.isEmpty():
+                continue
+            with p.clip(area):
+                p.lines(((x, area.bottom(), x+area.height(), area.top())
+                         for x in range(floor(area.left()-area.height()), ceil(area.right()), spacing)),
+                        "border", 1)
+        if empty:
+            missing = sum(block._missing_in(lo, hi)
+                          for lo, hi, block in self.owner._segments(key, a, b))
+            text = tr(self.owner, "media.waveGap" if missing == b-a else "media.waveLoading")
+            with p.clip(rect):
+                p.text(rect, text, "text.secondary", "center")
 
     def _draw_static(self, p):
         v, r = self.owner, self.field()
@@ -116,20 +144,20 @@ class _Waves(Surface):
         step = r.height()/(1 if mode else len(channels))
         v._visible.clear()
         with p.clip(r):
+            h = r.height()/len(channels)
+            for i, key in enumerate(channels):
+                entries = v._columns(key, a, b, width)
+                v._visible[key] = entries
+                band = QRectF(r.x(), r.top()+i*h, r.width(), h)
+                self._draw_availability(p, band, key, a, b, not entries)
             for i, key in enumerate(channels):
                 rect = QRectF(r.x(), r.top()+(0 if mode else i)*step, r.width(), step)
                 color = ("primary", "success", "warning", "danger")[i % 4]
-                entries = v._columns(key, a, b, width)
-                v._visible[key] = entries
-                if not entries:
-                    p.text(rect, tr(v, "media.loading"), "text.secondary", "center")
-                else:
-                    _envelope(p, rect, entries, dpr, v._amplitude, color, 1.5 if not mode else 1)
+                _envelope(p, rect, v._visible[key], dpr, v._amplitude, color, 1.5 if not mode else 1)
             if selected:
                 for x in map(self.x, selected):
                     p.line(x, r.top(), x, r.bottom(), "primary", 2)
         for i, key in enumerate(channels):
-            h = r.height()/len(channels)
             p.text(QRectF(2, r.top()+i*h, 56, h), key, ("primary", "success", "warning", "danger")[i % 4],
                    "center", bold=True)
 
@@ -264,7 +292,7 @@ class AudioWaveform(QWidget):
         self._view = _Waves(self, backend)
         bind_text(self._view, "media.waveform", "accessibleName")
         self._channel.currentIndexChanged.connect(self._channel_changed)
-        self._mode.currentChanged.connect(self._view.redraw)
+        self._mode.currentChanged.connect(self._channel_changed)
         col.addWidget(self._view, 1)
         row = ToolRow(self)
         self._fields = []
@@ -450,6 +478,7 @@ class AudioWaveform(QWidget):
             self._coverage.pop(evicted[0], None)
         self._memo.pop(channel, None)
         self._coverage.pop(channel, None)
+        self._view.setToolTip("")
         self._view.invalidate_layer()
         self._update_summary()
         return True
