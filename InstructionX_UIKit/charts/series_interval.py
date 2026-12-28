@@ -187,3 +187,71 @@ class RangeArea(_Intervals):
             if hi - 3 <= pos.y() <= lo + 3:
                 return info
         return None
+
+
+@builtin("rangeBar")
+class RangeBar(_Intervals):
+    """同名任务或同一类目下的多个区间分道绘制。零跨度使用端点。"""
+
+    horizontal = True
+
+    @staticmethod
+    def category_count(opt):
+        return max((int(k) + 1 if isinstance(k, Real) and isfinite(k) else i + 1
+                    for i, k, *_ in _triples(opt)), default=0)
+
+    @classmethod
+    def validate(cls, opt, option):
+        super().validate(opt, option)
+        ids = [row["id"] for row in rows(opt.get("data", [])) if isinstance(row, dict) and "id" in row]
+        if len(ids) != len(set(ids)):
+            raise ValueError("区间 ID 重复")
+
+    def build(self, geom):
+        from collections import defaultdict
+        from .primitives import rectangle, ellipse
+        from PySide6.QtCore import QRectF
+        coord = self._coord
+        p = geom.plot
+        horizontal = coord._horizontal_bars
+        cat = coord.y_axis if horizontal else coord.x_axis
+        start, stop = (p.top(), p.bottom()) if horizontal else (p.left(), p.right())
+        lanes = defaultdict(list)
+        items = [r for r in self.chart.series_renderers if type(r) is type(self) and r.visible]
+        for r in items:
+            for i, name, lo, hi in _triples(r.opt):
+                if lo is None or name is None:
+                    continue
+                lanes[name].append((r, i, lo, hi))
+        if not lanes:
+            return
+        band = cat.band_width(start, stop) or (stop-start)/max(1, len(lanes))
+        data = self.opt.get("data", [])
+        for key, entries in lanes.items():
+            center = cat.map(key, start, stop)
+            gap = max(0., min(.95, float(self.opt.get("groupGap", .2))))
+            step = (1 - gap)*band/len(entries)
+            height = step * .88
+            for k, (r, i, lo, hi) in enumerate(entries):
+                if r is not self:
+                    continue
+                m = center + (k - (len(entries)-1)*.5)*step
+                row = data[i]
+                meta = row if isinstance(row, dict) else {}
+                style = {**(self.opt.get("itemStyle") or {}), **(meta.get("itemStyle") or {})}
+                if horizontal:
+                    a, b = [coord.x_axis.map(v, p.left(), p.right()) for v in (lo, hi)]
+                    rect = QRectF(a, m-height*.5, b-a, height)
+                else:
+                    b, a = [coord.y_axis.map(v, p.bottom(), p.top()) for v in (lo, hi)]
+                    rect = QRectF(m-height*.5, a, height, b-a)
+                shape = (ellipse(rect.center(), min(5, height/2)) if lo == hi
+                         else rectangle(rect, min(style.get("radius", 3), height/2, (b-a)/2)))
+                if not shape.boundingRect().intersects(p):
+                    continue
+                fill = paint_fill(style, self.color())
+                edge = ink(style.get("borderColor"), self.color())
+                geom.shape(shape, fill, edge, style.get("borderWidth", 0))
+                anchor = shape.boundingRect().intersected(p).center()
+                self.hit(shape, i, (lo, hi), anchor, id=meta.get("id", i), low=lo, high=hi,
+                         duration=hi-lo, category=key, lane=k, name=str(key))

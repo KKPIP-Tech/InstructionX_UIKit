@@ -89,7 +89,8 @@ def extent_series(series):
         cls = adapter(item)
         if cls is not None and cls.grid:
             bounds = cls.bounds(item)
-            result.append({"type": "line", "data": bounds,
+            count = cls.category_count(item) if hasattr(cls, "category_count") else len(bounds)
+            result.append({"type": "line", "data": bounds, "_extentCount": count,
                            "coordinateSystem": item.get("coordinateSystem")})
         else:
             result.append(item)
