@@ -108,7 +108,7 @@ class _Rows(QAbstractTableModel):
             coord = chart.coord_for(r.opt)
             axis = getattr(coord, "y_axis" if getattr(coord, "_horizontal_bars", False) else "x_axis", None)
             item["_categories"] = tuple(getattr(axis, "_all_categories", ()))
-            groups.append((item, settings(chart, r, {})))
+            groups.append((item, dict(settings(chart, r, {}), _source=True)))
             count = matrix.valid.size if matrix is not None else (1 if data is None else len(data))
             ends.append((ends[-1] if ends else 0) + count)
         self.replace(groups, ends, (snap["generation"], snap["lastFrame"]))
