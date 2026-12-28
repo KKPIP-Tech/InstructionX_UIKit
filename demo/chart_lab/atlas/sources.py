@@ -1,0 +1,120 @@
+# -*- coding: utf-8 -*-
+"""图鉴代码面板。展开当前示例所需的本地函数，复制结果不依赖 Demo 和外部数据。"""
+
+from inspect import getclosurevars, getsource, isfunction
+from types import CodeType, ModuleType
+
+from .catalog import resolve
+
+
+def _dependencies(function):
+    """保留辅助函数的实际引用名。三维示例之外的代码不会导入三维包。"""
+    imports = set()
+    definitions = []
+    used = set()
+
+    def visit(fn):
+        if fn in used:
+            return
+        used.add(fn)
+        refs = getclosurevars(fn).globals
+        # 内部函数和生成器的全局引用也需要出现在可复制片段中。
+        pending = list(fn.__code__.co_consts)
+        while pending:
+            part = pending.pop()
+            if isinstance(part,CodeType):
+                pending.extend(part.co_consts)
+                for name in part.co_names:
+                    if name in fn.__globals__:
+                        refs.setdefault(name,fn.__globals__[name])
+        for key, obj in refs.items():
+            if isfunction(obj) and obj.__module__.startswith(__package__+"."):
+                visit(obj)
+                if key != obj.__name__:
+                    definitions.append(f"{key} = {obj.__name__}")
+            elif isinstance(obj, ModuleType):
+                path = obj.__name__
+                if path == "numpy":
+                    imports.add(f"import numpy as {key}")
+                else:
+                    package, _, name = path.rpartition(".")
+                    alias = "" if key==name else f" as {key}"
+                    imports.add(f"from {package} import {name}{alias}")
+            elif isinstance(obj,type):
+                imports.add(f"from {obj.__module__} import {obj.__name__}")
+            else:
+                raise ValueError(f"示例 {fn.__name__} 缺少可导出定义 {key}")
+        definitions.append(getsource(fn).rstrip())
+
+    visit(function)
+    return imports, definitions
+
+
+def source(entry, *, runnable=False, frame=0, dark=False, preset=None):
+    """最小版生成示例输入和创建语句。独立版另带应用、主题、更新与生命周期。"""
+    entry = resolve(entry)
+    if not isinstance(frame,int) or frame<0:
+        raise ValueError("帧号需要非负整数")
+    if preset not in (None,"report","analysis","monitor"):
+        raise ValueError("不支持的图表预设")
+    imports, definitions = _dependencies(entry.source)
+    if entry.mode=="3d":
+        imports.add("from InstructionX_UIKit.charts.three import Chart3DWidget")
+        create = "chart = Chart3DWidget()\nchart.set_option(option)"
+    elif entry.mode=="linked":
+        imports.add("from InstructionX_UIKit.charts import templates")
+        ratio = (3,1) if entry.key=="priceVolume" else (1,1)
+        create = f"chart = templates.linked_charts(*option, ratio={ratio!r})"
+    elif entry.mode=="section":
+        imports.add("from InstructionX_UIKit.charts import templates")
+        create = "chart = templates.field_slice(**option)"
+    else:
+        imports.add("from InstructionX_UIKit.charts import ChartWidget")
+        create = "chart = ChartWidget()\nchart.set_option(option)"
+    if runnable:
+        imports.update(("from PySide6.QtWidgets import QApplication",
+                        "from PySide6.QtCore import QTimer",
+                        "from InstructionX_UIKit.theme import ThemeManager",
+                        "from time import monotonic_ns"))
+    parts = ["# -*- coding: utf-8 -*-\n"+f'"""{entry.title} · InstructionX UIKit"""',
+             "\n".join(sorted(imports)), *definitions]
+    if runnable:
+        init = "app = QApplication.instance() or QApplication([])\nThemeManager.instance().apply(app)"
+        if dark:
+            init += '\nThemeManager.instance().set_mode("dark")'
+        parts.append(init)
+    initial = f"option = {entry.key}({frame})\n"
+    if preset and entry.mode=="2d":
+        initial += f'option["chartStyle"] = dict(preset={preset!r})\n'
+    elif preset and entry.mode=="linked":
+        initial += f'for config in option:\n    config["chartStyle"] = dict(preset={preset!r})\n'
+    parts.append(initial+create)
+    if runnable:
+        if entry.mode=="linked":
+            commit = 'a, b = (cfg["series"][0]["data"] for cfg in next_option)\n    return chart.set_data(a, b, revision=number)'
+        elif entry.mode=="section":
+            commit = 'return chart.set_data(next_option["data"], revision=number)'
+        else:
+            commit = ('payload = {s["name"]: s["data"] for s in next_option["series"] if "data" in s}\n'
+                      '    return chart.submit_frame(payload, sequence=number, timestamp_ns=monotonic_ns())')
+            if entry.key=="timeline":
+                commit = ('period = next(c.current for c in chart.components if c.option_key == "timeline")\n'
+                          '    next_option = next_option["options"][period]\n    '+commit)
+        parts.extend([f"""number = {frame}
+
+
+def advance():
+    global number
+    if not chart.isVisible() or chart.window().isMinimized():
+        return False
+    number += 1
+    next_option = {entry.key}(number)
+    {commit}""",f"""if __name__ == "__main__":
+    chart.setWindowTitle({entry.title!r})
+    chart.resize(960, 600)
+    chart.show()
+    timer = QTimer(chart)
+    timer.timeout.connect(advance)
+    timer.start(250)
+    app.exec()"""])
+    return "\n\n\n".join(parts)+"\n"
