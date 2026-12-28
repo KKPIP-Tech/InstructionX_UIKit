@@ -3848,7 +3848,13 @@ chart.set_option({                          # 全量设置（ECharts 风格 dict
          "stack": "总量", "barWidth": 0.6, "barBorderRadius": 3},
     ],
 })
-chart.update_option({"series": [{"data": [130, 120, 150, 160, 170, 240]}]})  # 深合并 + 旧→新动画
+# series 列表整体替换。保留两组配置，只改第一组的数值并播放过渡。
+series = chart.option()["series"]
+series[0]["data"] = [130, 120, 150, 160, 170, 240]
+chart.update_option({"series": series})
+
+# 后续只替换单个系列的数据窗口，可直接按名称更新。
+chart.set_stream_data([135, 124, 153, 162, 175, 245], series="线下门店")
 ```
 
 - `set_option(option)`：全量替换并播放入场动画；`update_option(option)`：dict 深合并、list 替换，数据变化自动插值过渡。
