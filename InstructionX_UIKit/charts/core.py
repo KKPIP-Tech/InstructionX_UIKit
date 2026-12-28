@@ -1142,6 +1142,16 @@ class ChartWidget(QWidget):
         """移动数据域游标，None 清除。重复值不产生联动。"""
         return self._links.move(self, x, origin)
 
+    def drill_to(self, path=(), *, series=0):
+        """按稳定标识进入子树；空路径返回根。无此层级时保留当前显示。"""
+        from .extensions import direct
+        i = _series_position(self._series, series)
+        if i < 0:
+            return False
+        renderer = self._series[i]
+        fn = getattr(renderer, "drill", None) if direct(renderer) else None
+        return bool(callable(fn) and fn(tuple(path)))
+
     def probe(self, x, y, *, series=0):
         """在场坐标系中读取源值、单位、插值和有效域信息。"""
         pos = _series_position(self._series, series)
@@ -2483,9 +2493,14 @@ class ChartWidget(QWidget):
                 break
         press, self._links.press = self._links.press, None
         if (press is not None and (pos - press).manhattanLength() < 4
-                and self.receivers(SIGNAL("item_clicked(PyObject)"))):
+                and (self.receivers(SIGNAL("item_clicked(PyObject)"))
+                     or any(hasattr(r, "activate_item") for r in self._series))):
             info = self.item_at(pos)
             if info is not None:
+                from .extensions import direct
+                r = next((item for item in self._series if item._series_index == info["seriesIndex"]), None)
+                if r and direct(r) and hasattr(r, "activate_item"):
+                    r.activate_item(info)
                 self.item_clicked.emit(info)
         super().mouseReleaseEvent(event)
 

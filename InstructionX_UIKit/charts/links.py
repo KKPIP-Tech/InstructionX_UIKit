@@ -48,7 +48,7 @@ def describe(view, r, info):
             data.setdefault("rawValue", owned(source[row]))
     if view._option.get("chartStyle"):
         source = r.opt.get("sourceIndices")
-        if source is not None and isinstance(row, Integral) and row < len(source):
+        if source is not None and isinstance(row, Integral) and 0 <= row < len(source):
             data["sourceIndex"] = source[row]
         if isinstance(r.opt.get("progress"), dict):
             data.update(owned(r.opt["progress"]))
