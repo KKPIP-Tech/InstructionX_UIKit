@@ -65,6 +65,13 @@ def describe(view, r, info):
 
 
 def pick(view, pos):
+    if view._option.get("chartStyle"):
+        from .components import MarkPointComponent
+        for component in reversed(view.components):
+            if type(component) is MarkPointComponent and component._visible():
+                hit = component.hit_test(pos)
+                if hit:
+                    return describe(view, component._renderer(), hit)
     for renderer in reversed(view._series):
         if not renderer.visible:
             continue

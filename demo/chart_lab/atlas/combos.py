@@ -44,7 +44,7 @@ def pareto(frame):
     # 双窗格每图一个序列，使用同一点的类目定位标记。
     cross = curve["series"].pop()
     line = curve["series"][0]
-    line["markPoint"] = dict(data=[dict(name=cross["name"],coord=cross["data"][0])])
+    line["markPoint"] = dict(data=[dict(name=cross["name"],type="firstAtLeast",value=80.)])
     line["markLine"] = curve.pop("markLine")
     return bar,curve
 
