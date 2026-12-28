@@ -26,25 +26,36 @@ def _interval(start, direction, clip):
     return near, np.where(outside,-np.inf,far)
 
 
-def _occupancy(volume, transfer, size):
+def _occupancy(volume, transfer, size, previous=None):
     """把边界采样邻域计入砖块。仅当整个强度区间吸收为零时才允许跳过。"""
     shape = (volume.size+size-1)//size
-    flags = np.zeros(tuple(shape[::-1]),np.uint8)
-    for key in product(*(range(s) for s in flags.shape)):
+    dirty = None
+    if (previous is not None and previous.pruning and previous.brick == size
+            and np.array_equal(previous.transfer, transfer)):
+        dirty = volume.dirty(previous.volume, size, before=1, after=1)
+    if dirty is None:
+        flags = np.zeros(tuple(shape[::-1]),np.uint8)
+        keys = product(*(range(s) for s in flags.shape))
+    else:
+        flags = previous.occupancy.copy()
+        keys = dirty
+    x, y = transfer.T
+    for key in keys:
+        flags[key] = 0
         span = tuple(slice(max(0,b*size-1),(b+1)*size+1) for b in key)
-        valid = volume.valid[span]
-        if not valid.any():
-            continue
-        cells = volume.values[span][valid]
+        cells = volume.values[span]
+        if not volume.full:
+            cells = cells[volume.valid[span]]
+            if not cells.size:
+                continue
         lo, hi = float(cells.min()),float(cells.max())
-        x, y = transfer.T
         if (np.interp([lo,hi],x,y).max() > 0 or np.any((x>=lo) & (x<=hi) & (y>0))):
             flags[key] = 255
     return flags
 
 
 class Rays:
-    def __init__(self, volume, opt, palette):
+    def __init__(self, volume, opt, palette, previous=None):
         self.volume = volume
         self.clip = volume.clip(opt.get("clipBox"))
         self.scale = Scale(dict({"unit":volume.unit},**opt),volume.values,volume.valid,palette)
@@ -78,10 +89,11 @@ class Rays:
         self.required = volume.values.size*(texel+int(not volume.full)) + int(volume.full)
         if self.required>self.budget:
             raise ValueError("完整原值与掩码超过 textureBudget，未降低精度或改按切片显示")
-        if self.mode == "mip" or not opt.get("skipEmpty",True):
+        self.pruning = self.mode != "mip" and bool(opt.get("skipEmpty", True))
+        if not self.pruning:
             self.occupancy = np.full((1,1,1),255,np.uint8)
         else:
-            self.occupancy = _occupancy(volume,self.transfer,self.brick)
+            self.occupancy = _occupancy(volume,self.transfer,self.brick,previous)
 
     def parameters(self):
         return dict(mode=self.mode,step=self.step,termination=self.stop,interpolation=self.method,
@@ -186,7 +198,8 @@ def integrate(rays, origin, direction, limit):
 
 @series_type("volume3D")
 def volume_series(obj,opt,data,palette):
-    rays = Rays(source_volume(obj,data),opt,palette)
+    previous = obj.meta.pop("_previous",{}).get("rays")
+    rays = Rays(source_volume(obj,data),opt,palette,previous)
     obj.scale = rays.scale
     obj.meta.update(rays=rays,method=rays.method,legend=opt.get("legend",
                     f"{rays.mode}   Δ = {rays.step:.4g}"))

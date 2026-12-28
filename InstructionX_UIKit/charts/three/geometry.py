@@ -371,7 +371,7 @@ def build_object(index, option, palette, data=None, *, previous=None, volume=Non
             obj.meta["_topology"] = previous.meta.get("_topology")
         if previous is not None and previous.kind == kind and kind == "tensor3D":
             obj.meta["_axes"] = previous.meta.get("axes")
-        if previous is not None and previous.kind == kind and kind in ("isosurface3D", "voxel3D"):
+        if previous is not None and previous.kind == kind and kind in ("isosurface3D", "voxel3D", "volume3D"):
             obj.meta["_previous"] = previous.meta
         try:
             REGISTRY[kind](obj, option, data, palette)
