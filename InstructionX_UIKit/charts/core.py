@@ -2867,10 +2867,17 @@ class ChartWidget(QWidget):
         if (not self.tooltip.shown or not self._series or not QRectF(self.rect()).contains(pos)
                 or self.legend.shown and self.legend.hit_test(pos) is not None):
             self.tooltip.hide()
-        elif self.tooltip.trigger == "axis":
+            return
+        if self._components:
+            from .hover_parts import annotation, area
+            if annotation(self, pos):
+                return
+        if self.tooltip.trigger == "axis":
             self._tooltip_axis(pos)
         else:
             self._tooltip_item(pos)
+        if self._components:
+            area(self, pos)
 
     def _tooltip_item(self, pos: QPointF) -> None:
         from .readout import item_lines
