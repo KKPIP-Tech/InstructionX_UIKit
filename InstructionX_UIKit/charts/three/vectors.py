@@ -21,6 +21,9 @@ def arrows(obj, start, delta, colors, ids, rows, values, opt, *, attributes=None
                                  values,{"rows":rows,"constant":True,"attributes":attributes or {}}))
     if not opt.get("showHead",True):
         return
+    if obj.kind=="vectorField3D":
+        from .geometry import check_triangles
+        check_triangles(opt,len(start)*6)
     direction = unit(delta)
     helper = np.eye(3)[np.argmin(abs(direction),axis=1)]
     left = unit(np.cross(direction,helper))

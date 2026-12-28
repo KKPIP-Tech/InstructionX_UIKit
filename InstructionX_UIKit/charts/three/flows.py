@@ -62,8 +62,6 @@ def rings(obj, opt, rows, p, rad, colors, values, ids):
     sides = ordinal(opt.get("sides",12),"sides",3)
     if sides>128:
         raise ValueError("截面边数过多")
-    if (len(rows)-1)*sides*2>opt.get("maxTriangles",4_000_000):
-        raise ValueError("流管三角形超过 maxTriangles")
     tangents,a,b = transport(p[rows])
     obj.meta["frames"].append((tangents,a,b))
     phases = np.arange(sides)*np.pi*2/sides
@@ -122,6 +120,17 @@ def flow(obj,opt,data,palette):
     arrow_size = opt.get("arrowLength")
     if arrow_size is not None and (not isfinite(arrow_size) or arrow_size<=0):
         raise ValueError("箭长需要正数")
+    from .geometry import check_triangles
+    total = 0
+    if opt.get("mode")=="tube":
+        sides = ordinal(opt.get("sides",12),"sides",3)
+        caps = int(bool(opt.get("caps",True)))
+        total += sum((len(run)-1+caps)*2*sides for run in runs)
+    if opt.get("direction",opt.get("mode")!="tube") and opt.get("showHead",True):
+        for run in runs:
+            size = len(run)-1
+            total += 6*len(range(min(interval//2,size//2),size,interval))
+    check_triangles(opt,total)
     seeds, vectors, markers = [],[],[]
     for run in runs:
         row = run[:-1]

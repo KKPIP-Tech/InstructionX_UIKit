@@ -173,6 +173,11 @@ def mesh(obj, opt, data, palette):
     if opt.get("mode") == "radiation":
         from .radiation import radiation
         return radiation(obj,opt,data,palette)
+    from .geometry import check_triangles
+    if isinstance(data,dict):
+        raw = data.get("faces",data.get("triangles",data.get("F")))
+        if raw is not None:
+            check_triangles(opt,len(raw))
     previous = obj.meta.pop("_heightGrid", None)
     def geometry(p, f):
         grid = _HeightGrid.match(previous,p,f)
@@ -310,6 +315,8 @@ class _GridLayout:
 @series_type("surface3D")
 def surface(obj, opt, data, palette):
     f = Field.read(data)
+    from .geometry import check_triangles
+    check_triangles(opt,2*(len(f.y)-1)*(len(f.x)-1))
     z = f.values.astype(float, copy=False)
     factor, base = float(opt.get("exaggeration", 1.)), float(opt.get("baseline", 0.))
     if not math.isfinite(factor) or not math.isfinite(base) or factor <= 0:
