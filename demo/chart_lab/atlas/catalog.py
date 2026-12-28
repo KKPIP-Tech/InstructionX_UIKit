@@ -123,7 +123,7 @@ ENTRIES = tuple(_entries((
     ("dendrogram", "聚类树", "[左子树, 右子树, 距离]", "threshold、lineWidth、labels"),
     ("line", "折线图", "[x, y] 实测与计划", "lineStyle、showSymbol"),
     ("bar", "柱状图", "类目与多列数值", "barWidth、stack"),
-    ("pictorialBar", "象形柱图", "类目与数量", "symbol、symbolSize、symbolRepeat"),
+    ("pictorialBar", "象形柱图", "各区用量和容量", "capacity · symbol、symbolUnit、symbolMargin、emptyColor"),
     ("scatter", "散点图", "[x, y, 点径]", "symbol、symbolSize"),
     ("effectScatter", "涟漪散点图", "测点位置、标识和涟漪相位", "rippleEffect.clock、indices、symbolSize"),
     ("candlestick", "K 线图", "[开盘, 收盘, 最低, 最高]", "hollow、upperWickWidth、lowerWickWidth"),

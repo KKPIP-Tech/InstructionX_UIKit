@@ -424,6 +424,8 @@ class AtlasWindow(Paper):
                           for name,value in info["comparisons"])
         elif raw is not None:
             fields.append(_abbreviate(raw))
+        if self.entry.key=="pictorialBar" and "available" in info:
+            fields.append(f"可用 {info['available']:g}    ·    完整空格 {info['emptySlots']}")
         if self.entry.key=="pie" and "percent" in info:
             fields.append(f"占比 {info['percent']:.1f}%")
         if self.entry.key=="gauge" and "peak" in info:
