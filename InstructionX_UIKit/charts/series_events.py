@@ -104,38 +104,36 @@ class StatusTimeline(Lanes):
         self.prepare(geom)
         palette = self.chart.palette()
         colors = self.opt.get("stateColors") or {}
-        states = list(dict.fromkeys(x[4] for x in self.entries))
-        self.merged = []
-        for i, row, a, b, state, identity in sorted(self.entries, key=lambda r: (str(r[1]), r[2])):
-            if self.merged:
-                prev = self.merged[-1]
-                if (self.opt.get("merge", True) and prev[:2] == [row, state] and prev[3] == a):
-                    prev[3] = b
-                    continue
-            self.merged.append([row, state, a, b])
-        for row, state, a, b in self.merged:
-            start, stop = self.point(row, a), self.point(row, b)
-            region = QRectF(start.x(), start.y()-self.height*.5, max(1., stop.x()-start.x()), self.height)
-            if not region.intersects(geom.plot):
-                continue
-            style = self.opt.get("itemStyle") or {}
-            color = ink(colors.get(state), palette[states.index(state) % len(palette)], style.get("opacity", .84))
-            geom.box(region, color, ink(style.get("borderColor"), T("color.bg.elevated")),
+        from .status_regions import Projection, Hits, merge
+        projection = Projection(self)
+        self._hits = Hits(self.name,self.entries,projection)
+        self.merged = merge(self.entries,self.opt.get("merge",True))
+        states = dict.fromkeys(x[4] for x in self.entries)
+        style = self.opt.get("itemStyle") or {}
+        fills = {s:ink(colors.get(s),palette[i%len(palette)],style.get("opacity",.84))
+                 for i,s in enumerate(states)}
+        border = ink(style.get("borderColor"),T("color.bg.elevated"))
+        hatch = ink(T("color.bg.elevated"),opacity=.62)
+        ids,left,right,top = projection.rectangles(self.merged,0)
+        for k,x,end,y in zip(ids.tolist(),left.tolist(),right.tolist(),top.tolist()):
+            state = self.merged[k][1]
+            color = fills[state]
+            region = QRectF(x,y,end-x,self.height)
+            geom.box(region, color, border,
                      style.get("borderWidth", 1.), style.get("radius", 2.))
             if state in self.opt.get("hatchedStates", ()):
                 visible = region.intersected(geom.plot)
                 for x in np.arange(visible.left(), visible.right(), 7.):
                     width = min(visible.right()-x, visible.height())
                     geom.line([QPointF(x, visible.bottom()), QPointF(x+width, visible.bottom()-width)],
-                              ink(T("color.bg.elevated"), opacity=.62))
-        for i, row, a, b, state, identity in self.entries:
-            start, stop = self.point(row, a), self.point(row, b)
-            rect = QRectF(start.x(), start.y()-self.height*.5, max(1., stop.x()-start.x()), self.height)
-            if not rect.intersects(geom.plot):
-                continue
-            self.hit(rectangle(rect), i, state, rect.intersected(geom.plot).center(), id=identity, lane=row,
-                     state=state, start=a, end=b, duration=b-a, x=a)
-            self._pick.append((rect, self._hits[-1][1]))
+                              hatch)
+
+    def hit_test(self,pos):
+        if self._hits and self._geometry.plot.contains(pos):
+            return self._hits.at(pos)
+
+    def selected_in(self,rect):
+        return self._hits.selected(rect) if self._hits else []
 
     @staticmethod
     def tooltip_value(hit):
