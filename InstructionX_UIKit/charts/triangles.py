@@ -7,6 +7,27 @@ import numpy as np
 from .field_data import finite_array
 
 
+def _validate_topology(faces, n):
+    """有向边编码可逆。同一顶点三元组即使绕序反转也仍是重复面。"""
+    # n**3 保证不溢出时以单个整数比较行。超大稀疏编号留给严格的逐列比较。
+    ids = faces.astype(np.int64,copy=False)
+    if n**3<=1<<63:
+        a,b,c = np.sort(ids,axis=1).T
+        unique = len(np.unique((a*n+b)*n+c))
+    else:
+        unique = len(np.unique(np.sort(ids,axis=1),axis=0))
+    if unique!=len(faces):
+        raise ValueError("faces 存在重复面")
+    if n**2<=1<<63:
+        edges = ids*n+np.roll(ids,-1,axis=1)
+        count = len(np.unique(edges))
+    else:
+        edges = np.column_stack((ids.ravel(),ids[:,[1,2,0]].ravel()))
+        count = len(np.unique(edges,axis=0))
+    if count!=3*len(faces):
+        raise ValueError("faces 共边绕序不一致")
+
+
 @dataclass
 class Triangles:
     points: np.ndarray
@@ -16,7 +37,7 @@ class Triangles:
     cells: bool
 
     @classmethod
-    def read(cls, data, dimension=2):
+    def read(cls, data, dimension=2, *, _topology=None):
         if not isinstance(data, dict):
             raise ValueError("网格需要 vertices、faces 和 values")
         p = finite_array(data.get("vertices", data.get("P", data.get("V"))), "vertices", 2).astype(float)
@@ -25,12 +46,14 @@ class Triangles:
             raise ValueError(f"需要顶点 [n,{dimension}] 与整数面 [m,3]")
         if np.any(f < 0) or np.any(f >= len(p)):
             raise ValueError("faces 含越界顶点")
-        if len(np.unique(np.sort(f, axis=1), axis=0)) != len(f):
-            raise ValueError("faces 存在重复面")
-        # 相邻面共边应反向，每条有向边最多一次，亦排除非流形边。
-        edges = np.stack([f.ravel(), np.roll(f, -1, axis=1).ravel()], axis=1)
-        if len(np.unique(edges, axis=0)) != len(edges):
-            raise ValueError("faces 共边绕序不一致")
+        # 只复用内部留存且逐项相同的连接关系。宿主可在相同 ndarray 上改写下一帧。
+        if (_topology is not None and not _topology.flags.writeable
+                and _topology.dtype == f.dtype and np.array_equal(_topology, f)):
+            f = _topology
+        else:
+            f = np.array(f, copy=True, order="C")
+            _validate_topology(f, len(p))
+            f.flags.writeable = False
         a, b, c = p[f].transpose(1, 0, 2)
         u, v = b-a, c-a
         area = (abs(u[:, 0]*v[:, 1]-u[:, 1]*v[:, 0]) if dimension == 2

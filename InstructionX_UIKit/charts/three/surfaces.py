@@ -109,14 +109,22 @@ def mesh(obj, opt, data, palette):
     if opt.get("mode") == "radiation":
         from .radiation import radiation
         return radiation(obj,opt,data,palette)
-    m = Triangles.read(data, 3)
-    rows = np.flatnonzero(m.active())
-    ids = np.asarray(data.get("ids", np.arange(len(m.faces))))
-    if ids.shape != (len(m.faces),) or len(set(ids.tolist())) != len(ids):
-        raise ValueError("面 ID 必须唯一且与拓扑一致")
-    indices = m.faces[rows]
+    m = Triangles.read(data, 3, _topology=obj.meta.pop("_topology", None))
+    obj.meta["_topology"] = m.faces
+    count = len(m.faces)
+    if m.valid.all():
+        rows = np.arange(count)
+        indices = m.faces
+    else:
+        rows = np.flatnonzero(m.active())
+        indices = m.faces[rows]
+    ids = None
+    if "ids" in data:
+        ids = np.asarray(data["ids"])
+        if ids.shape != (count,) or len(set(ids.tolist())) != count:
+            raise ValueError("面 ID 必须唯一且与拓扑一致")
     faces(obj, opt, palette, m.points, indices, m.values, m.valid, rows,
-          cells=m.cells, normal=data.get("normals"), ids=ids[rows])
+          cells=m.cells, normal=data.get("normals"), ids=None if ids is None else ids[rows])
     if opt.get("showEdges") or opt.get("wireframe"):
         if "edges" in data:
             pairs = np.asarray(data["edges"])
