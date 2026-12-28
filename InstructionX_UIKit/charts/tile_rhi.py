@@ -3,7 +3,7 @@
 
 import math
 import numpy as np
-from PySide6.QtCore import QPointF
+from PySide6.QtCore import QPointF, QRectF
 from PySide6.QtGui import QColor
 
 from .primitives import path_of
@@ -21,7 +21,7 @@ class TilePass(ArrowPass):
 
 
 class Tiles:
-    """描边宽度非负。负圆角标记尖顶六边形。"""
+    """描边宽度非负。圆角字段取 -1 表示尖顶六边形，取 -2 表示斜纹。"""
 
     head = False
     width = 0.
@@ -41,6 +41,12 @@ class Tiles:
         shape = size = None
         for row,color,line in zip(a.tolist(),raw[:,16:20].tolist(),raw[:,28:32].tolist()):
             x,y,w,h,_,width,radius,_ = row
+            if radius>=0.:
+                geom.box(QRectF(x-w,y-h,2*w,2*h),QColor(*color),QColor(*line),width,radius)
+                continue
+            if radius==-2.:
+                geom.line([QPointF(x-w,y+h),QPointF(x+w,y-h)],QColor(*color))
+                continue
             if shape is None or h!=size:
                 size = h
                 shape = path_of([QPointF(h*math.sin(i*math.pi/3),h*math.cos(i*math.pi/3))
