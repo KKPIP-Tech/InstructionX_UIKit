@@ -376,8 +376,18 @@ class AtlasWindow(Paper):
         fields = [str(name)]
         if index is not None:
             fields.append(f"样本  {index}")
+        if self.entry.key in ("map","heatmap","themeRiver","lines","boxplot","tree"):
+            if info.get("name"):
+                fields.append(str(info["name"]))
+            raw = info.get("value")
+            if info.get("missing"):
+                fields.append("未上报")
         if raw is not None:
             fields.append(_abbreviate(raw))
+        if self.entry.key=="themeRiver" and "total" in info:
+            fields.append(f"{info['x']} 合计 {info['total']:g}")
+        if self.entry.key=="boxplot" and info.get("count"):
+            fields.append(f"样本量 {info['count']}")
         if info.get("unit"):
             fields.append(str(info["unit"]))
         fields.append(f"版本  {info.get('revision',self.player.sequence)}")
@@ -385,6 +395,11 @@ class AtlasWindow(Paper):
 
     def _read_selection(self,info):
         if isinstance(info,dict):
+            if info.get("kind")=="parallel":
+                filters = len(info["filters"])
+                count = len(info["sourceIndices"])
+                self._message(f"已筛选 {filters} 个维度    ·    符合条件 {count} 项")
+                return
             values = info.get("indices",info.get("items",info.get("dataIndices",())))
             if isinstance(values,(list,tuple)):
                 self._message(f"已选择  {len(values)}  项")

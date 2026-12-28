@@ -115,10 +115,11 @@ def heatmap(frame):
 
 
 def parallel(frame):
-    """按原始维度顺序提交评分，所有维度采用相同的百分制刻度。"""
+    """拖动轴名调整顺序。在轴上拖出范围，多轴筛选取交集。单击轴线清除该维度的筛选。"""
     rng = np.random.default_rng(5)
     scores = rng.uniform(50.,94.,(11,5))+5*np.sin(.17*frame+np.arange(5))
-    opt = _one("parallel","设备方案",scores.round(1).tolist())
+    opt = _one("parallel","设备方案",scores.round(2).tolist(),chartMode="axes",
+               reorder=True,filterable=True,lineStyle=dict(width=2.,opacity=.54))
     opt["parallelAxis"] = [dict(name=v,min=40,max=100) for v in ("吞吐","能效","容量","稳定性","价格")]
     return opt
 
@@ -128,7 +129,8 @@ def themeRiver(frame):
     labels = ["安装","升级","咨询","维修"]
     data = [[f"W{i+1:02d}",round(35.+19.*np.sin(.64*i+j*2.+frame*.13)+8.*np.cos(.71*i)),label]
             for i in range(16) for j,label in enumerate(labels)]
-    return _one("themeRiver","工单",data)
+    return _one("themeRiver","工单",data,chartMode="bands",seriesOrder=labels,
+                smooth=.7,gap=3.,lineStyle=dict(width=1.2),totalLabel="合计")
 
 
 def _parts(names,frame):
