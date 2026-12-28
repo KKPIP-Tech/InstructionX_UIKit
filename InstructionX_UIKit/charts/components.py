@@ -261,7 +261,7 @@ class MarkPointComponent(_SeriesMarkBase):
             mp = m["pos"]
             if m["box"].contains(pos) or (mp.x() - pos.x()) ** 2 + (mp.y() - pos.y()) ** 2 <= 64:
                 r = self._renderer()
-                hit = {"name": m["text"], "value": m["y"],
+                hit = {"name": m["text"], "value": m["y"], "pos": QPointF(mp), "color": self._color(),
                        "series": r.name if r is not None else "markPoint"}
                 if self.chart._option.get("chartStyle"):
                     hit.update(dataIndex=m["dataIndex"],x=m["x"],component="markPoint")
@@ -348,7 +348,7 @@ class MarkLineComponent(_SeriesMarkBase):
                 start, end = QPointF(px, plot.top()), QPointF(px, plot.bottom())
             label, width, height = self._label(text, plot)
             box = self._label_box(plot, start, orient, width, height)
-            self._lines.append({"orient": orient, "value": value, "text": text,
+            self._lines.append({"orient": orient, "value": value, "text": text, "name": name,
                                 "start": start, "end": end, "label": label, "box": box})
 
     def _label_box(self, plot, start, orient, width, height):
@@ -406,7 +406,8 @@ class MarkLineComponent(_SeriesMarkBase):
             band = QRectF(line["start"], line["end"]).adjusted(-4, -4, 4, 4)
             if band.contains(pos) or line["box"].contains(pos):
                 renderer = self._renderer()
-                return {"name": line["text"], "value": line["value"],
+                return {"name": line["text"], "value": line["value"], "label": line["name"],
+                        "orient": line["orient"], "color": self._color(),
                         "series": renderer.name if renderer is not None else "markLine"}
         return None
 
@@ -431,9 +432,11 @@ class MarkAreaComponent(_SeriesMarkBase):
     def __init__(self, chart, opt):
         super().__init__(chart, opt)
         self._areas = []  # [QRectF]
+        self._spans = []
 
     def layout(self, rect: QRectF) -> None:
         self._areas = []
+        self._spans = []
         if not self._visible():
             return
         coord = self._coord()
@@ -468,6 +471,8 @@ class MarkAreaComponent(_SeriesMarkBase):
                               plot.width(), abs(y1 - y0))
             if area is not None and area.intersects(plot):
                 self._areas.append(area.intersected(plot))
+                key = "xAxis" if "xAxis" in a and "xAxis" in b else "yAxis"
+                self._spans.append((str(a.get("name") or b.get("name") or ""), (a[key], b[key])))
 
     def paint(self, p: QPainter, anim_t: float = 1.0) -> None:
         if not self._areas or not self._visible():
@@ -482,10 +487,10 @@ class MarkAreaComponent(_SeriesMarkBase):
         p.restore()
 
     def hit_test(self, pos: QPointF):
-        for area in self._areas:
+        for area, (label, bounds) in zip(reversed(self._areas), reversed(self._spans)):
             if area.contains(pos):
                 r = self._renderer()
-                return {"name": "markArea", "value": None,
+                return {"name": "markArea", "value": None, "label": label, "bounds": bounds,
                         "series": r.name if r is not None else "markArea"}
         return None
 
