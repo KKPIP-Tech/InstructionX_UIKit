@@ -88,7 +88,8 @@ class GridEdges:
 
     kind = "line"
 
-    def __init__(self, points, pairs, rgba, width, scalars, meta):
+    def __init__(self, points, pairs, rgba, width, scalars, meta, used):
+        self.used = used
         if not np.isfinite(width) or width < 0:
             raise ValueError("图元尺寸必须非负且有限")
         self.points = points
@@ -111,8 +112,13 @@ class GridEdges:
     def colors(self):
         return np.broadcast_to(np.array(self.rgba), (len(self.ids),4))
 
+    @cached_property
+    def _bounds(self):
+        points = self.points if self.used is None else self.points[self.used]
+        return np.array([[c.min() for c in points.T],[c.max() for c in points.T]])
+
     def extent(self):
-        return Batch.extent(self)
+        return self._bounds
 
 
 class IndexedFaces:
