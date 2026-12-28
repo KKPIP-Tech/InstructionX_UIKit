@@ -59,8 +59,10 @@ class CanvasTreeView(_CanvasHierarchyView):
             commands.append(("fill_rect", box, QColor(T("color.bg.base"))))
             _text(commands, text, box, renderer._label_font, QColor(T("color.text.primary")),
                   alignments[align], QCanvasPainter.TextBaseline.Middle)
-        size = _to_float(renderer.opt.get("symbolSize"), 8.0)
         for node, point in renderer._nodes:
+            size = node.symbol_size
+            if size<=0:
+                continue
             path = QCanvasPath(2)
             path.ellipse(QRectF(point.x() - size / 2, point.y() - size / 2, size, size))
             brush = QColor(node.color or renderer.color())
