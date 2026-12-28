@@ -6131,6 +6131,8 @@ bucket、low_index、high_index 和最后一个有效样本之后的 end。缺�
 
 订阅 `thumbnail_requested`，按请求中的 `size` 提供物理像素图像。
 `put_thumbnail(request, image, actual_pts=...)` 仅接受当前订阅的结果，图像传 `None` 表示读取失败。
+回填有效图像时，尺寸须与请求的物理尺寸相同，单张上限 32 MiB。尺寸或实际时间戳无效会返回
+`False`，原请求仍可用，宿主可以修正后重新回填。已取消或已完成的请求即使参数相同也不能复用。
 用 `retry_thumbnail(request)` 或右键点击失败格单独重试，重试按钮会处理所有失败格。
 `set_waveform_visible(False)` 仅收起波形，不更改选段中的声道组。
 宿主可订阅 `request_cancelled` 释放工作。`scrubbed(None)` 代表退出掠览，
