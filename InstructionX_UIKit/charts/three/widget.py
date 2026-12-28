@@ -52,6 +52,9 @@ def _config(option):
         raise ValueError("viewNavigator.labels 需要映射")
     if not isinstance(option.get("series", []), list):
         raise ValueError("series 需要列表")
+    brush = option.get("brush3D",{})
+    if not isinstance(brush,dict) or any(type(brush.get(k,False)) is not bool for k in ("enabled","through")):
+        raise ValueError("brush3D.enabled 和 through 需要布尔值")
     cam = option.get("camera", {})
     sensitivity = cam.get("sensitivity", .4)
     if not isfinite(sensitivity) or sensitivity <= 0:
@@ -77,7 +80,8 @@ class Chart3DWidget(QWidget):
         self._frames = frames.FrameState()
         self._geometry_version = 0
         self._objects, self._candidate = [], None
-        self._selected = self._gesture = self._grid = None
+        self._selected = self._gesture = self._grid = self._marquee = None
+        self._brush_points = ()
         self._bounds = np.array([[-1.]*3, [1.]*3])
         self._ui_active = True
         self.camera = ChartCamera(self)
@@ -117,7 +121,8 @@ class Chart3DWidget(QWidget):
                     fallbackReason=self._fallback_reason, projections=("orthographic", "perspective"),
                     schemaVersions=(1,), options=("set_series_data", "append_series_data", "patch_series_data",
                                                  "submit_frame", "patch_frame", "update_series", "data_channel",
-                                                 "export_image", "save_png", "export_data", "create_data_table"))
+                                                 "export_image", "save_png", "export_data", "create_data_table",
+                                                 "points_in_rect"))
 
     def diagnostics(self):
         result = dict(self._surface.stats) if self._surface else {}
@@ -320,6 +325,7 @@ class Chart3DWidget(QWidget):
 
     def _install(self, objects, *, changed=()):
         previous = self._objects
+        self._brush_points = ()
         self._objects = objects
         if self._selected:
             index = self._selected["seriesIndex"]
@@ -398,6 +404,8 @@ class Chart3DWidget(QWidget):
             self._selected.update(depth=float(depth),cameraRevision=self.camera.revision)
 
     def _camera_change(self, state):
+        self._brush_points = ()
+        self._marquee = None
         self._project_selection()
         self._request()
         self.camera_changed.emit(state)
@@ -415,6 +423,8 @@ class Chart3DWidget(QWidget):
                         s.width(), s.height())
 
     def resizeEvent(self, event):
+        self._brush_points = ()
+        self._marquee = None
         super().resizeEvent(event)
         self._layout_children()
 
@@ -477,6 +487,13 @@ class Chart3DWidget(QWidget):
             hit.update(cameraRevision=self.camera.revision, geometryRevision=self._geometry_version,
                        unit=self._option.get("grid3D", {}).get("unit", ""))
         return hit
+
+    def points_in_rect(self, rect, *, through=False, series=None):
+        """按逻辑像素矩形查询散点中心。默认只取可见点，through=True 可穿透实体。"""
+        if type(through) is not bool:
+            raise TypeError("through 需要布尔值")
+        from .selection import points_in_rect
+        return points_in_rect(self,rect,through,series)
 
     def volume_probe(self, position, *, series=0, method=None):
         """按物理坐标读取原始体。缺测和体外返回 None。"""
@@ -565,6 +582,9 @@ class Chart3DWidget(QWidget):
                                 anchor=self.camera._anchor)
 
     def cancel_gesture(self):
+        if self._marquee is not None:
+            self._marquee = None
+            self._overlay.update()
         old, self._gesture = self._gesture, None
         if old:
             old.cancel(self.camera)
@@ -595,6 +615,7 @@ class Chart3DWidget(QWidget):
         gesture.drag(self.camera, point)
         if gesture.dragged or not select:
             return
+        self._brush_points = ()
         self._selected = self.item_at(point)
         if self._network_focus():
             self._geometry_version += 1
@@ -612,17 +633,39 @@ class Chart3DWidget(QWidget):
         if event.button() == Qt.RightButton:
             self.cancel_gesture()
         elif event.button() in (Qt.LeftButton, Qt.MiddleButton):
-            self._begin(event.position(), event.modifiers())
+            brush = self._option.get("brush3D",{})
+            if (event.button()==Qt.LeftButton and brush.get("enabled") and
+                    event.modifiers()==Qt.AltModifier and self.projection().plot.contains(event.position())):
+                from .selection import Marquee
+                self.setFocus(Qt.MouseFocusReason)
+                self._marquee = Marquee(event.position(), brush.get("through",False))
+            elif not self._marquee:
+                self._begin(event.position(), event.modifiers())
         else:
             super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event):
-        if self._gesture is not None:
+        if self._marquee is not None:
+            self._marquee.move(event.position())
+            self._overlay.update()
+        elif self._gesture is not None:
             self._gesture.drag(self.camera, event.position())
         else:
             super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
+        if self._marquee is not None and event.button()==Qt.LeftButton:
+            drag, self._marquee = self._marquee,None
+            drag.move(event.position())
+            items = self.points_in_rect(drag.rect(),through=drag.through) if drag.dragged else []
+            q = self.projection()
+            xyz = [item["world"] for item in items[:1024]]
+            self._brush_points = tuple(QPointF(x,y) for x,y,_ in q.project(xyz)) if xyz else ()
+            self._overlay.update()
+            self.selection_changed.emit(dict(kind="brush3D",items=items,through=drag.through,
+                                             cameraRevision=self.camera.revision,
+                                             geometryRevision=self._geometry_version))
+            return
         self._finish(event.position(), select=event.button() == Qt.LeftButton)
 
     def mouseDoubleClickEvent(self, event):
@@ -652,6 +695,10 @@ class Chart3DWidget(QWidget):
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Escape:
+            if not self._marquee and not self._gesture and self._brush_points:
+                self._brush_points = ()
+                self._overlay.update()
+                self.selection_changed.emit(dict(kind="brush3D",items=[]))
             self.cancel_gesture()
         elif not handle_key(self.camera, event):
             super().keyPressEvent(event)
@@ -670,7 +717,8 @@ class Chart3DWidget(QWidget):
             event.accept()
             return True
         if kind in (QEvent.TouchCancel, QEvent.WindowDeactivate, QEvent.FocusOut,
-                    QEvent.UngrabMouse) and getattr(self, "_gesture", None):
+                    QEvent.UngrabMouse) and (getattr(self, "_gesture", None) or
+                                             getattr(self, "_marquee", None)):
             self.cancel_gesture()
         return super().event(event)
 
