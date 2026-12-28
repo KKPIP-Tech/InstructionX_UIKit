@@ -47,7 +47,7 @@ def forest(opt):
                         color=item.get("color"),raw=item.get("value"),size=item.get("symbolSize"))
             nodes[path] = node
             if node["color"] is not None:
-                _color(node["color"],"节点颜色")
+                _color(node["color"], "data[].color")
             if node["size"] is not None:
                 _number(node["size"],"symbolSize")
             children = walk(item["children"],path,ancestors+(id(item),),root) if item.get("children") is not None else []
