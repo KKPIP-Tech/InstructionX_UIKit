@@ -1,0 +1,202 @@
+# -*- coding: utf-8 -*-
+"""量价图的同轴分箱。区间采用源下标左闭右开，空档两侧分别汇总。"""
+
+from math import ceil, floor, fsum
+
+from PySide6.QtCore import QPointF, QRectF
+
+from ..theme import T
+from .primitives import ink, rectangle
+
+
+def _window(c,n):
+    axis = c.x_axis
+    if axis.type=="category":
+        start = axis.window_offset()
+        count = axis._band_count() or n
+        stop = start+count
+    else:
+        start,stop = ceil(axis.vmin),floor(axis.vmax)+1
+        count = stop-start
+    return max(0,start),min(n,stop),max(1,count)
+
+
+def _valid(row,quantity):
+    if row is None:
+        return False
+    if quantity:
+        return True
+    values = row.get("value") if isinstance(row,dict) else row
+    return values is not None and len(values)>=4 and values[0] is not None
+
+
+def _prices(row):
+    return row["value"] if isinstance(row,dict) else row
+
+
+def groups(r,c,*,quantity=False):
+    """将可见交易时段分为有限列，跳过明确停盘行。价格和成交量都使用相同分界。"""
+    data = r.data_view()
+    begin,end,count = _window(c,len(data))
+    plot = c.plot
+    cell = plot.width()/count
+    columns = max(1,int(plot.width()/r.opt.get("minBandWidth",3.)))
+    n = end-begin
+    if n<=0:
+        return
+    columns = min(n,columns)
+    for k in range(columns):
+        a = begin+(k*n+columns-1)//columns
+        b = begin+((k+1)*n+columns-1)//columns
+        while a<b:
+            if not _valid(data[a],quantity):
+                a += 1
+                continue
+            start = a
+            while a<b and _valid(data[a],quantity):
+                a += 1
+            left = c.x_axis.map(start,plot.left(),plot.right())
+            right = c.x_axis.map(a-1,plot.left(),plot.right())
+            part = dict(index=start,end=a,cx=(left+right)*.5,band=right-left+cell)
+            if quantity:
+                first,last = data[start],data[a-1]
+                if "open" in first and "close" in last:
+                    up = last["close"]>=first["open"]
+                else:
+                    up = last["up"]
+                part.update(up=up,value=fsum(data[j]["value"] for j in range(start,a)))
+            else:
+                first,last = _prices(data[start]),_prices(data[a-1])
+                lo = min(_prices(data[j])[2] for j in range(start,a))
+                hi = max(_prices(data[j])[3] for j in range(start,a))
+                part.update(value=[first[0],last[1],lo,hi],up=last[1]>=first[0])
+            yield part
+
+
+def make_info(r, c, part, i=None):
+    """鼠标指向聚合实体时返回整段，轴游标指定原始时刻时仍返回该行原值。"""
+    a,b = part["index"],part["end"]
+    x,values = part["cx"],part["value"]
+    if isinstance(values,list):
+        values = list(values)
+    quantity = r.opt.get("chartMode")=="volume"
+    up = part["up"]
+    if i is not None:
+        if not a<=i<b:
+            return None
+        a,b = i,i+1
+        item = r.data_view()[i]
+        if quantity:
+            values,up = item["value"],item["up"]
+        else:
+            values = list(_prices(item))
+            up = values[1]>=values[0]
+        x = c.x_axis.map(i,c.plot.left(),c.plot.right())
+    y = c.y_axis.map(values if quantity else values[1],c.plot.bottom(),c.plot.top())
+    labels = c.x_axis._all_categories
+    label = labels[a] if a<len(labels) else a
+    last = labels[b-1] if b<=len(labels) else b-1
+    return dict(series=r.name,name=str(label) if b==a+1 else f"{label} – {last}",
+                x=a,time=label,up=up,dataIndex=a,index=a,sourceRange=(a,b),count=b-a,
+                value=values,rawValue=values,aggregated=b>a+1,pos=QPointF(x,y))
+
+
+def lookup(r,index):
+    from bisect import bisect_right
+    i = r._full_index(index)
+    groups = getattr(r,"_quote_groups",())
+    if not groups or not isinstance(i,int):
+        return None
+    j = bisect_right(groups,i,key=lambda group:group["index"])-1
+    if j>=0:
+        return make_info(r,r.chart.coord_for(r.opt),groups[j],i)
+
+
+def candle(g,c,part,opt,t,*,ticks=False):
+    x,band = part["cx"],part["band"]
+    a,b,low,high = part["value"]
+    if t<1:
+        old = part.get("prev") or [a]*4
+        a,b,low,high = (base+(v-base)*t for base,v in zip(old,(a,b,low,high)))
+    up = b>=a
+    style = opt.get("itemStyle") or {}
+    color = ink(opt.get("colorUp" if up else "colorDown"),
+                T("color.danger" if up else "color.success"),style.get("opacity",1.))
+    border = ink(style.get("borderColor"),color)
+    wick = opt.get("wickWidth",1.2)
+    yo,yc,yl,yh = [c.y_axis.map(v,g.plot.bottom(),g.plot.top()) for v in (a,b,low,high)]
+    if ticks:
+        width = min(opt.get("tickLength",9.),band*.42)
+        g.line([QPointF(x,yh),QPointF(x,yl)],color,wick)
+        g.line([QPointF(x-width,yo),QPointF(x,yo)],color,wick)
+        g.line([QPointF(x,yc),QPointF(x+width,yc)],color,wick)
+    else:
+        width = part["w"]*.5
+        y0,y1 = min(yo,yc),max(yo,yc)
+        if y0>yh:
+            g.line([QPointF(x,yh),QPointF(x,y0)],border,opt.get("upperWickWidth",wick))
+        if yl>y1:
+            g.line([QPointF(x,y1),QPointF(x,yl)],border,opt.get("lowerWickWidth",wick))
+        hollow = opt.get("hollow",False)
+        empty = hollow=="both" or up and hollow in (True,"up") or not up and hollow=="down"
+        stroke = style.get("borderWidth",1.)
+        if y1-y0<1:
+            g.line([QPointF(x-width,y0),QPointF(x+width,y0)],border,max(1.,stroke))
+        else:
+            g.box(QRectF(x-width,y0,2.*width,y1-y0),None if empty else color,border,stroke)
+    return QRectF(x-max(.5,width),yh-2,max(1.,2.*width),yl-yh+4.)
+
+
+def layout_candles(r,c):
+    from .series_cartesian import _datum_list
+    r._quote_groups = list(groups(r,c))
+    for part in r._quote_groups:
+        a = part["index"]
+        band = part["band"]
+        width = min(band*.9, r.opt["barWidth"]) if r.opt.get("barWidth") else min(24.,band*.6)
+        previous = None
+        if isinstance(r.prev_data,list) and part["end"]==a+1 and a<len(r.prev_data):
+            previous = _datum_list(r.prev_data[a])
+            if previous is not None and len(previous)!=4:
+                previous = None
+        o,close,low,high = part["value"]
+        part.update(w=width,prev=previous,open=o,close=close,low=low,high=high,x=a)
+        r._items.append(part)
+
+
+def hit_candle(r,c,pos):
+    if not c.plot.contains(pos):
+        return
+    best,distance = None,float("inf")
+    for part in r._items:
+        dx = abs(pos.x()-part["cx"])
+        if dx>max(4.,part["w"]*.5)+2. or dx>=distance:
+            continue
+        hi = c.y_axis.map(part["high"],c.plot.bottom(),c.plot.top())
+        lo = c.y_axis.map(part["low"],c.plot.bottom(),c.plot.top())
+        if hi-3<=pos.y()<=lo+3:
+            best,distance = part,dx
+    if best is not None:
+        return make_info(r,c,best)
+
+
+def quote_layer(r,g,*,quantity):
+    c = r._coord
+    r._quote_groups = list(groups(r,c,quantity=quantity))
+    if quantity and not c.y_axis._fixed_range() and len(r.chart.series_renderers)==1:
+        c.y_axis.set_extent(0.,max((p["value"] for p in r._quote_groups),default=1.))
+    for part in r._quote_groups:
+        x,band = part["cx"],part["band"]
+        if quantity:
+            y = c.y_axis.map(part["value"],g.plot.bottom(),g.plot.top())
+            y0 = c.y_axis.map(0,g.plot.bottom(),g.plot.top())
+            width = band*.65
+            rect = QRectF(x-width*.5,y,width,max(y0-y,1.))
+            color = ink(r.opt.get("colorUp" if part["up"] else "colorDown"),
+                        T("color.danger" if part["up"] else "color.success"),.72)
+            if part["value"]>0.:
+                g.box(rect,color)
+        else:
+            part["w"] = min(r.opt.get("bodyWidth",20.),band*.65)
+            rect = candle(g,c,part,r.opt,1.,ticks=r.opt.get("ticks",True))
+        r._hits.append((rectangle(rect),make_info(r,c,part)))

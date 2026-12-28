@@ -416,21 +416,27 @@ def ohlc_bar(categories, candles, *, name="", tick_length=9., wick_width=1.5, co
 
 
 def price_volume(categories, candles, volume, *, names, color_up=None, color_down=None,
-                 hollow=False, body_width=20.):
+                 hollow=False, body_width=20., min_band_width=3.):
     """生成上下两份配置。使用 LinkedCharts 可同步可视窗口和游标。"""
     from .quotes import ohlc
     if len(candles)!=len(volume) or len(names)!=2:
         raise ValueError("需要两份等长量价记录与两个名称")
     top = ohlc_bar(categories,candles,name=names[0],color_up=color_up,color_down=color_down,
-                   ticks=False,hollow=hollow,bodyWidth=body_width)
+                   ticks=False,hollow=hollow,bodyWidth=body_width,minBandWidth=min_band_width)
     price = {i:b>=a for i,a,b,low,high in ohlc(candles)}
     bars = []
     for i,v in enumerate(volume):
         if (v is None) != (i not in price) or v is not None and (not isfinite(v) or v<0):
             raise ValueError(f"第 {i} 行成交量与价格未对齐")
-        bars.append(None if v is None else dict(value=v,up=price[i]))
+        if v is None:
+            bars.append(None)
+        else:
+            row = candles[i]
+            a,b = (row["value"] if isinstance(row,dict) else row)[:2]
+            bars.append(dict(value=v,up=price[i],open=a,close=b))
     bottom = _option([dict(type="bar",chartMode="volume",data=bars,name=names[1],
-                           colorUp=color_up,colorDown=color_down)],categories,preset="monitor")
+                           colorUp=color_up,colorDown=color_down,
+                           minBandWidth=min_band_width)],categories,preset="monitor")
     for cfg in (top,bottom):
         cfg.update(grid={"left":76,"right":24}, legend={"show":False})
     return top,bottom

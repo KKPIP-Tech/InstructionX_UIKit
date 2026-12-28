@@ -105,6 +105,25 @@ def validate(opt, path):
         for k in ("color","background"):
             if k in opt["endLabel"]:
                 _color(opt["endLabel"][k],f"{path}.endLabel.{k}")
+    if opt.get("type")=="candlestick" or opt.get("chartMode")=="volume":
+        if "minBandWidth" in opt and _number(opt["minBandWidth"],f"{path}.minBandWidth")<1.:
+            raise ValueError(f"{path}.minBandWidth 需要至少一个逻辑像素")
+        if opt.get("type")=="candlestick":
+            if not opt.get("chartMode"):
+                from .quotes import ohlc
+                try:
+                    for _ in ohlc(opt.get("data",[])):
+                        pass
+                except (TypeError,ValueError,KeyError) as exc:
+                    raise ValueError(f"{path}.candlestick {exc}") from exc
+            for key in ("wickWidth","upperWickWidth","lowerWickWidth","barWidth"):
+                if key in opt:
+                    _number(opt[key],f"{path}.{key}")
+            if opt.get("hollow",False) not in (False,True,"both","up","down"):
+                raise ValueError(f"{path}.hollow 需要布尔值、both、up 或 down")
+        for key in ("colorUp","colorDown"):
+            if opt.get(key) is not None:
+                _color(opt[key],f"{path}.{key}")
     if opt.get("type") in ("lines","effectScatter"):
         key = "trailEffect" if opt["type"]=="lines" else "rippleEffect"
         effect = opt.get(key, opt.get("effect") if key=="trailEffect" else None)

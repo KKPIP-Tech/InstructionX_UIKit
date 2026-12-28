@@ -4,12 +4,8 @@
 from math import isfinite
 from numbers import Integral
 
-from PySide6.QtCore import QPointF, QRectF
-
-from ..theme import T
 from .extensions import Layer, mode
 from .frames import rows
-from .primitives import ink, rectangle
 
 
 def levels(data):
@@ -116,35 +112,12 @@ class OHLC(Layer):
                 raise ValueError(f"{key} 需要正数")
 
     def build(self,geom):
-        self._indexed = {}
-        c,p = self._coord,geom.plot
-        band = c.x_axis.band_width(0.,p.width()) or p.width()/max(1,len(self.opt["data"]))
-        length = min(self.opt.get("tickLength",9.),band*.42)
-        width = self.opt.get("wickWidth",1.5)
-        for i,a,b,low,high in ohlc(self.opt.get("data",[])):
-            center = c.map_point(i,low)
-            top = c.map_point(i,high)
-            left = c.map_point(i,a)
-            right = c.map_point(i,b)
-            color = ink(self.opt.get("colorUp" if b>=a else "colorDown"),
-                        T("color.danger" if b>=a else "color.success"))
-            geom.line([top,center],color,width)
-            if self.opt.get("ticks",True):
-                geom.line([left-QPointF(length,0),left],color,width)
-                geom.line([right,right+QPointF(length,0)],color,width)
-            else:
-                body = min(self.opt.get("bodyWidth",20.),band*.65)
-                box = QRectF(left.x()-body/2,min(left.y(),right.y()),body,max(1.,abs(left.y()-right.y())))
-                hollow = self.opt.get("hollow",False) and b>a
-                geom.box(box,ink(T("color.bg.canvas")) if hollow else color,color,width)
-            rect = QRectF(top.x()-length,top.y()-2,length*2,center.y()-top.y()+4)
-            categories = c.x_axis._all_categories
-            self.hit(rectangle(rect),i,[a,b,low,high],right,x=i,rawValue=[a,b,low,high],
-                     time=categories[i] if i<len(categories) else i)
-            self._indexed[i] = self._hits[-1][1]
+        from .financial import quote_layer
+        quote_layer(self,geom,quantity=False)
 
     def value_at_index(self,index):
-        return self._indexed.get(self._full_index(index))
+        from .financial import lookup
+        return lookup(self,index)
 
 
 @mode("bar","volume")
@@ -152,23 +125,17 @@ class Volume(Layer):
     @staticmethod
     def validate(opt,option):
         for row in rows(opt.get("data",[])):
-            if row is not None and (not isfinite(row["value"]) or row["value"]<0):
-                raise ValueError("成交量需要非负数")
-
-    def build(self,geom):
-        self._indexed = {}
-        c = self._coord
-        width = c.x_axis.band_width(0,geom.plot.width())*.65
-        for i,row in enumerate(rows(self.opt.get("data",[]))):
             if row is None:
                 continue
-            y,up = row["value"],row["up"]
-            color = ink(self.opt.get("colorUp" if up else "colorDown"), T("color.danger" if up else "color.success"))
-            a,b = c.map_point(i,y), c.map_point(i,0)
-            box = QRectF(a.x()-width*.5,a.y(),width,max(b.y()-a.y(),1.))
-            geom.box(box,ink(color,opacity=.72))
-            self.hit(rectangle(box),i,y,a,x=i,rawValue=y,up=up)
-            self._indexed[i] = self._hits[-1][1]
+            if not isinstance(row,dict) or not isfinite(row.get("value",float("nan"))) or row["value"]<0:
+                raise ValueError("成交量需要非负数")
+            if "up" not in row or not all(isfinite(row[k]) for k in ("open","close") if k in row):
+                raise ValueError("成交量需要涨跌方向和有效的对照价")
+
+    def build(self,geom):
+        from .financial import quote_layer
+        quote_layer(self,geom,quantity=True)
 
     def value_at_index(self,index):
-        return self._indexed.get(self._full_index(index))
+        from .financial import lookup
+        return lookup(self,index)
