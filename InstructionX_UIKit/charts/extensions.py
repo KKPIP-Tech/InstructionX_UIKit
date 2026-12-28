@@ -8,6 +8,35 @@ from .primitives import Geometry
 
 
 _TYPES = {}
+_NATIVE = {}
+
+
+def capture_adapters():
+    """只收录 UIKit 自身的渲染类，不向外暴露可修改的注册表。"""
+    for name, cls in SERIES_REGISTRY.items():
+        if cls.__module__ in {__package__ + "." + mod for mod in
+                             ("series_cartesian", "series_hierarchy", "components")}:
+            _NATIVE.setdefault(name, cls)
+
+
+def capabilities(view):
+    from .core import COMPONENT_REGISTRY
+    viewport = view._viewport
+    active = getattr(viewport, "active_backend", lambda: "")() == "canvas-widget"
+    ready = active and viewport.isVisible() and viewport.rhi() is not None
+    registered = tuple(sorted(SERIES_REGISTRY))
+    supported = tuple(k for k in registered if SERIES_REGISTRY[k] is _NATIVE.get(k)
+                      or SERIES_REGISTRY[k] is _TYPES.get(k))
+    return {
+        "schemaVersions": (1,), "series": registered,
+        "components": tuple(sorted(COMPONENT_REGISTRY)),
+        "directCanvas": supported, "canvasActive": bool(ready),
+        "backend": type(viewport).__name__,
+        "graphicsApi": viewport.rhi_api() if ready else None,
+        "fallbackReason": getattr(view, "_backend_fallback_reason", ""),
+        "options": ("set_series_data", "append_series_data", "patch_series_data",
+                    "submit_frame", "update_series"),
+    }
 
 
 def builtin(name):
@@ -20,7 +49,7 @@ def builtin(name):
 
 def adapter(option):
     key = option.get("type")
-    cls = _TYPES.get(key)
+    cls = _TYPES.get(key) if isinstance(key, str) else None
     return cls if cls is not None and SERIES_REGISTRY.get(key) is cls else None
 
 

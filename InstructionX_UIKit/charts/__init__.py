@@ -80,3 +80,8 @@ for _mod in ("series_cartesian", "series_hierarchy", "components", "interact",
         warn_once(f"import:{_mod}",
                   f"charts 子模块导入失败 {_mod}: {_exc!r}")
 del _importlib, _mod
+
+# 在宿主有机会覆盖注册前按类身份记录原生适配器，不按名字猜测。
+from .extensions import capture_adapters as _capture_adapters
+_capture_adapters()
+del _capture_adapters

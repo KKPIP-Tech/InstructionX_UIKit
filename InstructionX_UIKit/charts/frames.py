@@ -181,6 +181,13 @@ class FrameState:
         self.reason = ""
         self.rejected = 0
 
+    def drop(self, index):
+        """低频配置替换一份数据，只撤销此系列旧序号及其参与的同帧标识。"""
+        for values in (self.revisions, self.sequences, self.offsets, self.groups):
+            values.pop(index, None)
+        if self.last and index in self.last[2]:
+            self.last = None
+
     def reject(self, reason):
         self.reason = reason
         self.rejected += 1
