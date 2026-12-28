@@ -504,6 +504,14 @@ class CanvasHeatmapView(CanvasBarView):
         self._color = QColor(renderer.color())
         self._cell_colors = tuple(cell["color"].getRgb() for cell in self._source_cells)
         self._areas = []
+        self._scene = None
+        if (self._plot is not None and not self._plot.isEmpty() and len(self._source_cells)>=512
+                and getattr(getattr(renderer.chart,"_viewport",None),"field_passes",None) is not None):
+            from .heat_tiles import build
+            self._scene = build(renderer,self._plot,self._cell_colors,renderer.chart.devicePixelRatioF(),
+                                int(255 * max(.15,anim_t)))
+            if self._scene is not None:
+                return
         for cell in self._source_cells:
             path = QCanvasPath(4)
             if self._calendar:
@@ -513,6 +521,13 @@ class CanvasHeatmapView(CanvasBarView):
             color = QColor(cell["color"])
             color.setAlpha(int(255 * max(0.15, anim_t)))
             self._areas.append((path, color))
+
+
+    def _draw(self,painter,scale=None):
+        if self._visible and self._scene is not None:
+            self._scene.draw(painter)
+        else:
+            CanvasBarView._draw(self,painter,scale)
 
 
 class CanvasHeatmapChartViewport(CanvasPictorialChartViewport):

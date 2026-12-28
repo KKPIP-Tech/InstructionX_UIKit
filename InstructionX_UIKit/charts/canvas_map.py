@@ -102,7 +102,7 @@ class CanvasComponentsChartViewport(CanvasNetworkChartViewport):
         if args and isinstance(args[0],QRhiCommandBuffer) and self._ready:
             frames = {}
             for model in self._line_views:
-                if isinstance(model,_CanvasLayer) and model._visible and model._scene is not None:
+                if model._visible and getattr(model,"_scene",None) is not None:
                     for plane in getattr(model._scene,"field_planes",()):
                         frames[plane.key] = plane
             if frames or self.field_passes.layers:
