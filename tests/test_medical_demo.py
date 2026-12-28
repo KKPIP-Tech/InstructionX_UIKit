@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""验证两个实验分类、医疗数据来源和只由用户触发的外部操作。"""
+"""验证实验分类、医疗数据来源和只由用户触发的外部操作。"""
 
 import os
 from pathlib import Path
@@ -36,6 +36,7 @@ from tests.medical_inputs import complete, ecg_files, make_ecg, sample_root
 
 
 TITLES = {
+    "advanced_media": "媒体组件（EXP）",
     "flight_instruments": "飞行与航行仪表（EXP）",
     "medical": "医疗数据可视化与HIS系统（EXP）",
 }
@@ -87,7 +88,7 @@ def check_navigation(window):
         settle()
         assert window._current == target, query
     assert window._path.group.text() == TITLES["medical"]
-    print("[通过] 两个实验分类的完整标题、搜索过滤、旧名称与仪表编号")
+    print("[通过] 实验分类的完整标题、搜索过滤、旧名称与仪表编号")
 
 
 def check_links(window, opened, clipboard):
