@@ -315,6 +315,11 @@ def _revised(option, patch):
             and adapter(option) is not None and isinstance(patch,Mapping) and set(patch)=={"paths"}):
         from .branches import revise as revise_paths
         data = revise_paths(original,patch["paths"])
+    elif (relation and kind in ("graph","sankey") and option.get("chartMode")=="network"
+            and adapter(option) is not None and isinstance(patch,Mapping) and patch and
+            set(patch)<={"nodes","links","addNodes","addLinks","removeNodes","removeLinks"}):
+        from .relation_data import revise_network
+        data = revise_network(original,patch)
     elif (relation and isinstance(patch,Mapping) and patch and set(patch) <= {"nodes","links"}
             and isinstance(original,Mapping)):
         data = dict(original)
