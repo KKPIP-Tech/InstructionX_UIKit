@@ -263,11 +263,14 @@ class FieldPasses:
         counters = dict(values=0,mask=0,table=0,regions=0,draws=0)
         try:
             from .vector_rhi import ArrowPlane,ArrowPass
+            from .mesh_rhi import MeshPlane,MeshPass
             for k,plane in frames.items():
                 if isinstance(plane,ArrowPlane):
                     if not device.isFeatureSupported(QRhi.Feature.Instancing):
                         raise RuntimeError("当前设备不支持实例绘制")
                     kind = ArrowPass
+                elif isinstance(plane,MeshPlane):
+                    kind = MeshPass
                 else:
                     if not device.isTextureFormatSupported(Texture.Format.R32F):
                         raise RuntimeError("当前设备不支持单精度数值纹理")

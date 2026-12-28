@@ -7,7 +7,7 @@ from PySide6.QtCore import QPointF, QRectF
 from ..theme import T
 from .extensions import Layer, builtin
 from .field_data import Field
-from .intensity import Scale, image_of
+from .intensity import Scale
 from .primitives import ink, path_of
 
 
@@ -411,8 +411,8 @@ class MeshField(Layer):
         return [points.min(axis=0).tolist(), points.max(axis=0).tolist()] if len(points) else []
 
     def build(self, geom):
-        from .triangles import Triangles, MeshIndex, barycentric
-        from .intensity import image_of
+        from .triangles import Triangles, MeshIndex
+        from .mesh_rhi import MeshPlane
         self._mesh = None
         if _empty(self.opt.get("data")):
             self._index = None
@@ -429,27 +429,16 @@ class MeshField(Layer):
         self._domain = scale.domain
         p, ratio = geom.plot, self.chart.devicePixelRatioF()
         w, h = max(1, round(p.width()*ratio)), max(1, round(p.height()*ratio))
-        rgba = np.zeros((h, w, 4), np.uint8)
         points = [self._coord.map_point(x, y) for x, y in m.points]
         pixels = np.array([[(pt.x()-p.left())*w/p.width(), (pt.y()-p.top())*h/p.height()]
                            for pt in points])
-        invalid = ink(self.opt.get("invalidColor"), T("color.border")).getRgb()
-        for i, tri in enumerate(pixels[m.faces]):
-            x, y = np.maximum(0, np.floor(tri.min(axis=0))).astype(int)
-            r, b = np.minimum([w, h], np.ceil(tri.max(axis=0))).astype(int)
-            if r <= x or b <= y:
-                continue
-            for top in range(y, b, 128):
-                stop = min(top+128, b)
-                weights = barycentric(tri, np.arange(x, r)+.5, np.arange(top, stop)[:, None]+.5)
-                inside = weights.min(axis=-1) >= -1.e-10
-                if self._active[i]:
-                    z = m.value(i, weights[inside])
-                    color = scale.color(z).getRgb() if m.cells else scale.rgba(z, True)
-                else:
-                    color = invalid
-                rgba[top:stop, x:r][inside] = color
-        geom.texture(p, image_of(rgba))
+        invalid = ink(self.opt.get("invalidColor"), T("color.border"))
+        frame = MeshPlane(self._series_index,m,scale,self._active,invalid,pixels,p,(w,h))
+        if (getattr(getattr(self.chart,"_viewport",None),"field_passes",None) is not None
+                and frame.supported()):
+            geom.items.append(frame)
+        else:
+            geom.texture(p,frame.reference())
         if self.opt.get("showEdges", True):
             style = {"width": .8, "opacity": .75, **(self.opt.get("lineStyle") or {})}
             for a, b, c in m.faces:
