@@ -182,10 +182,11 @@ class MultiChartWallDemo(QFrame):
         ]
         return {
             "title": {"text": f"监控 {index + 1:02d}"},
+            "legend": {"show": False},
             "grid": {"left": 28, "right": 8, "top": 24, "bottom": 20},
             "xAxis": {"type": "category", "data": list(range(len(values)))},
             "yAxis": {"type": "value", "show": False},
-            "series": [{"type": "line", "data": values,
+            "series": [{"type": "line", "name": f"监控 {index + 1:02d}", "data": values,
                         "showSymbol": False, "smooth": True}],
         }
 

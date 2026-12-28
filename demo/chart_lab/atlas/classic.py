@@ -15,7 +15,7 @@ def line(frame):
                         lineStyle=dict(type="dashed",width=2.)),
                    dict(type="line",name="实测",data=np.column_stack((x,actual)),showSymbol=False,
                         lineStyle=dict(width=2.6)),
-                   x=dict(type="value",name="h",min=0.,max=24.),y=dict(name="MW"),
+                   x=dict(type="value",name="h",unit="h",min=0.,max=24.),y=dict(name="MW",unit="MW"),
                    tooltip=dict(trigger="axis"))
 
 
@@ -24,7 +24,7 @@ def bar(frame):
     a = [73,51,97,115,82,56]
     b = [round(v*(1.13+.25*np.sin(i+frame*.25)),2) for i,v in enumerate(a)]
     return _option(dict(type="bar",name="一季度",data=a),dict(type="bar",name="二季度",data=b),
-                   x=["北区","东区","中区","南区","西区","新区"],y=dict(min=0,max=170,name="万元"),
+                   x=["北区","东区","中区","南区","西区","新区"],y=dict(min=0,max=170,name="万元",unit="万元"),
                    tooltip=dict(trigger="axis"))
 
 
@@ -45,16 +45,16 @@ def scatter(frame):
         y = 42.-.26*x+3.6*i+rng.normal(size=len(x))+1.5*np.sin(frame*.19+i)
         parts.append(dict(type="scatter",name=["模具 A","模具 B"][i],symbol=shape,
                           data=np.column_stack([x,y,rng.uniform(6.,17.,len(x))]).tolist()))
-    return _option(*parts,x=dict(type="value",min=45,max=105,name="°C"),
-                   y=dict(min=12,max=38,name="s"),brush={"show":True})
+    return _option(*parts,x=dict(type="value",min=45,max=105,name="°C",unit="°C"),
+                   y=dict(min=12,max=38,name="s",unit="s"),brush={"show":True})
 
 
 def effectScatter(frame):
     """告警泵站位置固定。宿主按播放时间提供各站的涟漪进度，暂停时一并定格。"""
     coords = [[18.,22.],[72.,48.],[35.,61.],[84.,15.],[56.,33.],[12.,52.],[48.,11.],[91.,62.]]
     current = [dict(id=i,value=point,phase=(frame/7.+i*.38)%1.) for i,point in enumerate(coords)]
-    return _one("effectScatter","泵站",current,x=dict(type="value",min=0,max=100,name="m"),
-                y=dict(min=0,max=75,name="m"),symbolSize=15,
+    return _one("effectScatter","泵站",current,x=dict(type="value",min=0,max=100,name="m",unit="m"),
+                y=dict(min=0,max=75,name="m",unit="m"),symbolSize=15,
                 rippleEffect=dict(clock="data",scale=4.,indices=[0,1,3,4,7]))
 
 
@@ -109,7 +109,7 @@ def heatmap(frame):
             data.append([i,j,round((1.+.45*(j>=5))*(15.+75.*u))])
     data[3][2] = None
     data[4][2] = 0
-    return _one("heatmap","客流量",data,x=times,y=[f"周{v}" for v in days],
+    return _one("heatmap","客流量",data,unit="人",x=times,y=[f"周{v}" for v in days],
                 gap=4.,label=dict(show=True),itemStyle=dict(radius=4.),
                 colorScale=dict(min=0,max=140,show=True,unit="人"),
                 valueFormat=dict(missingText="未上报"))
