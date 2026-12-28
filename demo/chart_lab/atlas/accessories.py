@@ -84,8 +84,8 @@ def markLine(frame):
 
 
 def graphic(frame):
-    """在圆环中央叠加状态说明，圆环按完成任务数和剩余任务数分配角度。"""
-    n = round(57+31*np.sin(frame*.18))
+    """在圆环中央叠加状态说明，圆环按任务的完成百分比分配角度。"""
+    n = round(57+31*np.sin(frame*.18),2)
     items = [dict(name="已完成",value=n),dict(name="待完成",value=100-n)]
     caption = [dict(type="rect",left="center",top="center",shape=dict(x=-63,y=-20,width=126,height=40,r=8)),
                dict(type="circle",left="center",top="center",shape=dict(cx=-44,r=5)),

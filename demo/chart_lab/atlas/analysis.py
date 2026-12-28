@@ -39,7 +39,7 @@ def rangeBar(frame):
     """项目计划和实际起止天数，横向成对比较。"""
     stages = ["需求分析","方案设计","原型","开发","联调","验收"]
     a = [[i,l,h] for i,(l,h) in enumerate(((1,6),(3,11),(6,14),(9,23),(16,28),(23,30)))]
-    b = [[i,l+i%2,round(h+.8+2.*np.sin(i+frame*.21),1)] for i,l,h in a]
+    b = [[i,l+i%2,round(h+.8+2.*np.sin(i+frame*.21),3)] for i,l,h in a]
     return _option(dict(type="rangeBar",name="计划",data=a,itemStyle={"opacity":.58}),
                    dict(type="rangeBar",name="实际",data=b),y=stages,
                    x=dict(type="value",min=0,max=34,name="天"))
@@ -188,7 +188,7 @@ def chord(frame):
     for i,k in enumerate(labels):
         for j in (1,2,4):
             links.append(dict(id=3*i+(1,2,4).index(j),source=k,target=labels[(i+j)%5],
-                              value=round(27.+21.*np.sin(frame*.19+1.5*i+j))))
+                              value=round(27.+21.*np.sin(frame*.19+1.5*i+j),2)))
     return _one("chord","跨区货运",dict(nodes=labels,links=links),gap=5.,ringWidth=20.)
 
 
@@ -197,7 +197,7 @@ def icicle(frame):
     children = []
     for i,(group,labels) in enumerate((("工程",["构建","发布","源码"]),("文档",["设计","研究"]),
                                       ("存档",["备份","归档","历史版本"]))):
-        leaves = [dict(name=k,value=round(27.+15.*np.sin(frame*.22+i*2+j))) for j,k in enumerate(labels)]
+        leaves = [dict(name=k,value=round(27.+15.*np.sin(frame*.22+i*2+j),2)) for j,k in enumerate(labels)]
         children.append(dict(name=group,children=leaves))
     return _one("icicle","容量",[dict(name="共享空间",children=children)])
 
