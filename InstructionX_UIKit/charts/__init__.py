@@ -90,7 +90,8 @@ for _mod in ("series_cartesian", "series_hierarchy", "components", "interact",
              "series_dendrogram",
              "series_tensor",
              "series_particle",
-             "template_layers"):
+             "template_layers",
+             "template_path"):
     try:
         _importlib.import_module(f"{__name__}.{_mod}")
     except Exception as _exc:  # noqa: BLE001 —— 契约要求失败不影响 core
