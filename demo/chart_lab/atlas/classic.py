@@ -138,36 +138,44 @@ def _parts(names,frame):
 
 
 def pie(frame):
-    """环形图显示各车间用电构成，读数保留原始用电量。"""
+    """车间用电按同一时刻汇总。点选扇区或右侧分类，查看用电量和占比。"""
     return _one("pie","用电量",_parts(["一车间","二车间","三车间","仓储","办公"],frame),
-                radius=["43%","72%"],label=dict(show=True,position="outside"))
+                chartMode="sectors",radius=["54%","90%"],padAngle=1.35,unit="kWh",
+                totalLabel=dict(show=True,text="总用电量"),label=dict(show=True,position="side"))
 
 
 def radar(frame):
-    """六项供应商评分。每个维度的量程由宿主固定在 0 到 100。"""
-    indicators = [dict(name=v,max=100) for v in ("质量","交期","服务","产能","价格","响应")]
+    """六项评分均为百分制。指向一条轴可对照两个季度，灰色带是参考区间。"""
+    indicators = [dict(name=v,max=100,unit="分",reference=[60,80]) for v in ("质量","交期","服务","产能","价格","响应")]
     current = [round(79+16*np.sin(i+frame*.22),2) for i in range(6)]
-    rows = [dict(name="上季度",value=[63,86,70,91,75,68]),dict(name="本季度",value=current)]
+    rows = [dict(name="上季度",value=[63,86,70,91,75,68],symbol="circle"),
+            dict(name="本季度",value=current,symbol="diamond")]
     return _one("radar","评估",rows,indicator=indicators,shape="polygon",splitNumber=5,
-                areaStyle=dict(opacity=.24))
+                chartMode="compare",areaStyle=dict(opacity=.12),lineStyle=dict(width=2.))
 
 
 def gauge(frame):
-    """计算节点的当前负载。指针和进度弧使用相同读数。"""
-    value = round(53.+31.*np.sin(frame*.14)+8.*np.cos(frame*.43),3)
-    return _one("gauge","处理器", [dict(name="负载 %",value=value)],min=0,max=100,
-                pointer=dict(show=True,length="62%"),anchor=dict(show=True),
-                progress=dict(show=True,width=12),title=dict(show=True),detail=dict(show=True))
+    """刻线标记目标负载。指向表盘，比较当前读数和最近一段时间内的峰值。"""
+    times = frame-np.linspace(0.,18.,91)
+    values = 53.+31.*np.sin(times*.14)+8.*np.cos(times*.43)
+    reading = dict(name="当前负载",value=round(float(values[0]),2),peak=round(float(values.max()),2))
+    return _one("gauge","处理器",[reading],min=0,max=100,
+                pointer=dict(show=True,length="64%"),anchor=dict(show=True),
+                chartMode="thresholds",unit="%",target=75,peakLabel="峰值",targetLabel="目标",
+                axisLine=dict(lineStyle=dict(width=16,color=[(.6,"color.success"),(.85,"color.warning"),
+                                                             (1.,"color.danger")])),
+                bandLabels=["正常  0–60%","关注  60–85%","高负载  85–100%"],progress=dict(show=False))
 
 
 def funnel(frame):
-    """按流程原序显示人数，后续各步骤由前一步转化而来。"""
+    """按业务顺序查看各步人数和相邻转化率。点选一步可同时查看从首次访问算起的全程转化率。"""
     data = []
     n = 12000
     for i,label in enumerate(("访问","浏览","加入购物车","下单","完成")):
         data.append(dict(name=label,value=n))
         n = round(n*(.69+.11*np.sin(i+frame*.18)))
-    return _one("funnel","下单转化",data,sort="none",gap=5,label=dict(show=True))
+    return _one("funnel","下单转化",data,chartMode="conversion",denominator="previous",
+                sort="none",gap=5,label=dict(show=True,position="outside"))
 
 
 def sunburst(frame):
