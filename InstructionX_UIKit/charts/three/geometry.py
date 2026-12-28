@@ -176,6 +176,9 @@ def scatter(obj, opt, data, palette):
 
 @series_type("line3D")
 def line(obj, opt, data, palette):
+    if opt.get("mode") in ("ribbon", "waterfall"):
+        from .paths import ribbon, waterfall
+        return (ribbon if opt["mode"] == "ribbon" else waterfall)(obj, opt, data, palette)
     vertices, values, ids, valid, _ = positions(data, line=True)
     parts = data.get("offsets", ()) if isinstance(data, dict) else opt.get("offsets", ())
     offsets = list(parts)

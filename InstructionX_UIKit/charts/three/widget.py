@@ -385,6 +385,19 @@ class Chart3DWidget(QWidget):
                        unit=self._option.get("grid3D", {}).get("unit", ""))
         return hit
 
+    def spectrum(self, time, *, series=0):
+        """按精确采集时刻取得频谱切片，不为缺帧生成推断值。"""
+        index = frames._index(self, series)
+        src = None if index is None else self._objects[index].meta.get("spectra")
+        if src is None:
+            return None
+        f, t, values = src
+        i = int(np.searchsorted(t, time))
+        if i >= len(t) or t[i] != time:
+            return None
+        return dict(time=time, frequency=f.copy(), values=values[i].copy(),
+                    revision=self._frames.revisions.get(index, 0))
+
     def surface_section(self, path, *, step, series=0):
         """沿二维物理路径返回距离、采样位置和未夸张的实际高度。"""
         index = frames._index(self, series)
