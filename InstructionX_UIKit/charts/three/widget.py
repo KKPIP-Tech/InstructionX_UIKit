@@ -110,7 +110,8 @@ class Chart3DWidget(QWidget):
                     deviceActive=bool(info.get("frames") and self.isVisible()),
                     fallbackReason=self._fallback_reason, projections=("orthographic", "perspective"),
                     schemaVersions=(1,), options=("set_series_data", "append_series_data", "patch_series_data",
-                                                 "submit_frame", "patch_frame", "update_series", "data_channel"))
+                                                 "submit_frame", "patch_frame", "update_series", "data_channel",
+                                                 "export_image", "save_png", "export_data", "create_data_table"))
 
     def diagnostics(self):
         result = dict(self._surface.stats) if self._surface else {}
@@ -255,6 +256,16 @@ class Chart3DWidget(QWidget):
     def data_status(self):
         """返回独立的已接收版本及拒绝原因，实际呈现需另行测量。"""
         return self._frames.snapshot()
+
+    def export_data(self, scope="raw", *, series=None):
+        """导出原始数据、索引、单位与相机版本。可见空间随遮挡变化，故只接受 raw。"""
+        from .table import snapshot
+        return snapshot(self, scope, series)
+
+    def create_data_table(self, parent=None, *, scope="raw", series=None, headers=None):
+        """为当前三维数据建立只读表格。按需读取单元格，调用 refresh() 取新版。"""
+        from .table import SpatialTable
+        return SpatialTable(self, parent, scope, series, headers)
 
     def reset_data_source(self):
         """切换至新序号域，保留上一幅完整画面。"""
