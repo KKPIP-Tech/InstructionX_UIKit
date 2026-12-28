@@ -42,7 +42,7 @@ def describe(view, r, info):
     data.update(series=r.name, seriesIndex=index, dataIndex=row,
                 revision=view._frames.revisions.get(index, r._stream_revision))
     if isinstance(row, Integral):
-        data["sourceIndex"] = int(row) + view._frames.offsets.get(index, 0)
+        data.setdefault("sourceIndex", int(row) + view._frames.offsets.get(index, 0))
         source = r.data_view()
         if 0 <= row < len(source):
             data.setdefault("rawValue", owned(source[row]))

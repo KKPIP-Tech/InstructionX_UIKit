@@ -122,7 +122,9 @@ class Renko(Layer):
             geom.box(rect, ink(color, opacity=.85 if complete else .22), color)
             idx = brick.get("sourceIndex", i)
             self.hit(rectangle(rect), idx if self.opt.get("input") == "prices" else i,
-                     [start, end], rect.center(), sourceIndex=idx, brickIndex=i, complete=complete,
+                     [start, end], rect.center(), brickIndex=i, complete=complete,
+                     **({} if self.opt.get("input") == "prices" or "sourceIndex" not in brick
+                        else {"sourceIndex": idx}),
                      time=brick.get("time", idx), rawValue=brick.get("price", end))
 
     @staticmethod
