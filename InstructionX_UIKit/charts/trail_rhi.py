@@ -43,13 +43,25 @@ class Segments:
         return shape,self.info(i)
 
     def at(self,pos):
+        hit = self.nearest(pos)
+        return hit[1] if hit else None
+
+    def nearest(self, pos):
+        from ._utils import dist_point_segment
         x,y = pos.x(),pos.y()
         possible = ((self.low[:,0]<=x) & (self.low[:,1]<=y) &
                     (self.high[:,0]>=x) & (self.high[:,1]>=y))
+        best = None
         for i in np.flatnonzero(possible)[::-1]:
+            distance = dist_point_segment(pos, QPointF(*self.a[i]), QPointF(*self.b[i]))**2
+            if best and distance >= best[0]:
+                continue
             shape,info = self[int(i)]
             if shape.contains(pos):
-                return info
+                best = distance, info
+                if not distance:
+                    break
+        return best
 
 
 def records(a,b,rgba,width,head=0.):

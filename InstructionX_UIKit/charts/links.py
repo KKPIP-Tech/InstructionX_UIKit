@@ -82,8 +82,10 @@ def point_distance(pos, hit):
 def measured_hit(view, r, pos, *, axis=False):
     from .series_cartesian import LineSeriesRenderer, ScatterSeriesRenderer
     from .template_path import Profile
-    from .extensions import direct
+    from .extensions import direct, TrailLayer
     from .projections import Smith
+    if isinstance(r, TrailLayer) and direct(r):
+        return r._trail_hit(pos)
     if type(r) in (LineSeriesRenderer, Profile, Smith):
         return r._stroke_hit(pos, view.coord_for(r.opt), axis=axis)
     hit = r.hit_test(pos)
