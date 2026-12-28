@@ -301,7 +301,7 @@ class MarkLineComponent(_SeriesMarkBase):
         coord = self._coord()
         if not isinstance(coord, GridCoord):
             return
-        pts = self._points()
+        pts = None
         data = self.opt.get("data")
         if not isinstance(data, list):
             return
@@ -311,6 +311,8 @@ class MarkLineComponent(_SeriesMarkBase):
             orient = value = None
             default_label = ""
             typ = item.get("type")
+            if typ in _TYPE_LABELS and pts is None:
+                pts = self._points()
             if typ in _TYPE_LABELS and pts:
                 vals = [y for _, y in pts]
                 if typ == "average":
