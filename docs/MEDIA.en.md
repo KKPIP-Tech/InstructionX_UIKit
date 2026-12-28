@@ -93,6 +93,8 @@ Applications with Qt RHI textures can lend a pair of NV12 planes or one RGBA8 te
 
 Call `set_target(key)` on the scope panel to specify the frame and region. Respond to `analysis_requested` with `set_scope_frame` for existing counts or `set_planes` for raw integer planes. The latter uses a compute shader on supported devices. Listen for `scope_frame_changed` to get the finished result. Check `analysis_stats()` for the path used. The host specifies the color conversion, signal range and analysis version.
 
+Try a photograph, color bars, a grayscale step chart or a local image in Video Scopes. Flip the whole frame vertically and the waveform stays the same because each column still contains the same samples. Use Waveform settings to adjust trace intensity or switch between RGB parade and overlay. Call `set_mode("rgb_overlay")` to inspect overlapping channels and `set_trace_gain(2)` to double display gain. Both preserve source values and counts.
+
 ### Masks and tracking
 
 Call `set_tool("mask")`, then pass the ordered layers to `set_masks(paths, revision=7)`. The inspector lets you edit the outline, feathering, inversion and blend operation. Use the node list to select an obscured point and enter its source coordinates and tangent offsets. Listen for `mask_edit_requested` on a single path and `mask_stack_requested` when the order of the whole stack changes.
