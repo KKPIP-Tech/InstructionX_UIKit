@@ -647,9 +647,5 @@ from .medical_notes import NOTES as _MEDICAL_NOTES
 
 from .spatial_notes import NOTES as _SPATIAL_NOTES
 
-from .media_notes import DETAILS as _MEDIA_DETAILS, NOTES as _MEDIA_NOTES
-
-DETAILS.update(_MEDIA_DETAILS)
-NOTES.update(_MEDIA_NOTES)
 NOTES.update(_MEDICAL_NOTES)
 NOTES.update(_SPATIAL_NOTES)

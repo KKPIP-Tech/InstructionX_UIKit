@@ -306,8 +306,18 @@ def _clean(text: str) -> str:
     return text.replace("<factory>", "…").replace("``", "").replace("；", "。")
 
 
-def _doc(target, owner: str, name: str) -> tuple[str, str]:
-    from .notes import COMMON, DETAILS, NOTES
+def _is_media(cls):
+    # 声道与医疗信号都有 Channel，必须先看对象来源再按短名称查说明。
+    return cls.__module__.startswith(("InstructionX_UIKit.media.", "InstructionX_UIKit.components.media_"))
+
+
+def _doc(target, cls, name: str) -> tuple[str, str]:
+    from .notes import COMMON
+    if _is_media(cls):
+        from .media_notes import DETAILS, NOTES
+    else:
+        from .notes import DETAILS, NOTES
+    owner = cls.__name__
     custom = NOTES.get(owner, {}).get(name)
     note = DETAILS.get(f"{owner}.{name}")
     text = inspect.getdoc(target) or ""
@@ -375,7 +385,7 @@ def _describe(cls, name, raw) -> Member:
         else:
             kind = "方法"
         signature = _signature(name, raw)
-    summary, detail = _doc(raw, owner, name)
+    summary, detail = _doc(raw, cls, name)
     if getattr(cls, "_title", "") and hasattr(cls, "_fields"):
         from ..instruments.declarations import describe
         detail = "\n\n".join(filter(None, (detail, describe(cls, name))))
@@ -390,13 +400,19 @@ def _data_fields(cls):
 
     signature = inspect.signature(cls)
     owner = cls.__name__
+    if _is_media(cls):
+        from .media_notes import FIELDS
+        notes = FIELDS.get(owner, {})
+    else:
+        notes = None
     for field in fields(cls):
         if field.name.startswith("_") or field.name not in signature.parameters:
             continue
         parameter = signature.parameters[field.name]
         single = signature.replace(parameters=[parameter], return_annotation=inspect.Signature.empty)
         text = single.format(quote_annotation_strings=False)[1:-1].removeprefix("*, ")
-        yield Member(owner, field.name, "数据字段", _clean(text), field_note(owner, field.name))
+        note = field_note(owner, field.name) if notes is None else notes.get(field.name, "")
+        yield Member(owner, field.name, "数据字段", _clean(text), note)
 
 
 @lru_cache(maxsize=256)
@@ -408,7 +424,7 @@ def reference(key: str) -> tuple[Member, ...]:
     result = []
     for i, cls in enumerate(targets(key)):
         name = cls.__name__
-        summary, detail = _doc(cls, name, name)
+        summary, detail = _doc(cls, cls, name)
         kind = "构造器" if inspect.isclass(cls) else "函数"
         signature = _signature(name, cls)
         if cls is blueprint.PinDirection:
