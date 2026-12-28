@@ -28,6 +28,25 @@ def _validate_topology(faces, n):
         raise ValueError("faces 共边绕序不一致")
 
 
+def area_vectors(points, indices, *, check=False):
+    """三维三角形的有向二倍面积。校验后直接供平滑法向累加，保留双精度。"""
+    # 分量连续便于矢量化，无需先展开 [面, 角, xyz] 再重复计算叉积。
+    i, j, k = indices.T
+    def sides(c):
+        root = c[i]
+        return c[j] - root, c[k] - root
+    ux, vx = sides(points[:, 0])
+    uy, vy = sides(points[:, 1])
+    uz, vz = sides(points[:, 2])
+    x, y, z = uy*vz - uz*vy, uz*vx - ux*vz, ux*vy - uy*vx
+    if check:
+        area = np.sqrt(x*x + y*y + z*z)
+        limit = np.finfo(float).eps * np.sqrt(ux*ux + uy*uy + uz*uz) * np.sqrt(vx*vx + vy*vy + vz*vz)
+        if np.any(area <= limit):
+            raise ValueError("faces 含退化面")
+    return np.array([x,y,z]).T
+
+
 @dataclass
 class Triangles:
     points: np.ndarray
@@ -35,6 +54,7 @@ class Triangles:
     values: np.ndarray
     valid: np.ndarray
     cells: bool
+    vectors: np.ndarray | None = None
 
     @classmethod
     def read(cls, data, dimension=2, *, _topology=None):
@@ -54,12 +74,15 @@ class Triangles:
             f = np.array(f, copy=True, order="C")
             _validate_topology(f, len(p))
             f.flags.writeable = False
-        a, b, c = p[f].transpose(1, 0, 2)
-        u, v = b-a, c-a
-        area = (abs(u[:, 0]*v[:, 1]-u[:, 1]*v[:, 0]) if dimension == 2
-                else np.linalg.norm(np.cross(u, v), axis=1))
-        if np.any(area <= np.finfo(float).eps*np.linalg.norm(u, axis=1)*np.linalg.norm(v, axis=1)):
-            raise ValueError("faces 含退化面")
+        vectors = None
+        if dimension == 3:
+            vectors = area_vectors(p, f, check=True)
+        else:
+            a, b, c = p[f].transpose(1, 0, 2)
+            u, v = b-a, c-a
+            area = abs(u[:, 0]*v[:, 1]-u[:, 1]*v[:, 0])
+            if np.any(area <= np.finfo(float).eps*np.linalg.norm(u, axis=1)*np.linalg.norm(v, axis=1)):
+                raise ValueError("faces 含退化面")
         location = data.get("location", "node")
         if location not in ("node", "vertex", "cell", "face"):
             raise ValueError("location 应选择节点或单元")
@@ -75,7 +98,7 @@ class Triangles:
                 if m.shape != z.shape or m.dtype.kind not in "iub":
                     raise ValueError(f"{key} 与 values 形状不一致")
                 valid &= m.astype(bool) if key == "valid" else ~m.astype(bool)
-        return cls(p, f, z, valid, cells)
+        return cls(p, f, z, valid, cells, vectors)
 
     def active(self):
         return self.valid if self.cells else np.all(self.valid[self.faces], axis=1)
