@@ -980,6 +980,7 @@ class ChartWidget(QWidget):
 
     def __init__(self, parent: QWidget = None):
         super().__init__(parent)
+        self._keyboard_policy = None
         self._links = links.Links()
         self._layer_drag = None
         self.setMouseTracking(True)
@@ -1451,6 +1452,13 @@ class ChartWidget(QWidget):
         self._layout_key = None
         self._layer_drag = None
         self._stream_len.clear()
+        if opt.get("keyboardNavigation") is True:
+            if self._keyboard_policy is None:
+                self._keyboard_policy = self.focusPolicy()
+            self.setFocusPolicy(Qt.StrongFocus)
+        elif self._keyboard_policy is not None:
+            self.setFocusPolicy(self._keyboard_policy)
+            self._keyboard_policy = None
         self.title.set_option(opt.get("title") or {})
         legend = opt.get("legend") or {}
         if styles.preset(opt) == "report" and isinstance(legend, dict):
@@ -2447,6 +2455,17 @@ class ChartWidget(QWidget):
         self.title.paint(p, title_rect)
 
     # -- 鼠标：legend 点击 / tooltip 跟随 / C4 组件钩子 --------------------
+    def keyPressEvent(self, event):
+        if self._keyboard_policy is not None and event.modifiers() == Qt.NoModifier:
+            from .extensions import direct
+            self._layout_all()
+            for renderer in self._series:
+                if renderer.visible and direct(renderer) and hasattr(renderer,"step_sample"):
+                    if renderer.step_sample(self._links.cursor, event.key()):
+                        event.accept()
+                        return
+        super().keyPressEvent(event)
+
     def wheelEvent(self, event) -> None:
         """视口和父控件只把滚轮交给当前配置中的组件。"""
         for comp in self._components:

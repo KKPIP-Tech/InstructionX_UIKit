@@ -545,3 +545,21 @@ def phase_portrait(samples, *, name="", tail=None, until=None, arrow_interval=88
     if origin:
         layer["markLine"]={"data":[dict(xAxis=0),dict(yAxis=0)]}
     return _option([layer],tooltip={"trigger":"item"})
+
+
+def stem(samples, *, name="", baseline=0., interval=1., symbol="circle", size=7.,
+         width=1.5, color=None, show_gaps=True, keyboard=True):
+    """保留连续采样序号的缺口。键盘逐条读取有效样本，数据可按帧同步替换。"""
+    if not isfinite(interval) or interval<=0:
+        raise ValueError("interval 需要正数")
+    data,ids = [],[]
+    for i,row in enumerate(samples):
+        x,y = parse_data_point(row,i)
+        if y is not None:
+            data.append([x,y])
+            ids.append(i)
+    common = dict(name=name, data=data, sourceIndices=ids, frameGroup="samples", color=color)
+    return _option([dict(type="lines",chartMode="stems",baseline=baseline,interval=interval,
+                         showGaps=show_gaps,lineStyle={"width":width},**common),
+                    dict(type="scatter",chartMode="samples",symbol=symbol,symbolSize=size,**common)],
+                   keyboardNavigation=bool(keyboard), legend={"show":False},tooltip={"trigger":"item"})
