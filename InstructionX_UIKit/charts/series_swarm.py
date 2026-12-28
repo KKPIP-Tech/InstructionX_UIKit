@@ -83,12 +83,13 @@ class Beeswarm(Layer):
         band = c.x_axis.band_width(p.left(), p.right()) or p.width()/len(groups)
         limit = max(0., (min(band*.88, self.opt.get("groupWidth", band))-d)*.5)
         palette = self.chart.palette()
+        lo, hi = sorted((c.y_axis.vmin, c.y_axis.vmax))
         for j, (key, records) in enumerate(groups.items()):
             mid = (c.x_axis.map(key, p.left(), p.right()) if c.x_axis.type == "category"
                    else p.left()+(j+.5)*band)
             color = ink(self.opt.get("color"), palette[j % len(palette)], opacity=.85)
             entries = [(c.y_axis.map(v, p.bottom(), p.top()), (i, v, identity))
-                       for i, v, identity in records if c.y_axis.vmin <= v <= c.y_axis.vmax]
+                       for i, v, identity in records if lo <= v <= hi]
             for x, y, group in layout(entries, d+1., limit):
                 center = QPointF(mid+x, y)
                 if not p.contains(center):
