@@ -8,7 +8,7 @@ from PySide6.QtCore import QRectF
 
 from .extensions import Layer, builtin
 from .field_data import finite_array, ordered, _cell_edges
-from .intensity import Scale, image_of
+from .intensity import Scale
 from .series_field import FieldLayer, _axes, _empty
 
 
@@ -78,16 +78,21 @@ class Spectrum:
             return None
         return i, j
 
+    @staticmethod
+    def spans(domain,length,a,b):
+        low,high = domain
+        cuts = np.linspace(a,b,length+1)
+        return (np.searchsorted(high,cuts[:-1],side="right"),
+                np.searchsorted(low,cuts[1:],side="left"))
+
     def raster(self, nx, ny, bounds):
         """每个物理像素取相交采样单元的峰值；时间缺口保留透明。"""
         x0, y0, x1, y1 = bounds
         values = np.where(self.valid, self.values, -np.inf)
         for axis, length, domain, (a, b) in ((0, nx, self.times, (x0, x1)),
                                            (1, ny, self.frequencies, (y0, y1))):
-            low, high = domain
-            cuts = np.linspace(a, b, length+1)
-            first = np.searchsorted(high, cuts[:-1], side="right")
-            last = np.searchsorted(low, cuts[1:], side="left")
+            low = domain[0]
+            first,last = self.spans(domain,length,a,b)
             hits = last > first
             ids = first.clip(0, len(low)-1)
             out = np.take(values, ids, axis=axis)
@@ -130,15 +135,19 @@ class Spectrogram(Layer):
             return
         dpr = self.chart.devicePixelRatioF()
         nx, ny = max(1, round(target.width()*dpr)), max(1, round(target.height()*dpr))
-        if (len(s.t) <= nx and len(s.f) <= ny and target == p
+        whole = (len(s.t) <= nx and len(s.f) <= ny and target == p
                 and all(np.allclose(np.linspace(axis[0][0], axis[1][-1], len(axis[0])+1)[1:], axis[1])
-                        and np.allclose(axis[0][1:], axis[1][:-1]) for axis in (s.times, s.frequencies))):
-            pixels = scale.rgba(s.values, s.valid).transpose(1, 0, 2)[::-1]
+                        and np.allclose(axis[0][1:], axis[1][:-1]) for axis in (s.times, s.frequencies)))
+        from .field_plane import numeric_range
+        from .spectrum_rhi import SpectrumPlane
+        bounds = (*_axes(self._coord,target.bottomLeft()),*_axes(self._coord,target.topRight()))
+        offset = self.chart._frames.offsets.get(self._series_index,0)
+        plane = SpectrumPlane(self._series_index,s,scale,target,(nx,ny),bounds,offset,whole)
+        if (getattr(getattr(self.chart,"_viewport",None),"field_passes",None) is not None
+                and numeric_range(s.values,s.valid,scale)):
+            geom.items.append(plane)
         else:
-            bounds = (*_axes(self._coord, target.bottomLeft()), *_axes(self._coord, target.topRight()))
-            z = s.raster(nx, ny, bounds)
-            pixels = scale.rgba(z, np.isfinite(z))
-        geom.texture(target, image_of(pixels))
+            geom.texture(target,plane.reference())
         FieldLayer.color_bar(self, geom, scale)
 
     def probe(self, x, y):
