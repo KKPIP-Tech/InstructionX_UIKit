@@ -350,6 +350,7 @@ class AxisModel:
         self._all_categories = list(self.categories)
         self._window_categories = None
         self._window_start = 0
+        self._tick_widths = None
         self.min = opt.get("min")
         self.max = opt.get("max")
         # value 轴：布局前由 set_extent 填充
@@ -822,6 +823,29 @@ class GridCoord(Coord):
     def invert_x(self, pos: QPointF):
         return self.x_axis.invert(pos.x(), self.plot.left(), self.plot.right())
 
+    def _measure_ticks(self, fm):
+        """共用横轴的主副图只测量一次相同文字。缓存随轴释放，滚动时有界。"""
+        if not isinstance(fm, QFontMetricsF):
+            return fm.horizontalAdvance
+        axis = self.x_axis
+        dpr = self.chart.devicePixelRatioF() if hasattr(self.chart, "devicePixelRatioF") else 1.
+        entry = getattr(axis, "_tick_widths", None)
+        if entry is None or entry[0] != fm or entry[1] != dpr:
+            entry = (QFontMetricsF(fm), dpr, {})
+            axis._tick_widths = entry
+        widths = entry[2]
+
+        def measure(text):
+            width = widths.get(text)
+            if width is None:
+                width = fm.horizontalAdvance(text)
+                if len(text) <= 256:
+                    if len(widths) >= 1024:
+                        widths.clear()
+                    widths[text] = width
+            return width
+        return measure
+
     def _category_ticks(self, fm):
         """稠密类目共用网格与文字位置。只调整刻度，系列映射和命中仍遍历原始域。"""
         cats = self.x_axis.categories
@@ -830,8 +854,9 @@ class GridCoord(Coord):
         if dense:
             # 窗口平移时避免对每一列做字体排版。测量实际候选文字，步长只增不减。
             step = max(1, math.ceil(n*(fm.height()+_LABEL_GAP)/width))
+            measure = self._measure_ticks(fm)
             while True:
-                widest = max((fm.horizontalAdvance(str(cats[i])) for i in range(0,n,step)),default=0.)
+                widest = max((measure(str(cats[i])) for i in range(0,n,step)),default=0.)
                 required = math.ceil(n*(widest+_LABEL_GAP)/width)
                 if required <= step:
                     break

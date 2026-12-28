@@ -2308,6 +2308,9 @@ class ChartWidget(QWidget):
     def _on_theme_changed(self, _mode) -> None:
         if self._resize_preview.active:
             self._resize_preview.finish()
+        for coord in self._coords:
+            if isinstance(coord, GridCoord):
+                coord.x_axis._tick_widths = None
         # 配色全部经 T() 实时取，重绘即生效；主题可能影响字体度量等布局
         # 输入，保守失效布局缓存与静态层缓存（下一次绘制全量重排一次）
         self._layout_key = None
