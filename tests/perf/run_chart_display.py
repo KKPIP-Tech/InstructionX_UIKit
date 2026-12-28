@@ -65,6 +65,10 @@ class Gallery:
 def options():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("keys", nargs="+")
+    parser.add_argument("--profile",choices=["demo","data16","data90","source","view","both"],default="demo")
+    parser.add_argument("--labels",action="store_true")
+    parser.add_argument("--pick",action="store_true")
+    parser.add_argument("--position-patch",action="store_true")
     parser.add_argument("--rate",type=int,choices=[30,60],default=60)
     parser.add_argument("--seconds",type=float,default=3.)
     parser.add_argument("--warmup",type=float,default=1.2)
@@ -85,7 +89,9 @@ def main():
     if __version__!="6.12.0" or app.platformName()!="windows":
         raise RuntimeError("当前记录器要求 Windows 实窗和锁定的 PySide6 6.12.0")
     from demo.chart_lab.atlas.catalog import resolve
-    keys = [resolve(k).key for k in args.keys]
+    keys = [resolve(k).key for k in args.keys] if args.profile=="demo" else args.keys
+    if any(not k.isidentifier() and not k.isdigit() for k in keys) or len(keys)!=len(set(keys)):
+        raise ValueError("条目标识须有效且不能重复")
     theme = ThemeManager.instance()
     theme.apply(app)
     if args.dark:
@@ -106,7 +112,12 @@ def main():
             for key in keys:
                 folder = root/f"{n:02}-{key}"
                 with checked_callbacks():
-                    scene = Gallery(key,args.rate)
+                    if args.profile=="demo":
+                        scene = Gallery(key,args.rate)
+                    else:
+                        from tests.perf.chart_space_scene import SpaceScene
+                        scene = SpaceScene(key,args.profile,labels=args.labels,pick=args.pick,
+                                           patch=args.position_patch)
                     w = scene.window
                     try:
                         expose(w,screen4k(app))
@@ -123,6 +134,8 @@ def main():
                         w.deleteLater()
                         QCoreApplication.sendPostedEvents(None,QEvent.DeferredDelete)
                         scene.probes = {}
+                        if hasattr(scene.timer,"scene"):
+                            scene.timer.scene = None
     finally:
         after = {} if args.diagnostic else session_count()
         save(root/"collector.json",dict(before=before,after=after))

@@ -57,6 +57,7 @@ class ChartProbe:
         self.ignored = 0
         if self.spatial:
             self.frame = port.stats["frames"]
+            self.previous_gpu = dict(port.stats)
         else:
             if self.info["backend"] != "canvas-widget":
                 raise ValueError("不能用其他后端代替直接 Canvas")
@@ -110,6 +111,9 @@ class ChartProbe:
         if stats["frames"] == self.frame:
             return None
         self.frame = stats["frames"]
+        gpu_delta = {k:stats[k]-self.previous_gpu[k] for k in (
+            "frames","draws","geometryBytes","volumeBytes","maskBytes","occupancyBytes","regions","textureRegions")}
+        self.previous_gpu = dict(stats)
         batches = port._resources.batches
         stale = (stats["dataRevision"] != chart._geometry_version
                  or stats["cameraRevision"] != chart.camera.revision)
@@ -127,7 +131,7 @@ class ChartProbe:
         return dict(self.current, drawn=now(), geometry=stats["dataRevision"],
                     generation=chart._frames.generation, camera=stats["cameraRevision"],
                     revisions=list(chart._frames.revisions.items()), stale=bool(stale or not counts),
-                    primitives=dict(counts), gpu=dict(stats))
+                    primitives=dict(counts), gpu=dict(stats), gpu_delta=gpu_delta)
 
     def submit(self):
         row = self.spatial_sample() if self.spatial else self.pending
