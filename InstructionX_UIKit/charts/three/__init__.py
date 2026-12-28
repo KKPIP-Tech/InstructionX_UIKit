@@ -2,6 +2,7 @@
 """可选原生三维图表。常规二维入口不导入本包。"""
 
 from .camera import ChartCamera
+from . import solids as _solids
 
 from .navigator import ChartViewNavigator
 
