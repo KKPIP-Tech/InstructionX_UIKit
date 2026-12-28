@@ -107,7 +107,8 @@ def _native(r, i):
         bar = r._bars[i]
         index = bar["index"]
         x, _ = parse_data_point(r.data_view()[index],index)
-        return dict(pos=bar["rect"].center(), name=bar["label"], value=bar["y"], dataIndex=index, x=x)
+        pos = r._symbol_center(bar) if kind == "pictorialBar" else bar["rect"].center()
+        return dict(pos=pos, name=bar["label"], value=bar["y"], dataIndex=index, x=x)
     if kind in ("candlestick","boxplot"):
         node = r._items[i]
         if getattr(r,"_box_style",False):
