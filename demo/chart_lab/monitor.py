@@ -21,9 +21,10 @@ class Monitor(Session):
         self.status.setText("选择分布柱定位采样时段，滚轮可查看历史记录。")
 
     def sample(self):
-        x = np.arange(self.sequence, self.sequence+240)
+        x = np.arange(240) + self.phase
+        pulse = np.maximum(0., 1.-np.abs((x-4+15.5) % 31-15.5))
         mean = 42+11*np.sin(x/13.)+4*np.cos(x/4.5)
-        y = mean+5*np.sin(x*.7)+24*(x % 31 == 4)+8*np.cos(x/2.8)
+        y = mean+5*np.sin(x*.7)+24*pulse+8*np.cos(x/2.8)
         self.x, self.y = x, y
         self.update_data("trend", chart_options(
             dict(type="rangeArea", name="参考区间", data=np.column_stack((x, mean-8, mean+8))),
@@ -34,13 +35,13 @@ class Monitor(Session):
             dict(type="histogram", name="样本数", data=histogram_bins(y, np.arange(0., 101., 10.))),
             tooltip={"trigger": "item"}, xAxis={"name": "ms"}))
         if self.following:
-            self.timeline.set_view_range(int(x[-100]), int(x[-1]), origin="session")
+            self.timeline.set_view_range(x[-100], x[-1], origin="session")
 
     def readout(self, x):
         if x is not None:
-            i = int(round(x))-self.x[0]
+            i = int(round(x-self.x[0]))
             if 0 <= i < len(self.x):
-                self.status.setText(f"采样 {self.x[i]}    {self.y[i]:.2f} ms")
+                self.status.setText(f"采样 {self.x[i]:.2f}    {self.y[i]:.2f} ms")
 
     def locate(self, hit):
         l, h = hit["bounds"]
@@ -48,9 +49,9 @@ class Monitor(Session):
         if len(found):
             self.set_paused(True)
             self.following = False
-            self.timeline.set_view_range(int(found[0]-2), int(found[-1]+2), origin="session")
-            self.timeline.set_cursor(int(found[0]), origin="session")
-            self.status.setText(f"{l:g}–{h:g} ms  ·  {len(found)} 次  ·  首次出现在采样 {found[0]}")
+            self.timeline.set_view_range(found[0]-2, found[-1]+2, origin="session")
+            self.timeline.set_cursor(found[0], origin="session")
+            self.status.setText(f"{l:g}–{h:g} ms  ·  {len(found)} 次  ·  首次出现在采样 {found[0]:.2f}")
 
     def explore(self, event):
         self.following = False

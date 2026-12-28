@@ -40,7 +40,7 @@ class Science(Session):
         self.status.setText("点击曲面调整剖线，拖动曲面旋转视角。")
 
     def sample(self):
-        self.values = response(self.sequence)
+        self.values = response(self.phase)
         data = self.values
         if self.sequence == 1:
             self.space.set_option({"grid3D": {"scale": [1, 1, .022], "unit": "m",

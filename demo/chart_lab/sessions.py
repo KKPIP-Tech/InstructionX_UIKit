@@ -3,11 +3,12 @@
 
 from time import monotonic_ns
 
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
 
 from InstructionX_UIKit.charts import ChartWidget
-from InstructionX_UIKit.components import Button
+from InstructionX_UIKit.components import Button, ComboBox
+from .cadence import PlaybackClock
 from InstructionX_UIKit.theme import T, set_property
 from InstructionX_UIKit.theme import set_font
 from PySide6.QtWidgets import QLabel
@@ -35,20 +36,21 @@ def chart_options(*series, categories=None, **overrides):
 class Session(QWidget):
     """单个可独立启动的工作台，隐藏不采样，手动暂停不因重新显示而取消。"""
 
-    cadence = 240
+    cadence = 240  # 原单步的模拟时长（毫秒），与每秒提交次数分开。
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.charts = {}
         self.targets = []
         self.sequence = 0
+        self.phase = 0.
+        self._state_due = 0
         self.paused = False
         self._submitting = False
         self._forward = False
         self._linked = []
-        self.clock = QTimer(self)
-        self.clock.setInterval(self.cadence)
-        self.clock.timeout.connect(self.advance)
+        self.clock = PlaybackClock(self)
+        self.clock.tick.connect(self._tick)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(T("layout.gutter"))
@@ -66,6 +68,11 @@ class Session(QWidget):
         self.pause.clicked.connect(self.toggle)
         self.reset = Button("回到实时", variant="primary", parent=self)
         self.reset.clicked.connect(self.resume)
+        self.rate = ComboBox(["60 Hz", "30 Hz"], parent=self)
+        self.rate.setAccessibleName("演示数据更新频率")
+        self.rate.setToolTip("切换数据更新频率，保持模拟速度。实际显示受数据处理、绘制与设备影响。")
+        self.rate.currentIndexChanged.connect(self._speed)
+        tools.addWidget(self.rate)
         tools.addWidget(self.pause)
         tools.addWidget(self.reset)
         layout.addLayout(tools)
@@ -134,9 +141,19 @@ class Session(QWidget):
         if not chart.submit_frame(frame, sequence=self.sequence, timestamp_ns=self.stamp):
             raise RuntimeError(f"图表 {key} 拒收 {chart.data_status()}")
 
-    def advance(self):
+    def _speed(self, index):
+        self.clock.set_rate((60, 30)[index])
+
+    def _tick(self, elapsed):
+        if self.paused or not self.isVisible() or self.window().isMinimized():
+            self.clock.stop()
+            return
+        self.advance(elapsed)
+
+    def advance(self, elapsed=None):
         if self._submitting:
             return
+        self.phase += 1. if elapsed is None else elapsed*1000./self.cadence
         self.sequence += 1
         self.stamp = monotonic_ns()
         self._submitting = True
@@ -144,7 +161,9 @@ class Session(QWidget):
             self.sample()
         finally:
             self._submitting = False
-        self._state()
+        if elapsed is None or self.stamp >= self._state_due:
+            self._state()
+            self._state_due = self.stamp + 250_000_000
 
     def _state(self):
         status = "已暂停" if self.paused else "实时"
