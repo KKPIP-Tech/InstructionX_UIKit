@@ -122,6 +122,8 @@ class OHLC(Layer):
 
 @mode("bar","volume")
 class Volume(Layer):
+    _quote_volume = True
+
     @staticmethod
     def validate(opt,option):
         for row in rows(opt.get("data",[])):

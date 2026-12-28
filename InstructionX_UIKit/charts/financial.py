@@ -180,11 +180,47 @@ def hit_candle(r,c,pos):
         return make_info(r,c,best)
 
 
+def prepare_volume(chart, content):
+    """先按共享横轴分列，再给每根成交量轴定范围。相同坐标中的折线也使用最终量程。"""
+    sources = {}
+    for r in chart._volume_series:
+        r._prepared_amount = None
+        coord = chart.coord_for(r.opt)
+        if r.visible and coord is not None and not coord.y_axis._fixed_range():
+            sources.setdefault(coord,[]).append(r)
+    if not sources:
+        return
+    for c, volumes in sources.items():
+        # 同轴叠加其他量时保留它们的范围，缩放回单行时不继承上一帧的汇总峰值。
+        if getattr(c,"_amount_version",None) != c.data_extent_version:
+            c._amount_version = c.data_extent_version
+            c._amount_extent = c.y_axis.vmin,c.y_axis.vmax
+        shared = any(r.visible and r not in volumes and chart.coord_for(r.opt) is c
+                     for r in chart.series_renderers)
+        c._amount_base = c._amount_extent if shared else (0.,0.)
+    for pass_index in range(2):
+        before = {}
+        for c, volumes in sources.items():
+            before[c] = QRectF(c.plot)
+            low,high = c._amount_base
+            for r in volumes:
+                r._prepared_amount = list(groups(r,c,quantity=True))
+                high = max(high,max((p["value"] for p in r._prepared_amount),default=0.))
+            c.y_axis.set_extent(min(low,0.),high or 1.)
+        if chart._panels is None or pass_index:
+            break
+        # 数量级变化可能需要多一位刻度。统一上下窗边界后仅在宽度改变时重新分列。
+        chart._panels.layout(content)
+        if all(c.plot==before[c] for c in sources):
+            break
+
+
 def quote_layer(r,g,*,quantity):
     c = r._coord
-    r._quote_groups = list(groups(r,c,quantity=quantity))
-    if quantity and not c.y_axis._fixed_range() and len(r.chart.series_renderers)==1:
-        c.y_axis.set_extent(0.,max((p["value"] for p in r._quote_groups),default=1.))
+    ready = getattr(r,"_prepared_amount",None) if quantity else None
+    r._quote_groups = ready if ready is not None else list(groups(r,c,quantity=quantity))
+    if quantity:
+        r._prepared_amount = None
     for part in r._quote_groups:
         x,band = part["cx"],part["band"]
         if quantity:
