@@ -17,6 +17,23 @@ ThemeManager.instance().apply(APP)
 
 
 class Market(unittest.TestCase):
+    def test_volume_sum(self):
+        from tests.perf.chart_flat_scene import chart_scene
+        s = chart_scene("G01","both")
+        w = s.window
+        self.addCleanup(w.close)
+        w.resize(1200,770)
+        s.write(5,5)
+        w._layout_all()
+        c,v = s.source.levels(5)
+        prices,volumes = w._series[1]._quote_groups,w._series[-1]._quote_groups
+        self.assertEqual(sum(p["value"] for p in volumes),v[np.isfinite(c)].sum())
+        for p,q in zip(prices,volumes,strict=True):
+            self.assertEqual((p["index"],p["end"],p["cx"]),(q["index"],q["end"],q["cx"]))
+            self.assertGreaterEqual(w.coords[-1].y_axis.vmax,q["value"])
+            self.assertEqual(q["value"],v[q["index"]:q["end"]].sum())
+            self.assertFalse(np.isnan(c[q["index"]:q["end"]]).any())
+
     def test_input(self):
         from tests.perf.chart_flat_scene import chart_scene
         s = chart_scene("G01","data16")
