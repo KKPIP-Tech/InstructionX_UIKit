@@ -87,6 +87,40 @@ class Hover(unittest.TestCase):
                     self.assertIn(r.name,w.tooltip._lines[0][1])
                     self.assertEqual(w.tooltip._lines[0][2],str((41,32)[i]))
 
+    def test_pictorial(self):
+        for horizontal in (True,False):
+            for style in ({},{"chartStyle":"analysis"}):
+                category = dict(type="category",data=["甲"])
+                numeric = dict(type="value",min=0,max=100)
+                w = self.view(**style,xAxis=numeric if horizontal else category,
+                              yAxis=category if horizontal else numeric,
+                              series=[dict(type="pictorialBar",name=n,data=[v],stack="同槽",
+                                           symbolRepeat=rep,itemStyle=dict(opacity=.9))
+                                      for n,v,rep in (("甲",41,3),("乙",32,True),("丙",54,False))])
+                for i,r in enumerate(w._series):
+                    pos = point(r,0)["pos"]
+                    move(w,pos)
+                    self.assertEqual(w.item_at(pos)["series"],r.name)
+                    self.assertIn(r.name,w.tooltip._lines[0][1])
+                    move(w,pos+(QPointF(0,22) if horizontal else QPointF(22,0)))
+                    self.assertFalse(w.tooltip.active)
+                self.assertEqual(len({r._bars[0]["center"] for r in w._series}),3)
+
+    def test_clipped(self):
+        for trigger in ("item","axis"):
+            w = self.view(xAxis=dict(type="value",min=0,max=1),yAxis=dict(min=0,max=1),
+                          series=[dict(type="line",name="穿过",data=[[-1,-1],[2,2]]),
+                                  dict(type="line",name="右侧",data=[[1.001,0],[1.001,1]])],
+                          tooltip=dict(trigger=trigger))
+            c = w.primary_coord()
+            for i,x in enumerate((.22,.78)):
+                pos = c.map_point(x,x)
+                move(w,pos)
+                self.assertEqual(w.item_at(pos)["dataIndex"],i)
+                self.assertEqual(w.tooltip._lines[-1][-1],str((-1,2)[i]))
+                self.assertLess((w.tooltip._marker_pos-pos).manhattanLength(),.001)
+            self.assertIsNone(w.item_at(c.map_point(.999,.5)))
+
     def test_whisker(self):
         for kind,data in (("candlestick",[4,6,1,9]), ("boxplot",[1,4,5,6,9])):
             for style in ({}, {"chartStyle":"analysis"}):
