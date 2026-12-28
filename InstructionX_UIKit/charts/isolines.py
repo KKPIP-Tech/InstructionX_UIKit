@@ -153,7 +153,8 @@ class Contours:
                 if m.any():
                     full = m.all()
                     valid = a if full else a[m]
-                    low, high = valid.min(), valid.max()
+                    # 与交点插值使用相同精度，避免阈值被缩回 float32 后漏掉一条边。
+                    low, high = float(valid.min()), float(valid.max())
                     active = [level for level in levels if low<level<=high]
                     if active:
                         z = a.astype(np.float64,copy=False)
