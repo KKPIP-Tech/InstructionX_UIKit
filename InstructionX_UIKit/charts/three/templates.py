@@ -88,3 +88,13 @@ def streamtube(vertices, radii, *, offsets=(), values=None, field_revision=None,
     if field_revision is not None:
         data["fieldRevision"]=field_revision
     return single("streamline3D",data,name,mode="tube",sides=sides,caps=caps,**style)
+
+
+def uncertainty(means, covariance, *, counts, factor=1., ids=None, observations=None, name="", **style):
+    """传入均值和协方差。椭球轴长为特征值的平方根乘宿主指定系数。"""
+    data = dict(means=means,covariance=covariance,counts=counts)
+    if observations is not None:
+        data["observations"] = observations
+    if ids is not None:
+        data["ids"] = ids
+    return single("tensor3D",data,name,mode="covariance",factor=factor,**style)
