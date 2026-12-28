@@ -18,6 +18,16 @@ from .slider import Slider
 class _SeekSlider(Slider):
     """鼠标和触控共用按下点到两端的映射，原地松手不损失帧精度。"""
 
+    def cancel_drag(self):
+        # QAbstractSlider 在松手时会把位置写回 value。先撤回预览，再静默结束手势。
+        active = self.isSliderDown()
+        self._touch_anchor = self._finger = None
+        if active:
+            with QSignalBlocker(self):
+                self.setSliderPosition(self.value())
+                self.setSliderDown(False)
+        return active
+
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
             self.setSliderDown(True)
@@ -52,6 +62,7 @@ class MediaTransport(QWidget):
     step_requested = Signal(object)
     seek_requested = Signal(object)
     scrubbed = Signal(object)
+    scrub_cancelled = Signal()
     activity_changed = Signal(bool)
 
     _modes = ("once", "repeat", "section")
@@ -62,7 +73,7 @@ class MediaTransport(QWidget):
         self._queue = CommandQueue()
         self._clock = FrameClock(1)
         self._frame = self._length = 0
-        self._pts = None
+        self._pts = self._preview = None
         self._playing = self._live = self._active = False
         self._mode, self._loop = "once", None
         self._status = self._reason = ""
@@ -98,6 +109,7 @@ class MediaTransport(QWidget):
         self._seek.sliderMoved.connect(self._scrub)
         self._seek.valueChanged.connect(self._seek_to)
         self._seek.sliderReleased.connect(self._released)
+        self._seek.installEventFilter(self)
         self._layout.addWidget(self._seek, int(self._inline))
         self._first = self._label()
         self._duration = self._label()
@@ -158,6 +170,10 @@ class MediaTransport(QWidget):
     def eventFilter(self, watched, event):
         if watched is self._name and event.type() in (QEvent.Resize, QEvent.FontChange):
             self._show_name()
+        elif watched is getattr(self, "_seek", None) and event.type() in (
+                QEvent.Hide, QEvent.TouchCancel, QEvent.UngrabMouse, QEvent.WindowDeactivate,
+                QEvent.EnabledChange):
+            self.cancel_scrub()
         return super().eventFilter(watched, event)
 
     def _show_name(self):
@@ -219,9 +235,10 @@ class MediaTransport(QWidget):
             epoch = self._queue.epoch + 1
         elif epoch < self._queue.epoch:
             return False
+        cancelled = self._seek.cancel_drag()
+        self._preview = None
         self._queue.reset(epoch)
         with QSignalBlocker(self._seek):
-            self._seek.setSliderDown(False)
             self._seek.setRange(0, max(0, min((length or 0) - 1, 2**30)))
         self._clock, self._length, self._frame = clock, length, position
         self._pts = clock.at(position) if length != 0 else None
@@ -233,6 +250,8 @@ class MediaTransport(QWidget):
         self._show_name()
         self._reload_icons()
         self._refresh()
+        if cancelled:
+            self.scrub_cancelled.emit()
         return True
 
     def set_position(self, frame, *, epoch=None, pts=None, playing=None, status=None):
@@ -345,14 +364,33 @@ class MediaTransport(QWidget):
     def _frame_for_slider(self, value):
         return round(rational(value) * ((self._length or 1)-1) / max(1, self._seek.maximum()))
 
+    def cancel_scrub(self):
+        """取消正在进行的定位预览。保留宿主已确认的位置和播放状态。"""
+        if not self._seek.cancel_drag():
+            return False
+        self._preview = None
+        self._refresh()
+        self.scrub_cancelled.emit()
+        return True
+
     def _scrub(self, value):
-        frame = self._frame_for_slider(value)
-        self._note.setText(tr(self, "media.previewAt", time=self._clock.timecode(frame)))
+        frame = self._preview = self._frame_for_slider(value)
+        time = self._clock.timecode(frame)
+        self._note.setText(tr(self, "media.previewAt", time=time))
+        if self._inline:
+            self._time.setText(time)
+            self._seek.setAccessibleDescription(self._note.text())
+            self._seek.setToolTip(self._note.text())
         self.scrubbed.emit(frame)
 
     def _released(self):
+        preview, self._preview = self._preview, None
+        # 松手位置与拖动前相同，Qt 不发 valueChanged，但播放中的时钟可能已前进。
         if self._seek.sliderPosition() == self._seek.value():
-            self._refresh()
+            if preview is not None and preview != self._frame:
+                self.request("seek", preview)
+            else:
+                self._refresh()
 
     def _seek_to(self, value):
         self.request("seek", self._frame_for_slider(value))
@@ -365,7 +403,8 @@ class MediaTransport(QWidget):
         self._modes_view.set_current(self._modes.index(self._mode), animate=False, emit=False)
         self._modes_view.setEnabled(known and "mode" in caps)
         self._modes_view.set_item_enabled(2, self._loop is not None)
-        self._time.setText(self._clock.timecode(self._frame) if valid else "—")
+        shown = self._preview if self._inline and self._preview is not None else self._frame
+        self._time.setText(self._clock.timecode(shown) if valid else "—")
         self._count.setText(tr(self, "media.frameCount", index=self._frame, count=self._length)
                             if known else tr(self, "media.live" if self._live else "media.unknown"))
         self._first.setText(self._clock.timecode(0) if known else "")
@@ -417,6 +456,7 @@ class MediaTransport(QWidget):
         self._modes_view.setVisible(not self._compact and self.width() >= T("layout.control.h.md")*10)
 
     def on_ui_deactivated(self):
+        self.cancel_scrub()
         if self._active:
             self._active = False
             self.activity_changed.emit(False)

@@ -75,6 +75,10 @@ sys.exit(app.exec())
 - Use `add_frame_layer` to composite captions with the video frame. Provide the drawing bounds and a cache key that reflects text, style and placement. A pointer guide can use `add_layer`. Both callbacks receive the same coordinate mapping.
 - Deliver frames on the GUI thread. For a background decoder, call `viewer.open_inbox("review", epoch=1)` on the GUI thread. Pass the returned inbox to the worker and call `inbox.push(frame)` after decoding. Only the latest complete frame waits for delivery. Keep submitted pixels immutable. Copy borrowed `QImage` data or retain its backing store for the entire time the frame is in use.
 
+### Scrubbing and cancelling a preview
+
+Use `MediaTransport.scrubbed` for preview frames. On release, handle the seek from `command_requested` and acknowledge the frame the player actually reached. Bind your own cancel action to `cancel_scrub()`. When `scrub_cancelled` fires, dismiss the preview and read the last confirmed position. Playback continues in its current state.
+
 ### GPU frames and video scopes
 
 Applications with Qt RHI textures can lend a pair of NV12 planes or one RGBA8 texture through [VideoTexture](USAGE.md#直接从宿主的-qrhi-纹理取帧). The viewer records a device-local copy and keeps its own texture for subsequent draws. The provider must return the same content if a device change requires a second acquisition. If a CPU fallback is unavailable, pass the side and the exact frame received through `texture_requested` to `supply_texture`. Replacing a missing A frame preserves the reference lock.
