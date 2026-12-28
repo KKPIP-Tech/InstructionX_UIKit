@@ -1738,7 +1738,7 @@ class BoxplotSeriesRenderer(SeriesRenderer):
             y_max = ax.map(it["vals"][4], coord.plot.bottom(), coord.plot.top())
             if abs(pos.x() - it["cx"]) <= it["w"] / 2 + 3 \
                     and min(y_min, y_max) - 3 <= pos.y() <= max(y_min, y_max) + 3:
-                return {"name": format_value(it["x"]), "value": it["vals"],
+                return {"name": _axis_label(coord.x_axis, it["x"]), "value": it["vals"],
                         "series": self.name, "dataIndex": it["index"]}
         return None
 
