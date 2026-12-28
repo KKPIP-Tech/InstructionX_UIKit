@@ -2415,6 +2415,9 @@ class ChartWidget(QWidget):
             p.setRenderHint(QPainter.Antialiasing)
         self._layout_all()
         for c in self._coords:
+            if isinstance(c, GridCoord) and styles.preset(self._option) and not (self._option.get(
+                    "grid") or {}).get("show", True):
+                continue
             c.paint_axes(p)
         self.legend.paint(p)
         title_rect = QRectF(0, 0, self.width(), self.title.height())

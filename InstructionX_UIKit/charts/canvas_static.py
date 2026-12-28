@@ -344,7 +344,9 @@ def build_static_scene(chart):
                  QColor(T("color.bg.base")))]
     for coord in chart.coords:
         if isinstance(coord, GridCoord):
-            _grid(commands, coord)
+            from .styles import preset
+            if not preset(coord.option) or (coord.option.get("grid") or {}).get("show", True):
+                _grid(commands, coord)
         elif isinstance(coord, PolarCoord):
             _polar(commands, coord)
         elif isinstance(coord, SingleAxisCoord):

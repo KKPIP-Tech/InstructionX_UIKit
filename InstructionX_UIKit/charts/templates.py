@@ -1,0 +1,152 @@
+# -*- coding: utf-8 -*-
+"""图表组合配置。输入均由宿主传入，返回可直接修改的普通 option 或上下联动的多份配置。"""
+
+from math import isfinite
+
+import numpy as np
+
+from .core import parse_data_point
+
+
+def _option(series, categories=None, preset="analysis", **extra):
+    config = {"chartStyle": {"preset": preset}, "animation": False,
+              "tooltip": {"trigger": "axis"}, "series": series, **extra}
+    if categories is not None:
+        config["xAxis"] = {"type": "category", "data": list(categories)}
+    return config
+
+
+def sparkline(data, *, name="", limits=None, endpoint=True, color=None):
+    """迷你折线。多个调用给相同 limits 即可使用共享量程。"""
+    line = {"type": "line", "name": name, "data": data, "showSymbol": False}
+    if color is not None:
+        line["color"] = color
+    series = [line]
+    if endpoint:
+        for i in range(len(data)-1, -1, -1):
+            x, y = parse_data_point(data[i], i)
+            if y is not None:
+                series.append({"type": "scatter", "name": name, "data": [[x, y]],
+                               "symbolSize": 7, "sourceIndices": [i], **({"color": color} if color else {})})
+                break
+    axis = {}
+    if limits is not None:
+        axis.update(min=limits[0], max=limits[1])
+    elif len(data):
+        valid = [y for i, v in enumerate(data) if (y := parse_data_point(v, i)[1]) is not None]
+        if valid:
+            pad = (max(valid)-min(valid))*.08 or 1.
+            axis.update(min=min(valid)-pad, max=max(valid)+pad)
+    return _option(series, preset="monitor", legend={"show": False}, yAxis=axis,
+                   grid={"left": 8, "right": 10, "top": 6, "bottom": 6, "show": False})
+
+
+def percent_bar(categories, channels, *, order=None, label_min=0):
+    """正负分母分别求和，零分母留空，数据项携带归一前原值。"""
+    names = list(channels if order is None else order)
+    if len(names) != len(channels) or set(names) != set(channels):
+        raise ValueError("渠道顺序需要完整且无重复")
+    if not names:
+        return _option([], categories)
+    a = np.array([channels[key] for key in names], float)
+    if a.shape != (len(names), len(categories)) or not np.isfinite(a).all():
+        raise ValueError("渠道与类目数量不符或含非有限数值")
+    positive, negative = np.maximum(a, 0).sum(axis=0), -np.minimum(a, 0).sum(axis=0)
+    series = []
+    for name, row in zip(names, a):
+        data = []
+        for i, value in enumerate(row):
+            total = negative[i] if value < 0 else positive[i]
+            ratio = float(100*value/total) if total else None
+            data.append(dict(value=ratio, rawValue=float(value), percent=ratio, denominator=float(total)))
+        series.append(dict(type="bar", name=str(name), stack="percent", data=data,
+                           label={"show": label_min > 0, "minPercent": label_min}))
+    return _option(series, categories, preset="report", yAxis={"min": -100 if negative.any() else 0,
+                   "max": 100 if positive.any() or not negative.any() else 0, "name": "%"})
+
+
+def population(data, *, names, gap=0, width="76%"):
+    """双向柱图。原始计数保持非负，左右两侧共用对称量程。"""
+    categories, columns = [], [[], []]
+    extent = 0.
+    for label, first, second in data:
+        if min(first, second) < 0 or not all(map(isfinite, (first, second))):
+            raise ValueError("人口数据需要非负数值")
+        extent = max(extent, first, second)
+        categories.append(label)
+        for i, n in enumerate((first, second)):
+            columns[i].append(dict(value=(n + gap*.5) * (-1 if i == 0 else 1),
+                                   rawValue=n, difference=second-first, category=label))
+    extent = extent + gap*.5 or 1
+    return _option([dict(type="bar", name=name, data=col, stack="population",
+                         barWidth=width, centerGap=gap) for name, col in zip(names, columns, strict=True)],
+                   preset="report", xAxis=dict(type="value", min=-extent, max=extent),
+                   yAxis=dict(type="category", data=categories))
+
+
+def pareto(data, *, names, target=.8, line_style=None):
+    """返回频数和累计占比两个配置。稳定排序，同值保留输入次序。"""
+    if not 0 <= target <= 1:
+        raise ValueError("target 需要在 0 至 1 之间")
+    ordered = sorted(enumerate(data), key=lambda pair: -pair[1][1])
+    if any(not isfinite(n) or n < 0 for _, (_, n) in ordered):
+        raise ValueError("频数需要非负有限数值")
+    labels = [key for _, (key, _) in ordered]
+    freq = [n for _, (_, n) in ordered]
+    total = sum(freq)
+    cumulative = (np.cumsum(freq) * (100./total)).tolist() if total else [None]*len(freq)
+    source = [i for i, _ in ordered]
+    first = next((i for i, n in enumerate(cumulative) if n is not None and n >= target*100), None)
+    bar = dict(type="bar", name=names[0], data=freq, sourceIndices=source)
+    line = dict(type="line", name=names[1], data=cumulative, sourceIndices=source,
+                lineStyle=dict(line_style or {}), firstCrossing=first)
+    series = [line]
+    if first is not None:
+        series.append(dict(type="scatter", symbolSize=10, data=[[first, cumulative[first]]],
+                           name=labels[first], sourceIndices=[source[first]]))
+    return (_option([bar], labels, preset="report"),
+            _option(series, labels, yAxis={"min": 0, "max": 100, "name": "%"},
+                    markLine={"data": [{"yAxis": 100*target}], "lineStyle": {"type": "dashed"}}))
+
+
+def progress_ring(items, *, start_angle=0, width=12., gap=3.):
+    """展开为同心环。实际值不截断，零目标保留为未定义。宽度和间距是半径百分比。"""
+    if width <= 0 or gap < 0 or len(items)*(width+gap)-gap > 100:
+        raise ValueError("圆环总宽超出可用半径")
+    rings = []
+    for i, row in enumerate(items):
+        value, target = row["value"], row["target"]
+        if not all(map(isfinite, (value, target))) or min(value, target) < 0:
+            raise ValueError("进度和目标需要非负有限数值")
+        ratio = value/target if target else None
+        ratio_drawn = min(1., ratio or 0.)
+        radius = 100-i*(width+gap)
+        rings.append(dict(type="pie", name=row["name"], startAngle=start_angle,
+                          radius=[f"{radius-width}%", f"{radius}%"], label={"show": False},
+                          data=[ratio_drawn, 1-ratio_drawn],
+                          progress=dict(value=value, target=target, ratio=ratio, index=i)))
+    return _option(rings, preset="report", tooltip={"trigger": "item"})
+
+
+def control_chart(data, *, center, low, high, names, line_style=None, symbol_size=9):
+    """只比较宿主提供的上下界，不估计统计参数。单值和随时间变化的限值均可。"""
+    n = len(data)
+    c, a, b = [np.broadcast_to(np.asarray(v, dtype=float), (n,)) for v in (center, low, high)]
+    if (a > c).any() or (c > b).any() or not np.isfinite([a, b, c]).all():
+        raise ValueError("控制上下界与中心线不一致")
+    actual, limits, outliers, source = [], [[], [], []], [], []
+    for i, row in enumerate(data):
+        x, y = parse_data_point(row, i)
+        actual.append([x, y])
+        for target, column in zip(limits, (c, a, b)):
+            target.append([x, float(column[i])])
+        if y is not None and not a[i] <= y <= b[i]:
+            outliers.append([x, y])
+            source.append(i)
+    series = [{"type": "line", "data": actual, "name": names[0], "lineStyle": dict(line_style or {})}]
+    for i, values in enumerate(limits):
+        series.append(dict(type="line", data=values, name=names[i+1], showSymbol=False,
+                           lineStyle={"type": "dashed" if i else "solid", "width": 1.}))
+    series.append(dict(type="scatter", data=outliers, name=names[4], symbolSize=symbol_size,
+                       sourceIndices=source))
+    return _option(series, preset="monitor")
