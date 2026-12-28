@@ -1678,6 +1678,15 @@ class ChartWidget(QWidget):
                            for k, v in self._series_state.items()))
         return (self._opt_version, self.width(), self.height(), theme, dz, sel)
 
+    def data_channel(self, series=None, *, mode="snapshot", capacity=None, max_batches=32,
+                     max_bytes=128 << 20, first_sequence=None, max_gap_ms=200, stale_ms=None):
+        """在界面线程开通一路有界输入。生产线程只调用返回对象的 post。"""
+        from .channel import DataChannel
+        return DataChannel(self, series=series, mode=mode, capacity=capacity,
+                           max_batches=max_batches, max_bytes=max_bytes,
+                           first_sequence=first_sequence, max_gap_ms=max_gap_ms,
+                           stale_ms=stale_ms)
+
     def set_series_data(self, series, data, *, revision=None):
         """替换单个系列的完整快照。按渲染器序号或唯一名称定位。"""
         return frames.replace(self, series, data, revision)
@@ -1956,6 +1965,7 @@ class ChartWidget(QWidget):
                 session.set_active(active)
         finally:
             self._restoring_streams = False
+        self._frames.set_active(active)
         self.anim._set_suspended(not active)
         for renderer in self._series:
             if isinstance(renderer, _AnimatedSeries):
@@ -1986,6 +1996,11 @@ class ChartWidget(QWidget):
         # 使布局失效；尺寸、缩放及显隐由缓存键核对，动画仍逐帧计算。
         self._layout_all()
         self.update()
+
+    def closeEvent(self, event) -> None:
+        for channel in tuple(self._frames.channels):
+            channel.close()
+        super().closeEvent(event)
 
     def hideEvent(self, event) -> None:
         self.on_ui_deactivated()
