@@ -522,7 +522,7 @@ def _build_gauge(o):
         series["progress"] = {"show": True, "width": 10}
     if o["segments"]:
         series["axisLine"] = {"lineStyle": {"width": 10, "color": _GAUGE_RAMP}}
-    return {"tooltip": {"show": False}, "series": [series]}
+    return {"tooltip": {"trigger": "item", "valueFormat": {"unit": "%"}}, "series": [series]}
 
 
 def _build_funnel(o):
@@ -688,7 +688,7 @@ def _build_lines(o):
             "lineStyle": {"width": o["width"], "curveness": o["curveness"]},
             "trailEffect": {"show": o["trail"], "period": 4,
                             "symbolSize": 5},
-            "data": [{"coords": [list(city[a]), list(city[b])]}
+            "data": [{"name": f"{a} → {b}", "coords": [list(city[a]), list(city[b])]}
                      for a, b in routes],
         }],
     }
