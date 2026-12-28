@@ -2920,8 +2920,12 @@ class ChartWidget(QWidget):
             cats = axis.categories if axis.type == "category" else []
             if isinstance(idx, int) and 0 <= idx < len(cats):
                 title = cats[idx]
-            elif numeric and selected is not None and hasattr(axis, "label"):
-                title = axis.label(selected)
+            elif numeric and selected is not None:
+                if axis.opt.get("unit"):
+                    from .readout import render
+                    title = render(selected, {"unit": str(axis.opt["unit"])})
+                elif hasattr(axis, "label"):
+                    title = axis.label(selected)
         if title:
             lines.insert(0, (None, "", title))
             if active is not None:

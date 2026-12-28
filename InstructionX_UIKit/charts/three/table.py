@@ -196,6 +196,8 @@ class _SpatialRows(_Rows):
         for item,opt,raw,meta in _sources(chart,scope,series):
             unit = raw.get("unit", "") if isinstance(raw,dict) else ""
             axes = raw.get("axisUnits",()) if isinstance(raw,dict) else ()
+            if not axes and item["type"] != "network3D":
+                axes = chart._option.get("grid3D", {}).get("axisUnits", ())
             if opt.get("mode")=="radiation":
                 axes = ("°","°")
             labels = {"mesh3D":("vertices","faces"), "deformation3D":("vertices","faces"),

@@ -39,7 +39,7 @@ def _lines(owner, hit):
     # 放大后的地形和形变图用未变换的物理坐标。矢量、椭球取宿主提供的中心。
     position = hit.get("original",hit.get("position",hit["world"]))
     labels = grid.get("labels", ("X","Y","Z"))
-    units = hit.get("axisUnits") or ()
+    units = hit.get("axisUnits") or grid.get("axisUnits", ())
     for i, value in enumerate(position):
         unit = units[i] if i<len(units) else grid.get("unit","")
         label = labels[i] if i<len(labels) else ""
