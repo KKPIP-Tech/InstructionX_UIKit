@@ -301,7 +301,15 @@ def patch_data(owner, series, patch, base_revision, revision):
     rev = ordinal(revision, "revision")
     if base != state.revisions.get(index, 0) or rev <= base:
         return state.reject("stale-revision")
-    data = revise(owner._option["series"][index].get("data", []), patch)
+    option = owner._option["series"][index]
+    original = option.get("data", [])
+    if (option.get("type") == "network3D" and isinstance(patch,Mapping)
+            and patch and set(patch)<= {"nodes","edges"} and isinstance(original,Mapping)):
+        data = dict(original)
+        for key, items in patch.items():
+            data[key] = revise(original.get(key,[]),{"items":items})
+    else:
+        data = revise(original, patch)
     return state.apply(owner, {index: (data, rev)}, patch=True)
 
 

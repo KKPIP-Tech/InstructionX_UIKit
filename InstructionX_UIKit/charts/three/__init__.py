@@ -8,6 +8,7 @@ from . import vectors as _vectors
 from . import flows as _flows
 from . import deformation as _deformation
 from . import ellipsoids as _ellipsoids
+from . import network as _network
 from .navigator import ChartViewNavigator
 
 from .widget import Chart3DWidget
