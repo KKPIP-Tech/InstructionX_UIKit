@@ -240,7 +240,7 @@ class Chart3DWidget(QWidget):
     def data_channel(self, series=None, *, mode="snapshot", capacity=None, max_batches=32,
                      max_bytes=128 << 20, first_sequence=None, max_gap_ms=200, stale_ms=None):
         """在界面线程开通一路有界输入。生产线程只调用返回对象的 post。"""
-        from .channel import DataChannel
+        from ..channel import DataChannel
         return DataChannel(self, series=series, mode=mode, capacity=capacity,
                            max_batches=max_batches, max_bytes=max_bytes,
                            first_sequence=first_sequence, max_gap_ms=max_gap_ms,
@@ -265,6 +265,7 @@ class Chart3DWidget(QWidget):
         self._install(objects)
 
     def _theme(self, *_):
+        self._grid = None
         self._install(self._build(self._option))
 
     def _visible(self):
