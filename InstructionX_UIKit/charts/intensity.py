@@ -38,12 +38,20 @@ class Scale:
         if self.mode == "piecewise" and len(self.levels) < 1:
             raise ValueError("分段色标至少需要一个级别")
         self.unit = self.opt.get("unit", opt.get("unit", ""))
-        positive = valid & (values > 0) if self.mode == "log" else valid
-        # 大型体场和时频矩阵不为范围统计复制有效域。保留有效值的越界标记。
-        limits = None
-        if values.size and positive.all():
-            limits = values.min(),values.max()
         fixed = previous is not None and not self.opt.get("auto",False)
+        bounded = fixed or ("min" in self.opt and "max" in self.opt)
+        # 整数全域已被显式量程覆盖时，无需再遍历每个体素。对数模式仍要排除非正值。
+        limits = None
+        if bounded and values.dtype.kind in "iu" and self.mode != "log":
+            info = np.iinfo(values.dtype)
+            a = float(self.opt.get("min",previous[0] if fixed else info.min))
+            b = float(self.opt.get("max",previous[1] if fixed else info.max))
+            if a <= info.min and b >= info.max:
+                limits = info.min, info.max
+        if limits is None:
+            positive = valid & (values > 0) if self.mode == "log" else valid
+            if values.size and positive.all():
+                limits = values.min(),values.max()
         if fixed:
             low,high = previous
         elif "min" in self.opt and "max" in self.opt:
