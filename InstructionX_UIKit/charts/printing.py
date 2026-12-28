@@ -39,8 +39,9 @@ class _PrintView(ChartWidget):
         self.anim._finish_silently()
         for source, dest in zip(original._series, self._series):
             dest.visible = source.visible
-            if source.opt.get("chartMode")=="axes" and hasattr(source,"filters"):
-                dest.order,dest.filters = source.order,dict(source.filters)
+            from .extensions import direct, transfer_state
+            if direct(source) and type(source) is type(dest):
+                transfer_state(source,dest,{})
             for attr in ("current_path", "_domain", "_domain_view", "threshold", "active",
                          "_cell_domain", "_scatter_domain", "_colors_by_name", "_phase"):
                 if hasattr(source, attr):

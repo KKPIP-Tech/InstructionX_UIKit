@@ -47,6 +47,7 @@ def _rows(opt,n):
 @mode("parallel","axes")
 class Parallel(Layer):
     grid = False
+    view_state = (("order","axisOrder"),("filters","axisFilters"))
 
     @staticmethod
     def validate(opt,option):

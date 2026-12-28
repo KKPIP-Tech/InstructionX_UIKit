@@ -53,6 +53,7 @@ def _branch(roots, path):
 @builtin("icicle")
 class Icicle(Layer):
     grid = False
+    view_state = (("current_path","rootPath"),)
     reverse = False
 
     @classmethod
