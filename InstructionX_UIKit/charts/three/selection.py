@@ -105,7 +105,7 @@ def points_in_rect(owner, rect, through, series):
         if len(selected) and opaque and opaque.layers:
             selected = [i for i in selected if opaque.visible(screen[i])]
         index = obj.meta.get("sourceIndex",obj.index)
-        version = owner._frames.revisions.get(index,0)
+        version = owner._frames.version(index)
         for i in selected:
             if rays:
                 pos = QPointF(x[i],y[i])
@@ -118,7 +118,7 @@ def points_in_rect(owner, rect, through, series):
                              world=batch.vertices[i,0].tolist(),depth=float(d[i]),
                              value=None if batch.values is None else float(batch.values[i]),
                              primitive="point",revision=version,cameraRevision=owner.camera.revision,
-                             sourceGeneration=owner._frames.generation,geometryRevision=owner._geometry_version))
+                             sourceGeneration=owner._frames.source_generation(index),geometryRevision=owner._geometry_version))
     return hits
 
 

@@ -199,16 +199,16 @@ def snapshot(chart, scope, series):
         renderers = (renderers[i],)
     if scope != "raw":
         chart._layout_all()
-    status = chart.data_status()
     result = []
     for r in renderers:
         if scope != "raw" and not r.visible:
             continue
         index, data = _input(r)
         item = dict(name=r.name, type=r.opt.get("type"), seriesIndex=r._series_index,
+                    sourceGeneration=chart._frames.source_generation(index),
                     sourceSeriesIndex=index, visible=r.visible,
-                    revision=status["revisions"].get(index, r._stream_revision),
-                    sourceOffset=status["offsets"].get(index, 0))
+                    revision=chart._frames.version(index, r._stream_revision),
+                    sourceOffset=chart._frames.offset(index))
         if scope == "summary":
             item.update(_summary(r))
         elif scope == "visible":
@@ -218,4 +218,5 @@ def snapshot(chart, scope, series):
         if scope != "summary" and "links" in r.opt:
             item["links"] = _copy(r.opt["links"])
         result.append(item)
-    return dict(scope=scope, generation=status["generation"], lastFrame=status["lastFrame"], series=result)
+    return dict(scope=scope, generation=chart._frames.display_generation(),
+                lastFrame=chart._frames.display_frame(), series=result)

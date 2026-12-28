@@ -109,8 +109,9 @@ def render(chart, size=None, dpr=None, background=None):
                 from .links import _window
                 ranges.append(dict(x=_window(c),y=(c.y_axis.vmin,c.y_axis.vmax)))
         metadata = dict(ranges=json.dumps(ranges, default=float),
-                        dataRevisions=json.dumps(chart._frames.revisions),
-                        sourceGeneration=str(chart._frames.generation),
+                        dataRevisions=json.dumps(chart._frames.display_versions()),
+                        retainedSources=json.dumps(chart.data_status()["retainedSources"]),
+                        sourceGeneration=str(chart._frames.display_generation()),
                         optionVersion=str(chart._opt_version), backend="software-reference",
                         dpr=str(float(ratio)))
         for key, value in metadata.items():

@@ -135,6 +135,8 @@ accepted = feed.post([[4, 9], [5, 11]], sequence=11)
 - `post` reports acceptance. `applied` reports application. Inspect `status()` for the backlog, rejections, and sample age. The default is to copy inputs. To lend an array, supply `release` and keep the accepted buffer immutable until `release(sequence)`. The caller retains rejected buffers. Release callbacks can run on the producer thread, so keep UI work out of them.
 - Set `stale_ms` and listen for `stale_changed` to detect silence. Handle `resync_requested` after a gap exceeds `max_gap_ms` or a revision mismatch blocks updates. Stop the old producer, close the channel on the GUI thread, call `reset_data_source()`, submit a fresh snapshot, then reopen the channel for subsequent batches. Use `on_ui_deactivated()` and `on_ui_activated()` when switching pages. Stop production and `close()` before teardown.
 
+Call `reset_data_source()` when changing producers. The new sequence can start at zero or one. Until a full snapshot or an append arrives, the last values remain readable and cannot serve as the base of a patch from the new producer. `data_status()["retainedSources"]` maps each pending source index to its previous generation. Read `sourceGeneration` on each exported series if some streams have already resumed. The first append starts a new window. To keep earlier samples, submit them as a snapshot first.
+
 ### Link cursors, zoom, and selections
 
 Use `ChartLink` with comparable axes. The `interval` is in milliseconds. `brush="x"` shares the horizontal range and `"xy"` shares both axes. Categories align by index. The host keeps order and units consistent. Use `flush()` to apply pending changes immediately.

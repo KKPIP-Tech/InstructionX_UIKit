@@ -127,7 +127,8 @@ def _samples(r, rect):
     source = getattr(r, "_source_index", r._series_index)
     return [dict(series=r.name, dataIndex=None, sourceIndices=ij, coordinates=xy,
                  count=len(values), value=shown, rawValue=values, sourceSeriesIndex=source,
-                 fieldRevision=r.chart._frames.revisions.get(source,0),
+                 fieldRevision=r.chart._frames.version(source),
+                 sourceGeneration=r.chart._frames.source_generation(source),
                  unit=r.opt.get("unit") or (r.opt.get("colorScale") or {}).get("unit") or unit)]
 
 
