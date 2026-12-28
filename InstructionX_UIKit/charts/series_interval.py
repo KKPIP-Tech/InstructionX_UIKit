@@ -416,7 +416,7 @@ class RangeBar(_Intervals):
                     b, a = [coord.y_axis.map(v, p.bottom(), p.top()) for v in (lo, hi)]
                     rect = QRectF(m-height*.5, a, height, b-a)
                 shape = (ellipse(rect.center(), min(5, height/2)) if lo == hi
-                         else rectangle(rect, min(style.get("radius", 3), height/2, (b-a)/2)))
+                         else rectangle(rect, min(style.get("radius", 3), height/2, abs(b-a)/2)))
                 if not shape.boundingRect().intersects(p):
                     continue
                 fill = paint_fill(style, self.color())
