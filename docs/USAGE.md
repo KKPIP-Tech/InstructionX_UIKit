@@ -6153,7 +6153,9 @@ bucket、low_index、high_index 和最后一个有效样本之后的 end。缺�
 `asset_range(key)` 返回半开源范围。`set_proxy_state` 指定代理与原片时间映射的可用状态。
 `check_relink` 列出源时基、范围和声道组差异，不修改当前引用。
 
-宿主订阅 `browse_requested` 打开自己的文件选择器，或接收用户拖入的路径。`request_import` 发出
+宿主订阅 `browse_requested` 打开自己的文件选择器，或接收用户拖入的路径。拖入时只接受复制，
+指向分箱时高亮该行，其他区域沿用当前分箱。可用 `set_import_filter` 指定路径判定函数，
+控件在每次拖放事件中对本地路径去重，放下时重新确认，不会自行移动或读取文件。`request_import` 发出
 `import_requested(MediaImport)`，`report_import(batch_id, {path: error})` 合并进度，成功项传空错误。
 悬停卡片时，`preview_requested` 提供 `(source_id, frame)`，变帧率源按实际显示时间取帧。
 移出、滚动或更换来源时会发出一次 `None`，宿主据此撤销临时画面，不改变项目播放头。

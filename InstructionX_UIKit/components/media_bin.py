@@ -4,8 +4,8 @@
 from dataclasses import replace
 from math import ceil
 
-from PySide6.QtCore import QEvent, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QDrag
+from PySide6.QtCore import QEvent, QPersistentModelIndex, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QDrag, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..i18n import bind_text, tr, watch
@@ -24,6 +24,30 @@ def _frame_at(asset, fraction):
     # 代理或变帧率素材一律以原片的实际呈现时刻定位，排除端永远不作为缩略图请求。
     start = asset.at(asset.start)
     return min(asset.end-1, asset.frame_at(start+rational(fraction)*(asset.at(asset.end)-start)))
+
+
+class _Folders(Tree):
+    """只标明落点，拖入文件时不改变当前分箱与选择。"""
+
+    def __init__(self, parent):
+        super().__init__(parent=parent)
+        self._target = QPersistentModelIndex()
+
+    def mark(self, item=None):
+        target = QPersistentModelIndex(self.indexFromItem(item)) if item else QPersistentModelIndex()
+        if self._target != target:
+            self._target = target
+            self.viewport().update()
+
+    def drawRow(self, painter, option, index):
+        super().drawRow(painter, option, index)
+        if index == self._target:
+            painter.save()
+            painter.setBrush(Qt.NoBrush)
+            painter.setPen(QPen(ink("primary"), 2))
+            radius = T("radius.sm")
+            painter.drawRoundedRect(QRectF(option.rect).adjusted(1, 1, -1, -1), radius, radius)
+            painter.restore()
 
 
 class _Shelf(Surface):
@@ -230,6 +254,7 @@ class MediaBin(QWidget):
         self._primary = self._batch = None
         self._results = {}
         self._accept = None
+        self._import_hint = self._base_status = ""
         self._folders = ()
         self._images = Thumbnails(self)
         self._images.requested.connect(self.thumbnail_requested)
@@ -260,7 +285,8 @@ class MediaBin(QWidget):
         self._query = LineEdit(parent=panel)
         bind_text(self._query, "media.assetSearch", "placeholderText")
         bind_text(self._query, "media.assetSearch", "accessibleName")
-        self._tree = Tree(parent=panel)
+        self._query.setAcceptDrops(False)
+        self._tree = _Folders(panel)
         bind_text(self._tree, "media.bins", "accessibleName")
         self._hint = QLabel(panel)
         bind_text(self._hint, "media.dropFiles")
@@ -283,6 +309,7 @@ class MediaBin(QWidget):
             bind_text(edit, "media."+key, "placeholderText")
             bind_text(edit, "media."+key, "toolTip")
             row.addWidget(edit, 1)
+            edit.setAcceptDrops(False)
             self._fields.append(edit)
         self._buttons = {}
         for key, callback in (("insert", self._send), ("relink", self._relink),
@@ -312,6 +339,7 @@ class MediaBin(QWidget):
         self._compact = bool(compact)
         for item in self._chrome:
             item.setVisible(not compact)
+        self._clear_target()
         self.setAcceptDrops(not compact)
         self._view.offset = 0
         self._view.invalidate_cards()
@@ -325,6 +353,7 @@ class MediaBin(QWidget):
         self._filter_items()
 
     def _rebuild_tree(self):
+        self._clear_target()
         self._tree.blockSignals(True)
         self._tree.clear()
         root = self._tree.add_item(tr(self, "media.allMedia"))
@@ -344,6 +373,7 @@ class MediaBin(QWidget):
             self._filter_items()
 
     def _filter_items(self):
+        self._clear_target()
         kind = self._kinds[self._filter.current()]
         q = self._query.text().casefold()
         self._shown = tuple(a.id for a in self._assets.values() if
@@ -446,15 +476,28 @@ class MediaBin(QWidget):
             desc.append(tr(self, "media.references", count=asset.references))
             if not asset.editable:
                 desc.append(tr(self, "media.noMapping" if asset.proxy else "media.offline"))
-        self._summary.setText("  ·  ".join(desc))
-        self._view.setAccessibleDescription(self._summary.text())
+        if self._batch and len(self._results) < len(self._batch.paths):
+            desc.append(self._import_status())
+        self._set_status("  ·  ".join(desc))
+
+    def _set_status(self, text):
+        self._base_status = text
+        message = self._import_hint or text
+        self._summary.setText(message)
+        self._view.setAccessibleDescription(message)
+
+    def _clear_target(self):
+        self._tree.mark()
+        if self._import_hint:
+            self._import_hint = ""
+            self._set_status(self._base_status)
 
     def _send(self):
         try:
             if self.set_asset_range(self._primary, *(int(f.text()) for f in self._fields)):
                 self.insert_requested.emit(self.asset_range(self._primary))
         except ValueError:
-            self._summary.setText(tr(self, "media.invalidRange"))
+            self._set_status(tr(self, "media.invalidRange"))
 
     def _import(self):
         self.browse_requested.emit(self._folder)
@@ -467,8 +510,8 @@ class MediaBin(QWidget):
         """仅列出差异。宿主明确确认后才能通过 set_assets 发布新版。"""
         issues = self._assets[key].relink_issues(replacement, mapping)
         if issues:
-            self._summary.setText(tr(self, "media.unmappedGroups")+"  ·  "+
-                                  " / ".join(f"{k} {v}" for k, v in issues))
+            self._set_status(tr(self, "media.unmappedGroups")+"  ·  "+
+                             " / ".join(f"{k} {v}" for k, v in issues))
         return issues
 
     def _remove(self):
@@ -479,49 +522,67 @@ class MediaBin(QWidget):
     def set_import_filter(self, accept):
         """传入路径判定函数。路径读取和目录扫描由宿主处理。"""
         self._accept = accept
+        self._clear_target()
 
-    def _paths(self, event):
-        paths = tuple(dict.fromkeys(u.toLocalFile() for u in event.mimeData().urls() if u.isLocalFile()))
-        accepted = tuple(p for p in paths if not self._accept or self._accept(p))
-        self._summary.setText(tr(self, "media.importPreview", accepted=len(accepted),
-                                 rejected=len(paths)-len(accepted)))
-        return accepted
+    def _accepted(self, paths):
+        return tuple(p for p in dict.fromkeys(paths) if p and (not self._accept or self._accept(p)))
+
+    def _target(self, event, *, drop=False):
+        # 组件没有权限移动源文件。筛选以实际落点事件为准，每条路径只判断一次。
+        paths = ()
+        if self.acceptDrops() and event.possibleActions() & Qt.CopyAction:
+            paths = tuple(dict.fromkeys(u.toLocalFile() for u in event.mimeData().urls() if u.isLocalFile()))
+        accepted = self._accepted(paths)
+        if not accepted:
+            self._clear_target()
+            event.ignore()
+            return
+        tree = self._tree
+        pos = tree.viewport().mapFrom(self, event.position().toPoint())
+        item = tree.itemAt(pos) if tree.viewport().rect().contains(pos) else None
+        item = item or tree.currentItem()
+        folder = item.data(0, Qt.UserRole) if item else self._folder
+        event.setDropAction(Qt.CopyAction)
+        event.accept()
+        if drop:
+            self._clear_target()
+            self._start_import(accepted, folder)
+            return
+        tree.mark(item)
+        counts = tr(self, "media.importPreview", accepted=len(accepted), rejected=len(paths)-len(accepted))
+        self._import_hint = tr(self, "media.importFolder", folder=folder or tr(self, "media.allMedia"),
+                               counts=counts)
+        self._set_status(self._base_status)
 
     def dragEnterEvent(self, event):
-        if self._paths(event):
-            event.acceptProposedAction()
-        else:
-            event.ignore()
+        self._target(event)
 
     def dragMoveEvent(self, event):
-        if self._paths(event):
-            event.acceptProposedAction()
-        else:
-            event.ignore()
+        self._target(event)
 
     def dragLeaveEvent(self, event):
-        self._refresh()
+        self._clear_target()
         super().dragLeaveEvent(event)
 
     def dropEvent(self, event):
-        paths = self._paths(event)
-        if paths:
-            pos = self._tree.viewport().mapFrom(self, event.position().toPoint())
-            item = self._tree.itemAt(pos)
-            folder = item.data(0, Qt.UserRole) if item else self._folder
-            self.request_import(paths, folder)
-            event.acceptProposedAction()
-        else:
-            event.ignore()
+        self._target(event, drop=True)
 
     def request_import(self, paths, folder=None):
-        paths = tuple(dict.fromkeys(p for p in paths if not self._accept or self._accept(p)))
-        if not paths:
+        accepted = self._accepted(paths)
+        if not accepted:
             return None
-        batch = self._batch = MediaImport(paths, self._folder if folder is None else folder)
+        return self._start_import(accepted, self._folder if folder is None else folder)
+
+    def _start_import(self, paths, folder):
+        batch = self._batch = MediaImport(paths, folder)
         self._results.clear()
+        self._set_status(self._import_status())
         self.import_requested.emit(batch)
         return batch
+
+    def _import_status(self):
+        return tr(self, "media.importStatus", completed=len(self._results),
+                  total=len(self._batch.paths), failed=sum(map(bool, self._results.values())))
 
     def report_import(self, batch_id, results):
         """以路径合并宿主反馈。空错误文本表示单项成功，过期批次不会回写。"""
@@ -530,8 +591,7 @@ class MediaBin(QWidget):
         for path, error in results.items():
             if path in self._batch.paths:
                 self._results[path] = error
-        self._summary.setText(tr(self, "media.importStatus", completed=len(self._results),
-                                 total=len(self._batch.paths), failed=sum(map(bool, self._results.values()))))
+        self._set_status(self._import_status())
         return True
 
     def retry_failed(self):
@@ -542,6 +602,7 @@ class MediaBin(QWidget):
         return None
 
     def hideEvent(self, event):
+        self._clear_target()
         self._view.invalidate_cards()
         self._images.clear()
         super().hideEvent(event)
