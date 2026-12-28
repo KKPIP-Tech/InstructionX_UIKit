@@ -1962,7 +1962,7 @@ class LinesSeriesRenderer(_AnimatedSeries, SeriesRenderer):
         coord = self.chart.coord_for(self.opt)
         if coord is None or not hasattr(coord, "map_point"):
             return
-        for item in self.data():
+        for index,item in enumerate(self.data()):
             if not isinstance(item, dict):
                 continue
             coords = item.get("coords")
@@ -1978,7 +1978,7 @@ class LinesSeriesRenderer(_AnimatedSeries, SeriesRenderer):
             except Exception:
                 continue
             self._segments.append({
-                "p0": p0, "p1": p1,
+                "p0": p0, "p1": p1, "index": index,
                 "name": str(item.get("name") or ""),
                 "value": item.get("value"),
             })

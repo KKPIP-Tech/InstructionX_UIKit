@@ -419,6 +419,9 @@ class BrushComponent(QObject):
         self.opt = dict(opt or {})
         self._rect = None        # 当前选框 QRectF（None 表示无选区）
         self._anchor = None      # 拖拽起点
+        self._domain = None
+        self._follow = False
+        self._owners = []
         self.selected_items = []
 
     def _plot(self) -> QRectF:
@@ -432,6 +435,8 @@ class BrushComponent(QObject):
         if not isinstance(candidate, GridCoord) or not candidate.plot.contains(pos):
             return False
         self._panel = candidate
+        self._domain = None
+        self._owners = []
         plot = self._plot()
         if plot.isNull() or not plot.contains(pos):
             return False
@@ -453,20 +458,28 @@ class BrushComponent(QObject):
             return False
         self._rect = QRectF(self._anchor, pos).normalized()
         self._anchor = None
+        self._follow = bool(self.chart._option.get("chartStyle") or self.chart._links.follow)
         if self._rect is not None and self._rect.width() < 3 and self._rect.height() < 3:
             self._rect = None  # 视为单击：清除选区
             self.selected_items = []
         else:
             self._collect()
-        self.chart.update()
-        if self._rect is not None:
-            self.selected.emit(list(self.selected_items))
-        from .links import describe
-        renderers = {r.name: r for r in self.chart.series_renderers}
-        selection = [describe(self.chart, renderers[item["series"]], item)
-                     for item in self.selected_items if item["series"] in renderers]
-        self.chart.selection_changed.emit({"items": selection, "rect": QRectF(self._rect) if self._rect else None})
+        from .selection import bounds
+        self._domain = bounds(self._panel, self._rect)
+        self._announce()
         return True
+
+    def _announce(self, origin=None):
+        from .frames import owned
+        from .links import describe
+        selection = [describe(self.chart,r,item) for r,item in zip(self._owners,self.selected_items)]
+        region = QRectF(self._rect) if self._rect is not None else None
+        payload = dict(items=selection,rect=region,domain=self._domain,
+                       primary=self._panel is self.chart.primary_coord())
+        self.chart.update()
+        if region is not None:
+            self.selected.emit(owned(self.selected_items))
+        self.chart._links.emit(self.chart,"selection_changed",origin,**payload)
 
     def _collect(self) -> None:
         """统计选框内的数据点（经 parse_data_point + coord 映射，通用各系列）。
@@ -475,7 +488,10 @@ class BrushComponent(QObject):
         直接跳过（不映射，避免坍缩到边缘 band 被误选）。
         """
         self.selected_items = []
+        self._owners = []
         from .panels import same_panel
+        from .extensions import direct
+        from .selection import within
         selected_panel = getattr(self, "_panel", None) or self.chart.primary_coord()
         if self._rect is None or not isinstance(selected_panel, GridCoord):
             return
@@ -483,11 +499,15 @@ class BrushComponent(QObject):
             coord = self.chart.coord_for(r.opt)
             if not r.visible or not same_panel(coord, selected_panel):
                 continue
-            from .extensions import direct
-            if direct(r) and hasattr(r, "selected_in"):
-                self.selected_items.extend(r.selected_in(self._rect.intersected(coord.plot)))
+            items = None
+            area = self._rect.intersected(coord.plot)
+            if direct(r) or self.chart._option.get("chartStyle") or self.chart._links.follow or getattr(self,"_follow",False):
+                items = within(r,area)
+            if items is not None:
+                self._owners.extend([r]*len(items))
+                self.selected_items.extend(items)
                 continue
-            for i, item in enumerate(r.data()):
+            for i, item in enumerate(r.data_view() if self._follow else r.data()):
                 x, y = parse_data_point(item, i)
                 if y is None:
                     continue
@@ -501,6 +521,7 @@ class BrushComponent(QObject):
                 except Exception:
                     continue
                 if self._rect.contains(pt) and coord.plot.contains(pt):
+                    self._owners.append(r)
                     self.selected_items.append({
                         "series": r.name, "dataIndex": i, "value": y, "x": x,
                     })
@@ -513,8 +534,8 @@ class BrushComponent(QObject):
         if not isinstance(coord, GridCoord):
             return out
         renderers = {r.name: r for r in self.chart.series_renderers}
-        for item in self.selected_items:
-            r = renderers.get(item.get("series"))
+        for i,item in enumerate(self.selected_items):
+            r = self._owners[i] if i<len(self._owners) else renderers.get(item.get("series"))
             if r is None or not r.visible:
                 continue
             coord = self.chart.coord_for(r.opt)
@@ -524,7 +545,7 @@ class BrushComponent(QObject):
                 out.append((item["pos"], r.color()))
                 continue
             y = item.get("value")
-            if y is None:
+            if y is None or "x" not in item:
                 continue
             try:
                 pt = coord.map_point(item.get("x"), y)
@@ -587,7 +608,10 @@ class BrushComponent(QObject):
         p.restore()
 
     def layout(self, rect: QRectF) -> None:
-        pass
+        if self._domain is not None and self._anchor is None and self._follow:
+            from .selection import project
+            self._rect = project(self._panel, self._domain)
+            self._collect()
 
     def hit_test(self, pos: QPointF):
         return None

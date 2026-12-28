@@ -1175,6 +1175,11 @@ class ChartWidget(QWidget):
         """移动数据域游标，None 清除。重复值不产生联动。"""
         return self._links.move(self, x, origin)
 
+    def set_brush_range(self, x=None, y=None, *, origin=None):
+        """为已配置的矩形刷选设置数据区间。省略纵轴即选整列，两个参数都省略时清空。"""
+        from .selection import select
+        return select(self, x, y, origin)
+
     def drill_to(self, path=(), *, series=0):
         """按稳定标识进入子树；空路径返回根。无此层级时保留当前显示。"""
         from .extensions import direct
