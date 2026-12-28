@@ -1,0 +1,240 @@
+# -*- coding: utf-8 -*-
+"""每个三维视口拥有一个 QRhiWidget，按设备代次分配原生深度、管线与图元。"""
+
+import numpy as np
+from PySide6.QtCore import Signal, Qt
+from PySide6.QtGui import (
+    QColor, QRhi, QRhiBuffer, QRhiDepthStencilClearValue, QRhiGraphicsPipeline as Pipeline,
+    QRhiShaderResourceBinding as Binding, QRhiShaderStage as Stage, QRhiVertexInputAttribute as Attr,
+    QRhiVertexInputBinding as Stream, QRhiVertexInputLayout, QRhiViewport,
+)
+from PySide6.QtWidgets import QRhiWidget
+from shiboken6 import isValid
+
+from ...theme import T
+from .buffers import FORMATS, PROGRAMS, QUAD, dirty, pack, shader
+
+
+def _release(resource):
+    if resource is not None and isValid(resource):
+        resource.deleteLater()
+
+
+def _buffer(device, size, *, uniform=False):
+    usage = QRhiBuffer.UsageFlag.UniformBuffer if uniform else QRhiBuffer.UsageFlag.VertexBuffer
+    buf = device.newBuffer(QRhiBuffer.Type.Dynamic, usage, size)
+    if not buf.create():
+        raise RuntimeError("三维图形缓冲分配失败")
+    return buf
+
+
+def _pipeline(device, target, bindings, kind, transparent):
+    result = device.newGraphicsPipeline()
+    result.setShaderStages([Stage(Stage.Type.Vertex, shader(PROGRAMS[kind], "vert")),
+                            Stage(Stage.Type.Fragment, shader(PROGRAMS[kind], "frag"))])
+    layout = QRhiVertexInputLayout()
+    streams, attributes = [], []
+    for i, spec in enumerate(FORMATS[kind]):
+        mode = (Stream.Classification.PerVertex if i == 0 or kind == "triangle"
+                else Stream.Classification.PerInstance)
+        streams.append(Stream(sum(spec)*4, mode))
+        offset = 0
+        for n in spec:
+            attributes.append(Attr(i, len(attributes), getattr(Attr.Format, f"Float{n}"), offset))
+            offset += n*4
+    layout.setBindings(streams)
+    layout.setAttributes(attributes)
+    result.setVertexInputLayout(layout)
+    result.setTopology(Pipeline.Topology.Triangles)
+    result.setDepthTest(True)
+    result.setDepthWrite(not transparent)
+    result.setDepthOp(Pipeline.CompareOp.LessOrEqual)
+    blend = Pipeline.TargetBlend()
+    blend.enable = True
+    result.setTargetBlends([blend])
+    result.setShaderResourceBindings(bindings)
+    result.setRenderPassDescriptor(target.renderPassDescriptor())
+    result.setSampleCount(target.sampleCount())
+    if not result.create():
+        raise RuntimeError(f"无法创建三维 {kind} 绘制管线")
+    return result
+
+
+class _GpuBatch:
+    """保留位置与颜色缓冲。连续修订只更新实际变化的字节。"""
+
+    def __init__(self):
+        self.buffers = [None, None]
+        self.previous = [None, None]
+        self.key = None
+        self.transparent = False
+
+    def clear(self):
+        for buf in self.buffers:
+            _release(buf)
+        self.__init__()
+
+    def upload(self, device, update, batch, origin, stats):
+        if self.key is batch:
+            return
+        for i, array in enumerate(pack(batch, origin)):
+            buffer = self.buffers[i]
+            if buffer is None or buffer.size() < array.nbytes:
+                _release(buffer)
+                size = 1 << (array.nbytes-1).bit_length()
+                self.buffers[i] = buffer = _buffer(device, size)
+                self.previous[i] = None
+            for start, stop in dirty(self.previous[i], array):
+                update.updateDynamicBuffer(buffer, start, bytes(memoryview(array).cast("B")[start:stop]))
+                stats["geometryBytes"] += stop-start
+                stats["lastGeometryBytes"] += stop-start
+                stats["regions"] += 1
+            self.previous[i] = array
+        self.transparent = bool((batch.colors[..., 3] < .9999).any())
+        self.key = batch
+
+
+class Resources:
+    def __init__(self):
+        self.pipelines = {}
+        self.batches = {}
+        self.device = self.uniform = self.bindings = self.quad = self.origin = None
+        self.initial = True
+
+    def clear(self):
+        for resource in self.pipelines.values():
+            _release(resource)
+        for group in self.batches.values():
+            group.clear()
+        for resource in (self.bindings, self.uniform, self.quad):
+            _release(resource)
+        self.__init__()
+
+
+class Surface(QRhiWidget):
+    """相机和内容分版本提交。窗口或设备更换后从最新图元重新创建。"""
+
+    failure = Signal(str)
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self._resources = Resources()
+        self.destroyed.connect(self._resources.clear)
+        self.stats = dict(backend="", generation=0, draws=0, frames=0, geometryBytes=0,
+                          bufferBytes=0, lastGeometryBytes=0, regions=0, cameraRevision=0)
+        self.error = None
+        self.renderFailed.connect(self._fail)
+
+    def _fail(self, exc=None):
+        if self.error is None:
+            self.error = str(exc or "QRhi")
+            self.failure.emit(self.error)
+
+    def releaseResources(self):
+        self._resources.clear()
+        self.stats["bufferBytes"] = 0
+
+    def initialize(self, cb):
+        if self.error is not None:
+            return
+        try:
+            r = self._resources
+            if r.device is self.rhi() and r.bindings is not None:
+                return
+            self.releaseResources()
+            device = r.device = self.rhi()
+            if not device.isFeatureSupported(QRhi.Feature.Instancing):
+                raise RuntimeError("图形设备不支持实例绘制")
+            r.uniform = _buffer(device, 96, uniform=True)
+            r.quad = _buffer(device, QUAD.nbytes)
+            r.bindings = device.newShaderResourceBindings()
+            r.bindings.setBindings([Binding.uniformBuffer(
+                0, Binding.StageFlag.VertexStage | Binding.StageFlag.FragmentStage, r.uniform)])
+            if not r.bindings.create():
+                raise RuntimeError("三维资源绑定失败")
+            self.stats["backend"] = device.backend().name
+            self.stats["generation"] += 1
+        except Exception as exc:
+            self.releaseResources()
+            self._fail(exc)
+
+    def _prepare(self, update, target):
+        owner = self.parentWidget()
+        q = owner.projection()
+        r = self._resources
+        stats = self.stats
+        stats["lastGeometryBytes"] = 0
+        if r.origin is None or np.linalg.norm(q.origin - r.origin) > q.radius*64:
+            r.origin = q.origin.copy()
+            for group in r.batches.values():
+                group.key = None
+        correction = np.array(r.device.clipSpaceCorrMatrix().copyDataTo(), float).reshape(4, 4)
+        matrix = correction @ q.matrix(owner.size(), r.origin)
+        dpr = self.devicePixelRatioF()
+        height = max(1, owner.height())
+        width = max(1, owner.width())
+        params = np.r_[matrix.T.reshape(-1), 2/width, 2/height, 1/dpr, 0.,
+                       .5/max(1.e-8, q.factor*q.span), 0., 0., 0.].astype(np.float32)
+        update.updateDynamicBuffer(r.uniform, 0, params.tobytes())
+        if r.initial:
+            update.updateDynamicBuffer(r.quad, 0, QUAD.tobytes())
+            r.initial = False
+        active, draws = set(), []
+        for key, batch in owner._draw_batches():
+            if not len(batch.vertices):
+                continue
+            active.add(key)
+            if key not in r.batches:
+                r.batches[key] = _GpuBatch()
+            record = r.batches[key]
+            record.upload(r.device, update, batch, r.origin, stats)
+            signature = batch.kind, record.transparent
+            if signature not in r.pipelines:
+                r.pipelines[signature] = _pipeline(r.device, target, r.bindings, *signature)
+            depth = 0.
+            if record.transparent:
+                depth = q.project(batch.extent().mean(axis=0))[2]
+            draws.append((record.transparent, depth, record, r.pipelines[signature]))
+        for key in tuple(r.batches):
+            if key not in active:
+                r.batches.pop(key).clear()
+        stats["bufferBytes"] = sum(buf.size() for item in r.batches.values() for buf in item.buffers)
+        stats["cameraRevision"] = owner.camera.revision
+        stats["dataRevision"] = owner._geometry_version
+        return sorted(draws, key=lambda d: d[:2])
+
+    def render(self, cb):
+        r = self._resources
+        if self.error is not None or r.device is None:
+            return
+        try:
+            target = self.renderTarget()
+            w, h = target.pixelSize().toTuple()
+            if not w or not h:
+                return
+            updates = r.device.nextResourceUpdateBatch()
+            try:
+                draws = self._prepare(updates, target)
+            except Exception:
+                updates.release()
+                raise
+            cb.beginPass(target, QColor(T("color.bg.base")), QRhiDepthStencilClearValue(1., 0), updates)
+            try:
+                for _, _, record, pipeline in draws:
+                    cb.setGraphicsPipeline(pipeline)
+                    cb.setViewport(QRhiViewport(0, 0, w, h))
+                    cb.setShaderResources(r.bindings)
+                    n = len(record.key.vertices)
+                    if record.key.kind == "triangle":
+                        cb.setVertexInput(0, [(b, 0) for b in record.buffers])
+                        cb.draw(3*n)
+                    else:
+                        cb.setVertexInput(0, [(b, 0) for b in (r.quad, *record.buffers)])
+                        cb.draw(6, n)
+                    self.stats["draws"] += 1
+            finally:
+                cb.endPass()
+            self.stats["frames"] += 1
+        except Exception as exc:
+            self._fail(exc)
