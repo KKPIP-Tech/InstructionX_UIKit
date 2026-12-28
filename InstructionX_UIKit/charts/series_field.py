@@ -281,6 +281,29 @@ class VectorField(FieldLayer):
                     value=values[i, 2:].tolist(), pos=QPointF(px[i], py[i]), unit=self.opt.get("unit", ""))
 
 
+def _contour_path(coord, path, geom, style, base):
+    """一次映射整条等值线，文字定位与绘制复用相同的折线。"""
+    from .axes import AxisModel, GridCoord
+    from .canvas_paths import array_painter_path
+    x,y,p = coord.x_axis,coord.y_axis,coord.plot
+    if (style.get("type") in ("dashed","dotted")
+            or type(coord).map_point is not GridCoord.map_point
+            or type(x).map is not AxisModel.map or type(y).map is not AxisModel.map
+            or x.type!="value" or y.type!="value" or x.vmax==x.vmin or y.vmax==y.vmin):
+        points = [coord.map_point(a,b) for a,b in path]
+        geom.polyline(points,style,base)
+        return path_of(points),points.__getitem__
+    px = p.left()+(p.right()-p.left())*((path[:,0]-x.vmin)/(x.vmax-x.vmin))
+    py = p.bottom()+(p.top()-p.bottom())*((path[:,1]-y.vmin)/(y.vmax-y.vmin))
+    stroke = array_painter_path(px,py)
+    width = float(style.get("width",1.))
+    if width>0:
+        color = ink(style.get("color"),base,style.get("opacity",1.))
+        geom.shape(stroke,stroke=color,width=width,cap=style.get("cap","round"),
+                   join=style.get("join","round"))
+    return stroke,lambda i:QPointF(px[i],py[i])
+
+
 @builtin("contour")
 class Contour(ScalarField):
     """等值线或填色等值区。填色和轮廓始终用同一组阈值。"""
@@ -333,8 +356,7 @@ class Contour(ScalarField):
                 style["opacity"] = style.get("opacity", 1.)*.25
             color = ink(T("color.text.primary"), opacity=.64) if filled else scale.color(level)
             for path in lines:
-                points = [self._coord.map_point(x, y) for x, y in path]
-                geom.polyline(points, style, color)
+                stroke,at = _contour_path(self._coord,path,geom,style,color)
                 if (not major or not label.get("show", True)
                         or (focus is not None and focus != level)):
                     continue
@@ -343,10 +365,10 @@ class Contour(ScalarField):
                 if callable(formatter):
                     text = str(formatter(level))
                 w = max(len(text)*8+12, 32)
-                if path_of(points).length() <= w*1.4:
+                if stroke.length() <= w*1.4:
                     continue
                 for part in (.52, .25, .76, .1):
-                    point = points[int(part*len(points))]
+                    point = at(int(part*len(path)))
                     rect = QRectF(point.x()-w/2, point.y()-9, w, 18)
                     if (geom.plot.contains(rect) and not any(
                             r.adjusted(-8, -4, 8, 4).intersects(rect) for r, _ in self.labels)):
