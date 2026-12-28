@@ -87,6 +87,7 @@ class DataChannel(QObject):
         self._updates = self._retired = 0
         self._visible_received = self._visible_stamp = self._visible_sequence = None
         self._paused = False
+        self._request = None
         self._clear_history()
         self._epoch = view._frames.generation
         self._scheduled = False
@@ -162,7 +163,7 @@ class DataChannel(QObject):
                                 generation=generation, release=release):
             return False
         with self._lock:
-            if self._scheduled or not self._active:
+            if self._scheduled or self._request is not None or not self._active:
                 return True
             self._scheduled = True
         try:
@@ -266,12 +267,21 @@ class DataChannel(QObject):
         if not batch:
             return False
         if self._paused:
-            batch.size = sum(_bytes(data) for data, _ in batch.changes.values())
-            if batch.size > self._inbox.byte_limit:
-                return state.reject("history-over-budget")
-            self._pending = batch
-            return True
-        state.apply(view, batch.changes, frame=batch.frame, append=batch.append,
+            return self._buffer(view,batch)
+        return self._start(view,batch)
+
+    def _buffer(self, view, batch):
+        batch.size = sum(_bytes(data) for data, _ in batch.changes.values())
+        if batch.size > self._inbox.byte_limit:
+            return view._frames.reject("history-over-budget")
+        self._pending = batch
+        return True
+
+    def _start(self, view, batch):
+        return self._install_batch(view,batch)
+
+    def _install_batch(self, view, batch):
+        view._frames.apply(view, batch.changes, frame=batch.frame, append=batch.append,
                     patch=self._inbox.mode == "patch", retired=batch.retired)
         if batch.append:
             self._retired += batch.append[2]
@@ -292,12 +302,16 @@ class DataChannel(QObject):
         if view is None or not isValid(view) or self._epoch != view._frames.generation:
             self.close()
             return
-        packets = self._inbox.drain()
-        if packets or (self._pending and not self._paused):
+        active = self._request
+        packets = self._inbox.drain() if active is None else []
+        if active is not None or packets or (self._pending and not self._paused):
             reason = ""
             commits = self._updates
             try:
-                if not self._commit(view, packets):
+                outcome = self._commit(view, packets)
+                if outcome is None:
+                    return
+                if not outcome:
                     reason = view._frames.reason
             except frames._IncompleteBlocks:
                 reason = "incomplete-blocks"
@@ -316,10 +330,12 @@ class DataChannel(QObject):
                     self._clear_history()
                 if self._inbox.mode != "snapshot":
                     self._inbox.block()
+                if active is not None and self._inbox.status()["pending"]:
+                    self._retry.start(0)
                 self.resync_requested.emit(self.status())
                 return
-            if packets:
-                self._last_received = packets[-1].received
+            if packets or active is not None:
+                self._last_received = packets[-1].received if packets else active.received
                 if self._stale:
                     self._stale = False
                     self.stale_changed.emit(False)
@@ -336,4 +352,4 @@ class DataChannel(QObject):
             self._problem = "missing-sequence"
             self.resync_requested.emit(self.status())
         elif status["pending"] and not self._scheduled:
-            self._retry.start(10)
+            self._retry.start(0 if active is not None else 10)
