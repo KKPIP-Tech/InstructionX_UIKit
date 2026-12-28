@@ -227,19 +227,40 @@ def layout_candles(r,c):
 
 
 def hit_candle(r,c,pos):
+    """实体按实际宽度取值，影线只沿竖线拾取，避免把两侧空白当作 K 线。"""
     if not c.plot.contains(pos):
-        return
-    best,distance = None,float("inf")
-    for part in r._items:
-        dx = abs(pos.x()-part["cx"])
-        if dx>max(4.,part["w"]*.5)+2. or dx>=distance:
+        return None
+    from .series_cartesian import _axis_label
+    styled = hasattr(r, "_quote_groups")
+    wick = r.opt.get("wickWidth", 1.2) if styled else 1.2
+    upper = r.opt.get("upperWickWidth", wick) if styled else wick
+    lower = r.opt.get("lowerWickWidth", wick) if styled else wick
+    best = score = None
+    for part in reversed(r._items):
+        dx = abs(pos.x() - part["cx"])
+        half = part["w"] * .5
+        if dx > max(half, upper*.5, lower*.5) + 3.:
             continue
-        hi = c.y_axis.map(part["high"],c.plot.bottom(),c.plot.top())
-        lo = c.y_axis.map(part["low"],c.plot.bottom(),c.plot.top())
-        if min(hi,lo)-3<=pos.y()<=max(hi,lo)+3:
-            best,distance = part,dx
-    if best is not None:
+        yo, yc, lo, hi = (c.y_axis.map(part[key], c.plot.bottom(), c.plot.top())
+                          for key in ("open","close","low","high"))
+        y = pos.y()
+        if not min(hi,lo)-3. <= y <= max(hi,lo)+3.:
+            continue
+        edge = max(min(yo,yc)-y, y-max(yo,yc), 0.)
+        body = max(dx-half,0.)**2 + edge**2
+        width = upper if (y < min(yo, yc)) == (hi < lo) else lower
+        shadow = max(dx-width*.5,0.)**2 if width > 0 else float("inf")
+        gap = min(body,shadow)
+        key = gap, dx
+        if gap <= 9. and (score is None or key < score):
+            best, score = part, key
+    if best is None:
+        return None
+    if styled:
         return make_info(r,c,best)
+    return {"name": _axis_label(c.x_axis, best["x"]),
+            "value": [best["open"], best["close"], best["low"], best["high"]],
+            "up": best["close"] >= best["open"], "series": r.name, "dataIndex": best["index"]}
 
 
 def prepare_volume(chart, content):

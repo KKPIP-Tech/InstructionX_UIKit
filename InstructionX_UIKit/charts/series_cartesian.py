@@ -1625,19 +1625,8 @@ class CandlestickSeriesRenderer(SeriesRenderer):
         coord = self.chart.coord_for(self.opt)
         if not isinstance(coord, GridCoord):
             return None
-        if hasattr(self,"_quote_groups"):
-            from .financial import hit_candle
-            return hit_candle(self,coord,pos)
-        ax = coord.y_axis
-        for it in self._items:
-            yl = ax.map(it["low"], coord.plot.bottom(), coord.plot.top())
-            yh = ax.map(it["high"], coord.plot.bottom(), coord.plot.top())
-            if abs(pos.x() - it["cx"]) <= max(it["w"] / 2, 4.0) + 2 \
-                    and min(yh, yl) - 3 <= pos.y() <= max(yh, yl) + 3:
-                return {"name": _axis_label(coord.x_axis, it["x"]),
-                        "value": [it["open"], it["close"], it["low"], it["high"]],
-                        "up": it["close"]>=it["open"], "series": self.name, "dataIndex": it["index"]}
-        return None
+        from .financial import hit_candle
+        return hit_candle(self, coord, pos)
 
     def value_at_index(self, index: int):
         if hasattr(self,"_quote_groups"):
@@ -1751,18 +1740,8 @@ class BoxplotSeriesRenderer(SeriesRenderer):
         coord = self.chart.coord_for(self.opt)
         if not isinstance(coord, GridCoord):
             return None
-        if getattr(self,"_box_style",False):
-            from .boxes import hit
-            return hit(self,coord,pos)
-        ax = coord.y_axis
-        for it in self._items:
-            y_min = ax.map(it["vals"][0], coord.plot.bottom(), coord.plot.top())
-            y_max = ax.map(it["vals"][4], coord.plot.bottom(), coord.plot.top())
-            if abs(pos.x() - it["cx"]) <= it["w"] / 2 + 3 \
-                    and min(y_min, y_max) - 3 <= pos.y() <= max(y_min, y_max) + 3:
-                return {"name": _axis_label(coord.x_axis, it["x"]), "value": it["vals"],
-                        "series": self.name, "dataIndex": it["index"]}
-        return None
+        from .boxes import hit
+        return hit(self, coord, pos)
 
     def value_at_index(self, index: int):
         coord = self.chart.coord_for(self.opt)
