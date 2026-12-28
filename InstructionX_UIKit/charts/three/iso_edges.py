@@ -90,6 +90,34 @@ def _distinct(edges):
     return sorted_keys[unique].astype(np.intp), mapping
 
 
+def _coordinate_order(points):
+    """用高位优先的近似整数键排出候选顺序，按原始浮点数复核并修复冲突区间。"""
+    if points.shape[1] < 1024:
+        return np.lexsort(points[::-1])
+    x,y,z = points
+    extent = max(1., float(points.max()))
+    # 格点内插结果均非负。为前两轴保留更多位，第三轴只用于区分同列点。
+    high = (x*((2**29-1)/extent)).astype(np.uint64)
+    key = (high<<35) | ((y*((2**23-1)/extent)).astype(np.uint64)<<12)
+    key |= (z*(4095./extent)).astype(np.uint64)
+    order = key.argsort()
+    a,b,c = x[order],y[order],z[order]
+    bad = ((a[1:] < a[:-1]) |
+           ((a[1:]==a[:-1]) & ((b[1:] < b[:-1]) |
+            ((b[1:]==b[:-1]) & (c[1:] <= c[:-1])))))
+    if bad.any():
+        # 首轴分桶单调，次序冲突只可能发生在同一桶内。相同坐标保留原顺序。
+        buckets = high[order]
+        conflict = np.unique(buckets[1:][bad])
+        change = np.zeros(len(order)+1, np.int32)
+        change[buckets.searchsorted(conflict)] = 1
+        change[buckets.searchsorted(conflict, side="right")] -= 1
+        slots = np.flatnonzero(change.cumsum(dtype=np.int32))
+        rows = np.sort(order[slots])
+        order[slots] = rows[np.lexsort((z[rows],y[rows],x[rows]))]
+    return order
+
+
 def indexed(volume, keys, level, sign):
     """阈值穿过格点时会有若干不同边落在同一点，统一交给通用路径处理。"""
     ids, mapping = _distinct(keys.ravel())
@@ -120,7 +148,7 @@ def indexed(volume, keys, level, sign):
         cross = (direction>>i)&1
         ijk[i] = np.where(inside,base+cross*frac,(base+cross)-cross*t)
     np.round(ijk,11,out=ijk)
-    order = np.lexsort(ijk[::-1])
+    order = _coordinate_order(ijk)
     ijk = ijk.T
     reverse = np.empty_like(order)
     reverse[order] = np.arange(len(order))
