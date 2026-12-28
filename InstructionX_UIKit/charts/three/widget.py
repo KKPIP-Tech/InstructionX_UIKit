@@ -1,0 +1,526 @@
+# -*- coding: utf-8 -*-
+"""独立三维图表窗口，数据、相机和渲染设备分别管理版本。"""
+
+import copy
+from math import isfinite
+import os
+
+import numpy as np
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QGuiApplication, QPainter, QImage
+from PySide6.QtWidgets import QWidget
+
+from ...theme import T, ThemeManager
+from .. import frames
+from ..core import default_palette
+from ..model import _deep_merge
+from ..schema import validate_option_schema
+from .camera import ChartCamera, Gesture, Pose, Projection
+from .geometry import REGISTRY, build_object, grid_batch, union
+from .navigator import ChartViewNavigator, handle_key
+from .overlay import Overlay, annotations, reference
+from .picking import pick
+
+
+def _config(option):
+    if not isinstance(option, dict):
+        raise TypeError("option 需要映射")
+    validate_option_schema(option)
+    grid = option.get("grid3D") or {}
+    if not isinstance(grid, dict) or grid.get("up", "z") != "z":
+        raise ValueError("grid3D.up 需要 z")
+    scale = np.asarray(grid.get("scale", (1, 1, 1)), dtype=float)
+    if scale.shape != (3,) or not np.isfinite(scale).all() or (scale <= 0).any():
+        raise ValueError("grid3D.scale 需要三个有限正数")
+    if "bounds" in grid:
+        bounds = np.asarray(grid["bounds"], dtype=float)
+        if (bounds.shape != (2, 3) or not np.isfinite(bounds).all()
+                or (bounds[1] <= bounds[0]).any()):
+            raise ValueError("grid3D.bounds 两端不递增")
+    nav = option.get("viewNavigator", {})
+    if not isinstance(nav, dict) or nav.get("position", "topRight") not in (
+            "topRight", "topLeft", "bottomLeft", "bottomRight"):
+        raise ValueError("viewNavigator.position 无效")
+    frames.ordinal(nav.get("size", 128), "viewNavigator.size", 1)
+    if not isinstance(nav.get("labels", {}), dict):
+        raise ValueError("viewNavigator.labels 需要映射")
+    if not isinstance(option.get("series", []), list):
+        raise ValueError("series 需要列表")
+    cam = option.get("camera", {})
+    sensitivity = cam.get("sensitivity", .4)
+    if not isfinite(sensitivity) or sensitivity <= 0:
+        raise ValueError("camera.sensitivity 需要有限正数")
+    return Pose().changed(cam)
+
+
+class Chart3DWidget(QWidget):
+    """每个窗口一套相机、一个绘制目标，按系列名或序号接收多列数据。"""
+
+    camera_changed = Signal(object)
+    item_clicked = Signal(object)
+    selection_changed = Signal(object)
+    backend_changed = Signal(object)
+    frame_submitted = Signal(object)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setAttribute(Qt.WA_AcceptTouchEvents)
+        self.setMinimumSize(220, 180)
+        self._option = {}
+        self._frames = frames.FrameState()
+        self._geometry_version = 0
+        self._objects, self._candidate = [], None
+        self._selected = self._gesture = self._grid = None
+        self._bounds = np.array([[-1.]*3, [1.]*3])
+        self._ui_active = True
+        self.camera = ChartCamera(self)
+        self._surface = None
+        self._fallback_reason = ""
+        if (QGuiApplication.platformName() not in ("offscreen", "minimal")
+                and os.environ.get("UIKIT_CHART3D_BACKEND") != "raster"):
+            from .device import Surface
+            self._surface = Surface(self)
+            self._surface.failure.connect(self._fallback, Qt.QueuedConnection)
+            self._surface.frameSubmitted.connect(self._submitted)
+        else:
+            self._fallback_reason = "software-reference"
+        self._overlay = Overlay(self)
+        self.navigator = ChartViewNavigator(self, camera=self.camera)
+        self.camera.changed.connect(self._camera_change)
+        ThemeManager.instance().theme_changed.connect(self._theme)
+        self._layout_children()
+
+    def _fallback(self, reason):
+        self._fallback_reason = str(reason)
+        if self._surface is not None:
+            self._surface.hide()
+            self._surface.deleteLater()
+            self._surface = None
+        self.backend_changed.emit(self.capabilities())
+        self._request()
+
+    def _submitted(self):
+        if self._surface is not None:
+            self.frame_submitted.emit(dict(self._surface.stats))
+
+    def capabilities(self):
+        info = self._surface.stats if self._surface is not None else {}
+        return dict(series=tuple(sorted(REGISTRY)), backend=info.get("backend", "software-reference"),
+                    deviceActive=bool(info.get("frames") and self.isVisible()),
+                    fallbackReason=self._fallback_reason, projections=("orthographic", "perspective"),
+                    schemaVersions=(1,))
+
+    def diagnostics(self):
+        result = dict(self._surface.stats) if self._surface else {}
+        result.update(data=self.data_status(), camera=self.camera.snapshot(),
+                      cameraRevision=self.camera.revision, geometryRevision=self._geometry_version,
+                      capabilities=self.capabilities())
+        return result
+
+    def option(self):
+        return copy.deepcopy(self._option)
+
+    def _build(self, option, changes=None):
+        objects = []
+        palette = option.get("color") or default_palette()
+        for index, item in enumerate(option.get("series", [])):
+            if not isinstance(item, dict):
+                raise ValueError(f"series[{index}] 需要配置映射")
+            if changes is not None and index not in changes and not item.get("fieldRef"):
+                objects.append(self._objects[index])
+                continue
+            source = item
+            refs = set()
+            while "fieldRef" in source:
+                name = source["fieldRef"]
+                if not name or name in refs or source.get("data") is not None:
+                    raise ValueError("fieldRef 缺失或循环")
+                refs.add(name)
+                matches = [s for s in option["series"] if s.get("name") == name]
+                if len(matches) != 1:
+                    raise ValueError("fieldRef 目标不存在或重名")
+                source = matches[0]
+            obj = build_object(index, item, palette, source.get("data"))
+            objects.append(obj)
+        return objects
+
+    def set_option(self, option):
+        pose = _config(option)
+        candidate = frames.owned(option)
+        objects = self._build(candidate)
+        self.cancel_gesture()
+        self._frames.reset()
+        self._selected = None
+        self._option = candidate
+        self._install(objects)
+        self.camera.set_camera({**(candidate.get("camera") or {}), "pivot": pose.pivot,
+                                "yaw": pose.yaw, "tilt": pose.tilt,
+                                "projection": pose.projection, "zoom": pose.zoom})
+        self._configure()
+
+    def update_option(self, option):
+        if not isinstance(option, dict):
+            raise TypeError("option 需要映射")
+        validate_option_schema(option)
+        candidate = {k: copy.deepcopy(v) if k != "series" else v for k, v in self._option.items()}
+        _deep_merge(candidate, option)
+        _config(candidate)
+        objects = self._build(candidate) if any(k in option for k in ("series", "color", "grid3D")) else None
+        if "series" in option:
+            self._frames.reset()
+            self._selected = None
+        self._option = candidate
+        if objects is not None:
+            self._install(objects)
+        if "camera" in option:
+            self.camera.set_camera(option["camera"])
+        self._configure()
+
+    def update_series(self, series, patch):
+        if not isinstance(patch, dict):
+            raise TypeError("patch 需要映射")
+        index = frames._index(self, series)
+        if index is None:
+            return False
+        target = self._option["series"][index]
+        for key in ("name", "type", "coordinateSystem"):
+            if key in patch and patch[key] != target.get(key):
+                raise ValueError(f"series[{index}].{key} 需要全量更新")
+        item = {k: copy.deepcopy(v) for k, v in target.items() if k != "data"}
+        _deep_merge(item, patch)
+        if "data" in target and "data" not in patch:
+            item["data"] = target["data"]
+        options = list(self._option["series"])
+        options[index] = item
+        candidate = dict(self._option, series=options)
+        objects = self._build(candidate, {index})
+        if "data" in patch:
+            self._frames.drop(index)
+        self._option = candidate
+        self._install(objects)
+        return True
+
+    def _configure(self):
+        nav = self._option.get("viewNavigator", {})
+        self.camera.sensitivity = self._option.get("camera", {}).get("sensitivity", .4)
+        self.navigator.configure(size=nav.get("size", 128),
+                                 show_projection=nav.get("showProjection", True),
+                                 labels=nav.get("labels", {}))
+        self.navigator.setVisible(nav.get("show", True))
+        self._layout_children()
+        self._request()
+
+    def set_series_data(self, series, data, *, revision=None):
+        """替换单个系列的完整快照。按渲染器序号或唯一名称定位。"""
+        return frames.replace(self, series, data, revision)
+
+    def append_series_data(self, series, rows, *, sequence, capacity=None):
+        """向有容量上限的行窗口追加一个连续批次，拒绝重复或缺号。"""
+        return frames.append(self, series, rows, sequence, capacity)
+
+    def patch_series_data(self, series, patch, *, base_revision, revision):
+        """以源版本为条件修订若干行、对象或网格块。"""
+        return frames.patch_data(self, series, patch, base_revision, revision)
+
+    def submit_frame(self, frame, *, sequence, timestamp_ns):
+        """同一时刻的系列快照整体通过或拒绝。时间戳使用同源单调纳秒。"""
+        return frames.submit(self, frame, sequence, timestamp_ns)
+
+    def data_status(self):
+        """返回独立的已接收版本及拒绝原因，实际呈现需另行测量。"""
+        return self._frames.snapshot()
+
+    def reset_data_source(self):
+        """切换至新序号域，保留上一幅完整画面。"""
+        self._frames.reset()
+        return self._frames.generation
+
+
+    def data_channel(self, series=None, *, mode="snapshot", capacity=None, max_batches=32,
+                     max_bytes=128 << 20, first_sequence=None, max_gap_ms=200, stale_ms=None):
+        """在界面线程开通一路有界输入。生产线程只调用返回对象的 post。"""
+        from .channel import DataChannel
+        return DataChannel(self, series=series, mode=mode, capacity=capacity,
+                           max_batches=max_batches, max_bytes=max_bytes,
+                           first_sequence=first_sequence, max_gap_ms=max_gap_ms,
+                           stale_ms=stale_ms)
+
+    def _frame_targets(self):
+        return [(o.index, o.name) for o in self._objects]
+
+    def _validate_batch(self, changes):
+        series = list(self._option["series"])
+        for index, (value, _) in changes.items():
+            frames.validate_container(value, index)
+            series[index] = dict(series[index], data=value)
+        candidate = dict(self._option, series=series)
+        self._candidate = candidate, self._build(candidate, changes)
+
+    def _accept_batch(self, changes):
+        self._option, objects = self._candidate
+        self._candidate = None
+        if self._selected and self._selected["seriesIndex"] in changes:
+            self._selected = None
+        self._install(objects)
+
+    def _theme(self, *_):
+        self._install(self._build(self._option))
+
+    def _visible(self):
+        return [o for o in self._objects if self._option["series"][o.index].get("visible", True)]
+
+    def _install(self, objects):
+        self._objects = objects
+        grid = self._option.get("grid3D", {})
+        box = union(o.bounds() for o in self._visible())
+        if "bounds" in grid:
+            box = np.asarray(grid["bounds"], float)
+        if box is None:
+            box = np.array([[-1.]*3, [1.]*3])
+        if not np.array_equal(box, self._bounds) or self._grid is None:
+            self._bounds = np.array(box, dtype=float)
+            self._grid = grid_batch(self._bounds)
+        self._geometry_version += 1
+        self._request()
+
+    def _has_scale(self):
+        return (self._option.get("colorScale", {}).get("show", True)
+                and any(o.scale is not None for o in self._visible()))
+
+    def _legend_top(self):
+        if self.navigator.isHidden() or self._option.get("viewNavigator", {}).get(
+                "position", "topRight") != "topRight":
+            return 12
+        return self.navigator.geometry().bottom() + 8
+
+    def projection(self):
+        side = 88 if self._has_scale() else 18
+        top = 34 if self._option.get("title") else 12
+        rect = QRectF(16, top, max(8, self.width()-side-16), max(8, self.height()-top-28))
+        return Projection(self.camera.pose, rect, self._bounds,
+                          scale=self._option.get("grid3D", {}).get("scale", (1., 1., 1.)))
+
+    def _draw_batches(self):
+        if self._grid and self._option.get("grid3D", {}).get("show", True):
+            yield (-1, 0), self._grid
+        for obj in self._visible():
+            for i, batch in enumerate(obj.batches):
+                yield (obj.index, i), batch
+
+    def _request(self):
+        if not self._ui_active:
+            return
+        if self._surface is not None:
+            self._surface.update()
+        else:
+            self.update()
+        self._overlay.update()
+
+    def _camera_change(self, state):
+        self._request()
+        self.camera_changed.emit(state)
+
+    def _layout_children(self):
+        if self._surface is not None:
+            self._surface.setGeometry(self.rect())
+        self._overlay.setGeometry(self.rect())
+        nav = self.navigator
+        pos = self._option.get("viewNavigator", {}).get("position", "topRight")
+        s = nav.sizeHint().boundedTo(self.size()/2)
+        s = s.expandedTo(nav.minimumSizeHint())
+        nav.setGeometry(self.width()-s.width()-6 if pos.endswith("Right") else 6,
+                        6 if pos.startswith("top") else self.height()-s.height()-6,
+                        s.width(), s.height())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._layout_children()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        try:
+            p.fillRect(self.rect(), QColor(T("color.bg.base")))
+            if self._surface is None:
+                p.setRenderHint(QPainter.Antialiasing)
+                reference(p, self.projection(), self._draw_batches())
+        finally:
+            p.end()
+
+    def on_ui_deactivated(self):
+        self._ui_active = False
+        self._frames.set_active(False)
+        self.cancel_gesture()
+        self.navigator.cancel()
+
+    def on_ui_activated(self):
+        self._ui_active = not self.window().isMinimized()
+        self._frames.set_active(self._ui_active)
+        self._request()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.on_ui_activated()
+
+    def hideEvent(self, event):
+        self.on_ui_deactivated()
+        super().hideEvent(event)
+
+    def closeEvent(self, event):
+        self.on_ui_deactivated()
+        for channel in tuple(self._frames.channels):
+            channel.close()
+        super().closeEvent(event)
+
+    def project(self, position):
+        """物理坐标映射到窗口逻辑像素。"""
+        return QPointF(*self.projection().project(position)[:2])
+
+    def item_at(self, pos):
+        """按当前画面和数据版本拾取最近可见对象。"""
+        hit = pick(self._visible(), self.projection(), QPointF(pos), self._frames.revisions)
+        if hit is not None:
+            hit.update(cameraRevision=self.camera.revision, geometryRevision=self._geometry_version,
+                       unit=self._option.get("grid3D", {}).get("unit", ""))
+        return hit
+
+    def path_length(self, series=0):
+        """原始轨迹的物理长度，断点、显示倍率和投影不进入计算。"""
+        index = frames._index(self, series)
+        return None if index is None else self._objects[index].meta.get("length")
+
+    def measure(self, first, second):
+        """两点的物理距离，选中变形对象时优先使用未变形坐标。"""
+        def position(item):
+            if isinstance(item, dict):
+                item = item.get("original", item["world"])
+            a = np.asarray(item, dtype=float)
+            if a.shape != (3,) or not np.isfinite(a).all():
+                raise ValueError("测量需要三维物理坐标")
+            return a
+        return float(np.linalg.norm(position(first) - position(second)))
+
+    def _begin(self, point, modifiers, pointer=None):
+        if self._gesture is not None:
+            return
+        self.setFocus(Qt.MouseFocusReason)
+        mode = ("pan" if modifiers & Qt.ShiftModifier else
+                "zoom" if modifiers & (Qt.ControlModifier | Qt.MetaModifier) else "rotate")
+        self._gesture = Gesture(self.camera.pose, point, mode, self.projection(), pointer)
+
+    def cancel_gesture(self):
+        old, self._gesture = self._gesture, None
+        if old:
+            old.cancel(self.camera)
+
+    def _finish(self, point, select=True):
+        gesture, self._gesture = self._gesture, None
+        if gesture is None:
+            return
+        gesture.drag(self.camera, point)
+        if gesture.dragged or not select:
+            return
+        self._selected = self.item_at(point)
+        self._overlay.update()
+        if self._selected:
+            self.item_clicked.emit(copy.deepcopy(self._selected))
+        self.selection_changed.emit({"items": [copy.deepcopy(self._selected)] if self._selected else []})
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.RightButton:
+            self.cancel_gesture()
+        elif event.button() in (Qt.LeftButton, Qt.MiddleButton):
+            self._begin(event.position(), event.modifiers())
+        else:
+            super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._gesture is not None:
+            self._gesture.drag(self.camera, event.position())
+        else:
+            super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        self._finish(event.position(), select=event.button() == Qt.LeftButton)
+
+    def mouseDoubleClickEvent(self, event):
+        hit = self.item_at(event.position())
+        if hit:
+            self.camera.set_camera({"pivot": np.asarray(hit["world"])-self.projection().origin})
+
+    def wheelEvent(self, event):
+        if not self.projection().plot.contains(event.position()):
+            event.ignore()
+            return
+        delta = event.pixelDelta().y()
+        steps = delta/(18 if event.modifiers() & Qt.ControlModifier else 100) if delta else (
+            event.angleDelta().y() / 120)
+        if not steps:
+            event.ignore()
+            return
+        q = self.projection()
+        point = event.position()
+        world = q.unproject(point.x(), point.y(), 0.)
+        pose = self.camera.pose
+        zoom = max(.25, min(8., pose.zoom * 1.2**max(-3., min(3., steps))))
+        pivot = np.asarray(pose.pivot) + (world - q.pivot) * (1. - pose.zoom / zoom)
+        self.camera.set_camera({"zoom": zoom, "pivot": pivot})
+        event.accept()
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape:
+            self.cancel_gesture()
+        elif not handle_key(self.camera, event):
+            super().keyPressEvent(event)
+
+    def event(self, event):
+        kind = event.type()
+        if kind in (QEvent.TouchBegin, QEvent.TouchUpdate, QEvent.TouchEnd):
+            for point in event.points():
+                if kind == QEvent.TouchBegin:
+                    self._begin(point.position(), event.modifiers(), point.id())
+                elif self._gesture and point.id() == self._gesture.pointer:
+                    if kind == QEvent.TouchUpdate:
+                        self._gesture.drag(self.camera, point.position())
+                    else:
+                        self._finish(point.position())
+            event.accept()
+            return True
+        if kind in (QEvent.TouchCancel, QEvent.WindowDeactivate, QEvent.FocusOut,
+                    QEvent.UngrabMouse) and getattr(self, "_gesture", None):
+            self.cancel_gesture()
+        return super().event(event)
+
+    def export_image(self, *, include_navigator=False):
+        """按当前 DPR 导出，元数据包含相机、数据版本与实际后端。"""
+        import json
+        if self._surface is not None and self.isVisible():
+            image = self._surface.grabFramebuffer()
+            if image.isNull():
+                raise RuntimeError("无法读取当前三维画面")
+            image.setDevicePixelRatio(self.devicePixelRatioF())
+            backend = self._surface.stats["backend"]
+        else:
+            image = QImage(self.size()*self.devicePixelRatioF(), QImage.Format_ARGB32_Premultiplied)
+            image.setDevicePixelRatio(self.devicePixelRatioF())
+            image.fill(QColor(T("color.bg.base")))
+            backend = "software-reference"
+        p = QPainter(image)
+        try:
+            p.setRenderHint(QPainter.Antialiasing)
+            if backend == "software-reference":
+                reference(p, self.projection(), self._draw_batches())
+            annotations(p, self)
+            if include_navigator and not self.navigator.isHidden():
+                p.drawPixmap(self.navigator.pos(), self.navigator.grab())
+        finally:
+            p.end()
+        image.setText("backend", backend)
+        image.setText("camera", json.dumps(self.camera.snapshot()))
+        image.setText("cameraRevision", str(self.camera.revision))
+        image.setText("dataRevisions", json.dumps(self._frames.revisions))
+        image.setText("unit", str(self._option.get("grid3D", {}).get("unit", "")))
+        return image
+
+    def save_png(self, filename, *, include_navigator=False):
+        return self.export_image(include_navigator=include_navigator).save(str(filename), "PNG")

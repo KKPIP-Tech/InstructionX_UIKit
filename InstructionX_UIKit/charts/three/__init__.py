@@ -5,4 +5,6 @@ from .camera import ChartCamera
 
 from .navigator import ChartViewNavigator
 
-__all__ = ["ChartCamera", "ChartViewNavigator"]
+from .widget import Chart3DWidget
+
+__all__ = ["ChartCamera", "ChartViewNavigator", "Chart3DWidget"]
