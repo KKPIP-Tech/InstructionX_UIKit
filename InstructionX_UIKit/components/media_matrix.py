@@ -14,6 +14,7 @@ from ..media.edits import EditSession, MediaEdit
 from ..media.routing import RouteMap
 from ..media.sequence import EditConflict
 from ..theme import T, set_font
+from ._wrapped_label import WrappedLabel
 from .button import Button
 from .combo_box import ComboBox
 from .line_edit import LineEdit
@@ -253,16 +254,13 @@ class ChannelMatrix(QWidget):
         bind_text(self._reassign, "media.routeReassign")
         self._reassign.clicked.connect(self._resolve)
         tools.addWidget(self._reassign)
-        self._draft = QLabel(self._panel)
-        self._draft.setTextFormat(Qt.PlainText)
-        self._draft.setWordWrap(True)
+        self._draft = WrappedLabel(self._panel, reserve_height=True)
         tools.addWidget(self._draft)
         tools.addStretch()
-        self._status, self._warn = QLabel(self), QLabel(self)
-        for label in (self._status, self._warn):
-            label.setWordWrap(True)
-            label.setTextFormat(Qt.PlainText)
-            root.addWidget(label)
+        self._status = WrappedLabel(self, reserve_height=True)
+        self._warn = WrappedLabel(self, reserve_height=True)
+        root.addWidget(self._status)
+        root.addWidget(self._warn)
         self._arrange()
         watch(self)
         self._retranslate()
