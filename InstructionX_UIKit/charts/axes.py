@@ -613,6 +613,14 @@ class GridCoord(Coord):
                        and s.get("coordinateSystem") in (None, "cartesian2d",
                                                         "grid")]
         from .extensions import adapter, extent_series
+        for entry in grid_series:
+            labels_for = getattr(adapter(entry), "category_labels", None)
+            if labels_for is not None:
+                settings = dict(self.option.get("yAxis") or {})
+                if not len(_data_sequence(settings.get("data"))):
+                    settings["data"] = labels_for(entry)
+                self.y_axis = AxisModel(settings, "category")
+                break
         self._horizontal_bars = self.y_axis.type == "category" and any(
             s.get("type") in ("bar", "pictorialBar")
             or getattr(adapter(s), "horizontal", False) for s in grid_series)
