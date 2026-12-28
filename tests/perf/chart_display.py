@@ -97,3 +97,29 @@ def gate(result, *, high_rate=True):
     elif delay["p95"] > 50_000_000 or delay["p99"] > 100_000_000:
         faults.append("可见延迟超限")
     return faults
+
+
+def group_metrics(events,rows,targets,field,start,stop):
+    """整窗只计本次有证据的同版本图。复用旧帧或窗口内局部更新单列。"""
+    targets = tuple(targets)
+    combined = []
+    partial = mixed = stale = 0
+    shown = {i for time,i in events if start<=time<stop}
+    for i,entry in enumerate(rows):
+        group = [entry["targets"][n] for n in targets if n in entry["targets"]]
+        versions = {item[field] for item in group}
+        aligned = {}
+        if len(group)!=len(targets):
+            partial += int(i in shown and bool(group))
+        elif len(versions)!=1:
+            mixed += int(i in shown)
+        elif any(item.get("stale",False) for item in group):
+            stale += int(i in shown)
+        elif group:
+            row = dict(group[0], submitted=max(v["submitted"] for v in group))
+            for label in ("input","received","sample"):
+                row[label] = min(r.get(label,0) for r in group)
+            aligned["window"] = row
+        combined.append(dict(targets=aligned))
+    report = metrics(events,combined,"window",field,start,stop)
+    return dict(report, partial=partial,mixed=mixed,invalid_group=stale)

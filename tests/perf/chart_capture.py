@@ -9,7 +9,7 @@ from time import perf_counter_ns as now
 
 from PySide6.QtCore import QEventLoop, Qt, QTimer
 
-from tests.perf.chart_display import gate, metrics
+from tests.perf.chart_display import gate, metrics, group_metrics
 from tests.perf.chart_probes import ChartProbe
 from tests.perf.media_capture import MediaRecorder, lost_events, save_tasks
 from tests.perf.medical_display import NS, UHD, match, save
@@ -113,8 +113,16 @@ def record(app, scene, path, warmup, seconds, *, external=True):
             if not score["covered"]:
                 issues.append(key+" 实显未覆盖完整边界")
             faults.extend(key+" "+reason for reason in gate(score,high_rate=scene.high_rate(field)))
+    groups = {}
+    if len(scene.targets)>1:
+        for field in scene.fields:
+            score = group_metrics(events,rows,scene.targets,field,start,stop)
+            groups[field] = score
+            if score["mixed"] or score["invalid_group"]:
+                faults.append(f"整窗 {field} 存在版本错配")
+            faults.extend("整窗 "+field+" "+reason for reason in gate(score,high_rate=scene.high_rate(field)))
     dropped = sum(x[4] and start<=x[1]*NS//clock["qpc_hz"]<stop for x in raw)
-    report = dict(clock=clock, max_event_ns=maximum, long_tasks=count, displays=results,
+    report = dict(clock=clock, max_event_ns=maximum, long_tasks=count, displays=results, groups=groups,
                   sampled=sum(start<=r["sample"]<stop for r in scene.samples),
                   dropped=dropped, issues=sorted(set(issues)), faults=sorted(set(faults)),
                   coverage_only=True, external_verified=False, settings=scene.settings,

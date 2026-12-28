@@ -135,4 +135,7 @@ def chart_scene(key, profile):
     if key in ("F01","F02","F03"):
         from tests.perf.chart_distribution_inputs import Distribution
         return FlatScene(key,profile,Distribution(key))
+    if key in ("A01","A02","C02","C03"):
+        from tests.perf.chart_wall_scene import Wall
+        return Wall(key,profile)
     raise ValueError(f"未知二维负载 {key}")
