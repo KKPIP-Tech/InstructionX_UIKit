@@ -75,6 +75,10 @@ sys.exit(app.exec())
 - 当字幕需要与视频同时更新时，使用 `add_frame_layer`，提供绘制范围及包含文字、样式、位置的缓存键。只需跟随鼠标的辅助线可使用 `add_layer`。两种回调都接收同一个坐标映射。
 - 控件在 GUI 线程接收数据。在界面线程调用 `viewer.open_inbox("review", epoch=1)`，将返回的入口交给工作线程。解码后调用 `inbox.push(frame)`，界面只保留最新的完整帧。交付后不能复写像素。借用外部内存的 `QImage` 应先复制或保证底层存储持续有效。
 
+### 拖动与取消定位
+
+`MediaTransport.scrubbed` 提供预览帧。用 `command_requested` 接收松手后发出的定位请求，交给播放器并回填实际到达的帧号。宿主可把自己的取消操作绑定至 `cancel_scrub()`。收到 `scrub_cancelled` 后撤下预览，读取最新确认位置即可。取消预览不改变播放器的运行状态。
+
 ### 已有 GPU 画面或分析结果
 
 宿主已有 Qt RHI 纹理时，用 [VideoTexture](USAGE.md#直接从宿主的-qrhi-纹理取帧) 按当前设备借出 RGBA8 或 NV12。检视器在同一命令队列复制到自己的纹理，用于后续重绘和取点。每次借用对应同一帧，设备切换后可能再次请求。没有备用画面时，使用 `texture_requested` 的侧别和帧对象调用 `supply_texture`。A 侧的固定参考补图后仍保持锁定。
