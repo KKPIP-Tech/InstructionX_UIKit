@@ -96,6 +96,7 @@ class Profile(Layer):
         self._lookup.sort(key=lambda a:a[0].x())
         self._xs = [entry[0].x() for entry in self._lookup]
         self.visible_runs = []
+        self._pick_strokes = None
         for run in self.runs:
             if len(run)>p.width()*2 and not self.opt.get("orderedPath"):
                 run = _reduce(run,base,self.chart.devicePixelRatioF())
@@ -152,23 +153,29 @@ class Profile(Layer):
         return self._nearest_value(self._coord,self._full_index(index))
 
     def hit_test(self, pos):
+        match = self._stroke_hit(pos, self._coord)
+        return match[1] if match else None
+
+    def _stroke_hit(self, pos, coord):
         if not self._geometry.plot.contains(pos):
             return None
-        if self.opt.get("orderedPath"):
-            node = min(self._lookup, key=lambda n: (n[0]-pos).manhattanLength(),default=None)
-        else:
-            node = self._near(pos.x())
-        if node is None:
-            return None
         if self.opt.get("cumulative"):
-            result = self._info(node)
-            result["threshold"] = self._coord.invert_x(pos)
-            return result
-        if self.opt.get("step") and self._xs[0]<=pos.x()<=self._xs[-1]:
-            return self._info(node)
-        if (node[0]-pos).manhattanLength()<=14:
-            return self._info(node)
-        return None
+            node = self._near(pos.x())
+            if node is not None:
+                result = self._info(node)
+                result["threshold"] = coord.invert_x(pos)
+                return None, result
+            return None
+        from .stroke import Stroke
+        if self._pick_strokes is None:
+            self._pick_strokes = [Stroke([row[0] for row in run], step=self.opt.get("step"))
+                                  for run in self.visible_runs]
+        best = None
+        for stroke, run in zip(self._pick_strokes, self.visible_runs):
+            nearest = stroke.nearest(pos, self._geometry.plot, 14.)
+            if nearest and (best is None or nearest[0]<best[0]):
+                best = nearest[0], self._info(run[nearest[1]])
+        return best
 
     @staticmethod
     def tooltip_value(hit):
