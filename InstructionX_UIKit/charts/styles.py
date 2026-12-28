@@ -315,7 +315,8 @@ class Interaction:
             original = chart._option["series"][i]
             opt = effective(chart._option,original,i,state)
             # 保留渲染器身份、流式缓冲、源版本以及组件引用，退出状态要删掉临时字段。
-            for name in (*_STYLES,"color","symbol","symbolSize","showSymbol"):
+            extra = ("medianLineStyle","whiskerStyle") if original.get("type")=="boxplot" else ()
+            for name in (*_STYLES,*extra,"color","symbol","symbolSize","showSymbol"):
                 if name in opt:
                     r.opt[name] = opt[name]
                 else:
