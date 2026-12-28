@@ -99,6 +99,12 @@ def pick(objects, projection, pos, revisions, *, tolerance=1.5):
         for batch in item.batches:
             hit = pick_batch(batch, projection, pos, tolerance)
             if hit is not None and (winner is None or hit["depth"] >= winner["depth"]):
+                if item.meta.get("axisTransform") and "original" not in hit:
+                    # 等值线、线框等装饰图元不一定随批次携带未缩放顶点。
+                    raw = list(hit["world"])
+                    for axis,(base,factor) in item.meta["axisTransform"].items():
+                        raw[axis] = base + (raw[axis]-base)/factor
+                    hit["original"] = raw
                 winner = dict(hit, series=item.name, seriesIndex=item.index,
                               revision=revisions.get(item.meta.get("sourceIndex", item.index), 0))
     # 没有贡献的空块不能挡住后面的对象，实体则限制体射线的有效距离。

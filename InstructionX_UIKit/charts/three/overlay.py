@@ -115,7 +115,7 @@ def annotations(p, owner):
             p.setBrush(Qt.NoBrush)
             p.setPen(QPen(QColor(T("color.primary")), 2))
             p.drawEllipse(QPointF(x, y), 8, 8)
-            coords = ", ".join(f"{v:.5g}" for v in hit["world"])
+            coords = ", ".join(f"{v:.5g}" for v in hit.get("original",hit["world"]))
             lines.append(f"{hit['series']}  ({coords})")
     p.setPen(QColor(T("color.text.secondary")))
     p.drawText(QRectF(12, owner.height()-30, owner.width()-24, 22), Qt.AlignVCenter | Qt.AlignLeft,
