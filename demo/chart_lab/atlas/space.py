@@ -45,7 +45,7 @@ def scatter3D(frame):
         points[:,2] += .26*np.sin(frame*.21+points[:,0]*2+j*2.)
         series.append(dict(type="scatter3D",name=f"组 {j+1}",symbolSize=9.,
                            data={"ids":np.arange(94)+j*100,"vertices":points}))
-    return _space(dict(series=series),bounds=[[-2.4,-1.5,-1.8],[2.4,1.5,2.1]])
+    return _space(dict(series=series,brush3D=dict(enabled=True)),bounds=[[-2.4,-1.5,-1.8],[2.4,1.5,2.1]])
 
 
 def line3D(frame):
@@ -76,8 +76,10 @@ def bubble3D(frame):
     p = rng.uniform(-1.,1.,(42,3))
     weights = 4.+92.*(.5+.5*np.sin(frame*.18+np.arange(len(p))*2.6))**2
     rows = [(i,*point,weights[i]) for i,point in enumerate(p)]
-    return _space(space.bubble(rows,name="规模",area_range=(0,100),sizes=(4,38),unit="份",
-                               colorScale=dict(min=0,max=100)))
+    option = space.bubble(rows,name="规模",area_range=(0,100),sizes=(4,38),unit="份",
+                          colorScale=dict(min=0,max=100,unit="份"))
+    option["brush3D"] = dict(enabled=True)
+    return _space(option)
 
 
 def mesh3D(frame):

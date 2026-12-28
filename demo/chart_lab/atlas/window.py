@@ -413,12 +413,15 @@ class AtlasWindow(Paper):
         self.player.widget.setAccessibleName(entry.title)
         for view in self.player.views:
             view.item_clicked.connect(self._read)
-            if not entry.spatial:
+            if not entry.spatial or entry.key in ("scatter3D","bubble3D"):
                 view.selection_changed.connect(self._read_selection)
         if entry.mode=="section":
             self.player.widget.probe_changed.connect(self._read_probe)
-        self._message("点选后拖动旋转  ·  双击居中  ·  Shift 平移  ·  滚轮缩放" if entry.spatial
-                      else "点选查看读数  ·  方向键换点和系列  ·  Enter 固定  ·  Esc 清除")
+        if entry.key in ("scatter3D","bubble3D"):
+            self._message("拖动旋转  ·  Alt 框选可见点  ·  Shift 平移  ·  滚轮缩放")
+        else:
+            self._message("点选后拖动旋转  ·  双击居中  ·  Shift 平移  ·  滚轮缩放" if entry.spatial
+                          else "点选查看读数  ·  方向键换点和系列  ·  Enter 固定  ·  Esc 清除")
         if self.tab.current()==3:
             # 在数据页切换到另一张图时，先为尚未显示过的视图分配预览尺寸。
             self.pages.setCurrentWidget(self.preview)
@@ -498,6 +501,18 @@ class AtlasWindow(Paper):
 
     def _read_selection(self,info):
         if isinstance(info,dict):
+            if self.entry.spatial:
+                if info.get("kind")=="brush3D":
+                    items = info["items"]
+                    if items:
+                        ids = "、".join(str(item["id"]) for item in items[:5])
+                        more = "…" if len(items)>5 else ""
+                        self._message(f"框选 {len(items)} 个可见点    ·    ID {ids}{more}    ·    帧 {self.player.sequence}")
+                    else:
+                        self._message("未选择测点    ·    按住 Alt 拖动，框选当前视角的可见点")
+                elif not info.get("items"):
+                    self._message("点击测点读值    ·    Alt 框选可见点")
+                return
             if info.get("kind")=="fixed":
                 self._message(f"节点 {info['nodeId']} 已固定    ·    重置可恢复布局")
                 return
