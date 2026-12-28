@@ -33,19 +33,40 @@ def _texture(device, fmt, shape):
     return texture
 
 
-def _regions(old, new, brick=32):
+def _boxes(changed):
+    """按同一深度层内的相邻矩形合批，保留真实上传字节数。"""
+    for z, y, x in sorted(changed):
+        if (z,y,x) not in changed:
+            continue
+        end_x = x+1
+        while (z,y,end_x) in changed:
+            end_x += 1
+        end_y = y+1
+        while all((z,end_y,u) in changed for u in range(x,end_x)):
+            end_y += 1
+        changed.difference_update((z,v,u) for v in range(y,end_y) for u in range(x,end_x))
+        yield z, y, x, end_y, end_x
+
+
+def _regions(old, new, brick=32, dirty=None):
     if old is None or old.shape != new.shape or old.dtype != new.dtype:
         yield 0, 0, 0, new
         return
     if old is new:
         return
     depth, height, width = new.shape
-    for k in range(0, depth, brick):
-        for j in range(0, height, brick):
-            for i in range(0, width, brick):
-                span = np.s_[k:k+brick, j:j+brick, i:i+brick]
-                if not np.array_equal(old[span], new[span]):
-                    yield k, j, i, new[span]
+    if dirty is None:
+        from itertools import product
+        dirty = product(*(range((s+brick-1)//brick) for s in (depth,height,width)))
+    changed = set()
+    for z, y, x in dirty:
+        k, j, i = z*brick, y*brick, x*brick
+        span = np.s_[k:k+brick, j:j+brick, i:i+brick]
+        if not np.array_equal(old[span], new[span]):
+            changed.add((z,y,x))
+    for z, y, x, stop_y, stop_x in _boxes(changed):
+        k, j, i = z*brick, y*brick, x*brick
+        yield k, j, i, new[k:k+brick, j:stop_y*brick, i:stop_x*brick]
 
 
 def _copy(update, texture, entries):
@@ -55,9 +76,9 @@ def _copy(update, texture, entries):
         update.uploadTexture(texture, desc)
 
 
-def _upload(update, texture, old, new, stats, label):
+def _upload(update, texture, old, new, stats, label, dirty=None):
     entries = []
-    for z, y, x, block in _regions(old, new):
+    for z, y, x, block in _regions(old, new, dirty=dirty):
         stats[label+"Bytes"] += block.nbytes
         stats["last"+label.title()+"Bytes"] += block.nbytes
         stats["textureRegions"] += 1
@@ -82,7 +103,7 @@ def _data(volume):
         color, gain, buffer = Texture.Format.R16F, 1., src
     else:
         color, gain, buffer = Texture.Format.R32F, 1., src.astype(np.float32, copy=False)
-        if not np.isfinite(buffer[volume.valid]).all():
+        if not np.isfinite(buffer if volume.full else buffer[volume.valid]).all():
             raise ValueError("体数据数值超出设备单精度表示范围")
     if volume.full:
         return color, gain, buffer, np.full((1,1,1), 255, np.uint8)
@@ -111,8 +132,10 @@ class GpuVolume:
             self.tex = _texture(device, fmt, src.shape)
             self.mask = _texture(device, Texture.Format.R8, mask.shape)
             self.signature = signature
-        _upload(update, self.tex, self.buffer, src, stats, "volume")
-        _upload(update, self.mask, self.bits, mask, stats, "mask")
+        # 对照真实驻留帧。GUI 连收多批、设备恢复或格式变更都可能使修订基线失效。
+        dirty = volume.dirty(self.volume, 32)
+        _upload(update, self.tex, self.buffer, src, stats, "volume", dirty)
+        _upload(update, self.mask, self.bits, mask, stats, "mask", None if volume.full else dirty)
         self.buffer, self.bits, self.gain = src, mask, gain
         self.volume = volume
         self.allocated = src.nbytes + mask.nbytes
