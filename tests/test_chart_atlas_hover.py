@@ -21,6 +21,7 @@ from InstructionX_UIKit.theme import ThemeManager
 from demo.chart_lab.atlas.catalog import ENTRIES
 from demo.chart_lab.atlas.window import AtlasWindow
 from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
+from tests.perf.qt_workspace import passive
 from tests.test_chart_atlas_recovery import locations, ready
 
 APP = QApplication.instance() or QApplication([])
@@ -111,7 +112,7 @@ class AtlasHover(unittest.TestCase):
         out.mkdir(parents=True,exist_ok=True)
         print(out,flush=True)
         w = AtlasWindow()
-        w.setAttribute(Qt.WA_ShowWithoutActivating)
+        passive(w)
         w.resize(1180,752)
         w.show()
         self.addCleanup(w.close)
@@ -140,7 +141,7 @@ class AtlasHover(unittest.TestCase):
                                 try:
                                     probe(self,view,row)
                                     if (NATIVE and APP.platformName()=="windows" and
-                                            os.environ.get("IX_CHART_EVIDENCE") and not i):
+                                            os.environ.get("IX_CHART_EVIDENCE")):
                                         self.capture(w,view,out,row)
                                     row["ok"] = True
                                 finally:
@@ -149,14 +150,46 @@ class AtlasHover(unittest.TestCase):
                                     print(mode,entry.key,i,row.get("ok"),len(row.get("samples",[])),flush=True)
 
     def capture(self, window, view, out, row):
-        from tests.test_chart_atlas_native import client
-        move(view,QPointF(*row["samples"][0]["xy"]))
+        from InstructionX_UIKit.theme import T
+        from PySide6.QtGui import QColor
+        from tests.test_chart_atlas_native import client, pixels
+        import numpy as np
+
+        pos = QPointF(*row["samples"][0]["xy"])
+        move(view,pos)
         QTest.qWait(56)
         self.assertTrue(view.tooltip.active)
+        self.assertEqual(view.tooltip._pos,pos)
         frame = client(window)
         self.assertFalse(frame.isNull())
-        name = f"{row['number']:03d}-{row['key']}-{row['mode']}.png"
+        suffix = f"-{row['panel']}" if row["panel"] else ""
+        name = f"{row['number']:03d}-{row['key']}-{row['mode']}{suffix}.png"
         self.assertTrue(frame.save(str(out/name)))
+        # 读取实际客户区，独立检查浮层的色标和每一行的文字墨迹。
+        origin = view.mapTo(window.player.widget,QPointF())
+        dpr = window.devicePixelRatioF()
+        rgb = pixels(frame)
+        bg = np.array(QColor(T("color.bg.elevated")).getRgb()[:3],dtype=float)
+        checks = []
+        for color,dot,label,bounds in view.tooltip._layout()[-1]:
+            area = bounds.translated(origin)
+            x,y,x2,y2 = [round(k*dpr) for k in area.getCoords()]
+            patch = rgb[y:y2,x:x2]
+            count = int(np.count_nonzero(np.max(np.abs(patch-bg),axis=2)>48))
+            self.assertGreater(count,0,(name,label,x,y))
+            check = dict(text=label,ink=count)
+            if dot is not None:
+                pt = dot.center()+origin
+                x,y = round(pt.x()*dpr),round(pt.y()*dpr)
+                alpha = color.alphaF()
+                target = np.array(color.getRgb()[:3])*alpha + bg*(1.-alpha)
+                delta = np.abs(rgb[y-1:y+2,x-1:x+2]-target).max(axis=2)
+                check.update(error=float(delta.min()),rgb=rgb[y,x].tolist(),swatch=color.name())
+                self.assertLessEqual(check["error"],8,(name,label,x,y,check))
+            checks.append(check)
+        self.assertTrue(checks)
+        row["pixels"] = checks
+        row["file"] = name
         leave(view)
 
 
