@@ -2,8 +2,8 @@
 """三维数据的轴标、色标和选中态。软件参考独立绘制，不能计作 GPU 成绩。"""
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFontMetricsF, QPainter, QPen, QPolygonF
+from PySide6.QtCore import QPointF, QRectF, QRect, Qt
+from PySide6.QtGui import QColor, QFontMetricsF, QPainter, QPen, QPolygonF, QRegion
 from .callouts import callouts
 from .grid import axis_layout, guide_edges
 from PySide6.QtWidgets import QWidget
@@ -122,21 +122,36 @@ def annotations(p, owner):
 
 
 def stable_annotations(owner, previous):
-    """数据帧只改几何时保留现有标注。量程、单位、图例与显示倍率必须逐一相符。"""
+    """可用已有背板时，轴标、图例和色带保持原状。"""
+    damage = annotation_damage(owner,previous)
+    return damage is not None and damage.isEmpty()
+
+
+def annotation_damage(owner, previous):
+    """空区域复用背板。只有页脚读数或色标变化时，限制重绘范围。None 请求完整布局。"""
+    damage = QRegion()
     if len(previous)!=len(owner._objects):
-        return False
+        return None
     for a,b in zip(previous,owner._objects):
         if not owner._option["series"][b.index].get("visible",True):
             continue
         if a.meta.get("labels") or b.meta.get("labels") or bool(a.batches)!=bool(b.batches):
-            return False
-        if any(a.meta.get(k)!=b.meta.get(k) for k in ("axisTransform","areaLegend","legend")):
-            return False
+            return None
+        if any(a.meta.get(k)!=b.meta.get(k) for k in ("axisTransform","areaLegend")):
+            return None
+        old,new = a.meta.get("legend"),b.meta.get("legend")
+        if bool(old)!=bool(new):
+            return None
+        if old!=new:
+            damage |= QRect(0,owner.height()-36,owner.width(),36)
         s,t = a.scale,b.scale
-        if s is not t and (s is None or t is None or s.mode!=t.mode or s.unit!=t.unit
-                           or tuple(s.domain)!=tuple(t.domain) or not np.array_equal(s.lut,t.lut)):
-            return False
-    return True
+        if (s is None)!=(t is None):
+            return None
+        if s is not t and (s.mode!=t.mode or s.unit!=t.unit or tuple(s.domain)!=tuple(t.domain)
+                           or not np.array_equal(s.lut,t.lut)):
+            if owner._has_scale():
+                damage |= QRect(owner.width()-88,0,88,owner.height())
+    return damage
 
 
 class Overlay(QWidget):
