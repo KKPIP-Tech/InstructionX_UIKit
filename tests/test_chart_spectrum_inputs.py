@@ -42,6 +42,10 @@ class Window(unittest.TestCase):
         s = chart_scene("E02","view")
         self.addCleanup(s.window.close)
         self.assertEqual(len(s.window._series[0].data_view()),128*64)
+        s.window.resize(1420,805)
+        s.window._layout_all()
+        for i in (1,3,58,125,127,128,187,655):
+            s.move(i)
         with self.assertRaises(ValueError):
             chart_scene("E02","both")
 
