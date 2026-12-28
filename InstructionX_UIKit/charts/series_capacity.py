@@ -152,3 +152,39 @@ class Icicle(Layer):
         if hit["kind"] == "breadcrumb":
             return hit["label"]
         return f"{hit['label']}   {hit['value']:g}   {hit['share']:.1%}   Δ {hit['selfValue']:g}"
+
+
+@builtin("flame")
+class Flame(Icicle):
+    """按调用路径前缀汇总，父级采样数包含子级，空路径显式表示丢失样本。"""
+
+    reverse = True
+
+    @classmethod
+    def tree(cls, opt):
+        roots = {}
+        for i, item in enumerate(rows(opt.get("data", []))):
+            if isinstance(item, dict):
+                stack, count = item.get("stack"), item.get("count")
+            else:
+                stack, count = item
+            if not isfinite(count) or count < 0:
+                raise ValueError(f"data[{i}] 样本数不能为负")
+            if stack is None or not len(stack):
+                stack = [opt.get("missingLabel", "∅")]
+            if not isinstance(stack, (list, tuple)) or len(stack) > 128:
+                raise ValueError("调用路径需要有限的帧列表")
+            branch = roots
+            for name in stack:
+                node = branch.setdefault(name, dict(name=name, value=0., children={}, sources=[]))
+                node["value"] += count
+                node["sources"].append(i)
+                branch = node["children"]
+
+        def expand(branch):
+            result = [dict(node, children=expand(node["children"])) for node in branch.values()]
+            if opt.get("sort") == "value":
+                result.sort(key=lambda item: -item["value"])
+            return result
+
+        return _tree(expand(roots))
