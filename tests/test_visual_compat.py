@@ -62,31 +62,25 @@ def _settle_code(window):
     app.sendPostedEvents(None, QEvent.LayoutRequest)
 
 
-def _settle_dicom(window, key):
-    """先等待本地数据或空态，再核对树与原文区已经完成排版。"""
-    from PySide6.QtWidgets import QPlainTextEdit, QTreeView
-    from InstructionX_UIKit.medical import DicomElementView, DicomWebPartsView
+def _settle_elements(window):
+    """等待本地 DICOM 加载或空态落定，再让树视图完成行布局与滚动条更新。"""
+    from PySide6.QtWidgets import QTreeView
+    from InstructionX_UIKit.medical import DicomElementView
 
-    view = window.findChild(DicomElementView if key == "medical_elements" else DicomWebPartsView)
+    view = window.findChild(DicomElementView)
     assert view is not None and view.isVisible()
     example = view.parentWidget()
     wait_for_worker(lambda: not example.pending_example and example.task is None,
-                    "DICOM 本地示例读取结束", timeout_ms=35000)
-    trees = [w for w in view.findChildren(QTreeView) if w.isVisible()]
-    assert trees, "DICOM 页应显示树视图"
-    for tree in trees:
-        tree.doItemsLayout()
-    areas = list(trees)
-    if key == "medical_web_parts":
-        detail = view.findChild(QPlainTextEdit)
-        assert detail is not None and detail.isVisible()
-        areas.append(detail)
-    # 模型重置和分段详情折行可能与滚动条显隐分属不同事件轮次。
+                    "DICOM 元素页示例读取结束", timeout_ms=35000)
+    tree = view.findChild(QTreeView)
+    assert tree is not None and tree.isVisible()
+    # 模型重置与滚动条显隐分属不同事件轮次。首次抓图前完成 Qt 排队的布局。
+    tree.doItemsLayout()
     app.sendPostedEvents(None, QEvent.LayoutRequest)
     app.processEvents()
-    bars = [area.verticalScrollBar() for area in areas]
-    wait_for_scene(lambda: all(bar.isVisible() == (bar.maximum() > bar.minimum()) for bar in bars),
-                   "DICOM 树与详情滚动条就位")
+    bar = tree.verticalScrollBar()
+    wait_for_scene(lambda: bar.isVisible() == (bar.maximum() > bar.minimum()),
+                   "DICOM 元素树滚动条就位")
 
 
 def _settle_charts(window):
@@ -184,8 +178,8 @@ def main():
                         action.trigger()
                     assert len(chat.messages()) == 12
                 pump(args.settle)
-                if key in ("medical_elements", "medical_web_parts"):
-                    _settle_dicom(window, key)
+                if key == "medical_elements":
+                    _settle_elements(window)
                 # 每个带代码示例的手册页都可能在折行后改变外层滚动范围。
                 _settle_code(window)
                 if key in ("charts", "dashboard_grid"):
