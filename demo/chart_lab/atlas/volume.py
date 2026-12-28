@@ -58,7 +58,7 @@ def slice3D(frame):
     """三个正交截面共享同一份体数据，在交点读到相同浓度。"""
     return _space(space.single("slice3D",_concentration(frame,49),"切片",cursor=[27,22,23],
                   crosshair=True,crosshairStyle=dict(opacity=.46),
-                  colorScale=dict(min=0,max=1)),unit="m",zoom=1.16)
+                  colorScale=dict(min=0,max=1)),unit="m")
 
 
 def isosurface3D(frame):
@@ -70,7 +70,7 @@ def isosurface3D(frame):
     data = dict(values=values,attribute=z/np.maximum(r,.001),attributeUnit="z/r",
                 origin=[-1.]*3,spacing=[1/14]*3)
     return _space(space.single("isosurface3D",data,"阈值边界",inside="below",threshold=.68,
-                  colorScale=dict(min=-1,max=1)),zoom=1.58)
+                  colorScale=dict(min=-1,max=1)))
 
 
 def volume3D(frame):
@@ -78,7 +78,7 @@ def volume3D(frame):
     return _space(space.single("volume3D",_concentration(frame,48),"浓度场",step=.026,
                         transfer=[[0.,0.],[.026,0.],[.64,2.65],[1.,8.4]],
                         colorScale=dict(min=0,max=1.),legend="吸收累积  ·  步长 0.026 m"),
-                  unit="m",zoom=1.22)
+                  unit="m")
 
 
 def voxel3D(frame):
@@ -91,7 +91,7 @@ def voxel3D(frame):
     data = dict(voxels=a[keep],spacing=[.25,.25,.25],unit="密度")
     return _space(space.single("voxel3D",data,"密度",showEdges=True,
                   excludeBoxes=[[[0,-6,0],[6,0,5]]],lineStyle={"opacity":.35,"width":.85},
-                  colorScale=dict(min=0.,max=1.)),zoom=1.33)
+                  colorScale=dict(min=0.,max=1.)))
 
 
 def deformation3D(frame):
@@ -108,7 +108,7 @@ def deformation3D(frame):
                 values=np.linalg.norm(delta,axis=1))
     return _space(space.single("deformation3D",data,"位移",factor=28.,showOriginal=True,
                   showEdges=True,lineStyle=dict(opacity=.4),colorScale=dict(min=0,max=3.25,unit="mm")),
-                  unit="mm",zoom=1.36)
+                  unit="mm")
 
 
 def tensor3D(frame):
@@ -122,7 +122,7 @@ def tensor3D(frame):
                         .26*s*s+.083*c*c,zero,.092+.052*np.cos(x)],axis=-1)
     data = dict(P=p,tensors=elements.reshape(-1,6),order=["xx","xy","xz","yy","yz","zz"],
                 basis="world")
-    return _space(space.single("tensor3D",data,"主方向",detail=14,axisWidth=1.6),zoom=1.35)
+    return _space(space.single("tensor3D",data,"主方向",detail=14,axisWidth=1.6))
 
 
 def uncertainty3D(frame):
@@ -137,7 +137,7 @@ def uncertainty3D(frame):
         observations.append(p)
         counts.append(len(p))
     return _space(space.uncertainty(means,cov,counts=counts,observations=np.concatenate(observations),
-                       factor=2.,name="观测",detail=24,pointSize=5.,opacity=.56),zoom=1.34)
+                       factor=2.,name="观测",detail=24,pointSize=5.,opacity=.56))
 
 
 def network3D(frame):
@@ -151,7 +151,7 @@ def network3D(frame):
             target = j*12 if i else (j+1)%3*12
             edges.append(dict(id=key,source=key,target=target,weight=2.1+1.85*np.sin(frame*.26+key)))
     return _space(space.single("network3D",dict(nodes=nodes,edges=edges),"网络",bundle=.36,
-                        edgeWidth=1.65,edgeOpacity=.82),zoom=1.34)
+                        edgeWidth=1.65,edgeOpacity=.82))
 
 
 def radiation3D(frame):
@@ -162,4 +162,4 @@ def radiation3D(frame):
     response = .05+.92*np.cos(height)**2*(.19+.81*np.cos(2.*angle+.17*frame)**4)
     gain = 20.*np.log10(response)
     return _space(space.radiation(az,el,gain,unit="dB",name="增益",mapping="dB",
-                  floor=-32.,ceiling=0.,azimuthCut=90.,referenceSphere=True),zoom=1.24)
+                  floor=-32.,ceiling=0.,azimuthCut=90.,referenceSphere=True))

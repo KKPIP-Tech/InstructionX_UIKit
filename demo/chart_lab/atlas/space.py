@@ -6,7 +6,7 @@ import numpy as np
 from InstructionX_UIKit.charts.three import templates as space
 
 
-def _space(option, scale=(1., 1., 1.), unit="", labels=("X", "Y", "Z"), zoom=1.24, bounds=None):
+def _space(option, scale=(1., 1., 1.), unit="", labels=("X", "Y", "Z"), zoom=1.08, bounds=None):
     grid = {"scale": scale, "unit": unit, "labels": labels}
     if bounds is not None:
         grid["bounds"] = bounds
