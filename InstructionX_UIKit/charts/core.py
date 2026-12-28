@@ -988,6 +988,7 @@ class ChartWidget(QWidget):
         self._base_min_height = self._managed_min_height = self.minimumHeight()
         self._perf = MetricRing()
         self._option = {}
+        self._mapped_columns = frozenset()
         self._option_model: ChartOptionModel | None = None
         self._syncing_option_model = False
         self._series = []        # [SeriesRenderer]
@@ -1215,7 +1216,18 @@ class ChartWidget(QWidget):
 
     def _apply_series_patch(self, index, patch):
         from .model import series_change
-        updated = series_change(self._option, index, patch)
+        from .dataset import bind
+        remap = "dataset" in self._option and ("encode" in patch or "datasetIndex" in patch)
+        updated = series_change(self._input_option() if remap else self._option, index, patch)
+        if remap:
+            updated, mapped = bind(updated)
+            for other in mapped.intersection(self._mapped_columns).difference((index,)):
+                updated["series"][other] = self._option["series"][other]
+            self._mapped_columns = mapped
+            if index in mapped:
+                self._frames.drop(index)
+        if "data" in patch and index in self._mapped_columns:
+            self._mapped_columns = self._mapped_columns.difference((index,))
         if "data" in patch:
             item = updated["series"][index]
             buf = to_buffer(item["data"])
@@ -1233,13 +1245,16 @@ class ChartWidget(QWidget):
         started = time.perf_counter()
         if not isinstance(option, dict):
             self._option = {}
+            self._mapped_columns = frozenset()
         else:
             _validate_option_schema(option)
             from .extensions import validate
             validate(option)
             stripped, buffers = _strip_big_data(option)
-            self._option = copy.deepcopy(stripped)
-            _reattach_big_data(self._option, buffers)
+            candidate = copy.deepcopy(stripped)
+            _reattach_big_data(candidate, buffers)
+            from .dataset import bind
+            self._option, self._mapped_columns = bind(candidate)
         self.tooltip.hide()
         self._links.reset()
         self._frames.reset()
@@ -1277,12 +1292,23 @@ class ChartWidget(QWidget):
             return
         _validate_option_schema(option)
         from .extensions import preview, validate
-        validate(preview(self._option, option))
+        remap = "dataset" in option or "series" in option and "dataset" in self._option
+        previous = self._input_option() if remap else self._option
+        candidate = preview(previous, option)
+        validate(candidate)
         prev_list = [_prev_view(r) for r in self._series]
         # 仅非空 name 参与名字匹配：空名是缺省态，入字典会互相覆盖错配
         prev_by_name = {r.name: prev_list[i]
                         for i, r in enumerate(self._series) if r.name}
-        _deep_merge(self._option, option)
+        if remap:
+            from .dataset import bind
+            # 表格是独立快照，源矩阵不可被单列缓冲包装或后续宿主写入改变。
+            merged = _deep_merge(previous, {k: v for k, v in option.items() if k != "dataset"})
+            if "dataset" in option:
+                merged["dataset"] = copy.deepcopy(candidate["dataset"])
+            self._option, self._mapped_columns = bind(merged)
+        else:
+            _deep_merge(self._option, option)
         if "series" in option:
             self._frames.reset()
         self._opt_version += 1
@@ -1300,6 +1326,12 @@ class ChartWidget(QWidget):
         self.update()
         self._perf.add("option_update_ms", time.perf_counter() - started)
 
+    def _input_option(self):
+        if not self._mapped_columns:
+            return self._option
+        from .dataset import original
+        return original(self._option, self._mapped_columns)
+
     def option(self) -> dict:
         """当前 option（深拷贝快照，公共 API 契约）。
 
@@ -1309,7 +1341,7 @@ class ChartWidget(QWidget):
         注意：大数组的还原是 O(n)（150 万点约 50~100 ms），因此**不要在
         高频路径调用本方法**；它面向「取一份当前配置」的常规用法。
         """
-        snapshot = _unwrap_option(self._option)
+        snapshot = _unwrap_option(self._input_option())
         coord = self.primary_coord()
         if isinstance(coord, GridCoord) and coord._stream_y_range is not None:
             low, high = coord._stream_y_range
@@ -1820,6 +1852,8 @@ class ChartWidget(QWidget):
                     and isinstance(data[0].get("progress"),dict)):
                 r.opt["progress"] = self._option["series"][index]["progress"] = data[0]["progress"]
             r.opt["data"] = self._option["series"][index]["data"] = data
+            if index in self._mapped_columns:
+                self._mapped_columns = self._mapped_columns.difference((index,))
             r._stream_revision += 1
         for coord in self._coords:
             if isinstance(coord, GridCoord):
@@ -1880,6 +1914,8 @@ class ChartWidget(QWidget):
         renderers[idx].opt["data"] = data
         renderers[idx]._stream_revision += 1
         series_option["data"] = data
+        if renderers[idx]._series_index in self._mapped_columns:
+            self._mapped_columns = self._mapped_columns.difference((renderers[idx]._series_index,))
         length_changed = self._stream_len.get(idx) != length
         self._stream_len[idx] = length
         coord = self.coord_for(series_option)
