@@ -773,7 +773,9 @@ class VideoViewer(QWidget):
         self._sync_mask_panel(reset=changed_frame)
         self._show_probe(None, refresh=self._overlay_needed() or not last or not last.valid
                          or self._masks.current() and not self._masks.gpu(last))
-        self.frame_drawn.emit(mapping.frame)
+        # 清除取样的回调可同步换源，不能再将旧画面作为当前帧发布。
+        if self._shown is mapping and mapping.revision == self._revision:
+            self.frame_drawn.emit(mapping.frame)
 
     def _ready(self):
         return (self._active and self._state == "ready" and self._shown is not None
@@ -851,6 +853,8 @@ class VideoViewer(QWidget):
             self._foot.setText(text)
         if refresh or hit is not None or previous is not None:
             self.viewport().update()
+        if hit is None and previous is not None:
+            self.viewport().end_sample()
 
     def copy_coordinates(self):
         """将最近一次有效源坐标写入剪贴板。"""
@@ -875,6 +879,8 @@ class VideoViewer(QWidget):
             if self._relay is not None:
                 self._relay.activate(False)
             self.viewport().cancel()
+            if self._hit is not None:
+                self._show_probe(None)
             self.activity_changed.emit(False)
 
     def _backend_status(self):
