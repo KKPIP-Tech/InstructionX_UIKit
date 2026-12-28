@@ -3,6 +3,10 @@
 
 import numpy as np
 
+from . import candidates
+from .geometry import IndexedFaces, GridEdges
+from .heads import Heads
+
 
 def _weights(batch, projected, point, tolerance, *, subset=None):
     def widths():
@@ -47,10 +51,30 @@ def _weights(batch, projected, point, tolerance, *, subset=None):
 
 def pick_batch(batch, projection, pos, tolerance=0.):
     """面用重心权重，轨迹用段内比例，散点返回原始位置而非球壳位置。"""
-    if not batch.meta.get("pickable", True) or not len(batch.vertices):
+    if not isinstance(batch, Heads) and not batch.meta.get("pickable", True):
         return None
-    projected = projection.project(batch.vertices)
-    indices, weights = _weights(batch, projected, (pos.x(), pos.y()), tolerance)
+    selected = candidates.subset(batch, projection, pos, tolerance)
+    if selected is not None and not len(selected):
+        return None
+    if isinstance(batch, Heads) and selected is not None:
+        batch = batch.select(selected)
+        selected = None
+    return _pick(batch, projection, pos, tolerance, selected)
+
+
+def _pick(batch, projection, pos, tolerance, selected):
+    if selected is None:
+        vertices = batch.vertices
+    elif isinstance(batch, IndexedFaces):
+        vertices = batch.points[batch.indices[selected]]
+    elif isinstance(batch, GridEdges):
+        vertices = batch.points[batch.pairs[selected]]
+    else:
+        vertices = batch.vertices[selected]
+    if not len(vertices):
+        return None
+    projected = projection.project(vertices)
+    indices, weights = _weights(batch, projected, (pos.x(), pos.y()), tolerance, subset=selected)
     if not len(indices):
         return None
     depths = projected[indices, :, 2]
@@ -60,14 +84,15 @@ def pick_batch(batch, projection, pos, tolerance=0.):
         weights = weights / (1 - projection.p*depths)
         weights /= weights.sum(axis=1)[:, None]
     depth = np.sum(depths * weights, axis=1)
-    rgba = batch.colors[indices]
+    rows = indices if selected is None else selected[indices]
+    rgba = batch.rgba[batch.indices[rows]] if isinstance(batch, IndexedFaces) else batch.colors[rows]
     solid = rgba[:, 3] if rgba.ndim == 2 else np.sum(rgba[:, :, 3]*weights, axis=1)
     keep = np.isfinite(depth) & (solid > 0) & (np.abs(depth) <= projection.span)
     if not np.any(keep):
         return None
     best = np.argmax(np.where(keep, depth, -np.inf))
-    i, factors = indices[best], weights[best]
-    world = np.sum(batch.vertices[i]*factors[:, None], axis=0)
+    i, factors = rows[best], weights[best]
+    world = np.sum(vertices[indices[best]]*factors[:, None], axis=0)
     if "slice" in batch.meta:
         s = batch.meta["slice"]
         probe = s.volume.probe(world, s.method)
@@ -75,10 +100,15 @@ def pick_batch(batch, projection, pos, tolerance=0.):
             return None
         return dict(probe, primitive="slice", plane=s.label, depth=float(depth[best]),
                     id=probe["dataIndex"], weights=factors.tolist())
-    raw = batch.values
+    if isinstance(batch, IndexedFaces):
+        raw = batch.scalars[batch.indices[i]]
+    elif isinstance(batch, GridEdges):
+        raw = batch.scalars[batch.pairs[i]]
+    else:
+        raw = None if batch.values is None else batch.values[i]
     value = None
     if raw is not None:
-        value = np.asarray(raw[i])
+        value = np.asarray(raw)
         if (value.ndim and value.shape[0] == len(factors) and batch.kind != "point"
                 and not batch.meta.get("constant")):
             value = np.tensordot(factors, value, axes=1)
