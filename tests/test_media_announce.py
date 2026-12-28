@@ -23,7 +23,7 @@ from PySide6.QtCore import QPointF
 from PySide6.QtGui import QAccessible, QMouseEvent
 import numpy as np
 
-from InstructionX_UIKit.accessibility import _announce
+from InstructionX_UIKit.media._accessibility import _announce
 from InstructionX_UIKit.media import MediaFrame, AnalysisKey, SignalRange, ScopeFrame
 from InstructionX_UIKit.components import VideoViewer, VideoScopes
 from _media_wait import until
@@ -119,7 +119,7 @@ class Cue(unittest.TestCase):
 
     def test_announcement_gate(self):
         v = self.show_view(VideoViewer)
-        with patch("InstructionX_UIKit.accessibility.QAccessible") as service:
+        with patch("InstructionX_UIKit.media._accessibility.QAccessible") as service:
             service.isActive.return_value = False
             _announce(v, "107")
             service.isActive.return_value = True
