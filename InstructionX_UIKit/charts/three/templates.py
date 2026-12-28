@@ -98,3 +98,11 @@ def uncertainty(means, covariance, *, counts, factor=1., ids=None, observations=
     if ids is not None:
         data["ids"] = ids
     return single("tensor3D",data,name,mode="covariance",factor=factor,**style)
+
+
+def radiation(azimuth, elevation, gain, *, unit, mapping="linear", mask=None, name="", **style):
+    """角度单位为度，增益按 [仰角,方位] 存储，负分贝只作为量程输入。"""
+    data = {"azimuth":azimuth,"elevation":elevation,"gain":gain,"unit":unit}
+    if mask is not None:
+        data["mask"]=mask
+    return single("mesh3D",data,name,mode="radiation",mapping=mapping,**style)
