@@ -15,6 +15,7 @@ from ..i18n import bind_text, tr, watch
 from ..media._rows import ToolRow
 from ..media._scope_compute import ScopeCompute, _Job
 from ..media._surface import Surface, _Canvas, ink
+from ..media._scope_trace import Trace
 from ..media.scopes import AnalysisKey, ScopeFrame, _Samples, scope_region
 from ..theme import T, ThemeManager, set_font
 from .button import Button
@@ -90,26 +91,53 @@ class _ScopePlot(Surface):
         self._probe(None)
         self.redraw()
 
-    def _texture(self, mode, data, key):
-        if mode in self.images:
-            return self.images[mode]
-        if mode == "scopeRGB":
-            h, w = data.shape[-2:]
-            image = QImage(w*3, h, QImage.Format_RGBA8888)
-        else:
+    def _vector_texture(self, data):
+        if "scopeVector" not in self.images:
             h, w = data.shape
             image = QImage(w, h, QImage.Format_RGBA8888)
-        rgba = np.frombuffer(image.bits(), np.uint8).reshape(h, image.width(), 4)
-        channels = ("danger", "success", "primary") if mode == "scopeRGB" else (
-            "success" if mode == "scopeLuma" else "primary",)
-        for i, token in enumerate(channels):
-            plane = data[i] if len(channels) > 1 else data
-            pix = rgba[::-1, w*i:w*(i+1)]
-            pix[..., :3] = ink(token).getRgb()[:3]
-            strength = np.log1p(plane.astype(np.float32))
-            pix[..., 3] = np.where(plane, 44+211*strength/max(1., float(strength.max())), 0)
-        self.images[mode] = image
-        return image
+            rgba = np.frombuffer(image.bits(), np.uint8).reshape(h, w, 4)[::-1]
+            rgba[..., :3] = ink("primary").getRgb()[:3]
+            strength = np.log1p(data.astype(np.float32))
+            rgba[..., 3] = np.where(data, 44+211*strength/max(1., float(strength.max())), 0)
+            self.images["scopeVector"] = image
+        return self.images["scopeVector"]
+
+    def _trace(self, p, area, mode, data, size, lo, hi):
+        parade = mode == "scopeRGB"
+        parts = 3 if parade else 1
+        dpr = self.devicePixelRatioF()
+        width = max(1, round(area.width()*dpr/parts))
+        height = max(1, round(area.height()*dpr))
+        gain = self.v._gain
+        stamp = (mode, lo, hi, width, height, gain)
+        cached = self.images.get("trace")
+        if cached is None or cached[0] != stamp:
+            trace = Trace.project(data, size, lo, hi, width, height)
+            cached = self.images["trace"] = (stamp, trace, trace.texture(gain))
+        _, trace, image = cached
+        p.image(area, image)
+        if parade:
+            for i in range(3):
+                left = area.x()+i*area.width()/3
+                if i:
+                    p.line(left, area.top(), left, area.bottom(), "media.scope.grid")
+                p.text(QRectF(left, area.bottom()+2, area.width()/3, 22), "RGB"[i],
+                       "text.primary", "center", "xs", True)
+        return trace
+
+    def _grid(self, p, outer, area, r, lo, hi, parade):
+        p.box(area.adjusted(0, -4, 0, 4), "media.scope.field", T("radius.sm"))
+        count = 3 if parade else 1
+        for i in range(1, count*4):
+            x = area.x()+area.width()*i/(count*4)
+            p.line(x, area.top(), x, area.bottom(), "media.scope.minor")
+        for i in range(5):
+            y = area.bottom()-area.height()*i/4
+            code = lo+(hi-lo)*i/4
+            label = f"{r.ire(code):.3g}" if r and r.black is not None else str(round(code))
+            p.text(QRectF(outer.left(), y-11, 44, 22), label, "text.secondary", "right", "xs")
+            p.lines(((x, y, min(x+4, area.right()), y) for x in range(ceil(area.x()), int(area.right()), 8)),
+                    "media.scope.grid", 1)
 
     def _draw(self, p):
         self.plots = []
@@ -165,7 +193,7 @@ class _ScopePlot(Surface):
                            label, "text.secondary", "center", "xs")
             if data is not None:
                 offset = (r.center/size-.5) if calibrated else 0.
-                image = self._texture(mode, data, key)
+                image = self._vector_texture(data)
                 area.translate(-offset*diameter, offset*diameter)
                 p.image(area, image)
             lo, hi = 0, size-1
@@ -174,30 +202,17 @@ class _ScopePlot(Surface):
             self._histogram(p, area, data, lo, hi)
         else:
             title += "  ·  "+("IRE" if known else tr(v, "media.scopeRaw"))
-            for i in range(5):
-                yy = area.bottom()-area.height()*i/4
-                code = lo+(hi-lo)*i/4
-                label = f"{r.ire(code):.3g}" if known else str(round(code))
-                p.text(QRectF(outer.left(), yy-11, 44, 22), label, "text.secondary", "right", "xs")
-                p.lines(((x, yy, x+4, yy) for x in range(int(area.x()), int(area.right()), 8)), "border.strong")
-            for i in range(5):
-                xx = area.left()+area.width()*i/4
-                p.line(xx, area.top(), xx, area.bottom())
+            self._grid(p, outer, area, r, lo, hi, mode == "scopeRGB")
             if data is not None:
-                image = self._texture(mode, data, key)
-                source = QRectF(0, image.height()*(size-hi-1)/size, image.width(), image.height()*(hi+1-lo)/size)
-                p.image(area, image, source)
-                if mode == "scopeRGB":
-                    for i, label in enumerate("RGB"):
-                        p.text(QRectF(area.left()+area.width()*i/3, area.bottom(), area.width()/3, 22),
-                               label, "text.secondary", "center", "xs")
+                data = self._trace(p, area, mode, data, size, lo, hi)
         p.text(outer.adjusted(14, 4, -8, 0).intersected(QRectF(outer.left(), 4, outer.width(), 26)),
                title, "text.secondary", "left", "sm", True)
+        text = "media.scope.luma" if mode in ("scopeLuma", "scopeRGB") else "text.secondary"
         if data is None:
             msg = tr(v, "media.scopeUnavailable") if frame else v._waiting()
-            p.text(area, msg, "text.secondary", "center")
+            p.text(area, msg, text, "center")
         elif not frame.count:
-            p.text(area, tr(v, "media.empty"), "text.secondary", "center")
+            p.text(area, tr(v, "media.empty"), text, "center")
         else:
             self.plots.append((mode, area, data, lo, hi))
 
@@ -238,22 +253,21 @@ class _ScopePlot(Surface):
                 if mode == "scopeHist":
                     column = int(lo+x*(hi+1-lo))
                     domain, count = str(column), data[column]
-                else:
-                    h, w = data.shape[-2:]
+                elif isinstance(data, Trace):
+                    part = int(3*x) if mode == "scopeRGB" else 0
                     if mode == "scopeRGB":
-                        part = int(3*x)
                         x = x*3-part
-                        data = data[part]
-                    col = int(x*w)
-                    row = min(h-1, int(h*(lo+y*(hi+1-lo))/n))
+                    a, _, width, _ = key.region
+                    (x0, x1), (low, high), counts = data.hit(x, y, a, width, n)
+                    channel = "RGB"[part] if mode == "scopeRGB" else "Y"
+                    count = counts[part]
+                    domain = f"X [{x0},{x1})  {channel} [{low},{high})"
+                else:
+                    h, w = data.shape
+                    col, row = int(x*w), int(y*h)
                     count = data[row, col]
-                    if mode == "scopeVector":
-                        domain = f"Cb [{col*n//w},{ceil((col+1)*n/w)})  Cr [{row*n//h},{ceil((row+1)*n/h)})"
-                    else:
-                        a, _, width, _ = key.region
-                        channel = "RGB"[part] if mode == "scopeRGB" else "Y"
-                        domain = (f"X [{a+col*width//w},{a+ceil((col+1)*width/w)})  "
-                                  f"{channel} [{row*n//h},{ceil((row+1)*n/h)})")
+                    domain = (f"Cb [{ceil(col*n/w)},{ceil((col+1)*n/w)})  "
+                              f"Cr [{ceil(row*n/h)},{ceil((row+1)*n/h)})")
                 return self._probe({"domain": domain, "count": int(count), "key": key, "mode": mode})
         self._probe(None)
 
@@ -279,6 +293,7 @@ class VideoScopes(QWidget):
         self._compact = bool(compact)
         self._frame = self._key = self._viewer = self._drag = None
         self._mode, self._target = self._modes[0], .75
+        self._gain = 1.
         self._paused = self._queued = False
         self._version = 0
         self._pending = self._ready = None
@@ -389,6 +404,7 @@ class VideoScopes(QWidget):
         index = self._keys.index(mode)
         self._target, self._mode = target, self._modes[index]
         self._sync_selection()
+        self._plot.plots.clear()
         self._plot._probe(None)
         self._plot.redraw()
 
@@ -544,6 +560,8 @@ class VideoScopes(QWidget):
             _announce(self, tr(self, "media.scopeHeldFrame", id=self._frame.key.frame_id))
 
     def _range(self, full):
+        self._plot.plots.clear()
+        self._plot._probe(None)
         if full and self._frame and self._frame.clipped:
             self._request()
         self._plot.redraw()
