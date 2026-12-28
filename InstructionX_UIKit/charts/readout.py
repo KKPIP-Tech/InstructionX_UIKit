@@ -75,7 +75,8 @@ def render(value, config, interval=False):
             # 明确指定精度时仍按约定舍入，避免舍入结果显示为负零。
             return f"{number:z.{digits}f}"
         if config.get("_source") and isinstance(number,(float,np.floating)):
-            return f"{number:.12g}" if number else "0"
+            digits = config.get("_significant",12)
+            return f"{number:.{digits}g}" if number else "0"
         text = format_value(number)
         if text in ("-0","0") and number:
             return f"{number:.6g}"

@@ -21,12 +21,15 @@ from .grid import BoxGrid
 from .navigator import ChartViewNavigator, handle_key
 from .overlay import Overlay, annotations, reference, annotation_damage
 from .picking import pick
+from .hover import Hover
 
 
 def _config(option):
     if not isinstance(option, dict):
         raise TypeError("option 需要映射")
     validate_option_schema(option)
+    from ..readout import validate
+    validate(option.get("tooltip"), "tooltip")
     grid = option.get("grid3D") or {}
     if not isinstance(grid, dict) or grid.get("up", "z") != "z":
         raise ValueError("grid3D.up 需要 z")
@@ -52,6 +55,8 @@ def _config(option):
         raise ValueError("viewNavigator.labels 需要映射")
     if not isinstance(option.get("series", []), list):
         raise ValueError("series 需要列表")
+    for i, series in enumerate(option.get("series", ())):
+        validate(series, f"series[{i}]")
     brush = option.get("brush3D",{})
     if not isinstance(brush,dict) or any(type(brush.get(k,False)) is not bool for k in ("enabled","through")):
         raise ValueError("brush3D.enabled 和 through 需要布尔值")
@@ -74,6 +79,7 @@ class Chart3DWidget(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setFocusPolicy(Qt.StrongFocus)
+        self.setMouseTracking(True)
         self.setAttribute(Qt.WA_AcceptTouchEvents)
         self.setMinimumSize(220, 180)
         self._option = {}
@@ -96,7 +102,9 @@ class Chart3DWidget(QWidget):
         else:
             self._fallback_reason = "software-reference"
         self._overlay = Overlay(self)
+        self.tooltip = Hover(self)
         self.navigator = ChartViewNavigator(self, camera=self.camera)
+        self.navigator.installEventFilter(self)
         self.camera.changed.connect(self._camera_change)
         ThemeManager.instance().theme_changed.connect(self._theme)
         self._layout_children()
@@ -205,6 +213,7 @@ class Chart3DWidget(QWidget):
         candidate = frames.owned(option)
         objects = self._build(candidate)
         self.cancel_gesture()
+        self.tooltip.clear()
         self._frames.reset()
         for obj in objects:
             obj.meta["generation"] = self._frames.generation
@@ -246,6 +255,8 @@ class Chart3DWidget(QWidget):
         for key in ("name", "type", "coordinateSystem"):
             if key in patch and patch[key] != target.get(key):
                 raise ValueError(f"series[{index}].{key} 需要全量更新")
+        from ..readout import validate
+        validate(patch, f"series[{index}]")
         item = {k: copy.deepcopy(v) for k, v in target.items() if k != "data"}
         _deep_merge(item, patch)
         if "data" in target and "data" not in patch:
@@ -261,6 +272,7 @@ class Chart3DWidget(QWidget):
         return True
 
     def _configure(self):
+        self.tooltip.set_option(self._option.get("tooltip"))
         nav = self._option.get("viewNavigator", {})
         self.camera.sensitivity = self._option.get("camera", {}).get("sensitivity", .4)
         self.navigator.configure(size=nav.get("size", 128),
@@ -410,6 +422,7 @@ class Chart3DWidget(QWidget):
                 yield (obj.index, i), batch
 
     def _request(self, *, damage=None):
+        self.tooltip.request()
         if damage is None:
             self._overlay.invalidate_axes()
         if not self._ui_active:
@@ -460,6 +473,7 @@ class Chart3DWidget(QWidget):
         self._marquee = None
         super().resizeEvent(event)
         self._layout_children()
+        self.tooltip.request()
 
     def _reference(self,painter):
         q = self.projection()
@@ -481,6 +495,7 @@ class Chart3DWidget(QWidget):
             p.end()
 
     def on_ui_deactivated(self):
+        self.tooltip.clear()
         self._ui_active = False
         self._frames.set_active(False)
         self.cancel_gesture()
@@ -625,6 +640,7 @@ class Chart3DWidget(QWidget):
         return float(np.linalg.norm(position(first) - position(second)))
 
     def _begin(self, point, modifiers, pointer=None):
+        self.tooltip.clear()
         if self._gesture is not None:
             return
         self.setFocus(Qt.MouseFocusReason)
@@ -681,7 +697,17 @@ class Chart3DWidget(QWidget):
             self.item_clicked.emit(copy.deepcopy(self._selected))
         self.selection_changed.emit({"items": [copy.deepcopy(self._selected)] if self._selected else []})
 
+    def eventFilter(self, watched, event):
+        if watched is self.navigator and event.type() == QEvent.Enter:
+            self.tooltip.clear()
+        return super().eventFilter(watched, event)
+
+    def leaveEvent(self, event):
+        self.tooltip.clear()
+        super().leaveEvent(event)
+
     def mousePressEvent(self, event):
+        self.tooltip.clear()
         if event.button() == Qt.RightButton:
             self.cancel_gesture()
         elif event.button() in (Qt.LeftButton, Qt.MiddleButton):
@@ -703,6 +729,8 @@ class Chart3DWidget(QWidget):
         elif self._gesture is not None:
             self._gesture.drag(self.camera, event.position())
         else:
+            if not event.buttons():
+                self.tooltip.move(event.position())
             super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
@@ -757,6 +785,8 @@ class Chart3DWidget(QWidget):
 
     def event(self, event):
         kind = event.type()
+        if kind == QEvent.WindowDeactivate and hasattr(self, "tooltip"):
+            self.tooltip.clear()
         if kind in (QEvent.TouchBegin, QEvent.TouchUpdate, QEvent.TouchEnd):
             for point in event.points():
                 if kind == QEvent.TouchBegin:
