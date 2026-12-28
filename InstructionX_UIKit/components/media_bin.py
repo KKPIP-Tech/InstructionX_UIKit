@@ -57,6 +57,8 @@ class _Shelf(Surface):
         self.offset = self.maximum = 0
         self.hits = []
         self.down = self.hover = self._last = None
+        self._offline = {}
+        self._relink_down = self._tag_hover = None
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self._sample)
@@ -75,6 +77,7 @@ class _Shelf(Surface):
         self.maximum = max(0, ceil(len(items)/columns)*step-gap-self.height())
         self.offset = min(self.maximum, self.offset)
         self.hits = []
+        self._offline.clear()
         requested = []
         if not items:
             p.text(QRectF(self.rect()), tr(v, "media.nothingFound" if v._assets else "media.emptyBin"),
@@ -109,10 +112,24 @@ class _Shelf(Surface):
                 p.box(hero, "bg.muted", T("radius.sm"))
                 msg = "offline" if not can_show else "decodeError" if req.key in v._images.failed else "loading"
                 p.text(hero, tr(v, "media."+msg), "text.secondary", "center")
-            if a.proxy:
-                tag = QRectF(hero.x()+4, hero.y()+4, min(124, hero.width()-8), 20)
-                p.box(tag, ink("bg.base", .9), 4)
-                p.text(tag, tr(v, "media.proxy" if a.online else "media.offlineProxy"), "primary", "center")
+            if selected and hero.width() >= 28:
+                cx, cy = hero.right()-12, hero.top()+12
+                p.dot(cx, cy, 9, "primary", border="on.primary")
+                p.line(cx-4, cy, cx-1, cy+3, "on.primary", 2)
+                p.line(cx-1, cy+3, cx+4, cy-3, "on.primary", 2)
+            if a.proxy or not a.online:
+                name = "proxy" if a.online else "offlineProxy" if a.proxy else "relink"
+                label = tr(v, "media."+name)
+                available = hero.width()-(28 if selected else 8)
+                if name == "offlineProxy" and p.text_width(label, "xs")+16 > available:
+                    label = tr(v, "media.proxyOnly")
+                width = min(p.text_width(label, "xs")+16, available)
+                if width > 0:
+                    tag = QRectF(hero.x()+4, hero.y()+4, width, 20)
+                    p.box(tag, ink("bg.base", .94), 4)
+                    p.text(tag, label, "primary", "center", "xs")
+                    if not a.online:
+                        self._offline[key] = tag
             seconds = float(a.at(a.end)-a.at(a.start))
             time = a.clock.timecode(frame) if self.hover and self.hover[0] == key else f"{seconds:.2f} s"
             badge_w = min(86, hero.width()-4)
@@ -136,9 +153,21 @@ class _Shelf(Surface):
     def _at(self, pos):
         return next(((key, hero) for rect, hero, key in self.hits if rect.contains(pos)), (None, None))
 
+    def _offline_at(self, key, pos):
+        if key in self._offline and self._offline[key].contains(pos):
+            asset = self.owner._assets.get(key)
+            if asset and not asset.online:
+                return key, asset.revision
+        return None
+
     def mousePressEvent(self, event):
         key, _ = self._at(event.position())
         if event.button() == Qt.LeftButton and key:
+            self.down = None
+            self._relink_down = self._offline_at(key, event.position())
+            if self._relink_down:
+                self._end_preview()
+                return
             v = self.owner
             keys = list(v._selected) if event.modifiers() & Qt.ControlModifier else []
             if key in keys:
@@ -151,10 +180,15 @@ class _Shelf(Surface):
 
     def mouseReleaseEvent(self, event):
         self.down = None
+        pressed, self._relink_down = self._relink_down, None
+        if pressed and event.button() == Qt.LeftButton:
+            key, _ = self._at(event.position())
+            if pressed == self._offline_at(key, event.position()):
+                self.owner.relink_requested.emit(key)
 
     def mouseDoubleClickEvent(self, event):
         key, _ = self._at(event.position())
-        if key:
+        if key and not self._offline_at(key, event.position()):
             self.owner.asset_activated.emit(key)
 
     def mouseMoveEvent(self, event):
@@ -170,8 +204,20 @@ class _Shelf(Surface):
                     drag.deleteLater()
             return
         key, hero = self._at(event.position())
+        if self._relink_down or self._offline_at(key, event.position()):
+            if self._tag_hover != key:
+                self._end_preview()
+                self._tag_hover = key
+                self.setToolTip(tr(self.owner, "media.relink"))
+                self.setCursor(Qt.PointingHandCursor)
+            return
+        if self._tag_hover is not None:
+            self._end_preview()
         if key and hero.contains(event.position()):
             a = self.owner._assets[key]
+            if not (a.online or a.proxy):
+                self._end_preview()
+                return
             t = min(1, max(0, (event.position().x()-hero.x())/hero.width()))
             self._last = key, _frame_at(a, t)
             self.setToolTip(a.title)
@@ -189,6 +235,9 @@ class _Shelf(Surface):
 
     def _end_preview(self):
         self.timer.stop()
+        if self._tag_hover is not None:
+            self._tag_hover = None
+            self.unsetCursor()
         self.setToolTip("")
         self._last = None
         self._sample()
@@ -196,12 +245,13 @@ class _Shelf(Surface):
     def invalidate_cards(self):
         # 布局更新后，下一次完成绘制前不得命中上版素材的区域。
         self.hits.clear()
-        self.down = None
+        self._offline.clear()
+        self._relink_down = self.down = None
         self._end_preview()
 
     def event(self, event):
         if event.type() in (QEvent.WindowDeactivate, QEvent.Hide, QEvent.UngrabMouse) and hasattr(self, "timer"):
-            self.down = None
+            self._relink_down = self.down = None
             self._end_preview()
         return super().event(event)
 
@@ -436,7 +486,11 @@ class MediaBin(QWidget):
         updated = replace(asset, proxy=proxy, proxy_mapped=mapped, revision=revision,
                           online=asset.online if online is None else online)
         self._assets[key] = updated
-        if any(item and item[0] == key for item in (self._view.hover, self._view._last, self._view.down)):
+        self._view._offline.pop(key, None)
+        if self._view._relink_down and self._view._relink_down[0] == key:
+            self._view._relink_down = None
+        if self._view._tag_hover == key or any(item and item[0] == key for item in
+                                                (self._view.hover, self._view._last, self._view.down)):
             self._view.down = None
             self._view._end_preview()
         self._images.clear(reset=True)
@@ -496,8 +550,10 @@ class MediaBin(QWidget):
             else:
                 desc.append(tr(self, "media.invalidRange"))
             desc.append(tr(self, "media.references", count=asset.references))
-            if not asset.editable:
-                desc.append(tr(self, "media.noMapping" if asset.proxy else "media.offline"))
+            if not asset.online:
+                desc.append(tr(self, "media.offlineProxy" if asset.proxy else "media.offline"))
+                if asset.proxy and not asset.proxy_mapped:
+                    desc.append(tr(self, "media.noMapping"))
         if self._batch and len(self._results) < len(self._batch.paths):
             desc.append(self._import_status())
         self._set_status("  ·  ".join(desc))
