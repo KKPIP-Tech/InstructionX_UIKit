@@ -36,29 +36,32 @@ def check_charts(window):
     settle()
     page = window._stack._current
     chooser = page.article.chooser
-    cards = page.findChildren(ChartDemoCard)
+    assert not page.findChildren(ChartDemoCard)
     entries = examples("charts")
-    chooser.index.click()
+    window.navigate("group/advanced#examples/charts")
     settle()
     assert window._current == "group/advanced" and window._location == "examples/charts"
     assert window._outline._anchors[window._outline._line][0].startswith("图表示例")
     window.back()
     settle()
     assert window._stack._current is page
-    assert len(cards) == len(entries) == 27
+    assert len(entries) == 27
+    saved = {}
     for entry in entries:
         for key in (entry.title, "charts." + entry.name):
             edit.setText(key)
             QTest.keyClick(edit, Qt.Key_Return)
             assert window._current == "charts" and chooser._current == entry, key
         settle()
-        section, grid, card = chooser._targets[entry.name]
-        assert [item for item in cards if item.isVisible()] == [card]
+        card = chooser.form.card
+        assert page.findChildren(ChartDemoCard) == [card]
+        assert card.isVisible() and chooser.directory.isVisible()
+        assert not chooser.form_page.horizontalScrollBar().maximum()
         assert not page.horizontalScrollBar().maximum()
-        code = chooser._codes[grid]
+        code = chooser.form.source
         assert code.code.text.toPlainText() == entry.source(card)
         before = code.code.text.toPlainText()
-        form = card.panel.form if grid is None else card.form
+        form = card.form
         first = next(iter(form.controls.values()))
         if hasattr(first, "setChecked"):
             first.setChecked(not first.isChecked())
@@ -69,7 +72,11 @@ def check_charts(window):
         settle()
         assert before != code.code.text.toPlainText(), entry
         assert code.code.text.toPlainText() == entry.source(card)
+        saved[entry.name] = dict(card.opts)
         script = entry.source(card, runnable=True)
+        code.full.click()
+        assert code.code.text.toPlainText() == script
+        code.full.click()
         assert "from demo" not in script and "app.exec()" in script
         ns = {"quiet": Qt.WA_ShowWithoutActivating}
         script = script.replace("app = QApplication([])", "app = QApplication.instance()")
@@ -86,9 +93,21 @@ def check_charts(window):
         edit.setText(key)
         results = {item._page_key for item in window._sidebar._results}
         assert {"charts", key} <= results
-    chooser.all.click()
+    for entry in entries:
+        window.navigate(entry.route)
+        settle()
+        assert chooser.form.card.opts == saved[entry.name], entry.name
+        chooser.form.reset.click()
+        assert chooser.form.card.opts != saved[entry.name], entry.name
+    chooser.overview.click()
     settle()
-    assert all(c.isVisible() for c in cards)
+    cards = chooser.compare.findChildren(ChartDemoCard)
+    assert len(cards) == 27 and all(c.isVisible() for c in cards)
+    assert not chooser.compare.horizontalScrollBar().maximum()
+    chooser.back.click()
+    settle()
+    assert not any(c.isVisible() for c in cards)
+    assert chooser.panel.isVisible()
     assert not page.horizontalScrollBar().maximum()
     print("[通过] 27 个图表用法的参数、脚本、中文检索、同名辨别和总览恢复")
 

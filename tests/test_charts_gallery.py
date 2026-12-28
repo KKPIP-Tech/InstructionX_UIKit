@@ -126,12 +126,13 @@ def find_comp(chart, cls):
 @check("页面实例化：>= 24 个 ChartWidget")
 def _():
     global PAGE, CARDS
-    PAGE = charts_page.create_page()
+    PAGE = charts_page.create_comparison_page()
     CARDS = PAGE.findChildren(ChartDemoCard)
     charts = PAGE.findChildren(ChartWidget)
     assert_true(len(charts) >= 24, f"ChartWidget 数量 {len(charts)} < 24")
     assert_eq(len(CARDS), 27, "21 系列 + 4 坐标/map + 组件综合 + 组件演示卡")
-    assert_eq(len(charts), len(CARDS) + 1, "演示卡之外还应有一个巨量数据 ChartWidget")
+    assert_eq(len(charts), len(CARDS), "同屏对照只应加载各参数卡的图表")
+    assert_true(not PAGE.findChildren(charts_page.MassiveDataDemo), "巨量曲线不应随参数卡创建")
     print(f"    演示卡 {len(CARDS)} 张，ChartWidget {len(charts)} 个")
 
 
