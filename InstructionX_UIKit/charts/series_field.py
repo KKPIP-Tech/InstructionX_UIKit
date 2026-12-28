@@ -382,3 +382,89 @@ class Contour(ScalarField):
             result["level"] = float(levels[np.argmin(np.abs(levels-value))])
             result["band"] = int(np.searchsorted(levels, value, side="right"))
         return result
+
+
+@builtin("meshField")
+class MeshField(Layer):
+    """非结构三角网格。屏幕像素和探针使用同一重心权重。"""
+
+    @staticmethod
+    def validate(opt, option):
+        from .triangles import Triangles
+        if not _empty(opt.get("data")):
+            from .core import default_palette
+            mesh = Triangles.read(opt["data"])
+            Scale(opt, mesh.values, mesh.valid, default_palette())
+
+    @staticmethod
+    def bounds(opt):
+        from .triangles import Triangles
+        if _empty(opt.get("data")):
+            return []
+        points = Triangles.read(opt["data"]).points
+        return [points.min(axis=0).tolist(), points.max(axis=0).tolist()] if len(points) else []
+
+    def build(self, geom):
+        from .triangles import Triangles, MeshIndex, barycentric
+        from .intensity import image_of
+        self._mesh = None
+        if _empty(self.opt.get("data")):
+            self._index = None
+            return
+        m = Triangles.read(self.opt["data"])
+        if not len(m.faces):
+            self._index = None
+            return
+        self._mesh = m
+        self._active = m.active()
+        if not getattr(self, "_index", None) or not self._index.matches(m):
+            self._index = MeshIndex(m)
+        scale = Scale(self.opt, m.values, m.valid, self.chart.palette(), getattr(self, "_domain", None))
+        self._domain = scale.domain
+        p, ratio = geom.plot, self.chart.devicePixelRatioF()
+        w, h = max(1, round(p.width()*ratio)), max(1, round(p.height()*ratio))
+        rgba = np.zeros((h, w, 4), np.uint8)
+        points = [self._coord.map_point(x, y) for x, y in m.points]
+        pixels = np.array([[(pt.x()-p.left())*w/p.width(), (pt.y()-p.top())*h/p.height()]
+                           for pt in points])
+        invalid = ink(self.opt.get("invalidColor"), T("color.border")).getRgb()
+        for i, tri in enumerate(pixels[m.faces]):
+            x, y = np.maximum(0, np.floor(tri.min(axis=0))).astype(int)
+            r, b = np.minimum([w, h], np.ceil(tri.max(axis=0))).astype(int)
+            if r <= x or b <= y:
+                continue
+            for top in range(y, b, 128):
+                stop = min(top+128, b)
+                weights = barycentric(tri, np.arange(x, r)+.5, np.arange(top, stop)[:, None]+.5)
+                inside = weights.min(axis=-1) >= -1.e-10
+                if self._active[i]:
+                    z = m.value(i, weights[inside])
+                    color = scale.color(z).getRgb() if m.cells else scale.rgba(z, True)
+                else:
+                    color = invalid
+                rgba[top:stop, x:r][inside] = color
+        geom.texture(p, image_of(rgba))
+        if self.opt.get("showEdges", True):
+            style = {"width": .8, "opacity": .75, **(self.opt.get("lineStyle") or {})}
+            for a, b, c in m.faces:
+                geom.polyline([points[a], points[b], points[c], points[a]], style, ink(T("color.bg.elevated")))
+        FieldLayer.color_bar(self, geom, scale)
+
+    def probe(self, x, y):
+        m = getattr(self, "_mesh", None)
+        if m is None or not np.isfinite([x, y]).all():
+            return None
+        found = self._index.pick(x, y)
+        if found is None:
+            return None
+        i, weights = found
+        return dict(series=self.name, pos=self._coord.map_point(x, y), dataIndex=i, faceIndex=i,
+                    vertices=m.faces[i].tolist(), barycentric=weights.tolist(), x=x, y=y,
+                    location="cell" if m.cells else "node", valid=bool(self._active[i]),
+                    value=float(m.value(i, weights)) if self._active[i] else None,
+                    unit=self.opt.get("unit", self.opt["data"].get("unit", "")))
+
+    def hit_test(self, pos):
+        if self._geometry.plot.contains(pos):
+            return self.probe(*_axes(self._coord, pos))
+        return None
