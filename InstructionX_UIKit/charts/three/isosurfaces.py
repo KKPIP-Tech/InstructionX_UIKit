@@ -12,6 +12,7 @@ from .slices import source_volume
 from .solids import CORNERS, FACES
 from .surfaces import faces, _edges
 from .volume_data import triple
+from . import iso_edges
 
 
 _TETS = np.array([[0,1,3,7], [0,3,2,7], [0,2,6,7],
@@ -186,7 +187,7 @@ def _cuts(volume,opt):
     return out
 
 
-def _geometry(volume, opt, levels, previous):
+def _geometry(volume, opt, levels, previous, *, shared=True):
     sign = {"above":1, "below":-1}[opt.get("inside","above")]
     caps = bool(opt.get("cap",False))
     tile = ordinal(opt.get("blockSize",24),"blockSize",2)
@@ -194,7 +195,8 @@ def _geometry(volume, opt, levels, previous):
         raise ValueError("提面分块边长不能超过 48")
     limit = ordinal(opt.get("maxTriangles",1500000),"maxTriangles",1)
     cuts = _cuts(volume,opt)
-    key = (tuple(levels),sign,caps,tile,tuple(volume.maximum),
+    shared = shared and not cuts and not caps and len(levels)==1
+    key = (tuple(levels),sign,caps,tile,tuple(volume.maximum),shared,
            tuple((tuple(normal),offset) for normal,offset in cuts))
     cache = previous.get("tiles",{}) if previous.get("meshKey")==key else {}
     old = previous.get("volume")
@@ -209,7 +211,8 @@ def _geometry(volume, opt, levels, previous):
                  and np.array_equal(volume.valid[span],old.valid[span])))):
             entries = cache[start]
         else:
-            entries = [_tile(volume,start,end,v,sign,caps,cuts,limit) for v in levels]
+            entries = ([iso_edges.cells(volume,start,end,levels[0],sign,limit)] if shared else
+                       [_tile(volume,start,end,v,sign,caps,cuts,limit) for v in levels])
             rebuilt += 1
         tiles[start] = entries
         for i, (tri, role) in enumerate(entries):
@@ -218,28 +221,21 @@ def _geometry(volume, opt, levels, previous):
                 if total > limit:
                     raise ValueError("提取结果超过 maxTriangles 预算")
                 meshes.append(tri)
-                roles.append(role)
-                level_ids.append(np.full(len(tri),i,np.int32))
-    return dict(meshKey=key,tiles=tiles,rebuilt=rebuilt),meshes,roles,level_ids
-
-
-@series_type("isosurface3D")
-def isosurface(obj, opt, data, palette):
-    volume = source_volume(obj,data)
-    levels = ordered(opt.get("levels",[opt.get("threshold")]),"levels")
-    if not 1 <= len(levels) <= 64:
-        raise ValueError("需要一至六十四个阈值")
-    previous = obj.meta.pop("_previous",{})
-    state,meshes,roles,level_ids = _geometry(volume,opt,levels,previous)
-    obj.meta.update(state,levels=levels,
-                    legend=opt.get("legend",", ".join(f"{v:.5g}" for v in levels)+" "+volume.unit))
-    secondary = data.get("attribute") if isinstance(data,dict) else None
-    if secondary is not None:
-        secondary = finite_array(secondary,"attribute",3)
-        if secondary.shape != volume.values.shape:
-            raise ValueError("第二属性需要与标量体同形")
+                if not shared:
+                    roles.append(role)
+                    level_ids.append(np.full(len(tri),i,np.int32))
+    state = dict(meshKey=key,tiles=tiles,rebuilt=rebuilt)
     if not meshes:
-        return
+        return state,None
+    if shared:
+        result = iso_edges.indexed(volume,np.concatenate(meshes),levels[0],sign)
+        if result is None:
+            return _geometry(volume,opt,levels,previous,shared=False)
+        return state,result
+    return state,_join(meshes,roles,level_ids)
+
+
+def _join(meshes, roles, level_ids):
     coords = np.concatenate(meshes)
     source = np.concatenate(roles)
     ids = np.concatenate(level_ids)
@@ -253,11 +249,30 @@ def isosurface(obj, opt, data, palette):
     key = np.column_stack((pos,np.repeat(source,3),np.repeat(ids,3)))
     _,index,inverse = np.unique(key,axis=0,return_index=True,return_inverse=True)
     ijk = pos[index]
+    return ijk,inverse.reshape(-1,3),coords[:,:,3].ravel()[index],source,ids
+
+
+@series_type("isosurface3D")
+def isosurface(obj, opt, data, palette):
+    volume = source_volume(obj,data)
+    levels = ordered(opt.get("levels",[opt.get("threshold")]),"levels")
+    if not 1 <= len(levels) <= 64:
+        raise ValueError("需要一至六十四个阈值")
+    previous = obj.meta.pop("_previous",{})
+    state,result = _geometry(volume,opt,levels,previous)
+    obj.meta.update(state,levels=levels,
+                    legend=opt.get("legend",", ".join(f"{v:.5g}" for v in levels)+" "+volume.unit))
+    secondary = data.get("attribute") if isinstance(data,dict) else None
+    if secondary is not None:
+        secondary = finite_array(secondary,"attribute",3)
+        if secondary.shape != volume.values.shape:
+            raise ValueError("第二属性需要与标量体同形")
+    if result is None:
+        return
+    ijk,tri,level_values,source,ids = result
     xyz = volume.world(ijk)
-    tri = inverse.reshape(-1,3)
     if volume.handedness < 0:
         tri = tri[:,::-1]
-    level_values = coords[:,:,3].ravel()[index]
     values = level_values
     style = dict(opt)
     if secondary is not None:
