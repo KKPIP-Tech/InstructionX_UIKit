@@ -141,11 +141,16 @@ class DataZoomComponent(QObject):
     def _prepare_axes(self):
         self.apply()
 
+    def _commit_window(self):
+        self.chart._links.bounds = None
+        self.apply()
+        self.chart._links.notify(self.chart)
+
     def restore(self) -> None:
         """还原初始窗口（toolbox restore 调用）。"""
         self.start = self.init_start
         self.end = self.init_end
-        self.apply()
+        self._commit_window()
         self.chart.invalidate_layout()  # 窗口变化 → 失效布局缓存
         self.chart.update()
 
@@ -260,7 +265,7 @@ class DataZoomComponent(QObject):
             self.start -= self.end - 100
             self.end = 100.0
         self.start = _clamp(self.start, 0.0, 96.0)
-        self.apply()
+        self._commit_window()
         self.chart.invalidate_layout()  # 窗口变化 → 失效布局缓存
         self.chart.update()
 
@@ -273,7 +278,7 @@ class DataZoomComponent(QObject):
         shift = _clamp(shift, -self.start, 100.0 - self.end)
         self.start += shift
         self.end += shift
-        self.apply()
+        self._commit_window()
         self.chart.invalidate_layout()  # 窗口变化 → 失效布局缓存
         self.chart.update()
 
@@ -316,7 +321,7 @@ class DataZoomComponent(QObject):
             else:
                 self.end = max(pct, self.start + 2.0)
             self._update_handles()
-            self.apply()
+            self._commit_window()
             self.chart.invalidate_layout()  # 窗口变化 → 失效布局缓存
             self.chart.update()
         elif kind == "move":
@@ -327,7 +332,7 @@ class DataZoomComponent(QObject):
             self.start += shift
             self.end = self.start + span
             self._update_handles()
-            self.apply()
+            self._commit_window()
             self.chart.invalidate_layout()  # 窗口变化 → 失效布局缓存
             self.chart.update()
         elif kind == "pan":
@@ -419,6 +424,11 @@ class BrushComponent(QObject):
         self.chart.update()
         if self._rect is not None:
             self.selected.emit(list(self.selected_items))
+        from .links import describe
+        renderers = {r.name: r for r in self.chart.series_renderers}
+        selection = [describe(self.chart, renderers[item["series"]], item)
+                     for item in self.selected_items if item["series"] in renderers]
+        self.chart.selection_changed.emit({"items": selection, "rect": QRectF(self._rect) if self._rect else None})
         return True
 
     def _collect(self) -> None:

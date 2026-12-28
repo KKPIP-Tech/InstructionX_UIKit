@@ -66,19 +66,25 @@ def _marker(commands, coord, pos):
 
 def build_tooltip_scene(chart):
     tooltip = chart.tooltip
+    linked = chart._links.marker(chart)
+    commands = []
+    linked_key = None
+    if linked is not None:
+        _dashed(commands, *linked)
+        a, b, color = linked
+        linked_key = (a.x(), a.y(), b.y(), color.getRgb())
     if not tooltip.shown or not tooltip.active:
-        return None
+        return CanvasTooltipScene(commands, linked_key, QRectF()) if commands else None
     pos = tooltip._pos
     marker = tooltip._marker_pos if tooltip._marker_pos is not None else pos
     shadow = shadow_key("sm")
     key = (
         chart.width(), chart.height(), ThemeManager.instance().effective_mode, shadow,
-        chart._label_revision,
+        chart._label_revision, linked_key,
         pos.x(), pos.y(), marker.x(), marker.y(),
         tuple((color.getRgb() if color is not None else None, name, str(value))
               for color, name, value in tooltip._lines),
     )
-    commands = []
     coord = chart.primary_coord()
     if coord is not None:
         _marker(commands, coord, marker)
