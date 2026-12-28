@@ -1257,8 +1257,8 @@ class ChartWidget(QWidget):
         if not isinstance(option, dict):
             return
         _validate_option_schema(option)
-        from .extensions import validate
-        validate({**self._option, **option})
+        from .extensions import preview, validate
+        validate(preview(self._option, option))
         prev_list = [_prev_view(r) for r in self._series]
         # 仅非空 name 参与名字匹配：空名是缺省态，入字典会互相覆盖错配
         prev_by_name = {r.name: prev_list[i]
