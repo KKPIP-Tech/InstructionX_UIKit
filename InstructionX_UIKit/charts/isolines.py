@@ -4,72 +4,89 @@
 import numpy as np
 
 
-def _segments(values, valid, start, size, level):
-    """分片共享一行和一列；同一全局边只沿坐标递增方向求交。"""
-    row, col = start
-    height, width = size
-    z = values.astype(np.float64, copy=False)
-    above = z >= level
-    case = (above[:-1, :-1].astype(np.uint8) | (above[:-1, 1:] << 1)
-            | (above[1:, 1:] << 2) | (above[1:, :-1] << 3))
-    on = valid[:-1, :-1] & valid[:-1, 1:] & valid[1:, 1:] & valid[1:, :-1]
-    y, x = np.nonzero(on & (case != 0) & (case != 15))
-    if not len(x):
-        return ()
-    # 水平边编号 2*(y*width+x)，竖直边加一。首尾相等的段也参与拓扑拼接。
-    flat = ((y + row) * width + x + col) * 2
-    sides = (0, 3, 2*width, 1)
-    table = ((), (0, 3), (0, 1), (1, 3), (1, 2), (), (0, 2), (2, 3),
-             (2, 3), (0, 2), (), (1, 2), (1, 3), (0, 1), (0, 3), ())
-    result = []
-    for key, j, i, index in zip(case[y, x], y, x, flat):
-        pair = table[key]
-        base = int(index)
-        if pair:
-            result.append((base+sides[pair[0]], base+sides[pair[1]]))
+def _segments(z, on, start, width, level, table):
+    """相邻块共享一行一列。水平边编号为 2*(y*width+x)，竖直边加一。"""
+    row,col = start
+    above = (z>=level).astype(np.uint8)
+    case = (above[:-1,:-1] | (above[:-1,1:]<<1) | (above[1:,1:]<<2) | (above[1:,:-1]<<3))
+    valid = (case!=0)&(case!=15)
+    if on is not None:
+        valid &= on
+    flat = np.flatnonzero(valid)
+    if not len(flat):
+        return None
+    y,x = np.divmod(flat,case.shape[1])
+    base = ((y+row)*width+x+col)*2
+    states = case.ravel()[flat]
+    saddle = (states==5)|(states==10)
+    segments = table[states]+base[:,None]
+    if not saddle.any():
+        return segments
+    # 双线性渐近判别。鞍点的两条线段紧邻，保留先后顺序，避免改变标签落点。
+    i,j = x[saddle],y[saddle]
+    q = ((z[j,i]-level)*(z[j+1,i+1]-level)-(z[j,i+1]-level)*(z[j+1,i]-level))
+    end = np.arange(len(base))+saddle.cumsum()
+    pairs = np.empty((end[-1]+1,2),np.intp)
+    pairs[end] = segments
+    last = end[saddle]
+    pairs[last-1] = base[saddle,None]+np.column_stack((np.zeros(len(q),np.intp),np.where(q>=0,3,1)))
+    pairs[last] = base[saddle,None]+np.where((q>=0)[:,None],[2*width,1],[3,2*width])
+    return pairs
+
+
+def _chains(links):
+    """每条交边最多有两个邻居。先走开口，再从首个未访问的交边开始闭环。"""
+    a,b = links.T.tolist()
+    next_edge = {}
+    alt = {}
+    for x,y in zip(a,b):
+        if x in next_edge:
+            alt[x] = y
         else:
-            # 双线性渐近判别。刚好穿过鞍点时使用统一、确定的对角线。
-            q = ((z[j, i]-level)*(z[j+1, i+1]-level)
-                 - (z[j, i+1]-level)*(z[j+1, i]-level))
-            a, b, c, d = (0, 1, 2, 3) if q >= 0 else (0, 3, 1, 2)
-            result.extend(((base+sides[a], base+sides[b]), (base+sides[c], base+sides[d])))
-    return result
+            next_edge[x] = y
+        if y in next_edge:
+            alt[y] = x
+        else:
+            next_edge[y] = x
+    ends = [e for e in next_edge if e not in alt]
+    chains = []
+    for first in ends+list(next_edge):
+        if first not in next_edge:
+            continue
+        edge, prev = first,None
+        chain = []
+        while edge in next_edge:
+            chain.append(edge)
+            other = next_edge.pop(edge)
+            edge,prev = (other if other!=prev else alt.get(edge)),edge
+        if edge==first:
+            chain.append(first)
+        chains.append(chain)
+    return chains
 
 
 def _stitch(f, tiles, level):
-    adjacent = {}
-    for _, _, segments in tiles.values():
-        for a, b in segments.get(level, ()):
-            adjacent.setdefault(a, []).append(b)
-            adjacent.setdefault(b, []).append(a)
-    if not adjacent:
+    parts = [v for _,_,segments in tiles.values() if (v:=segments.get(level)) is not None]
+    if not parts:
         return []
-    edges = np.fromiter(adjacent, np.int64)
-    j, i = np.divmod(edges//2, len(f.x))
-    y, x = j + edges%2, i + 1 - edges%2
-    z0 = f.values[j, i].astype(float)
-    t = (level-z0)/(f.values[y, x].astype(float)-z0)
-    xx, yy = f.world(f.x[i]+t*(f.x[x]-f.x[i]), f.y[j]+t*(f.y[y]-f.y[j]))
-    vertices = dict(zip(adjacent, zip(xx, yy)))
-    paths = []
-    # 先处理开口，再处理闭环。每条共享边对应一个交点，等值顶点不按浮点距离合并。
-    ends = [k for k, v in adjacent.items() if len(v) == 1]
-    for first in ends + list(adjacent):
-        if first not in adjacent:
-            continue
-        prev, edge = None, first
-        chain = []
-        while edge in adjacent:
-            chain.append(vertices[edge])
-            neighbors = adjacent.pop(edge)
-            prev, edge = edge, next((n for n in neighbors if n != prev), None)
-        if edge == first:
-            chain.append(vertices[first])
-        a = np.asarray(chain)
-        a = a[np.r_[True, np.any(a[1:] != a[:-1], axis=1)]]
-        if len(a) > 1:
-            paths.append(a)
-    return paths
+    chains = _chains(np.concatenate(parts))
+    sizes = list(map(len,chains))
+    edges = np.fromiter((e for path in chains for e in path),np.intp,sum(sizes))
+    j, i = np.divmod(edges//2,len(f.x))
+    y, x = j+edges%2,i+1-edges%2
+    z0 = f.values[j,i].astype(float)
+    t = (level-z0)/(f.values[y,x].astype(float)-z0)
+    xx, yy = f.world(f.x[i]+t*(f.x[x]-f.x[i]),f.y[j]+t*(f.y[y]-f.y[j]))
+    pos = np.column_stack((xx,yy))
+    # 全部链一次消除重复顶点，等值边和遮罩间隙不能跨链合并。
+    starts = np.cumsum(sizes)-sizes
+    keep = np.empty(len(pos),bool)
+    keep[1:] = (xx[1:]!=xx[:-1])|(yy[1:]!=yy[:-1])
+    keep[starts] = True
+    if not keep.all():
+        pos = pos[keep]
+        starts = np.cumsum(keep)[starts]-1
+    return [pos[a:b] for a,b in zip(starts,(*starts[1:],len(pos))) if b-a>1]
 
 
 class Contours:
@@ -93,6 +110,8 @@ class Contours:
             self.tiles.clear()
             self._key = key
         size = self.tile
+        table = np.array([(0,0),(0,1),(0,3),(3,1),(3,2*w),(0,0),(0,2*w),(2*w,1),
+                          (2*w,1),(0,2*w),(0,0),(3,2*w),(3,1),(0,3),(0,1),(0,0)],np.intp)
         self.changed = 0
         for j in range(0, h-1, size):
             for i in range(0, w-1, size):
@@ -105,9 +124,14 @@ class Contours:
                 self.changed += 1
                 part = {}
                 if m.any():
-                    low, high = a[m].min(), a[m].max()
-                    for level in levels:
-                        if low < level <= high:
-                            part[level] = _segments(a, m, (j, i), values.shape, level)
+                    full = m.all()
+                    valid = a if full else a[m]
+                    low, high = valid.min(), valid.max()
+                    active = [level for level in levels if low<level<=high]
+                    if active:
+                        z = a.astype(np.float64,copy=False)
+                        on = None if full else m[:-1,:-1]&m[:-1,1:]&m[1:,1:]&m[1:,:-1]
+                        for level in active:
+                            part[level] = _segments(z,on,(j,i),w,level,table)
                 self.tiles[j, i] = (a.copy(), m.copy(), part)
         return {z: _stitch(field, self.tiles, z) for z in levels}
