@@ -870,6 +870,7 @@ class Tooltip:
         self._active = False
         self._active_row = None
         self._crosshair = True
+        self._outline = None
         self._pos = QPointF()        # 鼠标位置（跟随）
         self._marker_pos = None      # 十字线锚点（None 用 _pos）
         self._lines = []             # [(QColor, name, value_str)]
@@ -904,12 +905,14 @@ class Tooltip:
         self._lines = list(lines or [])
         self._active_row = active_row
         self._crosshair = crosshair
+        self._outline = None
 
     def hide(self) -> None:
         self._active = False
         self._lines = []
         self._active_row = None
         self._crosshair = True
+        self._outline = None
         self._marker_pos = None
 
     def focus_dot(self):
@@ -976,6 +979,10 @@ class Tooltip:
         if self._crosshair and coord is not None:
             coord.paint_tooltip_marker(p, marker)
 
+        if self._outline is not None:
+            from .hover_scale import outlines
+            for path, color, width in outlines(self):
+                p.strokePath(path, QPen(color, width))
         self._paint_panel(p)
 
     def _paint_panel(self, p: QPainter) -> None:
@@ -2871,7 +2878,8 @@ class ChartWidget(QWidget):
             self.tooltip.hide()
             return
         from .hover_parts import annotation, area, controls
-        if controls(self, pos) or self._components and annotation(self, pos):
+        from .hover_scale import hover_scale
+        if controls(self, pos) or hover_scale(self, pos) or self._components and annotation(self, pos):
             return
         if self.tooltip.trigger == "axis":
             self._tooltip_axis(pos)

@@ -173,32 +173,41 @@ def reserve_scales(content, renderers):
                                    content.top() + i // columns * height, width, height)
 
 
-def draw_scale(geom, band, scale):
-    """色带与标尺采用数据的实际映射，分段色带关闭线性滤波。"""
-    from PySide6.QtCore import QPointF, QRectF, Qt
+def scale_rect(plot, band, scale):
+    """绘制和悬停使用同一个色带矩形，含字体、单位与紧凑窗口的让位。"""
+    from PySide6.QtCore import QRectF
     from PySide6.QtGui import QFontMetricsF
     from .axes import chart_font
-    from .primitives import Geometry, path_of
 
-    margin = geom.margin = Geometry(band)
     fm = QFontMetricsF(chart_font(T("font.xs")))
     h = fm.height() + 2
     x = band.center().x()
     labeled = band.height() >= 4 * h + 24 and band.width() >= 38
     unit = str(scale.unit or "") if labeled and band.height() >= 7 * h else ""
     pad = 10 + (h if labeled else 0)
-    top = max(band.top() + pad, geom.plot.top())
-    bottom = min(band.bottom() - pad - (h if unit else 0), geom.plot.bottom())
+    top = max(band.top() + pad, plot.top())
+    bottom = min(band.bottom() - pad - (h if unit else 0), plot.bottom())
     if bottom <= top + 12:
         top, bottom = band.top() + pad, band.bottom() - pad - (h if unit else 0)
-    if bottom <= top:
+    bar = QRectF(x - 6, top, 12, bottom - top) if bottom > top else QRectF()
+    return bar, fm, h, labeled, unit
+
+
+def draw_scale(geom, band, scale):
+    """色带与标尺采用数据的实际映射，分段色带关闭线性滤波。"""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from .primitives import Geometry, path_of
+
+    margin = geom.margin = Geometry(band)
+    bar, fm, h, labeled, unit = scale_rect(geom.plot,band,scale)
+    if bar.isEmpty():
         return
+    top, bottom, x = bar.top(), bar.bottom(), bar.center().x()
     lo, hi = scale.domain
     ramp = scale.lut[::-1]
     if scale.mode == "piecewise":
         values = np.linspace(hi, lo, len(ramp), endpoint=False) - (hi - lo) / (2 * len(ramp))
         ramp = scale.rgba(values, np.ones(len(values), bool))
-    bar = QRectF(x - 6, top, 12, bottom - top)
     margin.texture(bar, image_of(ramp[:, None, :]), smooth=scale.mode != "piecewise")
     for y, sign, flag, key, color in ((top, -1, scale.over, "over", ramp[0]),
                                       (bottom, 1, scale.under, "under", ramp[-1])):
