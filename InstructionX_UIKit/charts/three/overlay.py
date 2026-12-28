@@ -111,7 +111,7 @@ def annotations(p, owner):
     if owner._selected is not None:
         hit = owner._selected
         x, y, _ = q.project(hit["world"])
-        if np.isfinite([x, y]).all():
+        if np.isfinite([x, y]).all() and q.plot.contains(QPointF(x,y)):
             p.setBrush(Qt.NoBrush)
             p.setPen(QPen(QColor(T("color.primary")), 2))
             p.drawEllipse(QPointF(x, y), 8, 8)

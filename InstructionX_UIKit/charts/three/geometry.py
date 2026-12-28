@@ -108,6 +108,8 @@ def positions(data, *, line=False):
     source = data if isinstance(data, dict) else {}
     a = source.get("vertices", source.get("points", data))
     row_ids = source.get("ids")
+    if row_ids is not None and len(row_ids)!=len(a):
+        raise ValueError("点 ID 必须与位置一一对应")
     fields = None
     if not isinstance(a, np.ndarray) and any(isinstance(x, dict) or x is None for x in rows(a)):
         parts, row_ids = [], []
@@ -120,6 +122,8 @@ def positions(data, *, line=False):
                 parts.append(p)
         n = next((len(row) for row in parts if row is not None), 3)
         a = [row if row is not None else [np.nan]*n for row in parts]
+        if source.get("ids") is not None:
+            row_ids = source["ids"]
     a = finite_array(a, "vertices", 2, allow_missing=True).astype(np.float64, copy=False)
     n = len(a)
     if not 3 <= a.shape[1] <= (4 if line else 6):
@@ -130,13 +134,16 @@ def positions(data, *, line=False):
         values = a[:, :3]
         if a.shape[1] >= 4:
             fields = a[:, 3]
-        if a.shape[1] >= 6:
+        if a.shape[1] >= 6 and row_ids is None:
             row_ids = a[:, 5]
     if "values" in source:
         fields = finite_array(source["values"], "values", 1, allow_missing=True)
         if len(fields) != n:
             raise ValueError("values 长度不符")
     ids = np.arange(n) if row_ids is None else np.asarray(row_ids, dtype=object)
+    if row_ids is not None and any(k is None or (isinstance(k,(float,np.floating)) and not np.isfinite(k))
+                                   for k in ids):
+        raise ValueError("点 ID 需要有效的标识")
     if ids.shape != (n,) or len(set(ids.tolist())) != n:
         raise ValueError("点 ID 必须唯一且与位置一一对应")
     valid = np.isfinite(values).all(axis=1)
@@ -149,6 +156,15 @@ def positions(data, *, line=False):
 @series_type("scatter3D")
 def scatter(obj, opt, data, palette):
     vertices, values, ids, valid, sizes = positions(data)
+    source = data if isinstance(data,dict) else {}
+    rows = source.get("vertices",source.get("points",data))
+    first = rows[0] if len(rows) else None
+    explicit = source.get("ids") is not None
+    if not explicit and isinstance(first,dict):
+        explicit = all(isinstance(row,dict) and "id" in row for row in rows)
+    elif not explicit and isinstance(first,(list,tuple,np.ndarray)):
+        explicit = len(first)>=6
+    obj.meta["stableIds"] = explicit
     if not valid.any():
         return
     size = opt.get("symbolSize", 7.) if sizes is None else sizes

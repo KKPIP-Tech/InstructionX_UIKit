@@ -116,3 +116,20 @@ def pick(objects, projection, pos, revisions, *, tolerance=1.5):
                 winner = dict(hit,series=item.name,seriesIndex=item.index,
                               revision=revisions.get(item.meta.get("sourceIndex",item.index),0))
     return winner
+
+
+def tracked_point(item, previous):
+    """沿用宿主显式提供的点 ID。行号和原来的投影位置都不能标识下一时刻的点。"""
+    if (item.kind != "scatter3D" or previous.get("primitive")!="point"
+            or not item.meta.get("stableIds") or not item.batches):
+        return None
+    batch = item.batches[0]
+    indices = np.flatnonzero(batch.ids==previous["id"])
+    if len(indices)!=1:
+        return None
+    i = int(indices[0])
+    if batch.width[i]<=0 or batch.colors[i,3]<=0:
+        return None
+    return dict(previous, dataIndex=int(batch.meta["rows"][i]),
+                world=batch.vertices[i,0].tolist(),
+                value=None if batch.values is None else float(batch.values[i]))

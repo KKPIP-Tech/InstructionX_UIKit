@@ -226,7 +226,7 @@ class Chart3DWidget(QWidget):
         if "data" in patch:
             self._frames.drop(index)
         self._option = candidate
-        self._install(objects)
+        self._install(objects,changed={index} if "data" in patch else ())
         return True
 
     def _configure(self):
@@ -309,11 +309,7 @@ class Chart3DWidget(QWidget):
     def _accept_batch(self, changes):
         self._option, objects = self._candidate
         self._candidate = None
-        if self._selected and (self._selected["seriesIndex"] in changes or
-                               objects[self._selected["seriesIndex"]].meta.get("sourceIndex") in changes):
-            if objects[self._selected["seriesIndex"]].kind != "network3D":
-                self._selected = None
-        self._install(objects)
+        self._install(objects,changed=changes)
 
     def _theme(self, *_):
         self._grid = None
@@ -322,10 +318,22 @@ class Chart3DWidget(QWidget):
     def _visible(self):
         return [o for o in self._objects if self._option["series"][o.index].get("visible", True)]
 
-    def _install(self, objects):
+    def _install(self, objects, *, changed=()):
+        previous = self._objects
         self._objects = objects
-        if self._selected and self._selected.get("role") in ("edge","node"):
-            self._network_focus()
+        if self._selected:
+            index = self._selected["seriesIndex"]
+            obj = objects[index]
+            if (not self._option["series"][index].get("visible",True)
+                    or previous[index].meta.get("generation")!=obj.meta.get("generation")):
+                self._selected = None
+            elif obj.kind=="network3D":
+                self._network_focus()
+            elif (index in changed or obj.meta.get("sourceIndex") in changed
+                  or (obj.kind=="scatter3D" and obj is not previous[index] and obj.meta.get("stableIds"))):
+                from .picking import tracked_point
+                self._selected = (tracked_point(obj,self._selected)
+                                  if previous[index].meta.get("stableIds") else None)
         grid = self._option.get("grid3D", {})
         box = union(o.bounds() for o in self._visible())
         if "bounds" in grid:
@@ -336,6 +344,12 @@ class Chart3DWidget(QWidget):
             self._bounds = np.array(box, dtype=float)
             self._grid = BoxGrid(self._bounds)
         self._geometry_version += 1
+        if self._selected:
+            obj = objects[self._selected["seriesIndex"]]
+            source = obj.meta.get("sourceIndex",obj.index)
+            self._selected.update(revision=self._frames.revisions.get(source,0),unit=grid.get("unit",""),
+                                  geometryRevision=self._geometry_version)
+            self._project_selection()
         self._request()
 
     def _has_scale(self):
@@ -371,7 +385,13 @@ class Chart3DWidget(QWidget):
             self.update()
         self._overlay.update()
 
+    def _project_selection(self):
+        if self._selected:
+            depth = self.projection().project(self._selected["world"])[2]
+            self._selected.update(depth=float(depth),cameraRevision=self.camera.revision)
+
     def _camera_change(self, state):
+        self._project_selection()
         self._request()
         self.camera_changed.emit(state)
 
@@ -438,6 +458,10 @@ class Chart3DWidget(QWidget):
     def project(self, position):
         """物理坐标映射到窗口逻辑像素。"""
         return QPointF(*self.projection().project(position)[:2])
+
+    def selected_item(self):
+        """返回当前版本的选中项快照。稳定点标识可以跨帧跟踪，切换数据源后失效。"""
+        return copy.deepcopy(self._selected)
 
     def item_at(self, pos):
         """按当前画面和数据版本拾取最近可见对象。"""
@@ -566,6 +590,9 @@ class Chart3DWidget(QWidget):
         self._selected = self.item_at(point)
         if self._network_focus():
             self._geometry_version += 1
+            if self._selected:
+                self._selected["geometryRevision"] = self._geometry_version
+                self._project_selection()
             self._request()
         self._overlay.update()
         if self._selected:
