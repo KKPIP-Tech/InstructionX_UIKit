@@ -114,10 +114,15 @@ def main():
                 with checked_callbacks():
                     if args.profile=="demo":
                         scene = Gallery(key,args.rate)
-                    else:
+                    elif key[:1] in ("J","K"):
                         from tests.perf.chart_space_scene import SpaceScene
                         scene = SpaceScene(key,args.profile,labels=args.labels,pick=args.pick,
                                            patch=args.position_patch)
+                    else:
+                        if args.labels or args.pick or args.position_patch:
+                            raise ValueError("这三个附加诊断只用于三维负载")
+                        from tests.perf.chart_flat_scene import chart_scene
+                        scene = chart_scene(key,args.profile)
                     w = scene.window
                     try:
                         expose(w,screen4k(app))
