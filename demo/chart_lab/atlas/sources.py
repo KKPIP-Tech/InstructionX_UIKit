@@ -50,7 +50,7 @@ def _dependencies(function):
     return imports, definitions
 
 
-def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60):
+def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, camera=None):
     """最小版生成示例输入和创建语句。独立版另带应用、主题、更新与生命周期。"""
     entry = resolve(entry)
     if not isinstance(frame,int) or frame<0:
@@ -86,6 +86,11 @@ def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60):
             init += '\nThemeManager.instance().set_mode("dark")'
         parts.append(init)
     initial = f"option = {entry.key}({frame})\n"
+    if entry.spatial and camera is not None:
+        from InstructionX_UIKit.charts.three.camera import Pose
+        from dataclasses import asdict
+        state = asdict(Pose().changed(camera))
+        initial += f'option.setdefault("camera", {{}}).update({state!r})\n'
     if preset and entry.mode=="2d":
         initial += f'option["chartStyle"] = dict(preset={preset!r})\n'
     elif preset and entry.mode=="linked":
