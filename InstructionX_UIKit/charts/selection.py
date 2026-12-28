@@ -192,6 +192,52 @@ def _intersections(r, rect):
             yield dict(hit,series=r.name)
 
 
+def _implicit_line(r, rect):
+    """只检查选框覆盖的原始下标。显示用的降采样不能代替逐行刷选。"""
+    import numpy as np
+    from bisect import bisect_left, bisect_right
+    from .axes import AxisModel
+    from .data import NumericBuffer
+
+    data = r.data_view()
+    if not isinstance(data, NumericBuffer):
+        return None
+    coord = r.chart.coord_for(r.opt)
+    if type(coord) is not GridCoord:
+        return None
+    x, y, plot = coord.x_axis, coord.y_axis, coord.plot
+    if (type(x) is not AxisModel or type(y) is not AxisModel or y.type == "category"
+            or x.vmax < x.vmin or plot.isEmpty()):
+        return None
+    start, stop = 0, len(data)
+    if x.type == "category":
+        base = x.window_offset()
+        start, stop = max(start, base), min(stop, base+x._band_count())
+    if start >= stop:
+        return []
+
+    # 用与实际绘制相同的像素判断左右边界，避免从小数反解下标时错过端点。
+    rows = range(len(data))
+    def pixel(i):
+        return x.map(i, plot.left(), plot.right())
+    first = bisect_left(rows, rect.left(), start, stop, key=pixel)
+    last = bisect_right(rows, rect.right(), first, stop, key=pixel)
+    if first == last:
+        return []
+    values = np.asarray(data.raw)[first:last].astype(np.float64, copy=False)
+    finite = np.isfinite(values)
+    span = y.vmax - y.vmin
+    if span:
+        with np.errstate(invalid="ignore", over="ignore"):
+            pixels = plot.bottom() + (plot.top()-plot.bottom())*((values-y.vmin)/span)
+        finite &= (pixels >= rect.top()) & (pixels <= rect.bottom())
+    elif not rect.top() <= plot.bottom() <= rect.bottom():
+        return []
+    name = r.name
+    return [dict(series=name, dataIndex=i, x=i, value=data[i])
+            for i in (first+np.flatnonzero(finite)).tolist()]
+
+
 def within(r, rect):
     from .extensions import direct,native
     if rect.isEmpty():
@@ -207,6 +253,8 @@ def within(r, rect):
         if (kind in ("scatter","effectScatter") and getattr(r,"_dot_index",None)
                 and not r._aggregated and native(kind)):
             return r._dot_index.within(r,rect)
-        if not native(kind) or kind in ("line","scatter","effectScatter"):
+        if kind=="line" and native(kind):
+            return _implicit_line(r,rect)
+        if not native(kind) or kind in ("scatter","effectScatter"):
             return None
     return list(_intersections(r,rect))
