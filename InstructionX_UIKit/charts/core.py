@@ -1004,6 +1004,7 @@ class ChartWidget(QWidget):
         self._coords = []        # [Coord]
         self._panels = None
         self._components = []    # [C4 组件实例]
+        self._interaction = styles.Interaction()
         self._series_state = {}  # name -> bool（legend 显隐状态）
         self._label_revision = 0
         self._opt_version = 0    # option 版本号（set_option/update_option 递增）
@@ -1175,6 +1176,18 @@ class ChartWidget(QWidget):
         """移动数据域游标，None 清除。重复值不产生联动。"""
         return self._links.move(self, x, origin)
 
+    def set_series_selected(self, series, selected=True):
+        """选中或取消显式配置 select 的系列，None 切换。保持图例显隐和数据版本。"""
+        i = _series_position(self._series,series)
+        if i<0 or selected is not None and type(selected) is not bool:
+            return False
+        return self._interaction.choose(self,self._series[i]._series_index,selected)
+
+    def is_series_selected(self, series):
+        """按名称或整数位置读取系列的交互选择状态。"""
+        i = _series_position(self._series,series)
+        return i>=0 and self._series[i]._series_index in self._interaction.selected
+
     def set_brush_range(self, x=None, y=None, *, origin=None):
         """为已配置的矩形刷选设置数据区间。省略纵轴即选整列，两个参数都省略时清空。"""
         from .selection import select
@@ -1301,6 +1314,7 @@ class ChartWidget(QWidget):
             self._keyboard.clear(self,notify=False)
         self.tooltip.hide()
         self._links.reset()
+        self._interaction.reset()
         self._frames.reset()
         self._opt_version += 1
         self._rebuild()
@@ -1354,6 +1368,7 @@ class ChartWidget(QWidget):
         else:
             _deep_merge(self._option, option)
         if "series" in option:
+            self._interaction.reset()
             self._frames.reset()
         self._opt_version += 1
         self._rebuild()
@@ -1515,6 +1530,7 @@ class ChartWidget(QWidget):
                         hook()
                     except Exception:
                         pass
+        self._interaction._apply(self)
         self._layout_key = None
         self.update()
 
@@ -1676,6 +1692,7 @@ class ChartWidget(QWidget):
             self._timeline_index = 0
             self._timeline_playing = None
 
+        self._interaction.bind(self)
         # 图例条目
         items = []
         for i, r in enumerate(self._series):
@@ -2191,6 +2208,7 @@ class ChartWidget(QWidget):
         if not self._ui_active:
             return
         self._layer_drag = None
+        self._interaction.move(self,None)
         self._ui_active = False
         self._viewport._draw_times.clear()
         if self._keyboard and not self._keyboard.pinned:
@@ -2663,6 +2681,7 @@ class ChartWidget(QWidget):
         super().mousePressEvent(event)
 
     def _hover_extensions(self, pos):
+        self._interaction.move(self,pos)
         from .extensions import direct
         for r in self._series:
             if r.visible and hasattr(r, "hover_item") and direct(r) and r.hover_item(pos):
@@ -2702,12 +2721,14 @@ class ChartWidget(QWidget):
                 break
         press, self._links.press = self._links.press, None
         if (press is not None and (pos - press).manhattanLength() < 4
-                and (self.receivers(SIGNAL("item_clicked(PyObject)"))
+                and (self._interaction.click or self.receivers(SIGNAL("item_clicked(PyObject)"))
                      or any(hasattr(r, "activate_item") for r in self._series))):
             info = self.item_at(pos)
             if info is not None:
                 from .extensions import direct
                 r = next((item for item in self._series if item._series_index == info["seriesIndex"]), None)
+                if self._interaction.click and r:
+                    self._interaction.choose(self,r._series_index,None)
                 if r and direct(r) and hasattr(r, "activate_item"):
                     r.activate_item(info)
                 self.item_clicked.emit(info)

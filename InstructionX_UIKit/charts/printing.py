@@ -27,6 +27,7 @@ class _PrintView(ChartWidget):
         self.setAttribute(Qt.WA_DontShowOnScreen)
         self.setFixedSize(size)
         self._series_state = original._series_state.copy()
+        self._interaction.selected = original._interaction.selected.copy()
         self._timeline_index = getattr(original, "_timeline_index", 0)
         self._timeline_playing = getattr(original, "_timeline_playing", None)
         hook = getattr(original, "_section_overlay", None)
