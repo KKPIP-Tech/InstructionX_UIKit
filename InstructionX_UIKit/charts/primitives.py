@@ -119,28 +119,8 @@ class Geometry:
         if kind not in ("dashed", "dotted"):
             self.shape(path_of(points), stroke=color, width=width, cap=cap, join=join)
             return
-        # 以累计弧长划分，跨越折点时不复位相位，两条绘制路径完全一致。
-        import math
-        dash, gap = (width * 4, width * 3) if kind == "dashed" else (.1, width * 2.5)
-        path = QPainterPath(points[0])
-        drawing, remaining = True, dash
-        for a, b in zip(points, points[1:]):
-            size = math.hypot(b.x() - a.x(), b.y() - a.y())
-            if not size:
-                continue
-            cursor = 0
-            while cursor < size:
-                step = min(size - cursor, remaining)
-                cursor += step
-                target = a + (b - a) * (cursor / size)
-                if drawing:
-                    path.lineTo(target)
-                else:
-                    path.moveTo(target)
-                remaining -= step
-                if remaining < 1e-6:
-                    drawing = not drawing
-                    remaining = dash if drawing else gap
+        # 以累计弧长划分。只枚举与屏幕相交的段，裁剪掉的弧长仍用于计算相位。
+        path = _dash_path(points, self.plot, width, kind)
         self.shape(path, stroke=color, width=width, cap=cap, join=join)
 
     def box(self, rect, fill, stroke=None, width=1.0, radius=0):
@@ -213,3 +193,62 @@ class Geometry:
             # 两个独立裁剪域。恢复图层裁剪后再画色标，避免把数据带到轴外。
             commands = [("save",), *commands, ("restore",), *self.margin.canvas().commands]
         return CanvasStaticScene(commands, None)
+
+
+def _dash_path(points, plot, width, kind):
+    """按弧长裁剪虚线，远离视口的坐标不参与逐个线帽的迭代。"""
+    import math
+    path = QPainterPath()
+    if width <= 0 or not math.isfinite(width):
+        return path
+    unit = max(width, .125)
+    dash, gap = (unit * 4, unit * 3) if kind == "dashed" else (.1, unit * 2.5)
+    period = dash + gap
+    pad = 1. + width
+    bounds = plot.adjusted(-pad, -pad, pad, pad)
+    offset = 0.
+    continuous = False
+    for a, b in zip(points, points[1:]):
+        dx, dy = b.x() - a.x(), b.y() - a.y()
+        size = math.hypot(dx, dy)
+        if not size or not math.isfinite(size):
+            continue
+        ux, uy = dx/size, dy/size
+        # 把起算点移到主方向上的零点，避免 ±1e20 之类的端点
+        # 减去一个近乎相等的距离后，两条边界在浮点中变成同一个数。
+        if abs(ux) >= abs(uy):
+            pivot = -a.x()/ux
+            x, y = 0., math.fma(uy/ux, -a.x(), a.y())
+        else:
+            pivot = -a.y()/uy
+            x, y = math.fma(ux/uy, -a.y(), a.x()), 0.
+        start, end = -pivot, size-pivot
+        for origin, slope, low, high in ((x, ux, bounds.left(), bounds.right()),
+                                          (y, uy, bounds.top(), bounds.bottom())):
+            if slope == 0.:
+                if not low <= origin <= high:
+                    end = start
+                    break
+                continue
+            lo, hi = (low-origin)/slope, (high-origin)/slope
+            start, end = max(start, min(lo, hi)), min(end, max(lo, hi))
+        phase = offset if start == -pivot else (offset + pivot % period + start % period) % period
+        offset = (offset + size % period) % period
+        if end <= start:
+            continuous = False
+            continue
+        p = a if start == -pivot else QPointF(x+ux*start, y+uy*start)
+        length = end-start
+        # 使用相对坐标，避免在很大的起点上逐次累加亚像素距离而不前进。
+        i = -phase if phase < dash else period-phase
+        joined = continuous and start == -pivot and phase < dash
+        continuous = False
+        while i < length:
+            if not joined:
+                path.moveTo(p + QPointF(ux, uy)*max(0., i))
+            finish = min(length, i+dash)
+            path.lineTo(p + QPointF(ux, uy)*finish)
+            continuous = finish == length and end == size-pivot and i+dash > length
+            joined = False
+            i += period
+    return path
