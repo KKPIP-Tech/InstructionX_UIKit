@@ -66,6 +66,9 @@ class Vectors:
             x,y,u,v = values.T
             valid = np.ones(len(x),bool)
         else:
+            if field.direction[0,1]==0. and field.direction[1,0]==0.:
+                self._separable(field,layer._basis,c,density,w)
+                return
             ids = None
             x,y = field.world(field.x,field.y[:,None])
             u,v = components(field,layer._basis)
@@ -90,6 +93,35 @@ class Vectors:
         self.center = np.column_stack((px.ravel()[chosen],py.ravel()[chosen]))
         self.velocity = np.column_stack((u.ravel()[chosen]*self.sx,v.ravel()[chosen]*self.sy))
         self.amplitude = speed.ravel()[chosen]
+
+    def _separable(self, field, basis, coord, density, stride):
+        """非旋转规则格沿两个一维轴投影，仅为可见的优胜点分配坐标对。"""
+        p = coord.plot
+        ox,oy = field.origin
+        x = field.direction[0,0]*(field.x-ox)+ox
+        y = field.direction[1,1]*(field.y-oy)+oy
+        px = p.left()+(x-coord.x_axis.vmin)*self.sx
+        py = p.bottom()+(y-coord.y_axis.vmin)*self.sy
+        on_x = (px>=p.left()) & (px<=p.right())
+        on_y = (py>=p.top()) & (py<=p.bottom())
+        self.valid = field.valid
+        mask = field.valid & on_x[None,:] & on_y[:,None]
+        u,v = components(field,basis)
+        self.speed = speed = np.hypot(u,v)
+        cols = np.floor((px-p.left())/density)
+        rows = np.floor((py-p.top())/density)
+        cells = cols+stride*rows[:,None]
+        original = None
+        if field.reversed_x or field.reversed_y:
+            a,b = field.source(np.arange(len(x)),np.arange(len(y)))
+            original = (b[:,None]*len(x)+a).ravel()
+        indices = np.flatnonzero(mask)
+        chosen = strongest(cells.ravel()[indices],speed.ravel(),indices,original)
+        j,i = np.divmod(chosen,len(x))
+        self.ids = chosen if original is None else original[chosen]
+        self.center = np.column_stack((px[i],py[j]))
+        self.velocity = np.column_stack((u[j,i]*self.sx,v[j,i]*self.sy))
+        self.amplitude = speed[j,i]
 
 
 class Arrows:
