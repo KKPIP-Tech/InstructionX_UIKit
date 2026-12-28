@@ -1,0 +1,181 @@
+# -*- coding: utf-8 -*-
+"""图表应用宿主。示例数据、时钟、筛选和面板间协作均留在 Demo。"""
+
+from time import monotonic_ns
+
+from PySide6.QtCore import QTimer, Qt
+from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
+
+from InstructionX_UIKit.charts import ChartWidget
+from InstructionX_UIKit.components import Button
+from InstructionX_UIKit.theme import T, set_property
+from ..manual.primitives import label
+
+
+def chart_options(*series, categories=None, **overrides):
+    """工作台只覆盖需要展示的交互，单图保留库的默认行为。"""
+    base = dict(animation=False, chartStyle={"preset": "monitor"}, tooltip={"trigger": "axis"},
+                legend={"show": len(series) > 1}, grid={"left": 48, "right": 28,
+                "top": 34 if len(series) > 1 else 12, "bottom": 32}, series=list(series))
+    if categories is not None:
+        base["xAxis"] = dict(type="category", data=list(categories))
+    base.update(overrides)
+    return base
+
+
+class Session(QWidget):
+    """单个可独立启动的工作台，隐藏不采样，手动暂停不因重新显示而取消。"""
+
+    cadence = 240
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.charts = {}
+        self.targets = []
+        self.sequence = 0
+        self.paused = False
+        self._submitting = False
+        self._forward = False
+        self._linked = []
+        self.clock = QTimer(self)
+        self.clock.setInterval(self.cadence)
+        self.clock.timeout.connect(self.advance)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(T("layout.gutter"))
+        self.grid = QGridLayout()
+        self.grid.setSpacing(T("layout.gutter"))
+        layout.addLayout(self.grid, 1)
+        tools = QHBoxLayout()
+        tools.setSpacing(T("layout.card.gap"))
+        self.status = label(self, "", "md", role="secondary", wrap=True)
+        self.status.setTextFormat(Qt.PlainText)
+        self.state = label(self, "", "md", "medium")
+        tools.addWidget(self.status, 1)
+        tools.addWidget(self.state)
+        self.pause = Button("暂停", parent=self)
+        self.pause.clicked.connect(self.toggle)
+        self.reset = Button("回到实时", variant="primary", parent=self)
+        self.reset.clicked.connect(self.resume)
+        tools.addWidget(self.pause)
+        tools.addWidget(self.reset)
+        layout.addLayout(tools)
+        self.controls = tools
+        self.build()
+        self.advance()
+
+    def panel(self, key, title, row, col, rows=1, cols=1, factory=ChartWidget):
+        box = QFrame(self)
+        set_property(box, "role", "card")
+        body = QVBoxLayout(box)
+        x, y = T("layout.card.pad_x"), T("layout.card.pad_top")
+        body.setContentsMargins(x, y, x, T("layout.card.pad_bottom"))
+        body.setSpacing(T("layout.card.gap"))
+        heading = label(box, title, "lg", "semibold")
+        body.addWidget(heading)
+        content = factory(box)
+        body.addWidget(content, 1)
+        self.grid.addWidget(box, row, col, rows, cols)
+        self.charts[key] = content
+        self.targets.append(content)
+        return content
+
+    def link(self, *charts):
+        self._linked = list(charts)
+        for v in charts:
+            v.cursor_changed.connect(self._cursor)
+            v.view_range_changed.connect(self._range)
+
+    def _cursor(self, event):
+        if self._forward or self._submitting:
+            return
+        self._forward = True
+        try:
+            for view in self._linked:
+                if view != self.sender():
+                    view.set_cursor(event["x"], origin="session")
+            self.readout(event["x"])
+        finally:
+            self._forward = False
+
+    def _range(self, event):
+        if self._forward or self._submitting or event.get("origin") == "session":
+            return
+        self._forward = True
+        try:
+            for view in self._linked:
+                if view != self.sender():
+                    view.set_view_range(event["start"], event["end"], origin="session")
+            self.explore(event)
+        finally:
+            self._forward = False
+
+    def explore(self, event):
+        self.set_paused(True)
+
+    def readout(self, x):
+        pass
+
+    def update_data(self, key, option):
+        """只在首帧设置坐标和样式，后续由宿主按名称同帧交付数据。"""
+        chart = self.charts[key]
+        if self.sequence == 1:
+            chart.set_option(option)
+        frame = {s["name"]: s["data"] for s in option["series"] if "data" in s}
+        if not chart.submit_frame(frame, sequence=self.sequence, timestamp_ns=self.stamp):
+            raise RuntimeError(f"图表 {key} 拒收 {chart.data_status()}")
+
+    def advance(self):
+        if self._submitting:
+            return
+        self.sequence += 1
+        self.stamp = monotonic_ns()
+        self._submitting = True
+        try:
+            self.sample()
+        finally:
+            self._submitting = False
+        self._state()
+
+    def _state(self):
+        status = "已暂停" if self.paused else "实时"
+        self.state.setText(f"{status}  ·  {self.sequence:04d}")
+        self.pause.setText("继续" if self.paused else "暂停")
+
+    def set_paused(self, value):
+        self.paused = value
+        self.clock.stop()
+        if not self.paused and self.isVisible() and not self.window().isMinimized():
+            self.clock.start()
+        self._state()
+
+    def toggle(self):
+        self.set_paused(not self.paused)
+
+    def resume(self):
+        self.set_paused(False)
+        self.advance()
+
+    def on_ui_deactivated(self):
+        self.clock.stop()
+        for target in self.targets:
+            sync = getattr(target, "on_ui_deactivated", None)
+            if sync is not None:
+                sync()
+
+    def on_ui_activated(self):
+        if self.isVisible() and not self.window().isMinimized():
+            for target in self.targets:
+                sync = getattr(target, "on_ui_activated", None)
+                if sync is not None:
+                    sync()
+            if not self.paused:
+                self.clock.start()
+
+    def hideEvent(self, event):
+        self.on_ui_deactivated()
+        super().hideEvent(event)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.on_ui_activated()
