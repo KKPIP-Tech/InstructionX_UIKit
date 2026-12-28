@@ -141,6 +141,8 @@ accepted = feed.post([[4, 9], [5, 11]], sequence=11)
 
 切换数据源时调用 `reset_data_source()`，从第零批或第一批重新开始。新源首次整批或追加前，旧值仍可查询，不能用新源的局部补丁改写。此时 `data_status()["retainedSources"]` 将尚待更新的源系列序号映射到旧代次。导出的每个系列带 `sourceGeneration`，在部分恢复时按它区分来源。新源第一批追加从空窗口开始。若要继续旧窗口，先整批传入需要保留的数据。
 
+对账时，从同一次 `status()` 读取各项，未出现的计数按 0 处理。已接收的批次满足 `accepted = dequeued + pending + merged + discarded`。其中 `merged` 表示被新快照替代的待处理批次，`discarded` 包含关闭时清掉的积压。拒收另计。增量缺号超时后，`missing_ranges` 用左闭右开区间列出缺少的批次。出队、应用和屏幕显示是三个时刻，`visible_sequence` 只能证明数据已经应用。
+
 ### 游标、缩放与框选
 
 `ChartLink` 连接坐标含义一致的图。`interval` 以毫秒计。`brush="x"` 只联动横向范围，`"xy"` 同步两轴。类目轴按序号对齐，宿主负责类目顺序和单位一致。`flush()` 立即应用待处理动作。
@@ -155,6 +157,10 @@ chart.set_brush_range(x=(1, 2))
 link.flush()
 chart.set_cursor(None)
 ```
+
+数值轴用 `min > max` 反向显示时，`set_view_range` 和 `set_brush_range` 仍按从小到大传入端点。缩放和恢复沿用轴方向。`export_data("visible")` 中的 `xRange`、`yRange` 也按从小到大排列。
+
+直方图默认接收 `[left, right, count]`。也可传 `binMode="samples"`、递增的 `edges` 和一维原始样本。相邻箱左闭右开，最后一箱含右端点。不等宽时设置 `density=True`，柱高表示密度，提示显示区间和计数。点选样本箱时，`dataIndex` 是箱号，`sourceIndex` 为 `None`。`sourceIndices` 是当前保留窗口中的行号，逐个加上 `sourceOffset` 得到该代数据内的原始行号。
 
 ## 二维场和剖面
 
@@ -208,6 +214,10 @@ navigator.configure(size=144, labels={"+Z": "Top", "-Z": "Bottom"})
 | `brush3D.enabled` 下 Alt 拖动 | 框选点。`through` 决定是否包含被挡点。也可调用 `points_in_rect`。 |
 
 体数据按 `(nz, ny, nx)` 排列，空间位置按 `(x, y, z)` 传入。`volume_probe`、`volume_section`、`set_slice_cursor` 用于体场取值与切片，`surface_section` 用于曲面剖线。`path_sample` 按时间查询轨迹，用 `maxTimeGap` 限制跨缺口连接。等值面、体素、切片与体绘制的成本不同，分开测量。
+
+大体数据需要持续交互时，可在 GUI 线程为 `isosurface3D` 创建 `data_channel`，从采集线程 `post`。等值面在后台提取，每通道最多一项在途，进程内最多同时提取两项。换源会使旧结果失效，修改阈值后按新配置重新计算。用 `status()` 查看 `preparing`、`jobs_started`、`jobs_completed`、`jobs_discarded` 和 `last_prepare_ns`。最后一项仅计数值计算耗时。`submit_frame` 仍在调用线程同步准备，须从 GUI 线程调用。
+
+`maxTriangles` 是单系列几何预算。等值面默认 150 万，曲面、网格、柱体、流管、张量椭球、体素和方向图等默认 400 万。超出预算会拒绝构建，宿主可调整范围或显式配置预算。二维场的轮廓、流线和三角网还会检查 400 万个屏幕几何点的上限。输入规模与可持续帧率需在目标硬件上实测。
 
 ## 量价组合与导出
 

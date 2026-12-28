@@ -4175,7 +4175,7 @@ chart.set_option({"series": [{"type": "line", "name": "信号", "data": ys}]})
 | 已有的折线滑窗 | `set_stream_data` 或 `chart.stream()`，沿用原有节拍。 |
 | 单系列的整批替换、追加和修订 | `set_series_data`、`append_series_data` 和 `patch_series_data`。追加要指定容量，等长行补丁按左闭右开区间替换。分块场可同时提交 `blocks` 和预先声明的 `blockLayout`，缺块时保留上一帧。 |
 | 多条曲线或同一时刻的不同图层 | 为源系列声明同一个 `frameGroup`，用 `submit_frame` 或 `patch_frame` 同时更新。缺组员或版本不符时保留上一帧。 |
-| 采集线程发批次 | GUI 线程创建 `data_channel`，生产线程调用 `post`。通过 `set_paused(True)` 冻结读数并继续采样，`set_paused(False)` 追到最新。通过 `status()` 查积压与历史淘汰，通过 `resync_requested` 处理缺号和版本失配。换源后用 `retainedSources` 识别上次留存的画面。 |
+| 采集线程发批次 | GUI 线程创建 `data_channel`，生产线程调用 `post`。通过 `set_paused(True)` 冻结读数并继续采样，`set_paused(False)` 追到最新。通过 `status()` 查积压、历史淘汰和批次缺口。`visible_sequence` 表示已应用的批次，实际显示时间需单独测量。通过 `resync_requested` 处理缺号和版本失配。换源后用 `retainedSources` 识别上次留存的画面。 |
 
 [完整代码](CHARTS.md#更新数据)演示整帧替换、局部修订、队列与重连。多视图共享游标和缩放可用 `InstructionX_UIKit.charts.links.ChartLink`，三维相机可通过 `camera.snapshot()` 存档。
 
