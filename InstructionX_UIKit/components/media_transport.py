@@ -209,6 +209,7 @@ class MediaTransport(QWidget):
             if command.kind not in self._capabilities:
                 del self._queue.pending[domain]
         self._reason = str(reason)
+        self._arrange()
         self._refresh()
 
     def set_speeds(self, values):
@@ -252,6 +253,7 @@ class MediaTransport(QWidget):
         self._pts = clock.at(position) if length != 0 else None
         self._playing, self._live, self._status = playing, live, status
         self._mode, self._loop = mode, tuple(loop_span) if loop_span else None
+        self._arrange()
         self._source_name = str(name)
         self._name.setAccessibleName(self._source_name)
         self._name.setToolTip(self._source_name)
@@ -322,7 +324,8 @@ class MediaTransport(QWidget):
             domain = "position"
         elif kind in ("play", "pause", "stop"):
             domain = "transport"
-        elif kind == "mode" and (value not in self._modes or (value == "section" and not self._loop)):
+        elif kind == "mode" and (not self._length or value not in self._modes
+                                  or (value == "section" and not self._loop)):
             return None
         elif kind == "volume" and not 0 <= value <= 1:
             return None
@@ -447,10 +450,15 @@ class MediaTransport(QWidget):
         self._modes_view.set_item_enabled(2, self._loop is not None)
         shown = self._preview if self._inline and self._preview is not None else self._frame
         self._time.setText(self._clock.timecode(shown) if valid else "—")
-        self._count.setText(tr(self, "media.frameCount", index=self._frame, count=self._length)
-                            if known else tr(self, "media.live" if self._live else "media.unknown"))
+        live = tr(self, "media.liveStream") if self._live else ""
+        if known and (not self._live or "seek" in caps):
+            count = tr(self, "media.frameCount", index=self._frame, count=self._length)
+            self._count.setText("  ·  ".join(filter(None, (live, count))))
+            self._duration.setText(self._clock.timecode(self._length))
+        else:
+            self._count.setText(live or tr(self, "media.unknown"))
+            self._duration.setText(live if self._inline else "")
         self._first.setText(self._clock.timecode(0) if known else "")
-        self._duration.setText(self._clock.timecode(self._length) if known else "")
         self._seek.setEnabled(known and "seek" in caps)
         if not self._seek.isSliderDown() and known:
             with QSignalBlocker(self._seek):
@@ -486,16 +494,26 @@ class MediaTransport(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        for widget in (self._name, self._volume_view, self._icons["mute"], self._icons["fullscreen"],
-                       self._speed_view, self._fps, self._icons["repeat"]):
-            widget.setVisible(not self._compact and self.width() >= T("layout.control.h.md")*20)
+        self._arrange()
+
+    def _arrange(self):
         slim = self._compact or self.width() < T("layout.control.h.md")*20
+        direct = self._live and (not self._length or "seek" not in self._capabilities)
+        for widget in (self._name, self._volume_view, self._icons["mute"], self._icons["fullscreen"],
+                       self._speed_view, self._fps):
+            widget.setVisible(not slim)
+        self._icons["repeat"].setVisible(not slim and not direct)
+        for key in ("next", "previous"):
+            self._icons[key].setVisible(not direct or bool(self._length and "step" in self._capabilities))
+        self._seek.setVisible(not direct)
+        self._first.setVisible(not direct and not self._inline)
+        self._duration.setVisible(not direct or self._inline)
         if self._slim != slim:
             self._slim = slim
             margin = 0 if slim else T("layout.gutter")
             self._layout.setContentsMargins(margin, 0, margin, 0)
         self._title.setVisible(not self._compact and self.width() >= T("layout.control.h.md")*14)
-        self._modes_view.setVisible(not self._compact and self.width() >= T("layout.control.h.md")*10)
+        self._modes_view.setVisible(not self._compact and not direct and self.width() >= T("layout.control.h.md")*10)
 
     def on_ui_deactivated(self):
         self.cancel_scrub()
