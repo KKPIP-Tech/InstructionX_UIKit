@@ -1757,6 +1757,10 @@ class ChartWidget(QWidget):
         """以源版本为条件修订若干行、对象或网格块。"""
         return frames.patch_data(self, series, patch, base_revision, revision)
 
+    def patch_frame(self, patches, *, base_revision, revision, sequence, timestamp_ns):
+        """按同一帧号修订多个系列。基准版本可为统一整数或按名称给出的映射。"""
+        return frames.patch_frame(self, patches, base_revision, revision, sequence, timestamp_ns)
+
     def submit_frame(self, frame, *, sequence, timestamp_ns):
         """同一时刻的系列快照整体通过或拒绝。时间戳使用同源单调纳秒。"""
         return frames.submit(self, frame, sequence, timestamp_ns)
