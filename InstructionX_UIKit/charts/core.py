@@ -897,8 +897,16 @@ class Tooltip:
         line_h = fm.height()
         rows = [(color, tr(self.chart, "chart.tooltip_item", name=name, value=value) if name else str(value))
                 for color, name, value in self._lines]
-        text_w = max((fm.horizontalAdvance(t) for _, t in rows), default=0.0)
-        w = pad_x * 2 + (dot + 5 if any(c is not None for c, _ in rows) else 0) + text_w
+        marker_w = dot + 5 if any(c is not None for c, _ in rows) else 0
+        # 图例过多时保留全部原始读数，只收敛屏幕上的文字区域。
+        available = max(1, int(self.chart.width()-2*pad_x-marker_w-4))
+        max_rows = max(1, int((self.chart.height()-2*pad_y-4+line_gap)/(line_h+line_gap)))
+        if len(rows)>max_rows:
+            rows = rows[:max_rows-1]+[(None, f"… +{len(rows)-max_rows+1}")]
+        rows = [(c, fm.elidedText(t, Qt.ElideMiddle, available) if fm.horizontalAdvance(t)>available else t)
+                for c,t in rows]
+        text_w = min(available, max((fm.horizontalAdvance(t) for _,t in rows), default=0.0))
+        w = pad_x * 2 + marker_w + text_w
         h = pad_y * 2 + len(rows) * line_h + max(0, len(rows) - 1) * line_gap
         margin = shadow_margin("sm")
 
@@ -2679,9 +2687,8 @@ class ChartWidget(QWidget):
                 hit = None
             if hit:
                 name = str(hit.get("series") or hit.get("name") or r.name)
-                from .extensions import direct
-                fmt = getattr(r, "tooltip_value", None) if direct(r) else None
-                value = fmt(hit) if callable(fmt) else format_value(hit.get("value"))
+                from .readout import value_text
+                value = value_text(self, r, hit)
                 if self._option.get("chartStyle") and r.opt.get("type")=="pie":
                     progress = r.opt.get("progress")
                     if r.opt.get("progressFrame") and isinstance(progress,dict) and "ratio" in progress:
@@ -2694,6 +2701,7 @@ class ChartWidget(QWidget):
 
     def _tooltip_axis(self, pos: QPointF) -> None:
         from .panels import same_panel
+        from .readout import missing_at, value_text
         coord = self._coord_at(pos)
         if isinstance(coord, GridCoord) and not coord.plot.contains(pos):
             self.tooltip.hide()
@@ -2722,6 +2730,8 @@ class ChartWidget(QWidget):
                 try:
                     lookup = getattr(r, "_nearest_value", None) if numeric else None
                     info = lookup(own_coord, anchor) if lookup else r.value_at_index(idx)
+                    if not horizontal and (info is None or numeric and info.get("x") != anchor):
+                        info = missing_at(self, r, own_coord, anchor, idx) or info
                 except Exception:
                     info = None
                 if info:
@@ -2733,7 +2743,7 @@ class ChartWidget(QWidget):
                 if selected is not None and "x" in info and info["x"] != selected:
                     continue
                 lines.append((r.color(), str(info.get("series") or r.name),
-                              format_value(info.get("value"))))
+                              value_text(self, r, info)))
                 if marker is None and info.get("pos") is not None:
                     marker = info["pos"]
         else:
