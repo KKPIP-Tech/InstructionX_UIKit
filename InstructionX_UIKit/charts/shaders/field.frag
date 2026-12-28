@@ -1,36 +1,16 @@
 #version 440
 // 数值、有效位和色表独立采样。先在标量域内插，再查表。
-layout(std140,binding = 0) uniform Parameters {
-    vec4 region;
-    vec4 rangeMode;
-    vec4 options;
-    vec4 missing;
-    vec4 under;
-    vec4 over;
-    vec4 nonPositive;
-    vec4 limits;
-} p;
+#extension GL_GOOGLE_include_directive : enable
+#include "colors.glsl"
+
 layout(binding = 1) uniform sampler2D rawData;
 layout(binding = 2) uniform sampler2D validity;
-layout(binding = 3) uniform sampler2D ramp;
 layout(location = 0) in vec2 position;
 layout(location = 0) out vec4 color;
 
 vec2 sampleAt(ivec2 ij)
 {
     return vec2(texelFetch(rawData,ij,0).r,texelFetch(validity,ij,0).r);
-}
-
-vec4 lookupValue(float v)
-{
-    float lo = p.rangeMode.x;
-    float hi = p.rangeMode.y;
-    bool logarithmic = p.rangeMode.z > 0.5;
-    if (logarithmic && v <= 0.0) return p.nonPositive;
-    if (v < lo && p.under.a >= 0.0) return p.under;
-    if (v > hi && p.over.a >= 0.0) return p.over;
-    float f = logarithmic ? log(max(lo,v)/lo)/log(hi/lo) : (v-lo)/(hi-lo);
-    return texelFetch(ramp,ivec2(int(roundEven(clamp(f,0.0,1.0)*1023.0)),0),0);
 }
 
 vec4 mapped()
