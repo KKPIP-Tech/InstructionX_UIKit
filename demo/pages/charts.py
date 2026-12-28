@@ -1759,13 +1759,17 @@ def _massive_data_section() -> Section:
 
 def _applications_section():
     from ..chart_lab.window import Launchers
-    box = Section("应用场景", description="在五个工作台体验多图联动，或打开 120 项图鉴查看二维图表、"
-                  "场图和三维视图。每项都可单步回放、修订数据和复制脚本。")
+    box = Section("应用场景", description="打开工作台查看多图联动，或在独立图鉴窗口逐项播放、修订数据和复制脚本。")
     box.layout().addWidget(Launchers(box))
     return box
 
 
 def create_page() -> QWidget:
+    from ..chart_lab.atlas.gallery import Gallery
+    gallery = Gallery()
+    applications = _applications_section()
+    from ..chart_lab.window import Launchers
+    gallery.requested.connect(applications.findChild(Launchers).show_entry)
     sec_cart = Section("直角坐标系列（11 种 · grid / 平行 / 日历）")
     sec_cart.layout().addWidget(ResponsiveCardGrid(_make_cards(_CARTESIAN_CARDS)))
 
@@ -1784,11 +1788,10 @@ def create_page() -> QWidget:
     massive = _massive_data_section()
     page = make_page(
         "图表",
-        "InstructionX_UIKit.charts 原生图表引擎（QWidget API + RHI 视口，无 WebView）："
-        "ECharts 风格 set_option / update_option API，主题感知实时换肤。"
-        "图鉴覆盖 53 个二维系列与 14 个三维系列，以及组合、坐标和交互示例。"
-        "下方保留基础系列的参数卡、组件综合和巨量数据示例。",
-        [_applications_section(), sec_cart, sec_hier, sec_rel, sec_coord,
+        "按用途选择图表，查看交互效果、数据格式和可运行的 Python 示例。",
+        [gallery, applications, sec_cart, sec_hier, sec_rel, sec_coord,
          _comprehensive_section(), sec_multi, massive])
+    page.gallery = gallery
+    gallery.attach(page, applications, sec_cart)
     massive.demo._watch_scroll_area(page)
     return page
