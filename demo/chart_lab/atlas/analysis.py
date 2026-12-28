@@ -1,0 +1,206 @@
+# -*- coding: utf-8 -*-
+"""图鉴 038 至 054。计量、时序、层级和关系数据示例。"""
+
+import numpy as np
+
+
+def _option(*series, x=None,y=None,**style):
+    result = dict(animation=False,chartStyle=dict(preset="analysis"),
+                  legend=dict(show=len(series)>1),tooltip=dict(trigger="item"),
+                  grid=dict(left=78,top=24,right=32,bottom=54),series=list(series))
+    for key, spec in (("xAxis",x),("yAxis",y)):
+        if spec is not None:
+            result[key] = spec if isinstance(spec,dict) else dict(type="category",data=list(spec))
+    result.update(style)
+    return result
+
+
+def _one(kind,name,data,*,x=None,y=None,**style):
+    return _option(dict(type=kind,name=name,data=data,**style),x=x,y=y)
+
+
+def rangeArea(frame):
+    """同一采样时刻的预期区间和实测值。三组数据在一次提交中更新。"""
+    t = np.linspace(0.,60.,241)
+    mid = 81.+13.*np.sin(t*.23+frame*.17)+6.*np.cos(t*.48)
+    w = 8.+3.*np.cos(t*.21+frame*.07)
+    band = np.column_stack((t,mid-w,mid+w))
+    signal = mid+3.*np.sin(t*2.56)+22.*np.exp(-((t-38.-6*np.sin(frame*.14))/.7)**2)
+    return _option(dict(type="rangeArea",name="预期区间",data=band,frameGroup="timing"),
+                   dict(type="line",name="实测",data=np.column_stack((t,signal)),showSymbol=False,
+                        lineStyle=dict(width=2.4),frameGroup="timing"),
+                   x=dict(type="value",min=0,max=60,name="s"),y=dict(min=40,max=135,name="ms"),
+                   tooltip=dict(trigger="axis"))
+
+
+def rangeBar(frame):
+    """项目计划和实际起止天数，横向成对比较。"""
+    stages = ["需求分析","方案设计","原型","开发","联调","验收"]
+    a = [[i,l,h] for i,(l,h) in enumerate(((1,6),(3,11),(6,14),(9,23),(16,28),(23,30)))]
+    b = [[i,l+i%2,round(h+.8+2.*np.sin(i+frame*.21),1)] for i,l,h in a]
+    return _option(dict(type="rangeBar",name="计划",data=a,itemStyle={"opacity":.58}),
+                   dict(type="rangeBar",name="实际",data=b),y=stages,
+                   x=dict(type="value",min=0,max=34,name="天"))
+
+
+def histogram(frame):
+    """每箱起止时延相邻，频数由原始请求的耗时分箱得到。"""
+    sample = np.random.default_rng(22).lognormal(3.75+.19*np.sin(frame*.2),.48,1700)
+    counts,bins = np.histogram(sample,bins=np.arange(0.,201.,10.))
+    return _one("histogram","请求数",np.column_stack((bins[:-1],bins[1:],counts)),
+                x=dict(type="value",name="ms",min=0,max=200),y=dict(min=0,max=380))
+
+
+def waterfall(frame):
+    """从期初余额逐项归因。起始帧的期末余额为七十万元。"""
+    terms = [-16,12,-24,8,-18+round(7*np.sin(.23*frame),1)]
+    data = [dict(kind="start",value=108),*[dict(kind="delta",value=x) for x in terms],
+            dict(kind="total")]
+    return _one("waterfall","利润",data,x=["期初","材料","服务","运营","其他收入","折旧","期末"],
+                y=dict(name="万元"))
+
+
+def errorBar(frame):
+    """不同组样本的中心值与上下限。区间含义由宿主说明。"""
+    records = []
+    for i,m in enumerate((42,47,45,51,49,55)):
+        center = round(m+1.9*np.sin(frame*.3+i),2)
+        records.append([i,center,center-1.3-i*.4,center+2.+i*.28])
+    return _one("errorBar","强度",records,x=list("ABCDEF"),y=dict(min=35,max=65,name="MPa"),
+                definition="95% 置信区间",sampleCount=36,capWidth=24,symbolSize=12)
+
+
+def _density(low,high,m,sigma):
+    u = np.linspace(low,high,91)
+    g = np.exp(-.5*((u-m)/sigma)**2)/sigma/np.sqrt(2.*np.pi)
+    return np.column_stack((u,g))
+
+
+def violin(frame):
+    """每批传入宿主计算的分布轮廓、中位数和四分位数。"""
+    labels = ["批次 A","批次 B","批次 C","批次 D"]
+    data = []
+    for i,name in enumerate(labels):
+        m = 15.+.69*i+.46*np.sin(i+frame*.17)
+        s = .51+.24*i
+        data.append(dict(name=name,density=_density(11,21,m,s),median=m,quantiles=[m-.674*s,m+.674*s]))
+    return _one("violin","膜厚",data,x=labels,y=dict(min=11,max=21,name="μm"),maxWidth=124)
+
+
+def spectrogram(frame):
+    """能量矩阵行对应时间、列对应频率。传入的是已计算的分贝值。"""
+    t = np.linspace(0.,8.,193)
+    f = np.linspace(0.,120.,96)
+    y,x = np.meshgrid(f,t)
+    shift = frame*.17
+    db = -78.+8.*np.random.default_rng(71).normal(size=x.shape)
+    for freq in (27.+6.*np.sin(x+shift),45.+6.*x+4.*np.cos(2*x+shift),103.-3.*x):
+        db += 56.*np.exp(-.5*((y-freq)/2.7)**2)
+    return _one("spectrogram","振动",dict(t=t,f=f,values=db),unit="dB",
+                x=dict(type="value",name="s"),y=dict(name="Hz"),
+                colorScale=dict(show=True,unit="dB",min=-85,max=-12))
+
+
+def statusTimeline(frame):
+    """服务运行区间为左闭右开，缺测时段使用独立纹理。"""
+    labels = ["网关","队列","检索","缓存","存储","导出"]
+    data = []
+    for i,key in enumerate(labels):
+        a = 3.+i*.95+np.sin(frame*.15+i)
+        b = 15.+2.*np.cos(frame*.13+i)
+        data.extend([[key,0.,a,"运行"],[key,a,a+1.4,"维护" if i%2 else "告警"],
+                     [key,a+1.4,b,"运行"],[key,b,b+2.3,"缺测" if i%3==0 else "维护"],
+                     [key,b+2.3,24.,"运行"]])
+    return _one("statusTimeline","状态",data,x=dict(type="value",min=0,max=24,name="h"),
+                y=labels,hatchedStates=["缺测"],rowHeight=33.)
+
+
+def volumeProfile(frame):
+    """买入和卖出的成交量共用相邻价格档。按整档成交量突出峰值。"""
+    data = []
+    for i in range(21):
+        price = 30.+i*.5
+        g = np.exp(-.5*((i-10.-2.*np.sin(frame*.15))/4.5)**2)
+        data.append([price,price+.5,round(12+g*76),round(7+g*(45+20*np.sin(i*.75)))])
+    return _one("volumeProfile","成交量",data,x=dict(type="value",name="万股"),
+                y=dict(min=30,max=40.5,name="元"))
+
+
+def bullet(frame):
+    """分档背景、实绩和目标刻度使用同一百分比量程。"""
+    labels = ["切割","成型","抛光","组装","校验"]
+    data = [dict(id=i,value=round(71+15*np.sin(frame*.23+i),1),target=80+i*2,ranges=[45,75,100])
+            for i in range(5)]
+    return _one("bullet","产能利用率",data,y=labels,x=dict(type="value",min=0,max=100,name="%"))
+
+
+def hexbin(frame):
+    """按屏幕六边形汇总负载率与延迟的样本。"""
+    rng = np.random.default_rng(33)
+    x = np.clip(rng.normal(52.+11.*np.sin(frame*.18),17.,3600),1.,99.)
+    y = np.maximum(1.,16.+.018*x*x+rng.normal(0.,15.,len(x)))
+    return _one("hexbin","请求",np.column_stack((x,y)),radius=13,
+                x=dict(min=0,max=100,name="%"),y=dict(min=0,max=235,name="ms"))
+
+
+def eventRaster(frame):
+    """脉冲具有独立身份。同一通道相同时刻也允许多个不同事件。"""
+    rng = np.random.default_rng(9)
+    labels = [f"通道 {i+1}" for i in range(8)]
+    data = []
+    for j in range(8):
+        times = (rng.uniform(0.,12.,32+j*4)+.12*frame)%12.
+        data.extend([[j,t,j*1000+i] for i,t in enumerate(times)])
+    return _one("eventRaster","事件",data,x=dict(type="value",min=0,max=12,name="s"),
+                y=labels,rowHeight=29.,lineWidth=2.)
+
+
+def ridgeline(frame):
+    """分时段比较等待时间分布。横轴和归一化范围保持一致。"""
+    data = []
+    for i,m in enumerate((5.,9.,14.,11.,7.,8.)):
+        m += np.sin(frame*.15+i)
+        data.append(dict(name=f"{8+i*2:02d} 时",density=_density(0.,25.,m,1.7+.2*i),median=m))
+    return _one("ridgeline","排队时间",data,x=dict(type="value",name="分钟",min=0,max=25),
+                y=[d["name"] for d in data],overlap=1.24)
+
+
+def footprint(frame):
+    """每个时间价位都给出独立的买卖量。两列之间保留价位边界。"""
+    data = []
+    for i in range(9):
+        for j in range(-3,4):
+            price = 110+round(1.5*np.sin(i*.77))+j
+            bid = 23.+18.*np.sin(j+.38*i+frame*.2)
+            ask = 29.+23.*np.cos(2*j+i*.41+frame*.19)
+            data.append([i,price,round(bid),round(ask)])
+    return _one("footprint","逐价成交",data,x=dict(type="value",name="分钟"),y=dict(name="元"))
+
+
+def chord(frame):
+    """同一对节点双向流量分别计量，颜色区分发出区域。"""
+    labels = ["北区","西区","东区","中区","南区"]
+    links = []
+    for i,k in enumerate(labels):
+        for j in (1,2,4):
+            links.append(dict(source=k,target=labels[(i+j)%5],
+                              value=round(27.+21.*np.sin(frame*.19+1.5*i+j))))
+    return _one("chord","跨区货运",dict(nodes=labels,links=links),gap=5.,ringWidth=20.)
+
+
+def icicle(frame):
+    """共享空间的目录层次。叶项提供容量，父项由子项汇总。"""
+    children = []
+    for i,(group,labels) in enumerate((("工程",["构建","发布","源码"]),("文档",["设计","研究"]),
+                                      ("存档",["备份","归档","历史版本"]))):
+        leaves = [dict(name=k,value=round(27.+15.*np.sin(frame*.22+i*2+j))) for j,k in enumerate(labels)]
+        children.append(dict(name=group,children=leaves))
+    return _one("icicle","容量",[dict(name="共享空间",children=children)])
+
+
+def horizon(frame):
+    """将相对基线的正负偏差分带折叠，探针返回折叠前的原值。"""
+    x = np.linspace(0.,24.,321)
+    z = 22.+2.35*np.sin(.74*x+frame*.16)+.82*np.sin(2.42*x)+.45*np.cos(4.31*x)
+    return _one("horizon","室温",np.column_stack((x,z)),baseline=22.,bandWidth=1.2,bands=3,
+                x=dict(type="value",name="h"))
