@@ -106,7 +106,9 @@ def _grid_values(c, field):
 
 def _hits(r):
     for path, info in r._hits:
-        if path.boundingRect().intersects(r._geometry.plot) or r._geometry.plot.contains(info["pos"]):
+        # 六边形入桶前已按样本原点裁剪。边界样本所属桶可能刚好与绘图区相切。
+        if (r.opt.get("type") == "hexbin" or path.boundingRect().intersects(r._geometry.plot)
+                or r._geometry.plot.contains(info["pos"])):
             yield info
 
 
@@ -129,8 +131,14 @@ def _subset(r, data):
         return dict(selection="object", data=_copy(data), **domain)
     if kind in ("map","heatmap") and native(kind) and hasattr(r,"_cell_rows"):
         ids = sorted(r._cell_rows)
+    elif domain and layer and kind == "hexbin":
+        # 复用有限值和视窗筛选后的原行号。空绘图区没有分桶，也不沿用上一帧。
+        cells = r._hits
+        ids = []
+        if cells:
+            ids = list(range(len(cells.codes))) if cells.ids is None else cells.ids.tolist()
     elif domain and layer and kind in {"eventRaster", "statusTimeline", "gantt", "footprint",
-                                     "volumeProfile", "hexbin", "renko", "beeswarm"}:
+                                     "volumeProfile", "renko", "beeswarm"}:
         ids = sorted({int(i) for hit in _hits(r) for i in hit.get("sourceIndices", [hit["index"]])
                       if 0 <= i < len(data)})
     elif domain and (layer or native(kind)) and kind in {
