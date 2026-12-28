@@ -1439,7 +1439,9 @@ class EffectScatterSeriesRenderer(_AnimatedSeries, ScatterSeriesRenderer):
         ripple = self.opt.get("rippleEffect") or {}
         self._period = max(0.2, _to_float(ripple.get("period"), 3.0))
         self._scale = max(1.2, _to_float(ripple.get("scale"), 2.6))
-        self._create_effect_timer(self._TICK_MS)
+        from .routes import data_clock
+        if not data_clock(chart,ripple):
+            self._create_effect_timer(self._TICK_MS)
 
     def _tick(self):
         """推进涟漪相位并请求重绘（测试可手动调用）。"""

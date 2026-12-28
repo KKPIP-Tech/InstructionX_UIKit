@@ -1941,7 +1941,8 @@ class LinesSeriesRenderer(_AnimatedSeries, SeriesRenderer):
         self._segments = []   # [dict(p0,p1,value)]
         self._phase = 0.0     # 亮点进度 [0,1)
         effect = self._effect_opt()
-        if bool(effect.get("show", False)):
+        from .routes import data_clock
+        if bool(effect.get("show", False)) and not data_clock(chart,effect):
             self._create_effect_timer(40)
 
     def _effect_opt(self):
@@ -1961,6 +1962,11 @@ class LinesSeriesRenderer(_AnimatedSeries, SeriesRenderer):
         self._segments = []
         coord = self.chart.coord_for(self.opt)
         if coord is None or not hasattr(coord, "map_point"):
+            return
+        from .cartesian_style import enabled
+        if enabled(self):
+            from .routes import layout
+            layout(self,coord)
             return
         for index,item in enumerate(self.data()):
             if not isinstance(item, dict):
@@ -1997,7 +2003,7 @@ class LinesSeriesRenderer(_AnimatedSeries, SeriesRenderer):
         return path
 
     def paint(self, p: QPainter, anim_t: float) -> None:
-        if not self._segments:
+        if not self._segments or self._paint_styled(p,anim_t):
             return
         p.save()
         ls = dict(self.opt.get("lineStyle") or {})
@@ -2037,6 +2043,9 @@ class LinesSeriesRenderer(_AnimatedSeries, SeriesRenderer):
 
     def hit_test(self, pos: QPointF):
         best = None
+        if self._segments and "path" in self._segments[0]:
+            from .routes import hit
+            return hit(self,pos)
         best_d = 8.0
         for i, seg in enumerate(self._segments):
             d = _point_segment_dist(pos, seg["p0"], seg["p1"])

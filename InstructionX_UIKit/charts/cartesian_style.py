@@ -28,9 +28,13 @@ def enabled(r):
                    or (opt.get("lineStyle") or {}).get("width")==0
                    or isinstance(opt.get("areaStyle"),dict) and "gradient" in opt["areaStyle"]
                    for opt in opts)
+    if kind=="lines":
+        return (any("symbol" in opt or "endLabel" in opt or "symbolSize" in opt or
+                    any(k in (opt.get("lineStyle") or {}) for k in ("opacity","cap","join","type"))
+                    for opt in opts) or r._effect_opt().get("clock")=="data" or item.get("polyline") is True)
     if kind in ("scatter","effectScatter"):
         return any(any(k in opt for k in ("symbol","itemStyle","colorScale")) for opt in opts) or \
-            "indices" in (item.get("rippleEffect") or {})
+            any(k in (item.get("rippleEffect") or {}) for k in ("indices","clock"))
     if kind in ("bar","pictorialBar"):
         return any("itemStyle" in opt or (opt.get("label") or {}).get("show") for opt in opts)
     return False
@@ -46,6 +50,9 @@ def geometry(r,progress):
         _scatter(g,r,c,progress)
     elif kind=="line":
         _line(g,r,c,progress)
+    elif kind=="lines":
+        from .routes import geometry as routes
+        routes(g,r,progress)
     return g
 
 
@@ -197,6 +204,7 @@ def _scatter(g,r,c,progress):
     if isinstance(size,(int,float)) and size==0:
         return
     ripple = r.opt.get("rippleEffect") or {}
+    rows = r.data_view() if ripple.get("clock")=="data" else ()
     focus = ripple.get("indices")
     focus = None if focus is None else set(focus)
     primary = r.color()
@@ -217,8 +225,11 @@ def _scatter(g,r,c,progress):
         fill = ink(base,opacity=style.get("opacity",.76))
         g.shape(symbol_path(symbol,p,radius),fill,edge,border)
         if hasattr(r,"_phase") and (focus is None or i in focus):
-            spread = max(dot["r"],3.)*(1+r._phase*(r._scale-1.))
-            g.shape(symbol_path(symbol,p,spread),stroke=ink(base,opacity=.55*(1.-r._phase)*opacity),width=1.6)
+            phase = r._phase
+            if i<len(rows) and isinstance(rows[i],dict):
+                phase = to_float(rows[i].get("phase"))%1.
+            spread = max(dot["r"],3.)*(1+phase*(r._scale-1.))
+            g.shape(symbol_path(symbol,p,spread),stroke=ink(base,opacity=.55*(1.-phase)*opacity),width=1.6)
     if getattr(r,"_scale_band",None) and getattr(r,"_scatter_scale",None):
         draw_scale(g,r._scale_band,r._scatter_scale)
 
