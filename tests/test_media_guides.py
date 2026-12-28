@@ -24,7 +24,7 @@ from contextlib import redirect_stdout
 from fractions import Fraction
 from io import StringIO
 from unittest.mock import patch
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 from _media_wait import until
 from demo.pages.media import CLASSES
 
@@ -97,16 +97,35 @@ class Guides(unittest.TestCase):
                 self.assertEqual(m.reading(11).last_clip, 3)
                 self.assertIsNone(m.reading(12).last_clip)
 
+    def check_link(self, path, name):
+        # 外部文档离线校验地址结构。仓库内的相对链接仍逐个核对文件和锚点。
+        link = urlsplit(name)
+        if link.scheme or link.netloc:
+            self.assertEqual(link.scheme, "https")
+            self.assertIsNone(link.username)
+            self.assertIsNone(link.password)
+            self.assertRegex(link.hostname or "", r"^[a-z0-9][a-z0-9.-]*\.[a-z0-9]+$")
+            self.assertNotRegex(name, r"[\s\\]")
+            self.assertIn(link.port, (None, 443))
+            return
+        p = path.parent/unquote(link.path) if link.path else path
+        self.assertTrue(p.resolve().is_relative_to(ROOT))
+        self.assertTrue(p.is_file())
+        if link.fragment:
+            self.assertIn(unquote(link.fragment), set(headings(p.read_text("utf8"))))
+
+    def test_link_errors(self):
+        for address in ("https:///guide", "https://bad host/guide", "//docs.invalid/x",
+                        "http://missing.invalid", "missing.md", "USAGE.md#missing-link-xyz"):
+            with self.subTest(address=address), self.assertRaises(AssertionError):
+                self.check_link(GUIDES[0], address)
+
     def test_links(self):
         for path in GUIDES:
             text = path.read_text("utf8")
             for name in re.findall(r"\]\(([^)]+)\)", text):
-                file, _, anchor = unquote(name).partition("#")
-                p = path.parent/file if file else path
                 with self.subTest(path=path.name, name=name):
-                    self.assertTrue(p.is_file())
-                    if anchor:
-                        self.assertIn(anchor, set(headings(p.read_text("utf8"))))
+                    self.check_link(path, name)
             for name in CLASSES.values():
                 self.assertIn(name, text)
 
