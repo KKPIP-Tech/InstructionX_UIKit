@@ -71,6 +71,8 @@ class Wall(ReplayScene):
         for name, chart in self.targets.items():
             if not self.inputs[name].send(chart,number,stamp):
                 raise AssertionError(f"{name} 拒绝 {number}")
+
+    def after_data(self, number):
         if self.key.startswith("A"):
             for i in range(self.ticks,number):
                 if i%240==239:

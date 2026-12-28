@@ -22,8 +22,8 @@ class WallTest(unittest.TestCase):
     def open(self,key):
         scene = Wall(key,"both")
         self.addCleanup(scene.window.close)
-        scene.write(5,5)
-        scene.move(5)
+        scene.probes = {}
+        scene.consume(dict(data=5,sample=5,received=5))
         return scene
 
     def test_complex(self):
@@ -37,6 +37,23 @@ class WallTest(unittest.TestCase):
             for i,s in enumerate(chart.series_renderers):
                 self.assertEqual(len(s.data_view()),20000)
                 np.testing.assert_equal(s.data_view().raw,np.roll(vals[i],4*17+i))
+
+    def test_synchronous_repaint(self):
+        scene = Wall("A02","source")
+        self.addCleanup(scene.window.close)
+        captured, states = [], {}
+        class Probe:
+            def __init__(self, name):
+                self.name = name
+
+            def mark_data(self, number, sample, received):
+                states[self.name] = number, sample, received
+        scene.probes = {k:Probe(k) for k in scene.targets}
+        scene.progress.valueChanged.connect(lambda _:captured.append(dict(states)))
+        for i in range(1,10):
+            scene.consume(dict(data=i,sample=i*2,received=i*2+1))
+        self.assertEqual(captured[-1],{k:(9,18,19) for k in scene.targets})
+        self.assertIn({k:(5,10,11) for k in scene.targets},captured)
 
     def test_groups(self):
         t = 10**6

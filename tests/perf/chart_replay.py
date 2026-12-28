@@ -97,12 +97,16 @@ class ReplayScene:
     def conclude(self):
         self.timer.stop()
 
+    def after_data(self, number):
+        """数据已应用且探针已记下版本。其他控件可能在调用栈内触发重绘。"""
+
     def consume(self,sample):
         number = sample["data"]
         if "data" in self.fields:
             self.write(number,sample["sample"])
             for probe in self.probes.values():
                 probe.mark_data(number,sample["sample"],sample["received"])
+            self.after_data(number)
         if "view" in self.fields:
             sample["input"] = now()
             self.move(number)
