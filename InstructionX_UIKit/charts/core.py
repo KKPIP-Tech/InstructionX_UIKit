@@ -1139,6 +1139,15 @@ class ChartWidget(QWidget):
         """移动数据域游标，None 清除。重复值不产生联动。"""
         return self._links.move(self, x, origin)
 
+    def probe(self, x, y, *, series=0):
+        """在场坐标系中读取源值、单位、插值和有效域信息。"""
+        pos = _series_position(self._series, series)
+        if pos < 0:
+            return None
+        self._layout_all()
+        fn = getattr(self._series[pos], "probe", None)
+        return frames.owned(fn(x, y)) if callable(fn) else None
+
     def item_at(self, pos):
         """按绘制的反序命中，返回本次数据版本的独立快照。"""
         self._layout_all()

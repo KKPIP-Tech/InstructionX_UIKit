@@ -4,7 +4,7 @@
 from dataclasses import dataclass
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QPainterPath, QPen, QPolygonF
+from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPolygonF
 
 from ..theme import T
 from .axes import chart_font
@@ -77,6 +77,13 @@ class Shape:
 
 
 @dataclass(frozen=True, slots=True)
+class Texture:
+    rect: QRectF
+    image: QImage
+    smooth: bool
+
+
+@dataclass(frozen=True, slots=True)
 class Label:
     text: str
     rect: QRectF
@@ -142,6 +149,10 @@ class Geometry:
         if radius > 0:
             self.shape(ellipse(center, radius), color, stroke, width)
 
+    def texture(self, rect, image, *, smooth=False):
+        if not image.isNull() and self.plot.intersects(rect):
+            self.items.append(Texture(QRectF(rect), QImage(image), smooth))
+
     def label(self, rect, text, color=None, size=None):
         if text is not None and str(text) and self.plot.intersects(rect):
             self.items.append(Label(str(text), QRectF(rect), ink(color), size or T("font.xs")))
@@ -151,6 +162,10 @@ class Geometry:
         try:
             painter.setClipRect(self.plot, Qt.IntersectClip)
             for item in self.items:
+                if isinstance(item, Texture):
+                    painter.setRenderHint(QPainter.SmoothPixmapTransform, item.smooth)
+                    painter.drawImage(item.rect, item.image)
+                    continue
                 if isinstance(item, Label):
                     painter.setPen(item.color)
                     painter.setFont(chart_font(item.size))
@@ -175,6 +190,9 @@ class Geometry:
 
         commands = [("clip_rect", QRectF(self.plot))]
         for item in self.items:
+            if isinstance(item, Texture):
+                commands.append(("field_texture", item))
+                continue
             if isinstance(item, Label):
                 _text(commands, item.text, item.rect, chart_font(item.size), item.color,
                       QCanvasPainter.TextAlign.Center, QCanvasPainter.TextBaseline.Middle)
