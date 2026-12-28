@@ -70,7 +70,15 @@ def render(value, config, interval=False):
         if not isinstance(v, Real) or isinstance(v,bool):
             return str(v)
         number = float(v)*100 if percent else v
-        return format_value(number) if digits is None else f"{number:.{digits}f}"
+        if digits is not None:
+            # 明确指定精度时仍按约定舍入，避免舍入结果显示为负零。
+            return f"{number:z.{digits}f}"
+        if config.get("_source") and isinstance(number,(float,np.floating)):
+            return f"{number:.12g}" if number else "0"
+        text = format_value(number)
+        if text in ("-0","0") and number:
+            return f"{number:.6g}"
+        return text
 
     if value is None or isinstance(value,Real) and not isfinite(value):
         return missing
