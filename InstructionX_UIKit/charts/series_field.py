@@ -139,7 +139,7 @@ class ScalarField(FieldLayer):
         bounds = (*_axes(self._coord,rect.topLeft()),*_axes(self._coord,rect.bottomRight()))
         smooth = self.opt.get("interpolation","bilinear")=="bilinear"
         renormalize = bool(self.opt.get("renormalize",False))
-        if (getattr(self.chart._viewport,"field_passes",None) is not None and compatible(f,scale)
+        if (getattr(getattr(self.chart,"_viewport",None),"field_passes",None) is not None and compatible(f,scale)
                 and type(self._coord.x_axis).map is type(self._coord.y_axis).map is AxisModel.map
                 and self._coord.x_axis.type == self._coord.y_axis.type == "value"):
             geom.items.append(FieldPlane(self._series_index,f,scale,rect,bounds,size,smooth,renormalize))
@@ -255,7 +255,12 @@ class VectorField(FieldLayer):
                 self.color_bar(geom,scale)
                 return
         self._arrows = Arrows(selection,self.opt,scale,length,self.color())
-        self._arrows.draw(geom)
+        if (len(self._arrows.ids)>=32 and
+                getattr(getattr(self.chart,"_viewport",None),"field_passes",None) is not None):
+            from .vector_rhi import ArrowPlane
+            geom.items.append(ArrowPlane(self._series_index,self._arrows,geom.plot,self.chart.devicePixelRatioF()))
+        else:
+            self._arrows.draw(geom)
         self.color_bar(geom, scale)
 
     def probe(self, x, y):

@@ -28,7 +28,7 @@ class _CanvasLayer(_CanvasHierarchyView):
     def set_geometry(self, renderer, anim_t):
         self._reset(renderer, anim_t)
         self._scene = renderer.geometry(anim_t).canvas()
-        if getattr(renderer,"components",0)==1:
+        if getattr(renderer,"components",0) in (1,2):
             self._scene.field_planes = tuple(c[1] for c in self._scene.commands if c[0]=="field_plane")
         self._signature = self._sync_key(renderer)
 
