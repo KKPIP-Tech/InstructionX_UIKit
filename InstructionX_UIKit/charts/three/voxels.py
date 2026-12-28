@@ -150,7 +150,9 @@ def voxels(obj,opt,data,palette):
                     visible=len(ids),calibration=cal)
     if not ids:
         return
+    from .geometry import check_triangles
     flags = np.asarray([exposed[k] for k in ids])
+    check_triangles(opt,2*int(np.count_nonzero(flags)))
     corners = cal.world(active[:,None,:]+(CORNERS-.5)*(1.-gap))
     keys = np.empty(len(ids),object)
     keys[:] = ids

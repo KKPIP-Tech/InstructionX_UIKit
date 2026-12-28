@@ -24,6 +24,14 @@ def series_type(*names):
     return add
 
 
+def check_triangles(option, count):
+    """按当前系列实际准备的面数检查预算，先于三角形、法向和逐面属性分配。"""
+    from ..frames import ordinal
+    limit = ordinal(option.get("maxTriangles",4_000_000),"maxTriangles",1)
+    if count > limit:
+        raise ValueError(f"需要 {count} 个三角形，超过 maxTriangles={limit}")
+
+
 def empty(data):
     return data is None or (hasattr(data, "__len__") and len(data) == 0)
 

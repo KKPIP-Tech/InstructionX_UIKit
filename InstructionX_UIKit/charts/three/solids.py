@@ -58,6 +58,9 @@ def bar(obj, opt, data, palette):
     ids = np.asarray(ids, object)[keep]
     x, y, lo, hi = a.T
     values = hi-lo
+    from .geometry import check_triangles
+    faces = 2*len(values) + 10*int(np.count_nonzero(values))
+    check_triangles(opt,faces+(2 if opt.get("zeroPlane",False) else 0))
     colors, obj.scale = colors_for(opt, values, len(values), palette, obj.index)
     if "negativeColor" in opt:
         colors = colors.copy()

@@ -50,6 +50,8 @@ def radiation(obj,opt,data,palette):
         raise ValueError("闭合网格至少需要三个不同方向")
     if not valid.any():
         return
+    from .geometry import check_triangles
+    check_triangles(opt,2*(len(el)-1)*(len(az)-1+int(bool(closed))))
     mode = opt.get("mapping","linear")
     if mode not in ("linear","dB"):
         raise ValueError("mapping 需要 linear 或 dB")

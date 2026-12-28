@@ -62,6 +62,11 @@ def tensor(obj,opt,data,palette):
     n = len(pos)
     if not n:
         return
+    from .geometry import check_triangles
+    detail = ordinal(opt.get("detail",16),"detail",6)
+    if detail>128:
+        raise ValueError("椭球几何超过细分上限")
+    check_triangles(opt,2*detail*(detail//2-1)*n)
     ids = identities(data,n)
     mats = matrices(data,n,cov)
     factor = opt.get("factor",1.)
@@ -79,9 +84,6 @@ def tensor(obj,opt,data,palette):
     lengths *= factor
     if opt.get("normalize"):
         lengths /= np.where(lengths[:,0:1]>0,lengths[:,0:1]/factor,1.)
-    detail = ordinal(opt.get("detail",16),"detail",6)
-    if detail>128 or detail**2*n>opt.get("maxTriangles",4_000_000):
-        raise ValueError("椭球几何超过 maxTriangles 或细分上限")
     obj.meta.update(axes=dec,lengths=lengths,centers=pos,ids=ids,
                     legend=opt.get("legend",f"{'σ' if cov else 'λ'} × {factor:g}"))
     unit_sphere,faces = sphere(detail)
