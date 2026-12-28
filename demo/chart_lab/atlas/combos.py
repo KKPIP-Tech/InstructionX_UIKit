@@ -40,13 +40,7 @@ def pareto(frame):
     labels = ["尺寸","表面","偏心","装配","涂层","强度","标签","包装"]
     rows = [(key,n+round(min(12,n*.15)*np.sin(i+frame*.3)))
             for i,(key,n) in enumerate(zip(labels,counts))]
-    bar,curve = templates.pareto(rows,names=("缺陷数","累计占比"))
-    # 双窗格每图一个序列，使用同一点的类目定位标记。
-    cross = curve["series"].pop()
-    line = curve["series"][0]
-    line["markPoint"] = dict(data=[dict(name=cross["name"],type="firstAtLeast",value=80.)])
-    line["markLine"] = curve.pop("markLine")
-    return bar,curve
+    return templates.pareto(rows,names=("缺陷数","累计占比"),dual_axis=True)
 
 
 def population(frame):

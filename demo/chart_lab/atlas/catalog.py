@@ -31,7 +31,7 @@ class Entry:
     def mode(self):
         if self.key == "fieldSlice":
             return "section"
-        if self.key in ("bode","priceVolume","pareto"):
+        if self.key in ("bode","priceVolume"):
             return "linked"
         return "3d" if self.spatial else "2d"
 
@@ -144,7 +144,7 @@ ENTRIES = tuple(_entries((
     ("map", "分区地图", "分区轮廓与按名称匹配的数值", "geo.regions、visualMap"),
     ("sparkline", "迷你趋势图", "各服务的时间序列", "limits、endpoint、color"),
     ("percentBar", "百分比堆叠图", "各渠道在每个地区的原值", "order、label_min"),
-    ("pareto", "帕累托图", "类别与缺陷数量", "target、line_style"),
+    ("pareto", "帕累托图", "类别与缺陷数量", "target、dual_axis、line_style"),
     ("population", "人口塔", "[年龄层, 第一组人数, 第二组人数]", "gap、width"),
     ("progressRing", "多重目标环", "名称、实绩与目标", "width、gap、start_angle"),
     ("controlChart", "控制图", "测量序列、中心线和上下限", "line_style、symbol_size"),
