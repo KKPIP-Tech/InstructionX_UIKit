@@ -157,7 +157,10 @@ class DataZoomComponent(QObject):
             else:
                 axis.vmin = lo + start / 100.0 * span
                 axis.vmax = lo + end / 100.0 * span
-            if axis.vmax <= axis.vmin:
+            if span < 0:
+                if axis.vmax >= axis.vmin:
+                    axis.vmax = axis.vmin - max(1e-6, -span * 0.01)
+            elif axis.vmax <= axis.vmin:
                 axis.vmax = axis.vmin + max(1e-6, span * 0.01)
             _, _, ticks = nice_ticks(axis.vmin, axis.vmax)
             axis._ticks = ticks

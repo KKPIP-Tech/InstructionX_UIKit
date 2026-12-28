@@ -24,18 +24,20 @@ def _bounds(axis):
     if axis.type == "category":
         first = axis.window_offset()
         return first, first + axis._band_count() - 1
-    return axis.vmin, axis.vmax
+    return (axis.vmin, axis.vmax) if axis.vmin <= axis.vmax else (axis.vmax, axis.vmin)
 
 
 def _contains(axis, value):
     if axis.type == "category":
         return value is not None and (not isinstance(value, Real) or isfinite(value)) and (
             0 <= axis.local_index(value) < axis._band_count())
-    return isinstance(value, Real) and axis.vmin <= value <= axis.vmax
+    lo,hi = _bounds(axis)
+    return isinstance(value, Real) and lo <= value <= hi
 
 
 def _overlap(axis, a, b):
-    return a is not None and b is not None and a <= axis.vmax and b >= axis.vmin
+    lo,hi = _bounds(axis)
+    return a is not None and b is not None and a <= hi and b >= lo
 
 
 def _row_inside(r, c, i, row):
@@ -81,10 +83,12 @@ def _row_inside(r, c, i, row):
 
 def _grid_values(c, field):
     """物理坐标按样本中心筛选。输出保留原始数组的行、列号及有效位。"""
+    xmin,xmax = _bounds(c.x_axis)
+    ymin,ymax = _bounds(c.y_axis)
     if isinstance(field, Field):
         x, y = field.world(field.x[None, :], field.y[:, None])
-        mask = ((x >= c.x_axis.vmin) & (x <= c.x_axis.vmax)
-                & (y >= c.y_axis.vmin) & (y <= c.y_axis.vmax))
+        mask = ((x >= xmin) & (x <= xmax)
+                & (y >= ymin) & (y <= ymax))
         j, i = np.nonzero(mask)
         col, row = field.source(i, j)
         order = np.lexsort((col, row))
@@ -92,8 +96,8 @@ def _grid_values(c, field):
         indices = np.column_stack((row[order], col[order]))
         xy = np.column_stack((x[j, i], y[j, i]))
     else:
-        j, i = np.nonzero(((field.t >= c.x_axis.vmin) & (field.t <= c.x_axis.vmax))[:, None] &
-                          ((field.f >= c.y_axis.vmin) & (field.f <= c.y_axis.vmax))[None, :])
+        j, i = np.nonzero(((field.t >= xmin) & (field.t <= xmax))[:, None] &
+                          ((field.f >= ymin) & (field.f <= ymax))[None, :])
         indices = np.column_stack((j, i))
         xy = np.column_stack((field.t[j], field.f[i]))
     return dict(sourceIndices=indices, coordinates=xy, valid=field.valid[j, i],
