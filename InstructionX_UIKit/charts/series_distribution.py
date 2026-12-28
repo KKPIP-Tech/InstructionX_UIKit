@@ -240,7 +240,7 @@ class Waterfall(Layer):
                 label = f"{value:+g}" if kind == "delta" else f"{after:g}"
                 geom.label(QRectF(rect.left(), max(p.top(), rect.top()-21), w, 20), label)
             self.hit(shape, i, value, rect.center(), id=row.get("id", i), x=i, kind=kind,
-                     before=before, after=after)
+                     before=before, after=after, color=fill)
             self._values.append(self._hits[-1][1])
 
     def value_at_index(self, index):

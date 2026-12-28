@@ -131,7 +131,7 @@ class Chord(Layer):
             stroker = QPainterPathStroker()
             stroker.setWidth(5.)
             self.hit(path.united(stroker.createStroke(path)), source[0], weight, point(tip, radius-3),
-                     source=a, target=b, sourceIndices=source, rawValue=weight, kind="link")
+                     source=a, target=b, color=sectors[a][2], sourceIndices=source, rawValue=weight, kind="link")
         fm = QFontMetricsF(chart_font(T("font.xs")))
         labels = []
         for k, (index, node) in nodes.items():
@@ -140,7 +140,7 @@ class Chord(Layer):
             path = annular_sector(circle(outer), circle(radius), angle, -span)
             geom.shape(path, ink(color, opacity=1. if focus in (None, k) else .45))
             self.hit(path, index, outgoing[k]+incoming[k], point(coord, (radius+outer)*.5),
-                     kind="node", node=k, incoming=incoming[k], outgoing=outgoing[k], rawValue=node)
+                     kind="node", node=k, color=color, incoming=incoming[k], outgoing=outgoing[k], rawValue=node)
             name = str(node.get("name", k))
             anchor = point(coord, outer+16)
             w = min(100., fm.horizontalAdvance(name)+8, p.width())

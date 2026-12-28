@@ -124,7 +124,8 @@ def _native(r, i):
         if hasattr(r,"_cell_rows"):
             from .cells import info
             return info(r,cell)
-        return dict(pos=cell["rect"].center(), name=cell["label"], value=cell["value"], dataIndex=cell["index"])
+        return dict(pos=cell["rect"].center(), name=cell["label"], value=cell["value"], dataIndex=cell["index"],
+                    color=cell["color"])
     if kind=="parallel":
         row = r._rows[i]
         if row["pts"]:
@@ -136,7 +137,7 @@ def _native(r, i):
         value = r._matrix.get((stream["name"],stamp))
         if value is not None:
             return dict(pos=(stream["top"][col]+stream["bot"][col])/2, value=value,
-                        name=stream["name"], x=stamp)
+                        name=stream["name"], x=stamp, color=r.chart.palette()[row%len(r.chart.palette())])
     if kind=="pie":
         s = r._sectors[i]
         if s["a0"]!=s["a1"]:

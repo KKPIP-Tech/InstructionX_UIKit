@@ -1907,7 +1907,7 @@ class HeatmapSeriesRenderer(SeriesRenderer):
             if cell["rect"].adjusted(-1, -1, 1, 1).contains(pos):
                 return {"name": cell["label"], "value": cell["value"],
                         "series": self.name, "dataIndex": cell["index"],
-                        "pos": cell["rect"].center()}
+                        "pos": cell["rect"].center(), "color": QColor(cell["color"])}
         return None
 
 
@@ -2143,8 +2143,11 @@ class ThemeRiverSeriesRenderer(SeriesRenderer):
                 y1 = y0 + v * scale
                 top.append(QPointF(xs[i], y0))
                 bot.append(QPointF(xs[i], y1))
+            shape = _smooth_path(top)
+            shape.connectPath(_smooth_path(bot).toReversed())
+            shape.closeSubpath()
             self._streams.append({"name": name, "top": top, "bot": bot,
-                                  "color_idx": k})
+                                  "color_idx": k, "shape": shape})
 
     # -- 绘制 -------------------------------------------------------------
     def paint(self, p: QPainter, anim_t: float) -> None:
@@ -2217,14 +2220,14 @@ class ThemeRiverSeriesRenderer(SeriesRenderer):
                 best_i = i
         if best_i is None or best_dx > self._area.width() / n:
             return None
-        for s in self._streams:
-            y0 = s["top"][best_i].y()
-            y1 = s["bot"][best_i].y()
-            if min(y0, y1) - 2 <= pos.y() <= max(y0, y1) + 2 and y1 > y0:
+        palette = self.chart.palette()
+        for s in reversed(self._streams):
+            if s["shape"].contains(pos) and (s["name"], self._times[best_i]) in self._matrix:
                 return {"name": s["name"],
                         "value": self._matrix.get((s["name"],
                                                    self._times[best_i]), 0.0),
                         "series": self.name,
+                        "color": QColor(palette[s["color_idx"] % len(palette)]),
                         "x": self._times[best_i]}
         return None
 

@@ -122,7 +122,7 @@ def heat(r,c,rect):
 
 def info(r,cell):
     return dict(name=cell["label"],value=cell["value"],series=r.name,dataIndex=cell["index"],
-                pos=cell["rect"].center(),x=cell["x"],y=cell["y"],missing=cell["value"] is None,
+                pos=cell["rect"].center(),color=QColor(cell["color"]),x=cell["x"],y=cell["y"],missing=cell["value"] is None,
                 **_identity(r,cell["index"]))
 
 
@@ -145,7 +145,7 @@ def regions(r):
         if i is not None:
             r._cell_rows.append(i)
         r._region_hits[name] = dict(name=name,series=r.name,value=value,dataIndex=i,
-                                    missing=value is None,pos=_inside(poly),**_identity(r,i))
+                                    missing=value is None,color=QColor(color),pos=_inside(poly),**_identity(r,i))
 
 
 def _inside(poly):

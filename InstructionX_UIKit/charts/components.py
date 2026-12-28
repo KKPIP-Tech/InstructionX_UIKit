@@ -775,8 +775,10 @@ class MapSeriesRenderer(SeriesRenderer):
         values = self._value_map()
         for name, poly in reversed(self._polys):
             if poly.containsPoint(pos, Qt.OddEvenFill):
-                return {"name": name, "value": values.get(name),
-                        "series": self.name}
+                vals = [v for v in values.values() if v is not None]
+                vm = next((c for c in self.chart.components if callable(getattr(c,"map_color",None))), None)
+                return {"name": name, "value": values.get(name), "series": self.name,
+                        "color": self._fill_color(name,values,min(vals,default=0.),max(vals,default=1.),vm)}
         return None
 
     def value_at_index(self, index: int):

@@ -171,7 +171,7 @@ class Marimekko(Layer):
                 geom.box(area, color, ink(T("color.bg.elevated")), .85)
                 if h > 21 and w > self.opt.get("minLabelWidth", 42):
                     geom.label(area, fmt.elidedText(f"{y}  {n/total:.0%}", Qt.ElideRight, w-6))
-                self.hit(rectangle(area), entries[0][0], n, area.center(), column=x, category=y, total=total,
+                self.hit(rectangle(area), entries[0][0], n, area.center(), column=x, category=y, color=color, total=total,
                          columnShare=n/total, share=n/self.total, sourceIndices=[i for i, _ in entries],
                          rawValue=n)
                 bottom -= h
