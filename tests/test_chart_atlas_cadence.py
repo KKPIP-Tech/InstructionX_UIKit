@@ -14,6 +14,7 @@ from InstructionX_UIKit.theme import ThemeManager
 from unittest.mock import patch
 from PySide6.QtTest import QTest
 from PySide6.QtCore import Qt
+from tests.perf.qt_window_check import wait_for_worker
 from demo.chart_lab.atlas.window import AtlasWindow
 from demo.chart_lab.cadence import PlaybackClock
 from demo.chart_lab.atlas.sources import source
@@ -26,6 +27,8 @@ class Playback(unittest.TestCase):
         w = AtlasWindow("line")
         self.addCleanup(w.close)
         t = PlaybackClock(w)
+        # 单测用虚拟时间直接驱动 Qt 计时路径，不向实时时钟注入模拟的单调时刻。
+        t._pacer = None
         start = 26000000000
         elapsed=[]
         t.tick.connect(elapsed.append)
@@ -62,7 +65,7 @@ class Playback(unittest.TestCase):
         self.addCleanup(w.close)
         QTest.qWait(50)
         w.play.click()
-        QTest.qWait(240)
+        wait_for_worker(lambda:w.player.sequence>1,"播放两次")
         self.assertGreater(w.player.sequence,1)
         w.rate.setCurrentIndex(1)
         self.assertEqual(w.clock.rate,30)
@@ -76,7 +79,7 @@ class Playback(unittest.TestCase):
         QTest.qWait(80)
         self.assertEqual(w.player.sequence,old)
         w.tab.set_current(0,False)
-        QTest.qWait(128)
+        wait_for_worker(lambda:w.player.sequence>old,'恢复播放')
         self.assertGreater(w.player.sequence,old)
         w.hide()
         self.assertFalse(w.clock.isActive())
