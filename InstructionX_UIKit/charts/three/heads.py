@@ -25,6 +25,12 @@ class Heads:
         self.source_ids, self.source_rows = ids, rows
         self.source_values, self.attributes = values, attributes or {}
 
+    def select(self, indices):
+        values = self.source_values[indices] if self.source_values is not None else None
+        return Heads(self.tips[indices],self.axis[indices],self.left[indices],self.up[indices],
+                     self.rgba[indices],self.source_ids[indices],self.source_rows[indices],values,
+                     {k:v[indices] for k,v in self.attributes.items()})
+
     @cached_property
     def vertices(self):
         rim = (self.tips-self.axis)[:,None]+(self.left[:,None]*_RING[None,:,0,None]
