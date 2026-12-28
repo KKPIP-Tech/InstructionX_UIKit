@@ -95,24 +95,42 @@ def info(r,c,group):
 
 
 def hit(r,c,pos):
+    """分别核对异常点、箱体、端帽和须线。密集相邻箱体取距离最近的一组。"""
     if not c.plot.contains(pos):
         return None
-    radius = (r.opt.get("outlierStyle") or {}).get("symbolSize",7.)*.5
-    found = None
+    from .series_cartesian import _axis_label
+    styled = getattr(r, "_box_style", False)
+    radius = (r.opt.get("outlierStyle") or {}).get("symbolSize",7.)*.5 if styled else 0.
+    stroke = (r.opt.get("whiskerStyle") or {}).get("width",1.2) if styled else 1.2
+    result = found = score = None
     nearest = float("inf")
-    for group in r._items:
+    for group in reversed(r._items):
         dx = abs(pos.x()-group["cx"])
-        if dx>max(group["w"]*.5,radius)+3:
+        half = group["w"]*.5
+        if dx > max(half, radius, stroke*.5) + 3.:
             continue
         if radius:
             for j,value in enumerate(group["meta"].get("outliers",())):
-                pt = QPointF(group["cx"],_y(c,value))
-                if (pt-pos).manhattanLength()<=radius*1.42+2:
-                    return dict(info(r,c,group),kind="outlier",pos=pt,outlierIndex=j,
-                                value=value,summary=list(group["vals"]))
-        if dx<=group["w"]*.5+3 and dx<nearest:
-            low, high = _y(c,group["vals"][0]), _y(c,group["vals"][4])
-            if min(low,high)-3<=pos.y()<=max(low,high)+3:
-                found,nearest = group,dx
-    if found is not None:
+                pt = QPointF(group["cx"], _y(c,value))
+                gap = dx*dx + (pt.y()-pos.y())**2
+                if gap <= (radius+2.)**2 and gap < nearest:
+                    result = dict(info(r,c,group),kind="outlier",pos=pt,outlierIndex=j,
+                                  value=value,summary=list(group["vals"]))
+                    nearest = gap
+        low, q1, _, q3, high = (_y(c,v) for v in group["vals"])
+        y = pos.y()
+        if not min(low,high)-3 <= y <= max(low,high)+3:
+            continue
+        gap = max(dx-half,0.)**2 + max(min(q1,q3)-y, y-max(q1,q3), 0.)**2
+        if stroke > 0:
+            cap = max(dx-half*.5,0.)**2 + min(abs(low-y),abs(high-y))**2
+            gap = min(gap, cap, max(dx-stroke*.5,0.)**2)
+        key = gap, dx
+        if gap <= 9. and (score is None or key < score):
+            found, score = group, key
+    if result is not None or found is None:
+        return result
+    if styled:
         return info(r,c,found)
+    return {"name": _axis_label(c.x_axis,found["x"]), "value": found["vals"],
+            "series": r.name, "dataIndex": found["index"]}
