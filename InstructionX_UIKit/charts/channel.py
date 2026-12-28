@@ -143,7 +143,8 @@ class DataChannel(QObject):
             batch = _join(packets)
             if index in state.fresh_windows:
                 current = []
-            candidate = frames.append_window(current, batch, self._capacity)
+            from .quote_columns import structured
+            candidate = frames.append_window(current, batch, self._capacity, quote=structured(option))
             dropped = len(current) + len(batch) - len(candidate)
             return state.apply(view, {index: (candidate, revision + len(packets))},
                                append=(index, last.sequence, dropped),
