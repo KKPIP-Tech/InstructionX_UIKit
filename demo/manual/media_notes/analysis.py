@@ -1,0 +1,160 @@
+# -*- coding: utf-8 -*-
+"""频谱、瀑布图和响度复测。签名、类型及默认值由手册从公开声明读取。"""
+
+NOTES = {
+    "SpectrumAnalyzer": {
+        "probe_changed": "探针变化时给出对应的 SpectrumProbe，供应用显示频率和测量状态。",
+        "band_requested": "用户选择频带或显式请求时返回包含实际频点下标的 SpectrumBand。",
+        "frozen_changed": "报告是否冻结及当前用于查看的频谱帧序号。",
+        "bus_requested": "请求应用打开信号源或分析总线选择器。",
+        "viewport": "获取绘制频谱与瀑布图的交互视口。",
+        "set_format": "提供频谱点数、窗函数、步长和标定条件，换格式时更新版本号。",
+        "set_axis": "以赫兹设置横轴范围，支持 log 对数轴与 linear 线性轴。",
+        "set_db_range": "设置绘制频谱和瀑布图使用的分贝上下限。",
+        "set_mode": "切换 spectrum 频谱、waterfall 瀑布或 overlay 叠加显示。",
+        "set_probe": "按赫兹及历史行设置探针，可固定读数，传 None 清除。",
+        "probe": "返回当前探针的频点、帧序号、读数与状态，未设置时为空。",
+        "band": "读取当前选中的频带及其实际频点下标。",
+        "set_band": "设置频带上下限，默认排除右端。request 为真且包含频点时通知宿主。",
+        "freeze": "固定当前可见的历史供检查，恢复后继续查看最新数据。",
+    },
+    "SpectrumFormat": {
+        "SpectrumFormat": "描述宿主提交的单边频谱及其频率、幅值换算条件。",
+        "size": "单边频谱所需的数组长度，包含直流和奈奎斯特频点。",
+        "resolution": "相邻频点的赫兹间隔，等于采样率除以变换点数。",
+        "calibrated": "已给出参考值并完成修正时，允许探针返回标定后的分贝读数。",
+        "hz": "把单边频谱的频点下标换算为精确频率。",
+        "decibels": "把非负的单边幅值或功率转换为只读分贝数组。",
+        "band": "选取落在指定赫兹区间的频点，closed 决定是否包含右边界。",
+    },
+    "SpectrumAxis": {
+        "SpectrumAxis": "在线性或对数频率与画面比例坐标之间换算。",
+        "project": "将频率映射到横轴上的相对位置。",
+        "unproject": "由横轴位置反求频率，超出两端时取对应端点。",
+    },
+    "SpectrumHistory": {
+        "frozen": "查询当前是否正在查看已固定的历史快照。",
+        "first": "当前最新一行在环形存储中的位置。",
+        "generation": "反映数据推进和空行数量的历史版本，用于视图更新。",
+        "peaks": "当前可见历史所保留的逐频点峰值。",
+        "at": "按相对行号读取历史，0 表示最新行，空缺行返回 None。",
+        "freeze": "固定或恢复历史视图，尚无可用帧时无法冻结。",
+        "push": "提交单边频谱及对应版本、递增序号和起始采样编号。",
+        "probe": "在指定历史行查询最近频点，区分未标定、缺帧及超出频率范围。",
+    },
+    "SpectrumBand": {
+        "SpectrumBand": "一个带格式版本和离散频点下标的频率选区。",
+    },
+    "SpectrumFrame": {
+        "SpectrumFrame": "一行频谱记录及其在源信号中的位置。",
+    },
+    "SpectrumProbe": {
+        "SpectrumProbe": "指定频率与历史行上可以读取的测量结果。",
+    },
+    "LoudnessHistory": {
+        "interval_selected": "用户选择有效区间时请求宿主按原始数据重新测量。",
+        "reset_requested": "用户请求重置测量，宿主接受时通过 set_session 提供新会话。",
+        "probe_changed": "给出探针的目标时间和对应历史读数，缺测时读数可为空。",
+        "target_changed": "用户选择另一档目标响度时给出新的目标值。",
+        "viewport": "获取绘制多条响度曲线和选择复测区间的视口。",
+        "set_session": "开始新的响度测量会话，响应复位时回传原操作标识。",
+        "set_targets": "提供应用允许选择的目标名称与 LUFS 数值对。",
+        "set_target": "设置当前目标响度，传 None 清除目标线。",
+        "set_window": "传入固定的秒数范围或设置跟随最新测量的窗口长度，可另设纵轴范围。",
+        "window_range": "获取当前实际显示的时间范围。",
+        "append_metrics": "追加对应会话的测量快照或以更新版本修正同一时刻的数据。",
+        "set_probe": "按秒定位历史读数，可选择固定该位置。",
+        "select_interval": "以秒为单位请求测量指定区间，超出已有时间范围时返回 None。",
+        "set_interval_result": "回填对应区间的测量结果或无法复测的原因，忽略过期和重复回执。",
+        "reject_reset": "拒绝待确认的测量重置并显示原因。",
+    },
+    "LoudnessSession": {
+        "LoudnessSession": "一次连续响度测量的来源、方法和时间窗说明。",
+    },
+    "LoudnessMetrics": {
+        "reading": "按字段名读取有效读数，缺失或无效时返回 None。",
+        "deviation": "返回整体响度与目标值的差，任一值缺失时返回 None。",
+    },
+    "LoudnessSeries": {
+        "latest": "读取当前保留的最后一次测量快照。",
+        "append": "按时间和序号接收测量，可用较新序号更正已有时刻。",
+        "gaps": "列出指定时间段内没有有效测量覆盖的区间。",
+        "nearest": "查找目标秒数附近可用的测量，避免跨越缺测段取值。",
+    },
+    "LoudnessRequest": {
+        "LoudnessRequest": "指明测量会话、时间范围及请求种类的操作凭证。",
+    },
+}
+
+FIELDS = {
+    "SpectrumFormat": {
+        "version": "分析参数版本，用于拒绝旧格式的数据。",
+        "sample_rate": "原始信号采样率，单位为赫兹。",
+        "points": "频谱变换使用的偶数点数。",
+        "window": "宿主执行频谱分析时采用的窗函数名称。",
+        "hop": "相邻分析帧起始位置相差的采样数。",
+        "quantity": "标记输入为 amplitude 幅值或 power 功率，决定分贝换算系数。",
+        "reference": "分贝换算所用的正参考值，未提供时仅显示相对分布。",
+        "corrected": "宿主是否已经完成所需的幅值修正。",
+    },
+    "SpectrumAxis": {
+        "low": "横轴下限频率，使用对数刻度时须大于零。",
+        "high": "横轴上限频率，须高于下限。",
+        "kind": "频率轴类型，支持 log 或 linear。",
+    },
+    "SpectrumBand": {
+        "version": "计算此频带时的频谱格式版本。",
+        "low": "频带起点，单位为赫兹。",
+        "high": "频带终点，单位为赫兹。",
+        "closed": "上限恰好落在频点上时是否计入该点。",
+        "indices": "落在选定区间内的单边频点下标。",
+    },
+    "SpectrumFrame": {
+        "version": "该帧频谱使用的格式版本。",
+        "serial": "由宿主给出的递增频谱帧序号。",
+        "sample": "这一分析帧起始的绝对采样编号。",
+        "levels": "按频点顺序排列的分贝值。",
+    },
+    "SpectrumProbe": {
+        "version": "本次查询对应的频谱格式版本。",
+        "serial": "实际命中的频谱帧序号，缺帧时留空。",
+        "index": "探针就近选取的频点下标。",
+        "hz": "命中频点的实际频率，单位为赫兹。",
+        "db": "标定后的分贝值，无法给出有效数值时为空。",
+        "time": "对应分析帧首采样的秒数。",
+        "state": "ok 表示读数有效，uncalibrated 表示未标定，gap 表示缺帧，outside 表示超出范围。",
+    },
+    "LoudnessSession": {
+        "id": "用于区分重置前后数据的会话编号。",
+        "bus": "被测的音频总线名称或标识。",
+        "start": "本次测量开始时刻，单位为秒。",
+        "method": "应用声明的测量方法或标准名称。",
+        "momentary_window": "瞬时响度测量的窗口时长，单位为秒。",
+        "short_window": "短时响度测量的窗口时长，单位为秒。",
+    },
+    "LoudnessMetrics": {
+        "session_id": "此次读数所属的测量会话编号。",
+        "serial": "用于排列更新和替换同一时刻读数的递增序号。",
+        "at": "此次测量对应的时间戳，单位为秒。",
+        "momentary": "当前窗口的瞬时响度，单位为 LUFS。",
+        "short_term": "短时窗口的响度，单位为 LUFS。",
+        "integrated": "宿主测量所得的整体响度，单位为 LUFS。",
+        "lra_lu": "响度范围，单位为 LU。",
+        "max_tp": "最大真峰值，单位为 dBTP。",
+        "valid": "按瞬时、短时、整体、响度范围和真峰值顺序给出的五个有效标记。",
+        "coverage": "本次读数覆盖的有序时间区间，空元组表示断流，省略则从前次时刻连续覆盖。",
+        "reason": "对无效读数或缺失数据的补充解释。",
+    },
+    "LoudnessRequest": {
+        "session": "发起复测或重置时所依据的会话。",
+        "interval": "请求涉及的半开时间窗，单位为秒。",
+        "kind": "表示区间复测或会话重置的操作类型。",
+        "operation_id": "供宿主匹配本次操作回执的标识。",
+    },
+}
+
+DETAILS = {
+    "SpectrumFormat.decibels": "未标定时以本帧峰值为相对基准。跨帧比较绝对电平前，请先给出相同的参考值并确认幅值修正。",
+    "SpectrumHistory.push": "连续数据须遵守格式声明的 hop。若起始采样跨过数个分析步长，历史会保留对应空行，便于区分缺帧和静音。",
+    "LoudnessHistory.interval_selected": "根据请求的时间窗和会话计算结果，以结束时刻作为结果的 at 交给 set_interval_result。整体响度需由测量引擎计算，直接平均图上的读数无法代替复测。",
+}
