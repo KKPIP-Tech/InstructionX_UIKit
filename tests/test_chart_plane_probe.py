@@ -14,13 +14,31 @@ from InstructionX_UIKit.theme import ThemeManager
 import numpy as np
 from types import SimpleNamespace
 from PySide6.QtCore import QSize
-from tests.perf.chart_probes import field_source
+from tests.perf.chart_probes import field_source, spatial_count
 
 APP = QApplication.instance() or QApplication([])
 ThemeManager.instance().apply(APP)
 
 
 class Cases(unittest.TestCase):
+    def test_triangle_count(self):
+        from InstructionX_UIKit.charts.three.heads import Heads
+        p = np.ones((4,3))
+        b = Heads(p,p,p,p,np.ones((4,4)),np.arange(4),np.arange(4),None,None)
+        self.assertEqual(spatial_count(b),24)
+        self.assertNotIn("vertices",vars(b))
+        self.assertNotIn("ids",vars(b))
+        self.assertEqual(spatial_count(SimpleNamespace(ids=range(74))),74)
+
+    def test_tile_counts(self):
+        for cls,key in (("TilePlane","tiles"),("BandPlane","strips")):
+            p = type(cls,(),{})()
+            p.key,p.size = 1,QSize(18,20)
+            p.arrows = SimpleNamespace(buffer=np.zeros((30,8)))
+            r = field_source(p,{})
+            self.assertEqual(r[key],30)
+            self.assertNotIn("segments",r)
+
     def test_sources(self):
         p = SimpleNamespace(key=1,size=QSize(660,320),arrows=SimpleNamespace(buffer=np.zeros((18,7))))
         layers = {1:SimpleNamespace(capacity=64)}

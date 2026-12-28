@@ -29,6 +29,13 @@ def _primitive(model):
     return result
 
 
+def spatial_count(batch):
+    """统计实际绘出的面，不物化六棱锥各面的业务编号。"""
+    if hasattr(batch,"tips"):
+        return len(batch.tips)*6
+    return len(batch.ids)
+
+
 def field_source(plane,layers):
     data = dict(key=plane.key,size=plane.size.toTuple(),kind=type(plane).__name__)
     if hasattr(plane,"field"):
@@ -36,7 +43,9 @@ def field_source(plane,layers):
     else:
         data.update(capacity=getattr(layers.get(plane.key),"capacity",0))
         if hasattr(plane.arrows,"buffer"):
-            data.update(segments=len(plane.arrows.buffer))
+            kind = type(plane).__name__
+            key = {"TilePlane":"tiles", "BandPlane":"strips"}.get(kind, "segments")
+            data[key] = len(plane.arrows.buffer)
         else:
             data.update(arrows=len(plane.arrows))
     return data
@@ -148,7 +157,7 @@ class ChartProbe:
         for item in chart._visible():
             for i,batch in enumerate(item.batches):
                 # 读取图元数时不得触发离屏用的完整索引展开。
-                count = len(batch.ids)
+                count = spatial_count(batch)
                 if count:
                     gpu = batches.get((item.index,i))
                     stale |= gpu is None or gpu.key is not batch
