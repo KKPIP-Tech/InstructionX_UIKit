@@ -432,7 +432,7 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         model._visible = renderer.visible
         model._plot = QRectF(model._coord.plot) if isinstance(model._coord, GridCoord) else None
         model._anim_t = self._chart.anim.t
-        geometry = renderer._gpu_geometry
+        geometry = renderer._canvas_geometry()
         if geometry is not None:
             if model._screen_geometry is not geometry:
                 model.set_arrays(geometry)

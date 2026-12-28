@@ -641,6 +641,7 @@ class LineSeriesRenderer(_XYSeriesRenderer):
         self._data_indices = None  # 采样位置到原数据下标，未采样时一一对应
         self._gpu_geometry = None
         self._gpu_entries = None
+        self._segmented_geometry = None
         # 保留 gpuDirect 选项的读取语义；渲染由平台 RHI 统一承载。
         self._gpu_direct = bool(opt.get("gpuDirect", False))
         #: 矢量映射首用自检状态（见 _map_sampled_fast 的护栏说明）
@@ -756,8 +757,20 @@ class LineSeriesRenderer(_XYSeriesRenderer):
             # 与逐点布局一致，保留包括裁剪区外在内的所有点，不按像素桶取极值。
             indices = _np.arange(len(data), dtype=_np.int64)
         else:
-            indices = self._line_indices(coord, raw, None, threshold, bucket_count(viewport_px))
+            indices = self._line_indices(coord, raw, None, threshold, bucket_count(viewport_px),
+                                         split_gaps=direct)
         values = _np.asarray(raw[indices], dtype=_np.float64)
+        if direct and not _np.isfinite(values).all():
+            valid = _np.isfinite(values)
+            # 断点保留在原始下标域。只向坐标轴提交有限值，绘制时再按段取连续切片。
+            if not valid.any():
+                return indices, values, (_np.full(len(values),_np.nan),_np.full(len(values),_np.nan))
+            finite = self._map_sampled_fast(coord, indices[valid], values[valid], as_points=False)
+            if finite is None:
+                return None
+            px,py = _np.full(len(values),_np.nan),_np.full(len(values),_np.nan)
+            px[valid],py[valid] = finite
+            return indices,values,(px,py)
         mapped = self._map_sampled_fast(coord, indices, values, as_points=False)
         if mapped is None:
             return None
@@ -773,14 +786,19 @@ class LineSeriesRenderer(_XYSeriesRenderer):
         self._entries = list(zip(indices.astype(_np.float64).tolist(), values.tolist()))
         return self._points
 
+    def _canvas_geometry(self):
+        return self._gpu_geometry if self._gpu_geometry is not None else self._segmented_geometry
+
     def _ensure_legacy_geometry(self):
-        geometry = self._gpu_geometry
+        geometry = self._canvas_geometry()
         if geometry is None:
             return
         indices, values = self._gpu_entries
         self._data_indices = indices
-        self._points = [QPointF(float(x), float(y)) for x, y in zip(*geometry)]
-        self._entries = list(zip(indices.astype(_np.float64).tolist(), values.tolist()))
+        self._points = [QPointF(float(x), float(y)) if math.isfinite(y) else None for x, y in zip(*geometry)]
+        self._entries = [(i, y if math.isfinite(y) else None)
+                         for i,y in zip(indices.astype(_np.float64).tolist(),values.tolist())]
+        self._segmented_geometry = None
         self._gpu_geometry = None
         self._gpu_entries = None
 
@@ -1134,12 +1152,15 @@ class LineSeriesRenderer(_XYSeriesRenderer):
         plot = coord.plot if isinstance(coord, GridCoord) else None
         if plot is not None and not plot.contains(pos):
             return None
-        if self._gpu_geometry is not None:
+        geometry = self._canvas_geometry()
+        if geometry is not None:
             # 直接 Canvas 更新时兼容点列可能仍属于上一帧，不要为悬停展开全部点。
-            px, py = self._gpu_geometry
+            px, py = geometry
             if not len(px):
                 return None
             distances = _np.hypot(px - pos.x(), py - pos.y())
+            if self._segmented_geometry is not None:
+                distances[~_np.isfinite(distances)] = _np.inf
             if plot is not None:
                 # 为跨边界线段保留的相邻点本身不可见，不能遮住窗口内的命中。
                 outside = ((px < plot.left()) | (px > plot.right())

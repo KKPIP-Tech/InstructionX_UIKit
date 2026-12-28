@@ -371,6 +371,10 @@ def _screen_primitives(renderer):
     geometry = getattr(renderer, "_gpu_geometry", None)
     if geometry is not None:
         return len(geometry[0])
+    segmented = getattr(renderer, "_segmented_geometry", None)
+    if segmented is not None:
+        import numpy as np
+        return int(np.count_nonzero(np.isfinite(segmented[1])))
     points = getattr(renderer, "_points", None)
     if points is not None:
         return len(points)
