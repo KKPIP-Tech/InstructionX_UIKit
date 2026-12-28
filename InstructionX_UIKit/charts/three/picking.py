@@ -125,6 +125,10 @@ def _pick(batch, projection, pos, tolerance, selected):
         result["interpolated"] = False
     for field, values in batch.meta.get("interpolate",{}).items():
         result[field] = np.asarray(np.tensordot(factors,values[i],axes=1)).tolist()
+    if "vertexFields" in batch.meta:
+        corners = batch.meta["attributes"]["vertices"][i]
+        for field,values in batch.meta["vertexFields"].items():
+            result[field] = np.asarray(np.tensordot(factors,values[corners],axes=1)).tolist()
     if "source" in batch.meta:
         raw = batch.meta["source"][i]
         result["original"] = (np.asarray(raw) * factors[:, None]).sum(axis=0).tolist()

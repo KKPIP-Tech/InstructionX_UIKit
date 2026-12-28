@@ -291,13 +291,19 @@ def isosurface(obj, opt, data, palette):
     style.pop("levels",None)
     if "color" not in style:
         style.setdefault("colorScale",{})
-    raw = np.clip(np.floor(ijk[tri].mean(axis=1)).astype(np.intp),0,volume.maximum-1)
-    rows = np.ravel_multi_index(tuple(raw.T[::-1]),tuple(volume.maximum[::-1]))
-    attrs = {"threshold":levels[ids],"cap":source,"cell":raw}
+    # 三个顶点的重心决定所在原始单元。分列索引可避免物化 [面,3,3] 和多份逐角属性。
+    raw = np.empty((3,len(tri)),np.intp)
+    a,b,c = tri.T
+    for out, x in zip(raw,ijk.T):
+        out[:] = (x[a]+x[b]+x[c])/3.
+    np.clip(raw,0,(volume.maximum-1)[:,None],out=raw)
+    rows = np.ravel_multi_index(tuple(raw[::-1]),tuple(volume.maximum[::-1]))
+    threshold = levels[ids]
+    attrs = {"threshold":threshold,"cap":source,"cell":raw.T}
     faces(obj,style,palette,xyz,tri,values,np.ones(len(ijk),bool),rows,attributes=attrs)
     if obj.batches:
-        obj.batches[-1].meta["interpolate"] = {"ijk":ijk[tri],"scalar":level_values[tri]}
-    obj.meta.update(vertices=xyz, ijk=ijk, triangleLevels=levels[ids], cap=source,
+        obj.batches[-1].meta["vertexFields"] = {"ijk":ijk,"scalar":level_values}
+    obj.meta.update(vertices=xyz, ijk=ijk, triangleLevels=threshold, cap=source,
                     scalar=level_values, attribute=values)
     if style.get("showEdges") or style.get("wireframe"):
         pairs = np.stack([tri.ravel(),np.roll(tri,-1,axis=1).ravel()],axis=1)
