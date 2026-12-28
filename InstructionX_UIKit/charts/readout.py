@@ -281,6 +281,48 @@ def value_text(chart, renderer, info):
     return text
 
 
+def polar_rows(view, coord, pos):
+    """沿最近方位比较各组原始读数。中心没有唯一方位，交还图元命中处理。"""
+    from math import atan2, hypot, tau
+    from .links import point_distance
+    from .series_cartesian import _category_point
+
+    axis = coord.angle_axis
+    dx, dy = pos.x() - coord.center.x(), pos.y() - coord.center.y()
+    radius = hypot(dx, dy)
+    count = len(axis.categories)
+    if axis.type != "category" or not count or not 0 < radius <= coord.radius + 1:
+        return False
+    index = int((atan2(dx, -dy) % tau) * count / tau + .5) % count
+    lines = [(None, "", str(axis.categories[index]))]
+    distance = float("inf")
+    marker = active = None
+    for renderer in view._series:
+        if (not renderer.visible or view.coord_for(renderer.opt) is not coord
+                or renderer.opt.get("type", "line") not in ("line","scatter","effectScatter")
+                or renderer.opt.get("chartMode")):
+            continue
+        sample = _category_point(renderer.data_view(), axis, index)
+        if sample is None:
+            continue
+        x, y, row = sample
+        if y is None or not isfinite(y):
+            continue
+        info = {"x": x, "value": y, "dataIndex": row, "pos": coord.map_point(x, y)}
+        gap = point_distance(pos, info)
+        if gap <= distance:
+            distance, marker, active = gap, info["pos"], len(lines)
+        title = renderer.name
+        name = _source_name(renderer, info)
+        if name and name != title and name != axis.categories[index]:
+            title = " · ".join(filter(None, (title, name)))
+        lines.append((swatch(renderer, info), title, value_text(view, renderer, info)))
+    if active is None:
+        return False
+    view.tooltip.show_at(pos, lines, marker_pos=marker, active_row=active)
+    return True
+
+
 def axis_rows(view, coord, pos, candidates, numeric, anchor):
     """只汇总同一横坐标。比较屏幕距离，双纵轴也不直接比较两个不同量纲的数值。"""
     from .links import measured_hit, point_distance

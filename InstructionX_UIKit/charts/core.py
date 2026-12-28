@@ -2895,17 +2895,32 @@ class ChartWidget(QWidget):
             self.tooltip.hide()
             return
         r, hit = match
-        self.tooltip.show_at(pos, item_lines(self, r, hit))
+        lines = item_lines(self, r, hit)
+        marker = hit.get("pos")
+        coord = self.coord_for(r.opt)
+        if (marker is not None and r.opt.get("type", "line") in ("line", "scatter", "effectScatter")
+                and isinstance(coord, (GridCoord, PolarCoord, SingleAxisCoord))
+                and (not isinstance(coord, GridCoord) or coord.plot.contains(marker))
+                and len(lines) == 1 and lines[0][0] is not None):
+            self.tooltip.show_at(pos, lines, marker_pos=marker, active_row=0)
+        else:
+            self.tooltip.show_at(pos, lines)
 
     def _tooltip_axis(self, pos: QPointF) -> None:
         from .panels import same_panel
-        from .readout import axis_rows, missing_at
+        from .readout import axis_rows, missing_at, polar_rows
         from .series_field import FieldLayer, MeshField
         coord = self._coord_at(pos)
-        if isinstance(coord, GridCoord) and not coord.plot.contains(pos):
+        if isinstance(coord, PolarCoord) and polar_rows(self, coord, pos):
+            return
+        if not isinstance(coord, GridCoord):
+            # 单轴的数值是分数等实际读数，不能把它转为原始数组下标。
+            self._tooltip_item(pos)
+            return
+        if not coord.plot.contains(pos):
             self.tooltip.hide()
             return
-        horizontal = isinstance(coord, GridCoord) and coord._horizontal_bars
+        horizontal = coord._horizontal_bars
         lines = []
         marker = None
         anchor = None
