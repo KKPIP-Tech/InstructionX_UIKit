@@ -217,7 +217,8 @@ class RangeBar(_Intervals):
         cat = coord.y_axis if horizontal else coord.x_axis
         start, stop = (p.top(), p.bottom()) if horizontal else (p.left(), p.right())
         lanes = defaultdict(list)
-        items = [r for r in self.chart.series_renderers if type(r) is type(self) and r.visible]
+        items = [r for r in self.chart.series_renderers if type(r) is type(self) and r.visible
+                 and self.chart.coord_for(r.opt) is coord]
         for r in items:
             for i, name, lo, hi in _triples(r.opt):
                 if lo is None or name is None:
