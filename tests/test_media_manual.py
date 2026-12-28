@@ -77,6 +77,42 @@ class Guide(unittest.TestCase):
                     failures.append(name)
         self.assertFalse(failures)
 
+    def test_media_codes_from_outside_media(self):
+        from demo.instruments.catalog import _ENTRIES
+        from demo.instruments.overlays import MOUNTS
+        from demo.manual.sidebar import Sidebar
+
+        sidebar = Sidebar()
+        self.addCleanup(sidebar.deleteLater)
+        found = []
+        sidebar.navigate_requested.connect(lambda key: found.append((key, "")))
+        sidebar.location_requested.connect(lambda *args: found.append(args))
+
+        def open_from(start, term):
+            sidebar._search.clear()
+            sidebar.set_active(start)
+            sidebar._search.setText(term)
+            found.clear()
+            sidebar.select_first()
+            self.assertEqual(len(found), 1, (start, term))
+            return found[0]
+
+        for i in range(1, 25):
+            code = f"M{i:02d}"
+            with self.subTest(code=code):
+                item = open_from("home", f"AV{i:02d}")
+                self.assertIn(item[0], CLASSES)
+                self.assertEqual(item, open_from("group/advanced_media", code))
+                self.assertEqual(item, open_from("video_viewer", code.lower()))
+                self.assertEqual(item, open_from("group/flight_instruments", f"av-{i:02d}"))
+                if code in MOUNTS:
+                    name, _, anchor, _ = MOUNTS[code]
+                    legacy = (name, "instrument/" + anchor)
+                else:
+                    legacy = (_ENTRIES[code][0], "")
+                self.assertEqual(open_from("home", code), legacy)
+                self.assertEqual(open_from("marine_heading", code), legacy)
+
     def test_search_links_and_copy(self):
         win = MainWindow()
         self.addCleanup(win.deleteLater)
