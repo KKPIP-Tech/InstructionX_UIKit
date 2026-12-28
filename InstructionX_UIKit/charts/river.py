@@ -126,9 +126,10 @@ class River(Layer):
                 upper[i]+=span
             if not any(s and s["value"] for s in samples):
                 continue
-            if n==1:
-                high = [high[0]-QPointF(dx*.4,0),high[0]+QPointF(dx*.4,0)]
-                low = [low[0]-QPointF(dx*.4,0),low[0]+QPointF(dx*.4,0)]
+            # 首末样本位于各自时间列的中心，向两端补齐半列，保留末列命中。
+            pad = QPointF(dx*.5,0.)
+            high = [high[0]-pad,*high,high[-1]+pad]
+            low = [low[0]-pad,*low,low[-1]+pad]
             path = _path(high,smooth)
             path.connectPath(_path(low,smooth).toReversed())
             path.closeSubpath()
