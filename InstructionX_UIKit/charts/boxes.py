@@ -72,7 +72,8 @@ def draw(g,r,c,t):
         for u,v in ((a,b),(d,e)):
             g.polyline([QPointF(x,u),QPointF(x,v)],line,edge)
             g.polyline([QPointF(x-w*.25,u),QPointF(x+w*.25,u)],line,edge)
-        g.box(QRectF(x-w*.5,d,w,max(1.,b-d)),fill,edge,item.get("borderWidth",1.4),item.get("radius",0.))
+        box = QRectF(x-w*.5, min(b,d), w, max(1.,abs(b-d)))
+        g.box(box,fill,edge,item.get("borderWidth",1.4),item.get("radius",0.))
         g.polyline([QPointF(x-w*.5,m),QPointF(x+w*.5,m)],mark,edge)
         diameter = points.get("symbolSize",7.)
         if diameter>0:
@@ -109,8 +110,9 @@ def hit(r,c,pos):
                 if (pt-pos).manhattanLength()<=radius*1.42+2:
                     return dict(info(r,c,group),kind="outlier",pos=pt,outlierIndex=j,
                                 value=value,summary=list(group["vals"]))
-        if (dx<=group["w"]*.5+3 and dx<nearest and
-                _y(c,group["vals"][4])-3<=pos.y()<=_y(c,group["vals"][0])+3):
-            found,nearest = group,dx
+        if dx<=group["w"]*.5+3 and dx<nearest:
+            low, high = _y(c,group["vals"][0]), _y(c,group["vals"][4])
+            if min(low,high)-3<=pos.y()<=max(low,high)+3:
+                found,nearest = group,dx
     if found is not None:
         return info(r,c,found)

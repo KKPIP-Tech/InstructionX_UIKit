@@ -1612,7 +1612,7 @@ class CandlestickSeriesRenderer(SeriesRenderer):
             yl = ax.map(it["low"], coord.plot.bottom(), coord.plot.top())
             yh = ax.map(it["high"], coord.plot.bottom(), coord.plot.top())
             if abs(pos.x() - it["cx"]) <= max(it["w"] / 2, 4.0) + 2 \
-                    and yh - 3 <= pos.y() <= yl + 3:
+                    and min(yh, yl) - 3 <= pos.y() <= max(yh, yl) + 3:
                 return {"name": _axis_label(coord.x_axis, it["x"]),
                         "value": [it["open"], it["close"], it["low"], it["high"]],
                         "series": self.name, "dataIndex": it["index"]}
@@ -1738,7 +1738,7 @@ class BoxplotSeriesRenderer(SeriesRenderer):
             y_min = ax.map(it["vals"][0], coord.plot.bottom(), coord.plot.top())
             y_max = ax.map(it["vals"][4], coord.plot.bottom(), coord.plot.top())
             if abs(pos.x() - it["cx"]) <= it["w"] / 2 + 3 \
-                    and y_max - 3 <= pos.y() <= y_min + 3:
+                    and min(y_min, y_max) - 3 <= pos.y() <= max(y_min, y_max) + 3:
                 return {"name": format_value(it["x"]), "value": it["vals"],
                         "series": self.name, "dataIndex": it["index"]}
         return None
