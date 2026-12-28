@@ -47,6 +47,8 @@ class Scale:
         if low == high:
             high = low + max(1., abs(low) * .01)
         self.domain = low, high
+        self.under = bool(np.any(positive & (values < low)))
+        self.over = bool(np.any(positive & (values > high)))
         default = (palette[0], T("color.bg.elevated"), T("color.danger")) if self.mode == "diverging" else (
             palette[0], T("color.success"), T("color.warning"), T("color.danger"))
         colors = self.opt.get("colors", default)
@@ -94,3 +96,79 @@ class Scale:
 
     def color(self, value):
         return QColor(*self.rgba(np.array([value]), np.array([True]))[0].tolist())
+
+
+def reserve_scales(content, renderers):
+    """只给可见且声明了色标的内置图层分配边栏，保留原有网格与图例边距。"""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QFontMetricsF
+    from .axes import chart_font
+    from .extensions import direct
+
+    layers = []
+    for layer in renderers:
+        if not getattr(layer, "supports_scale", False) or not direct(layer):
+            continue
+        layer._scale_band = None
+        if layer.visible and (layer.opt.get("colorScale") or {}).get("show"):
+            layers.append(layer)
+    if not layers or content.height() < 76:
+        return
+    fm = QFontMetricsF(chart_font(T("font.xs")))
+    available = min(content.width() * .36, max(0., content.width() - 166.))
+    if available < 18:
+        return
+    columns = max(1, min(len(layers), int(available // 74)))
+    rows = (len(layers) + columns - 1) // columns
+    width = min(available / columns, max(72., fm.horizontalAdvance("−8.888e+08") + 10.))
+    height = content.height() / rows
+    if height < 50:
+        return
+    content.setRight(content.right() - width * columns)
+    for i, layer in enumerate(layers):
+        layer._scale_band = QRectF(content.right() + (i % columns) * width,
+                                   content.top() + i // columns * height, width, height)
+
+
+def draw_scale(geom, band, scale):
+    """色带与标尺采用数据的实际映射，分段色带关闭线性滤波。"""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import QFontMetricsF
+    from .axes import chart_font
+    from .primitives import Geometry, path_of
+
+    margin = geom.margin = Geometry(band)
+    fm = QFontMetricsF(chart_font(T("font.xs")))
+    h = fm.height() + 2
+    x = band.center().x()
+    labeled = band.height() >= 4 * h + 24 and band.width() >= 38
+    unit = str(scale.unit or "") if labeled and band.height() >= 7 * h else ""
+    pad = 10 + (h if labeled else 0)
+    top = max(band.top() + pad, geom.plot.top())
+    bottom = min(band.bottom() - pad - (h if unit else 0), geom.plot.bottom())
+    if bottom <= top + 12:
+        top, bottom = band.top() + pad, band.bottom() - pad - (h if unit else 0)
+    if bottom <= top:
+        return
+    lo, hi = scale.domain
+    ramp = scale.lut[::-1]
+    if scale.mode == "piecewise":
+        values = np.linspace(hi, lo, len(ramp), endpoint=False) - (hi - lo) / (2 * len(ramp))
+        ramp = scale.rgba(values, np.ones(len(values), bool))
+    bar = QRectF(x - 6, top, 12, bottom - top)
+    margin.texture(bar, image_of(ramp[:, None, :]), smooth=scale.mode != "piecewise")
+    for y, sign, flag, key, color in ((top, -1, scale.over, "over", ramp[0]),
+                                      (bottom, 1, scale.under, "under", ramp[-1])):
+        if flag:
+            marker = [QPointF(x - 6, y), QPointF(x + 6, y), QPointF(x, y + sign * 7)]
+            margin.shape(path_of(marker, True), ink(scale.opt.get(key), QColor(*color.tolist())))
+    if not labeled:
+        return
+    def label(y, text):
+        rect = QRectF(band.left() + 1, y, band.width() - 2, h)
+        display = fm.elidedText(text, Qt.ElideRight, int(rect.width()))
+        margin.label(rect, display)
+    label(top - h - 8, f"{hi:.4g}")
+    label(bottom + 8, f"{lo:.4g}")
+    if unit:
+        label(bottom + 8 + h, unit)

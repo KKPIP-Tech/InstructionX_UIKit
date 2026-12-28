@@ -97,6 +97,7 @@ class Geometry:
     def __init__(self, plot):
         self.plot = QRectF(plot)
         self.items = []
+        self.margin = None
 
     def shape(self, path, fill=None, stroke=None, width=1.0, cap="round", join="round"):
         if path.isEmpty() or not self.plot.intersects(path.boundingRect().adjusted(-1, -1, 1, 1)):
@@ -182,6 +183,8 @@ class Geometry:
                     painter.strokePath(item.path, pen)
         finally:
             painter.restore()
+        if self.margin is not None:
+            self.margin.reference(painter)
 
     def canvas(self):
         from PySide6.QtCanvasPainter import QCanvasPainter
@@ -206,4 +209,7 @@ class Geometry:
                 commands.append(("stroke_pen", path, QColor(item.stroke), item.width,
                                  QCanvasPainter.LineCap[item.cap.title()],
                                  QCanvasPainter.LineJoin[item.join.title()]))
+        if self.margin is not None:
+            # 两个独立裁剪域。恢复图层裁剪后再画色标，避免把数据带到轴外。
+            commands = [("save",), *commands, ("restore",), *self.margin.canvas().commands]
         return CanvasStaticScene(commands, None)

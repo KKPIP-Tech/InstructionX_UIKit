@@ -47,6 +47,7 @@ def _source(item, series):
 
 
 class FieldLayer(Layer):
+    supports_scale = True
     components = 1
 
     @classmethod
@@ -108,18 +109,9 @@ class FieldLayer(Layer):
         return None
 
     def color_bar(self, geom, scale):
-        if not (self.opt.get("colorScale") or {}).get("show"):
-            return
-        bar = geom.plot.adjusted(geom.plot.width() - 20, 32, -10, -32)
-        if bar.isEmpty():
-            return
-        ramp = scale.lut[::-1, None, :]
-        geom.texture(bar, image_of(ramp), smooth=True)
-        lo, hi = scale.domain
-        for value, y in ((lo, bar.bottom() + 2), (hi, bar.top() - 22)):
-            box = QRectF(bar.right() - 78, y, 78, 20)
-            geom.box(box, ink(T("color.bg.elevated"), opacity=.86), radius=3)
-            geom.label(box, f"{value:.4g} {scale.unit}".rstrip())
+        if getattr(self, "_scale_band", None) is not None:
+            from .intensity import draw_scale
+            draw_scale(geom, self._scale_band, scale)
 
 
 @builtin("scalarField")
@@ -400,6 +392,8 @@ class Contour(ScalarField):
 
 @builtin("meshField")
 class MeshField(Layer):
+    supports_scale = True
+
     """非结构三角网格。屏幕像素和探针使用同一重心权重。"""
 
     @staticmethod

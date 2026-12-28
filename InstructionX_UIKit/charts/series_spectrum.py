@@ -102,6 +102,8 @@ class Spectrum:
 
 @builtin("spectrogram")
 class Spectrogram(Layer):
+    supports_scale = True
+
     @staticmethod
     def validate(opt, option):
         from .core import default_palette
