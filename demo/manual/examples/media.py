@@ -13,7 +13,7 @@ def video_viewer():
     from dataclasses import replace
     from PySide6.QtCore import QSignalBlocker, QTimer, QPointF, QRectF, Qt
     from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPolygonF
-    from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+    from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
     from InstructionX_UIKit import LIGHT, T, set_font
     from InstructionX_UIKit.components import Button, ComboBox, VideoViewer
     from InstructionX_UIKit.media import MediaFrame, MediaTime, MediaMask, MediaTransform, ComparisonFrame
@@ -37,8 +37,6 @@ def video_viewer():
             self.play.clicked.connect(self.toggle)
             self.step = Button("下一帧", parent=self)
             self.step.clicked.connect(self.next_frame)
-            load = Button("打开图片", parent=self)
-            load.clicked.connect(self.open_image)
             reset = Button("复位", parent=self)
             reset.clicked.connect(self.reset)
             self.readout = QLabel("暂停画面后点击任意位置，可读取原片坐标。", self)
@@ -51,7 +49,7 @@ def video_viewer():
             layout.addWidget(self.viewer, 1)
             actions = QHBoxLayout()
             actions.setSpacing(T("layout.inline.gap"))
-            for button in (self.play, self.step, load, reset):
+            for button in (self.play, self.step, reset):
                 actions.addWidget(button)
             actions.addStretch()
             layout.addLayout(actions)
@@ -316,23 +314,6 @@ def video_viewer():
             self.step.setEnabled(True)
             self.readout.setText("点击画面取点。")
             self.present()
-
-        def open_image(self):
-            if self.keep_path():
-                return
-            from pathlib import Path
-            name, _ = QFileDialog.getOpenFileName(self, "选择图片", "", "图片 (*.png *.jpg *.jpeg *.bmp *.webp)")
-            if not name:
-                return
-            image = QImage(name)
-            if image.isNull():
-                self.readout.setText("无法读取所选图片，原有画面已保留。")
-                return
-            self.reset()
-            self.viewer.set_source_label(Path(name).name)
-            self.viewer.set_frame(image, source_id="image", epoch=self.epoch)
-            self.play.setEnabled(False)
-            self.step.setEnabled(False)
 
         def inspect(self, hit):
             self.readout.setText(f"源像素 {hit.pixel}    UV ({hit.uv[0]:.4f}, {hit.uv[1]:.4f})    "
@@ -975,15 +956,13 @@ def filmstrip():
 def media_bin():
     """管理分箱、代理与项目中复用的源范围。
 
-    拖入本地图片时将指针停在目标分箱，确认高亮的行后松手。也可以点击导入。选中一项后输入首帧和最后可见帧，再点插入。左栏可筛选分箱。移除只改动此示例的列表，重连保留原有标识。
+    点击导入可在当前分箱生成一个演示镜头，也可将 MOV 或 MP4 文件拖到目标分箱，每项生成一段插画。选中镜头后设置首帧和最后可见帧，再点插入。重连会更新演示画面并保留标识和范围。
 
-    示例自行提供模拟镜头和本地图片读取逻辑。真实视频的扫描、解码、原声组映射与插入目标由接入应用处理。"""
+    示例只检查拖入项的扩展名，不打开文件。接入应用自行处理扫描、解码、原声组映射与插入。"""
     from dataclasses import replace
-    from pathlib import Path
-    from uuid import uuid4
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QImage
-    from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget, QFileDialog
+    from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
     from InstructionX_UIKit import T
     from InstructionX_UIKit.components import MediaBin
     from InstructionX_UIKit.media import MediaAsset
@@ -1000,12 +979,12 @@ def media_bin():
             self.assets.extend([MediaAsset("sea", "海浪.wav", 960, 60, folder="录音", kind="audio",
                                            groups=("L", "R")), MediaAsset("cc", "向海而行.srt", 960,
                                            60, folder="字幕", kind="caption")])
-            self.images = {}
+            self.next_id = 4
             self.revision = 0
             from InstructionX_UIKit import ThemeManager
             self.panel = MediaBin(self)
             ThemeManager.instance().theme_changed.connect(self.theme_changed)
-            self.panel.set_import_filter(lambda p: Path(p).suffix.lower() in {".jpg", ".jpeg", ".png", ".bmp"})
+            self.panel.set_import_filter(lambda path: str(path).lower().endswith((".mov", ".mp4")))
             self.panel.thumbnail_requested.connect(self.preview)
             self.panel.browse_requested.connect(self.browse)
             self.panel.import_requested.connect(self.receive)
@@ -1016,7 +995,7 @@ def media_bin():
             layout.setContentsMargins(0, 0, 0, 0)
             layout.setSpacing(T("layout.inline.gap"))
             layout.addWidget(self.panel, 1)
-            self.info = QLabel("模拟素材  ·  可导入本地图片", self)
+            self.info = QLabel("导入和拖入均生成插画镜头，不读取本地文件。", self)
             layout.addWidget(self.info)
             self.refresh()
             self.panel.set_selection(("1",))
@@ -1033,9 +1012,7 @@ def media_bin():
 
         def preview(self, request):
             key = request.source_id
-            if key in self.images:
-                image = self.images[key].scaled(*request.size, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-            elif key in ("cc", "sea"):
+            if key in ("cc", "sea"):
                 from math import sin
                 from PySide6.QtGui import QColor, QPainter
                 w, h = request.size
@@ -1051,52 +1028,40 @@ def media_bin():
                         p.drawLine(x, h//2-d, x, h//2+d)
                 p.end()
             else:
-                image = _media_still(request.size, request.frame, int(key))
+                image = _media_still(request.size, request.frame, int(key)+.5*request.revision)
             self.panel.put_thumbnail(request, image)
 
         def browse(self, folder):
-            paths, _ = QFileDialog.getOpenFileNames(self, "导入图片", "", "图片 (*.jpg *.jpeg *.png *.bmp)")
-            self.panel.request_import(paths, folder)
+            self.panel.request_import((f"sample-{self.next_id}.mov",), folder)
 
         def receive(self, batch):
-            results = {}
-            for path in batch.paths:
-                image = QImage(path)
-                if image.isNull():
-                    results[path] = "图片读取失败"
-                    continue
-                key = uuid4().hex
-                self.images[key] = image
-                self.assets.append(MediaAsset(key, Path(path).name, 1, 60,
-                                              dimensions=image.size().toTuple(), folder=batch.folder or "图片"))
-                results[path] = ""
+            for _ in batch.paths:
+                index = self.next_id
+                self.next_id += 1
+                self.assets.append(MediaAsset(str(index), f"演示镜头_{index+1:02d}.mov", 360, 60,
+                                              folder=batch.folder or "镜头", dimensions=(3840, 2160),
+                                              groups=("L", "R")))
             self.refresh()
-            self.panel.report_import(batch.batch_id, results)
+            self.panel.report_import(batch.batch_id, dict.fromkeys(batch.paths, ""))
+            self.info.setText(f"已生成 {len(batch.paths)} 段插画镜头，未读取文件。")
 
         def remove(self, key, count):
             if count:
                 self.info.setText(f"此素材已有 {count} 处引用，示例保留原引用。")
                 return
             self.assets = [a for a in self.assets if a.id != key]
-            self.images.pop(key, None)
             self.refresh()
 
         def relink(self, key):
             old = next(a for a in self.assets if a.id == key)
-            if old.length != 1:
-                self.info.setText("模拟镜头保留原始时基。可对导入的单帧图片使用重连。")
+            if old.kind != "video":
+                self.info.setText("请选择演示镜头体验重连。")
                 return
-            path, _ = QFileDialog.getOpenFileName(self, "重连图片", "", "图片 (*.jpg *.jpeg *.png *.bmp)")
-            if not path:
-                return
-            image = QImage(path)
-            if image.isNull():
-                return
-            source = replace(old, title=Path(path).name, revision=old.revision+1, dimensions=image.size().toTuple())
+            source = replace(old, revision=old.revision+1, online=True, proxy="", proxy_mapped=False)
             if not self.panel.check_relink(key, source):
-                self.images[key] = image
                 self.assets[self.assets.index(old)] = source
                 self.refresh()
+                self.info.setText(f"{source.title} 已重连到第 {source.revision+1} 版插画，源范围不变。")
 
         def insert(self, span):
             self.info.setText(f"宿主收到源范围 [{span.start}, {span.end})，共 {span.end-span.start} 帧。")
