@@ -74,6 +74,16 @@ def direct(renderer):
     return type(renderer) is adapter(renderer.opt)
 
 
+def preview(option, patch):
+    """只复制有改动的字典路径，列表和数组只读引用。校验与实际递归更新看到同一配置。"""
+    candidate = dict(option)
+    for key, value in patch.items():
+        previous = candidate.get(key)
+        candidate[key] = (preview(previous, value) if isinstance(value, dict) and isinstance(previous, dict)
+                          else value)
+    return candidate
+
+
 def validate(option):
     """检查已安装的新系列，旧类型与宿主扩展的未知字段继续透传。"""
     series = option.get("series")
