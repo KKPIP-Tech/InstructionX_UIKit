@@ -185,7 +185,8 @@ def scatter(obj, opt, data, palette):
         part = np.clip((weights-lo)/(hi-lo), 0., 1.)
         size = np.sqrt(low**2+part*(high**2-low**2))
         obj.meta["sizeRange"] = (lo, hi)
-        obj.meta["areaLegend"] = dict(range=(lo,hi),diameters=(low,high),symbol=symbol,
+        obj.meta["areaLegend"] = dict(range=tuple(map(float,(lo,hi))),
+                                      diameters=tuple(map(float,(low,high))),symbol=symbol,
                                       unit=str(opt.get("sizeUnit","")))
         obj.meta["legend"] = f"○ {lo:g} – {hi:g} {opt.get('sizeUnit', '')}".strip()
     colors, obj.scale = colors_for(opt, values, int(valid.sum()), palette, obj.index)

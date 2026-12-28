@@ -363,12 +363,6 @@ class Chart3DWidget(QWidget):
         return (self._option.get("colorScale", {}).get("show", True)
                 and any(o.scale is not None for o in self._visible()))
 
-    def _legend_top(self):
-        if self.navigator.isHidden() or self._option.get("viewNavigator", {}).get(
-                "position", "topRight") != "topRight":
-            return 12
-        return self.navigator.geometry().bottom() + 8
-
     def projection(self):
         side = 88 if self._has_scale() else 18
         top = 34 if self._option.get("title") else 12
@@ -749,6 +743,10 @@ class Chart3DWidget(QWidget):
         metadata = dict(
             backend=backend, camera=json.dumps(self.camera.snapshot()), cameraRevision=str(self.camera.revision),
             legend=json.dumps([o.meta["legend"] for o in self._visible() if "legend" in o.meta]),
+            areaLegends=json.dumps([o.meta["areaLegend"] for o in self._visible() if "areaLegend" in o.meta]),
+            colorScales=json.dumps([dict(series=o.name,unit=str(o.scale.unit),mode=o.scale.mode,
+                                         domain=list(map(float,o.scale.domain)))
+                                    for o in self._visible() if o.scale is not None]),
             volume=json.dumps([o.meta["rays"].parameters() for o in self._visible() if "rays" in o.meta]),
             dataRevisions=json.dumps(self._frames.revisions), sourceGeneration=str(self._frames.generation),
             unit=str(self._option.get("grid3D", {}).get("unit", "")),
