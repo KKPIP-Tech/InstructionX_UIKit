@@ -23,18 +23,23 @@ from .segmented import SegmentedControl
 
 def _envelope(p, rect, columns, dpr, amplitude, color, width=1):
     middle = rect.center().y()
-    scale = (rect.height()*.5-2)/amplitude
+    scale = max(0, rect.height()*.5-2)/amplitude
+    flag = min(4., rect.height()*.5)
+
+    def y(value):
+        return middle-min(amplitude, max(-amplitude, value))*scale
+
     normal, over = [], []
     for col, low, high, _, _ in columns:
         x = rect.left()+(col+.5)/dpr
-        a, b = middle-min(amplitude, max(-amplitude, high))*scale, middle-min(amplitude, max(-amplitude, low))*scale
-        normal.append((x, a-.5/dpr, x, b+.5/dpr))
-        if abs(low) > amplitude or abs(high) > amplitude:
-            y = rect.top() if high > amplitude else rect.bottom()-4
-            over.append((x, y, x, y+4))
+        normal.append((x, y(high)-.5/dpr, x, y(low)+.5/dpr))
+        if high > amplitude:
+            over.append((x, rect.top(), x, rect.top()+flag))
+        if low < -amplitude:
+            over.append((x, rect.bottom()-flag, x, rect.bottom()))
     if normal:
         p.lines(normal, color, width/dpr)
-        if len(columns) < int(rect.width()*dpr):
+        if len(columns) <= round(rect.width()*dpr):
             path = []
             last = None
             for col, low, high, a, b in columns:
@@ -43,7 +48,7 @@ def _envelope(p, rect, columns, dpr, amplitude, color, width=1):
                         p.polygon(path, border=color, width=width/dpr, closed=False)
                     path = []
                 if a == b:
-                    path.append((rect.left()+(col+.5)/dpr, middle-low*scale))
+                    path.append((rect.left()+(col+.5)/dpr, y(low)))
                 last = b
             if len(path) >= 2:
                 p.polygon(path, border=color, width=width/dpr, closed=False)
