@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PySide6.QtWidgets import QApplication
 from demo.manual.catalog import groups
 from demo.manual.media_notes import NOTES, FIELDS, DETAILS
-from demo.manual.reference import reference
+from demo.manual.reference import import_line, reference
 
 
 def audit():
@@ -30,6 +30,16 @@ def audit():
     annotated = set(NOTES) | set(FIELDS)
     for key in annotated:
         assert all(item.summary for item in refs[key].values()), key
+    for key in ("audio_level_meter", "spatial_audio_panner", "channel_matrix", "medical_waveform"):
+        docs = {x.name: x.summary for x in reference(key) if x.owner == "Channel"}
+        if key == "medical_waveform":
+            assert "样本" in docs["physical"] and "音频" not in docs["Channel"]
+            assert "position" not in docs and "scale" in docs
+            assert import_line(key, "Channel") == "from InstructionX_UIKit.medical import Channel"
+        else:
+            assert "声道" in docs["Channel"] and "三维" in docs["position"]
+            assert "scale" not in docs and "physical" not in docs
+            assert import_line(key, "Channel") == "from InstructionX_UIKit.media import Channel"
     assert QApplication.instance() is None
     print(f"[通过] 媒体手册已核对 {len(annotated)} 个补充说明的类型或函数")
 
