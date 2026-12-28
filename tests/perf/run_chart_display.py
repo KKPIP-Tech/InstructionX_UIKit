@@ -65,7 +65,7 @@ class Gallery:
 def options():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("keys", nargs="+")
-    parser.add_argument("--profile",choices=["demo","data16","data90","source","view","both"],default="demo")
+    parser.add_argument("--profile",choices=["demo","data16","data90","source","view","both","window"],default="demo")
     parser.add_argument("--labels",action="store_true")
     parser.add_argument("--pick",action="store_true")
     parser.add_argument("--position-patch",action="store_true")
@@ -84,7 +84,11 @@ def options():
 
 def main():
     args = options()
-    app = ChartRecorder([])
+    if args.profile=="window":
+        from tests.perf.chart_windows import WindowRecorder, WindowScene
+        app = WindowRecorder([])
+    else:
+        app = ChartRecorder([])
     app.setQuitOnLastWindowClosed(False)
     if __version__!="6.12.0" or app.platformName()!="windows":
         raise RuntimeError("当前记录器要求 Windows 实窗和锁定的 PySide6 6.12.0")
@@ -114,6 +118,8 @@ def main():
                 with checked_callbacks():
                     if args.profile=="demo":
                         scene = Gallery(key,args.rate)
+                    elif args.profile=="window":
+                        scene = WindowScene(app,key,folder)
                     elif key[:1] in ("J","K"):
                         from tests.perf.chart_space_scene import SpaceScene
                         scene = SpaceScene(key,args.profile,labels=args.labels,pick=args.pick,
@@ -128,6 +134,8 @@ def main():
                         expose(w,screen4k(app))
                         QTest.qWait(220)
                         report = record(app,scene,folder,args.warmup,args.seconds)
+                        if args.profile=="window":
+                            scene.positions(report)
                         reports.append((folder,report))
                         detail = " ".join(f"{name} {score['fps']:.2f} FPS P95 "
                                           f"{(score['display_interval_ns']['p95'] or 0)/1e6:.2f} ms"
