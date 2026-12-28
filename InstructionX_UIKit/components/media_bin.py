@@ -2,9 +2,9 @@
 """分箱与多选素材浏览。扫描、解析、重链和磁盘操作只由宿主执行。"""
 
 from dataclasses import replace
-from math import ceil, floor
+from math import ceil
 
-from PySide6.QtCore import QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QDrag
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
@@ -12,11 +12,18 @@ from ..i18n import bind_text, tr, watch
 from ..media._rows import ToolRow
 from ..media._surface import Surface, ink
 from ..media.assets import MediaAsset, MediaImport, ThumbnailRequest, Thumbnails, range_mime
+from ..media.timing import rational
 from ..theme import T, set_font
 from .button import Button
 from .line_edit import LineEdit
 from .segmented import SegmentedControl
 from .tree import Tree
+
+
+def _frame_at(asset, fraction):
+    # 代理或变帧率素材一律以原片的实际呈现时刻定位，排除端永远不作为缩略图请求。
+    start = asset.at(asset.start)
+    return min(asset.end-1, asset.frame_at(start+rational(fraction)*(asset.at(asset.end)-start)))
 
 
 class _Shelf(Surface):
@@ -59,7 +66,7 @@ class _Shelf(Surface):
             visible = r.intersects(QRectF(self.rect()))
             selected = key in v._selected
             hero = QRectF(x+6, y+6, max(1, w-12) if columns > 1 else min(124, w*.4), 94 if columns > 1 else 70)
-            frame = self.hover[1] if self.hover and self.hover[0] == key else a.start+(a.length-1)//2
+            frame = self.hover[1] if self.hover and self.hover[0] == key else _frame_at(a, .5)
             dpr = self.devicePixelRatioF()
             size = max(1, round(hero.width()*dpr)), max(1, round(hero.height()*dpr))
             can_show = a.online or a.proxy
@@ -115,8 +122,8 @@ class _Shelf(Surface):
             else:
                 keys.append(key)
             v.set_selection(keys, primary=key if key in keys else None)
-            v.selection_changed.emit(v._selected, v._primary)
             self.down = key, event.position()
+            v.selection_changed.emit(v._selected, v._primary)
 
     def mouseReleaseEvent(self, event):
         self.down = None
@@ -142,11 +149,11 @@ class _Shelf(Surface):
         if key and hero.contains(event.position()):
             a = self.owner._assets[key]
             t = min(1, max(0, (event.position().x()-hero.x())/hero.width()))
-            frame = a.start+min(a.length-1, floor(t*a.length))
-            self._last = key, frame
+            self._last = key, _frame_at(a, t)
             self.setToolTip(a.title)
         else:
-            self._last = None
+            self._end_preview()
+            return
         if not self.timer.isActive():
             self.timer.start(16)
 
@@ -156,10 +163,34 @@ class _Shelf(Surface):
             self.owner.preview_requested.emit(self.hover)
             self.redraw()
 
-    def leaveEvent(self, event):
-        self._last = None
+    def _end_preview(self):
         self.timer.stop()
+        self.setToolTip("")
+        self._last = None
         self._sample()
+
+    def invalidate_cards(self):
+        # 布局更新后，下一次完成绘制前不得命中上版素材的区域。
+        self.hits.clear()
+        self.down = None
+        self._end_preview()
+
+    def event(self, event):
+        if event.type() in (QEvent.WindowDeactivate, QEvent.Hide, QEvent.UngrabMouse) and hasattr(self, "timer"):
+            self.down = None
+            self._end_preview()
+        return super().event(event)
+
+    def resizeEvent(self, event):
+        self.invalidate_cards()
+        super().resizeEvent(event)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.redraw()
+
+    def leaveEvent(self, event):
+        self._end_preview()
         super().leaveEvent(event)
 
     def wheelEvent(self, event):
@@ -167,7 +198,7 @@ class _Shelf(Surface):
         pos = max(0, min(self.maximum, self.offset-delta))
         if pos != self.offset:
             self.offset = pos
-            self.hover = self._last = None
+            self.invalidate_cards()
             self.redraw()
             event.accept()
         else:
@@ -283,6 +314,7 @@ class MediaBin(QWidget):
             item.setVisible(not compact)
         self.setAcceptDrops(not compact)
         self._view.offset = 0
+        self._view.invalidate_cards()
         self._view.redraw()
 
     def _retranslate(self):
@@ -318,7 +350,7 @@ class MediaBin(QWidget):
                             (not self._folder or a.folder == self._folder) and
                             (kind == "allMedia" or a.kind == kind) and q in a.title.casefold())
         self._view.offset = 0
-        self._view.hover = self._view._last = self._view.down = None
+        self._view.invalidate_cards()
         self._images.clear()
         self._refresh()
         self._view.redraw()
@@ -372,6 +404,9 @@ class MediaBin(QWidget):
         updated = replace(asset, proxy=proxy, proxy_mapped=mapped, revision=revision,
                           online=asset.online if online is None else online)
         self._assets[key] = updated
+        if any(item and item[0] == key for item in (self._view.hover, self._view._last, self._view.down)):
+            self._view.down = None
+            self._view._end_preview()
         self._images.clear(reset=True)
         self._refresh()
         self._view.redraw()
@@ -507,6 +542,6 @@ class MediaBin(QWidget):
         return None
 
     def hideEvent(self, event):
-        self._view.timer.stop()
+        self._view.invalidate_cards()
         self._images.clear()
         super().hideEvent(event)
