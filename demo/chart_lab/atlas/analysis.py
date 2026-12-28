@@ -31,7 +31,7 @@ def rangeArea(frame):
     return _option(dict(type="rangeArea",name="预期区间",data=band,frameGroup="timing"),
                    dict(type="line",name="实测",data=np.column_stack((t,signal)),showSymbol=False,
                         lineStyle=dict(width=2.4),frameGroup="timing"),
-                   x=dict(type="value",min=0,max=60,name="s"),y=dict(min=40,max=135,name="ms"),
+                   x=dict(type="value",min=0,max=60,name="s",unit="s"),y=dict(min=40,max=135,name="ms",unit="ms"),
                    tooltip=dict(trigger="axis"))
 
 
@@ -40,8 +40,8 @@ def rangeBar(frame):
     stages = ["需求分析","方案设计","原型","开发","联调","验收"]
     a = [[i,l,h] for i,(l,h) in enumerate(((1,6),(3,11),(6,14),(9,23),(16,28),(23,30)))]
     b = [[i,l+i%2,round(h+.8+2.*np.sin(i+frame*.21),3)] for i,l,h in a]
-    return _option(dict(type="rangeBar",name="计划",data=a,itemStyle={"opacity":.58}),
-                   dict(type="rangeBar",name="实际",data=b),y=stages,
+    return _option(dict(type="rangeBar",name="计划",unit="天",data=a,itemStyle={"opacity":.58}),
+                   dict(type="rangeBar",name="实际",unit="天",data=b),y=stages,
                    x=dict(type="value",min=0,max=34,name="天"))
 
 
@@ -59,7 +59,7 @@ def waterfall(frame):
     data = [dict(kind="start",value=108),*[dict(kind="delta",value=x) for x in terms],
             dict(kind="total")]
     return _one("waterfall","利润",data,x=["期初","材料","服务","运营","其他收入","折旧","期末"],
-                y=dict(name="万元"))
+                y=dict(name="万元",unit="万元"))
 
 
 def errorBar(frame):
