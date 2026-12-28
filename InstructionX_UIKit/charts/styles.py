@@ -99,12 +99,17 @@ def _check(obj, path, kind):
 
 
 def validate(opt, path):
-    if opt.get("type","line")=="line" and "endLabel" in opt:
+    if opt.get("type","line") in ("line","lines") and "endLabel" in opt:
         if not isinstance(opt["endLabel"],Mapping):
             raise TypeError(f"{path}.endLabel 需要映射")
         for k in ("color","background"):
             if k in opt["endLabel"]:
                 _color(opt["endLabel"][k],f"{path}.endLabel.{k}")
+    if opt.get("type") in ("lines","effectScatter"):
+        key = "trailEffect" if opt["type"]=="lines" else "rippleEffect"
+        effect = opt.get(key, opt.get("effect") if key=="trailEffect" else None)
+        if isinstance(effect,Mapping) and effect.get("clock","timer") not in ("data","timer"):
+            raise ValueError(f"{path}.{key}.clock 需要 data 或 timer")
     if opt.get("type") in ("scatter","effectScatter"):
         if opt.get("colorScale") is not None:
             from .intensity import Scale
@@ -133,6 +138,20 @@ def validate(opt, path):
         if not isinstance(current, Mapping):
             continue
         prefix = path if state is None else f"{path}.{state}"
+        if opt.get("type")=="lines":
+            from .template_layers import check_symbol
+            for key in ("symbol","symbolSize"):
+                if key not in current:
+                    continue
+                value = current[key]
+                pair = value if isinstance(value,(list,tuple)) else (value,value)
+                if len(pair)!=2:
+                    raise ValueError(f"{prefix}.{key} 需要单个值或一对起止值")
+                for v in pair:
+                    if key=="symbolSize":
+                        _number(v,f"{prefix}.{key}")
+                    elif v not in ("none","arrow"):
+                        check_symbol(v)
         if opt.get("type","line")=="line" and not opt.get("chartMode") and "symbolSize" in current:
             _number(current["symbolSize"],f"{prefix}.symbolSize")
         if opt.get("type","line") in ("line","scatter","effectScatter") and "symbol" in current and not opt.get("chartMode"):

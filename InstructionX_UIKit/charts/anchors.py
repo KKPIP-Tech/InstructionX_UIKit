@@ -170,7 +170,11 @@ def _native(r, i):
         return dict(pos=pos,name=node.name,value=node.value)
     if kind=="lines":
         row = r._segments[i]
-        return dict(pos=row["p0"],name=row["name"],value=row["value"],dataIndex=row["index"])
+        pos = row["p0"]
+        if "path" in row:
+            from .routes import at
+            pos = at(row,.5)
+        return dict(pos=pos,name=row["name"],value=row["value"],dataIndex=row["index"])
     if kind=="map":
         name,poly = r._polys[i]
         return dict(pos=poly.boundingRect().center(),name=name,value=r._value_map().get(name))
