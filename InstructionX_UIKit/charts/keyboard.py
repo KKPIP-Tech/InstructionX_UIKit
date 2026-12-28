@@ -103,6 +103,8 @@ class Keyboard:
 
     @staticmethod
     def _identity(view,r,info):
+        if direct(r) and r.opt.get("chartMode")=="branches" and "path" in info:
+            return "path",(info.get("kind"),tuple(info["path"]))
         for key in ("taskId","nodeId","id","path"):
             if key in info:
                 return key,info[key]
