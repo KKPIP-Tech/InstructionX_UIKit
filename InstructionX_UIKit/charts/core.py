@@ -83,7 +83,7 @@ from .viewport import create_viewport
 from .schema import CHART_OPTION_SCHEMA_VERSION
 from .schema import validate_option_schema as _validate_option_schema
 from .model import ChartOptionModel
-from . import frames, links
+from . import frames, links, styles
 
 __all__ = [
     "CHART_OPTION_SCHEMA_VERSION",
@@ -728,12 +728,33 @@ class Legend:
         """色块、间距、文字和条目间距的总宽度。"""
         return 14 + 6 + fm.horizontalAdvance(name) + 14
 
+    def _rows_for(self, widths, space):
+        rows = [[]]
+        total = 0
+        for width in widths:
+            width = min(width, max(14, space + 14))
+            if rows[-1] and total + width > space + 14:
+                rows.append([])
+                total = 0
+            rows[-1].append(width)
+            total += width
+        return rows
+
+    def label(self, name, rect, fm):
+        if self.opt.get("overflow") != "wrap":
+            return name
+        return fm.elidedText(name, Qt.ElideRight, max(0, int(rect.width() - 14)))
+
     def preferred_size(self, avail_w: float, avail_h: float):
         """按可用空间返回 (w, h)：横向为整行高度，纵向为列宽。"""
         if not self.shown:
             return 0.0, 0.0
         fm = QFontMetricsF(chart_font(T("font.xs")))
         if self.orient == "horizontal":
+            if self.opt.get("overflow") == "wrap":
+                widths = [self._entry_width(fm, name) for name, _ in self._items]
+                n = len(self._rows_for(widths, avail_w))
+                return avail_w, n * (max(18., fm.height() + 6) + 2) + 2
             # 所有条目共用同一行高，预留高度不需逐项测量文字。
             return avail_w, max(18.0, fm.height() + 6) + 4
         w = max(self._entry_width(fm, n) for n, _ in self._items)
@@ -750,6 +771,15 @@ class Legend:
         # 只在本次布局内复用测量值，不跨字体、屏幕或主题保留旧宽度。
         widths = [self._entry_width(fm, name) for name, _ in self._items]
         if self.orient == "horizontal":
+            if self.opt.get("overflow") == "wrap":
+                y = rect.top() + 2
+                for row in self._rows_for(widths, rect.width()):
+                    x = rect.left() + max(0., (rect.width() - sum(row) + 14) / 2)
+                    for w in row:
+                        self._item_rects.append(QRectF(x, y, w - 14, entry_h))
+                        x += w
+                    y += entry_h + 2
+                return
             total = sum(widths) - 14
             x = rect.left() + max(0.0, (rect.width() - total) / 2)
             y = rect.top() + (rect.height() - entry_h) / 2
@@ -799,7 +829,7 @@ class Legend:
             p.setPen(text_c)
             p.drawText(QRectF(box.right() + 5, r.top(),
                               r.width() - 14, r.height()),
-                       Qt.AlignLeft | Qt.AlignVCenter, name)
+                       Qt.AlignLeft | Qt.AlignVCenter, self.label(name, r, fm))
         p.restore()
 
 
@@ -1008,6 +1038,9 @@ class ChartWidget(QWidget):
     def _on_tooltip_token(self, key: str) -> None:
         if key == "shadow.sm" and self.tooltip.active:
             self.update()
+        elif key.startswith(("color.", "font.")) and styles.preset(self._option):
+            self._label_revision += 1
+            self._on_theme_changed(None)
 
     def _disconnect_theme(self, *_args) -> None:
         """销毁路径显式断开主题单例信号连接（保守处理，见 §七.21）。"""
@@ -1258,7 +1291,7 @@ class ChartWidget(QWidget):
         custom = self._option.get("color")
         if isinstance(custom, list) and custom:
             return [str(c) for c in custom]
-        return default_palette()
+        return styles.colors(self._option, default_palette())
 
     def color_for_series(self, series) -> QColor:
         """系列主色：series opt 的 "color" → 全局调色板按序号取色。
@@ -1279,6 +1312,11 @@ class ChartWidget(QWidget):
                     break
             idx = self_idx if self_idx is not None else 0
             own = opt.get("color")
+            if styles.preset(self._option):
+                specific = "lineStyle" if opt.get("type", "line") in ("line", "lines") else "itemStyle"
+                explicit = (opt.get(specific) or {}).get("color")
+                if isinstance(explicit, (str, QColor)):
+                    return QColor(explicit)
         else:
             try:
                 idx = int(series)
@@ -1383,7 +1421,10 @@ class ChartWidget(QWidget):
         self._layout_key = None
         self._stream_len.clear()
         self.title.set_option(opt.get("title") or {})
-        self.legend.set_option(opt.get("legend") or {})
+        legend = opt.get("legend") or {}
+        if styles.preset(opt) == "report" and isinstance(legend, dict):
+            legend = {"overflow": "wrap", **legend}
+        self.legend.set_option(legend)
         self.tooltip.set_option(opt.get("tooltip") or {})
         series_opts = [s for s in (opt.get("series") or []) if isinstance(s, dict)]
 
@@ -1437,7 +1478,7 @@ class ChartWidget(QWidget):
                 self._series.append(reusable[i])
                 continue
             try:
-                r = cls(self, s)
+                r = cls(self, styles.effective(opt, s, i))
             except Exception as exc:
                 # 单个系列构造失败不拖垮整图，但至少可见一次
                 warn_once(f"series-ctor:{type_name}",

@@ -170,9 +170,10 @@ def _text(commands, text, rect, font, color, align, baseline):
 
 
 def _grid(commands, coord):
+    from .styles import grid_color as resolve_grid
     font = coord.x_axis.label_font()
     fm = QFontMetricsF(font)
-    grid_color = QColor(T("color.border"))
+    grid_color = resolve_grid(coord.option)
     axis_color = QColor(T("color.border.strong"))
     text_color = QColor(T("color.text.secondary"))
     name_color = QColor(T("color.text.tertiary"))
@@ -277,6 +278,7 @@ def _legend(commands, chart):
     if not legend.shown or not legend._item_rects:
         return
     font = chart_font(T("font.xs"))
+    fm = QFontMetricsF(font)
     for (name, fallback), rect in zip(legend._items, legend._item_rects):
         enabled = chart.is_series_visible(name)
         live = legend._item_color(name) if enabled else None
@@ -287,7 +289,7 @@ def _legend(commands, chart):
             else QColor(T("color.text.disabled"))
         box = QRectF(rect.left(), rect.center().y() - 4.5, 9, 9)
         commands.append(("round_rect", box, 2.0, swatch))
-        _text(commands, name, QRectF(box.right() + 5, rect.top(),
+        _text(commands, legend.label(name, rect, fm), QRectF(box.right() + 5, rect.top(),
                                      rect.width() - 14, rect.height()),
               font, text_color, QCanvasPainter.TextAlign.Left,
               QCanvasPainter.TextBaseline.Middle)
