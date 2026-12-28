@@ -80,3 +80,4 @@ def waterfall(obj, opt, data, palette):
     obj.meta["spectra"] = f, t, a
     if spacing != 1.:
         obj.meta["legend"] = f"Δt × {spacing:g}"
+        obj.meta["axisTransform"] = {1: (float(t[0]), spacing)}

@@ -141,6 +141,17 @@ def guide_edges(owner,q):
             yield a,b
 
 
+def _calibration(owner):
+    """同一轴上的所有可见对象共享显示倍率时，刻度换回原始物理量。"""
+    transforms = [o.meta.get("axisTransform", {}) for o in owner._visible() if o.batches]
+    result = {}
+    if transforms:
+        for axis, pair in transforms[0].items():
+            if all(t.get(axis)==pair for t in transforms):
+                result[axis] = pair
+    return result
+
+
 def axis_layout(owner,q,metrics):
     """只返回当前姿态下实际可放置的文字位置。轴名优先，刻度按投影后间隔避让。"""
     from PySide6.QtCore import QRectF
@@ -184,6 +195,7 @@ def axis_layout(owner,q,metrics):
                 break
     if not ticks:
         return labels, marks
+    transforms = _calibration(owner)
     for axis,start,end,a,b,out,length in edges:
         if length<62:
             continue
@@ -191,8 +203,9 @@ def axis_layout(owner,q,metrics):
             if length<220 and k in (1,3,5):
                 continue
             point = start+(end-start)*(k/6)
-            value = point[axis]
-            span = end[axis]-start[axis]
+            base, factor = transforms.get(axis,(0.,1.))
+            value = base + (point[axis]-base)/factor
+            span = (end[axis]-start[axis])/factor
             text = "0" if abs(value)<span*1e-12 else f"{value:.3g}"
             if abs(value)>span*10.:
                 text = np.format_float_positional(value,precision=max(0,1-int(np.floor(np.log10(span)))),trim="-")

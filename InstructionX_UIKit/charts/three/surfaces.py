@@ -170,6 +170,7 @@ def surface(obj, opt, data, palette):
     p[:, 2] = height(p[:, 2], factor, base)
     if factor != 1:
         obj.meta["legend"] = f"Z × {factor:g}"
+        obj.meta["axisTransform"] = {2: (base, factor)}
     if f.valid.any():
         keep = p[f.valid.ravel()]
         obj.meta["bounds"] = np.stack((keep.min(axis=0), keep.max(axis=0)))
