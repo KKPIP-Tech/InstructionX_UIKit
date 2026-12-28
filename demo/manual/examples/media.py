@@ -825,7 +825,7 @@ def media_timeline():
 def audio_waveform():
     """以单声道采样编号管理立体声波形的入出点。
 
-    拖动选区中间平移，拖动任一端或直接输入编号调整。滚轮以指针位置缩放。可切换叠加和单声道模式。
+    拖动选区或边界时指示线预览当前样本，松手后恢复原位置。单击波形可定位，滚轮以指针位置缩放。宿主可调用 cancel_scrub() 撤销拖动。
 
     示例用确定性数学信号模拟 48 kHz 波形，采样不送往音频设备。控件也支持按可见范围向宿主请求分块峰谷。"""
     import numpy as np
@@ -844,10 +844,22 @@ def audio_waveform():
                 data = env*np.sin(2*np.pi*(346+70*i)*x)*np.sin(x*43.2+i)
                 self.put_peaks(key, PeakBlock(0, data))
             self.set_selection((240000, 480000))
-            self.set_position(384000)
+            self.seek(384000)
             self.set_snap_radius(6)
             self.range_requested.connect(self.accept_range)
-            self.seek_requested.connect(self.set_position)
+            self.seek_requested.connect(self.seek)
+            self.scrubbed.connect(self.preview_sample)
+            self.scrub_finished.connect(self.restore_position)
+
+        def seek(self, sample):
+            self.confirmed = sample
+            self.set_position(sample)
+
+        def preview_sample(self, sample, seconds, revision):
+            self.set_position(sample)
+
+        def restore_position(self):
+            self.set_position(self.confirmed)
 
         def accept_range(self, req):
             self.set_selection((req.start, req.end))

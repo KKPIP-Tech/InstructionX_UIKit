@@ -81,6 +81,8 @@ sys.exit(app.exec())
 
 `MediaTransport.scrubbed` 提供预览帧。用 `command_requested` 接收松手后发出的定位请求，交给播放器并回填实际到达的帧号。宿主可把自己的取消操作绑定至 `cancel_scrub()`。收到 `scrub_cancelled` 后撤下预览，读取最新确认位置即可。取消预览不改变播放器的运行状态。
 
+音频波形的 `scrubbed` 提供有效采样索引、精确秒数和版本。用 `scrub_finished` 撤下临时试听，分别监听 `seek_requested` 和 `range_requested` 处理定位和选区。调用 `cancel_scrub()` 可以撤销未完成的手势。
+
 播放条和时间轴都可传入 `offset` 设置时码起点。需要跳号计数时使用精确帧率并显式传入 `drop_frame=True`。计数与 [FFmpeg 的时码规则](https://ffmpeg.org/doxygen/trunk/timecode_8c_source.html)对照验证。使用示例见[时码与时间单位](USAGE.md#mediatimeline-时间标尺与共享视野)。
 
 ### 已有 GPU 画面或分析结果
