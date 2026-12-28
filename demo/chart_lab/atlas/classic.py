@@ -215,7 +215,7 @@ def tree(frame):
 
 
 def sankey(frame):
-    """电源到负载的出入流量在一份关系快照中更新。"""
+    """指向流带查看电源与负载的流量占比。点选节点追踪上下游，再点一次取消。"""
     labels = ["电网","光伏","储能","车间","办公","充电","损耗"]
     nodes = [dict(name=k,id=i) for i,k in enumerate(labels)]
     links = []
@@ -224,17 +224,20 @@ def sankey(frame):
             amount = round((52.-i*11)*(1.+.54*np.sin(j+frame*.23+i*2))/(j-2),2)
             links.append(dict(id=f"{i}-{j}",source=i,target=j,value=amount))
     return _one("sankey","能量",dict(nodes=nodes,links=links),relationFrame=True,
-                nodeWidth=18,nodeGap=24,label=dict(show=True))
+                chartMode="network",nodeWidth=18,nodeGap=24,curveness=.45,
+                lineStyle=dict(opacity=.42),label=dict(show=True))
 
 
 def graph(frame):
-    """数据服务的十二个节点。位置采用环形布局，点径随当前工作量改变。"""
+    """点选服务查看直接依赖，拖动节点固定位置，拖动时按 Esc 可取消。"""
     labels = ["接入","认证","校验","聚合","队列","存储","索引","查询","缓存","调度","统计","报表"]
     nodes = [dict(id=i,name=k,symbolSize=round(23+11*np.sin(frame*.27+i),2)) for i,k in enumerate(labels)]
     edges = [(i,i+1) for i in range(11)]+[(0,4),(2,5),(6,9),(3,10),(5,8)]
     links = [dict(id=k,source=i,target=j) for k,(i,j) in enumerate(edges)]
     return _one("graph","依赖",dict(nodes=nodes,links=links),relationFrame=True,
-                layout="circular",label=dict(show=True))
+                chartMode="network",layout="circular",draggable=True,symbolSize=26,
+                force=dict(iterations=72,iterationsPerFrame=3,seed=2026),
+                lineStyle=dict(width=1.6,opacity=.58),label=dict(show=True))
 
 
 def lines(frame):
