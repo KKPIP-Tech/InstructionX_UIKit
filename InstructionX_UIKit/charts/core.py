@@ -2512,7 +2512,9 @@ class ChartWidget(QWidget):
                 hit = None
             if hit:
                 name = str(hit.get("series") or hit.get("name") or r.name)
-                value = format_value(hit.get("value"))
+                from .extensions import direct
+                fmt = getattr(r, "tooltip_value", None) if direct(r) else None
+                value = fmt(hit) if callable(fmt) else format_value(hit.get("value"))
                 self.tooltip.show_at(pos, [(r.color(), name, value)])
                 return
         self.tooltip.hide()

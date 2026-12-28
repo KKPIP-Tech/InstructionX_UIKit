@@ -45,7 +45,7 @@ def describe(view, r, info):
         data["sourceIndex"] = int(row) + view._frames.offsets.get(index, 0)
         source = r.data_view()
         if 0 <= row < len(source):
-            data["rawValue"] = owned(source[row])
+            data.setdefault("rawValue", owned(source[row]))
     if view._option.get("chartStyle"):
         source = r.opt.get("sourceIndices")
         if source is not None and isinstance(row, Integral) and row < len(source):
