@@ -10,7 +10,7 @@ from PySide6.QtCore import QPointF
 
 from .extensions import Layer, builtin
 from .frames import rows
-from .primitives import Geometry, paint_fill, path_of
+from .primitives import Geometry, ink, paint_fill, path_of
 
 
 def _triples(opt):
