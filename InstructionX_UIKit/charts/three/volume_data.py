@@ -48,7 +48,7 @@ class Calibration:
 class Volume(Calibration):
     """整帧与修订共用同一坐标系。有效域不以零值或最小值代替缺测。"""
 
-    def __init__(self, data):
+    def __init__(self, data, *, previous=None, touched=None):
         source = data if isinstance(data, dict) else {"values": data}
         super().__init__(source)
         if source.get("order", "kji") != "kji":
@@ -64,7 +64,9 @@ class Volume(Calibration):
             raise ValueError("三维标量体每一维至少需要两个采样点")
         self.size = np.array(self.values.shape[::-1])
         self.maximum = self.size - 1
-        self.valid = np.isfinite(self.values)
+        implicit = self.values.dtype.kind in "iu" and "mask" not in source and "valid" not in source
+        self.valid = (np.broadcast_to(np.bool_(True), self.values.shape) if implicit
+                      else np.isfinite(self.values))
         for key in ("valid", "mask"):
             if key not in source:
                 continue
@@ -74,12 +76,32 @@ class Volume(Calibration):
                 raise ValueError(f"{key} 需要同形布尔数组")
             self.valid &= bits.astype(bool) if key == "valid" else ~bits.astype(bool)
         self.valid.setflags(write=False)
-        self.full = bool(self.valid.all())
+        self.full = implicit or bool(self.valid.all())
+        self._version = object()
+        self._base = None
+        if (previous is not None and touched and touched.keys() <= {"values", "V", "valid", "mask"}
+                and self.values.shape == previous.values.shape):
+            self._base = previous._version
+            self._spans = tuple(region for spans in touched.values() for region in spans)
         self.corners = self.world(CORNERS * self.maximum)
         if not np.isfinite(self.corners).all():
             raise ValueError("标定范围超出坐标精度")
         self.bounds = np.array((self.corners.min(axis=0), self.corners.max(axis=0)))
         self.source = data
+
+    def dirty(self, previous, size, *, before=0, after=0, cells=False):
+        """返回受影响块的 kji 编号。包含邻接样本，跳帧或未知基线时交由完整对照。"""
+        if previous is self:
+            return set()
+        if previous is None or self._base is not previous._version:
+            return None
+        changed = set()
+        for start, stop in self._spans:
+            # 块读取 [b*size-before, (b+1)*size+after)，样本区间本身也是左闭右开。
+            axes = (range(max(0, a-after)//size, (min(n-int(cells), b+before)+size-1)//size)
+                    for a, b, n in zip(start, stop, self.values.shape))
+            changed.update(product(*axes))
+        return changed
 
     def clip(self, region):
         if region is None:

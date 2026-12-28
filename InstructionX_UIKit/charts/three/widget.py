@@ -138,6 +138,13 @@ class Chart3DWidget(QWidget):
     def _build(self, option, changes=None):
         objects = []
         volumes = {}
+        blocks = getattr(changes, "blocks", {})
+        for index, touched in blocks.items():
+            previous = self._objects[index].meta.get("volume")
+            if previous is not None and previous.source is self._option["series"][index].get("data"):
+                from .volume_data import Volume
+                raw = option["series"][index]["data"]
+                volumes[id(raw)] = Volume(raw, previous=previous, touched=touched)
         for obj in self._objects:
             if "volume" in obj.meta:
                 volume = obj.meta["volume"]

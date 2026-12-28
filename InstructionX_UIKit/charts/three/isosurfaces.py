@@ -203,18 +203,25 @@ def _geometry(volume, opt, levels, previous, *, shared=True):
     tiles, meshes, roles, level_ids = {}, [], [], []
     rebuilt = 0
     total = 0
-    for start in product(*(range(0,int(s),tile) for s in volume.maximum)):
+    dirty = volume.dirty(old, tile, after=1, cells=True) if cache else None
+    if dirty is None:
+        starts = product(*(range(0,int(s),tile) for s in volume.maximum))
+    else:
+        # 复制索引保留完整重建时的确定顺序，包括最后一块不足 tile 的边界。
+        tiles = cache.copy()
+        starts = ((x*tile, y*tile, z*tile) for z, y, x in sorted(dirty))
+    for start in starts:
         end = np.minimum(np.add(start,tile),volume.maximum)
-        span = tuple(slice(a,b+1) for a,b in zip(start[::-1],end[::-1]))
-        if (start in cache and (old is volume or
-                (np.array_equal(volume.values[span],old.values[span],equal_nan=True)
-                 and np.array_equal(volume.valid[span],old.valid[span])))):
-            entries = cache[start]
-        else:
-            entries = ([iso_edges.cells(volume,start,end,levels[0],sign,limit)] if shared else
-                       [_tile(volume,start,end,v,sign,caps,cuts,limit) for v in levels])
-            rebuilt += 1
-        tiles[start] = entries
+        if start in cache:
+            span = tuple(slice(a,b+1) for a,b in zip(start[::-1],end[::-1]))
+            if (np.array_equal(volume.values[span],old.values[span],equal_nan=True) and
+                    (volume.full and old.full or np.array_equal(volume.valid[span],old.valid[span]))):
+                tiles[start] = cache[start]
+                continue
+        tiles[start] = ([iso_edges.cells(volume,start,end,levels[0],sign,limit)] if shared else
+                        [_tile(volume,start,end,v,sign,caps,cuts,limit) for v in levels])
+        rebuilt += 1
+    for entries in tiles.values():
         for i, (tri, role) in enumerate(entries):
             if len(tri):
                 total += len(tri)

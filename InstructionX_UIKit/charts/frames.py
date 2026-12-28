@@ -94,12 +94,32 @@ def append_window(current, batch, capacity, *, quote=False):
     return list(old[start:]) + owned(batch[-capacity:])
 
 
-def _blocks(data, changes):
+class _PatchBatch(dict):
+    """仅在一次提交期间记录已逐项验证的块范围。元数据不进入 option 和导出。"""
+
+    def __init__(self):
+        super().__init__()
+        self.blocks = {}
+
+    def stage(self, owner, index, patch, revision):
+        option = owner._option["series"][index]
+        if (option.get("type") in ("slice3D", "volume3D", "isosurface3D")
+                and isinstance(patch, Mapping) and set(patch) == {"blocks"}):
+            touched = {}
+            data = _blocks(option.get("data", []), patch["blocks"], touched)
+            self.blocks[index] = touched
+        else:
+            data = _revised(option, patch)
+        self[index] = data, revision
+
+
+def _blocks(data, changes, touched=None):
     if not isinstance(changes, (tuple, list)) or not changes:
         raise ValueError("blocks 必须包含至少一个块")
     mapped = isinstance(data, Mapping)
     result = dict(data) if mapped else {}
-    touched = {}
+    if touched is None:
+        touched = {}
     for change in changes:
         if not isinstance(change, Mapping) or "start" not in change or "values" not in change:
             raise ValueError("块需要 start 和 values")
@@ -313,8 +333,9 @@ def patch_data(owner, series, patch, base_revision, revision):
     rev = ordinal(revision, "revision")
     if base != state.revisions.get(index, 0) or rev <= base:
         return state.reject("stale-revision")
-    data = _revised(owner._option["series"][index], patch)
-    return state.apply(owner, {index: (data, rev)}, patch=True)
+    changes = _PatchBatch()
+    changes.stage(owner, index, patch, rev)
+    return state.apply(owner, changes, patch=True)
 
 
 def _line_patch(current, patch):
@@ -443,6 +464,7 @@ def patch_frame(owner, patches, base_revision, revision, sequence, timestamp_ns)
         base = ordinal(base_revision[name] if distinct else base_revision, "base_revision")
         if base != state.revisions.get(i, 0) or rev <= base:
             return state.reject("stale-revision")
-    changes = {i: (_revised(owner._option["series"][i], change), rev)
-               for i, change in mapping.items()}
+    changes = _PatchBatch()
+    for i, change in mapping.items():
+        changes.stage(owner, i, change, rev)
     return state.apply(owner, changes, frame=identity, patch=True)
