@@ -2,6 +2,7 @@
 """原生三维系列注册、不可变绘制批次与物理读数。"""
 
 from dataclasses import dataclass, field
+from functools import cached_property
 from math import isfinite
 
 import numpy as np
@@ -80,6 +81,48 @@ class Batch:
             return None
         vertices = self.vertices.reshape(-1, 3)
         return np.asarray((vertices.min(axis=0), vertices.max(axis=0)))
+
+
+class IndexedFaces:
+    """光滑曲面共享节点流。仅软件导出或按面查询时展开，随这一批图元释放。"""
+
+    kind = "triangle"
+    width = 1.
+
+    def __init__(self, points, rgba, scalars, indices, ids, meta):
+        if (points.shape != (len(rgba), 3) or rgba.shape != (len(points), 4)
+                or len(scalars) != len(points) or indices.shape != (len(ids), 3)):
+            raise ValueError("曲面坐标、着色与面索引数量不符")
+        if not np.isfinite(points).all() or not np.isfinite(rgba).all():
+            raise ValueError("曲面坐标或颜色无效")
+        self.points = points
+        self.rgba = rgba
+        self.scalars = scalars
+        self.indices = indices
+        self.ids = ids
+        self.meta = meta
+
+    @cached_property
+    def vertices(self):
+        return self.points[self.indices]
+
+    @cached_property
+    def colors(self):
+        return self.rgba[self.indices]
+
+    @cached_property
+    def values(self):
+        return self.scalars[self.indices]
+
+    @cached_property
+    def _bounds(self):
+        used = np.zeros(len(self.points), bool)
+        used[self.indices] = True
+        points = self.points if used.all() else self.points[used]
+        return np.array([[c.min() for c in points.T], [c.max() for c in points.T]])
+
+    def extent(self):
+        return self._bounds
 
 
 @dataclass(slots=True)

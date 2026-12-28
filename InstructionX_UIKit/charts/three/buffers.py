@@ -42,6 +42,13 @@ def pack(batch, origin):
     return vertices, style
 
 
+def pack_indexed(batch, origin):
+    """先减去世界原点再转单精度。索引独立驻留，不受改色或移动顶点影响。"""
+    positions = np.ascontiguousarray(batch.points - origin, np.float32)
+    indices = np.ascontiguousarray(batch.indices, np.uint32)
+    return positions, np.ascontiguousarray(batch.rgba, np.float32), indices
+
+
 def dirty(old, new):
     """无变化不写入，只返回变化行的半开字节区间。"""
     if old is None or new.shape != old.shape:
