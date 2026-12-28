@@ -68,6 +68,7 @@ class FieldLayer(Layer):
             val = field.values if cls.components == 1 else np.linalg.norm(field.values, axis=-1)
             from .core import default_palette
             Scale(opt, val, field.valid, default_palette())
+        return field
 
     @classmethod
     def bounds(cls, opt):
@@ -322,7 +323,10 @@ class Contour(ScalarField):
             raise ValueError("填色与等值线必须使用相同的 levels")
         if not isinstance(opt.get("majorEvery", 2), int) or opt.get("majorEvery", 2) < 1:
             raise ValueError("majorEvery 必须为正整数")
-        super().validate(opt, option)
+        field = super().validate(opt, option)
+        from .isolines import check_size
+        if field is not None:
+            check_size(field,levels)
 
     def build(self, geom):
         from .isolines import Contours

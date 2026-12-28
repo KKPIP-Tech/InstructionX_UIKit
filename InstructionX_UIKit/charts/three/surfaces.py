@@ -226,6 +226,9 @@ def _contours(obj, f, opt, factor, base):
         return
     focus = opt.get("focusLevel")
     style = opt.get("contourStyle") or {}
+    from ..field_data import ordered
+    from ..isolines import check_size
+    check_size(f,ordered(levels,"levels"))
     table = Contours().extract(f, levels)
     obj.meta["paths"] = table
     for level, paths in table.items():

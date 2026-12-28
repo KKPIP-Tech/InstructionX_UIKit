@@ -64,6 +64,10 @@ class Triangles:
         f = np.asarray(data.get("faces", data.get("triangles", data.get("F"))))
         if f.dtype.kind not in "iu" or f.ndim != 2 or f.shape[1] != 3 or p.shape[1] != dimension:
             raise ValueError(f"需要顶点 [n,{dimension}] 与整数面 [m,3]")
+        if dimension==2:
+            from .core import _MAX_GEOMETRY_POINTS
+            if len(f)*3 > _MAX_GEOMETRY_POINTS:
+                raise ValueError("网格三角形超出屏幕几何预算")
         if np.any(f < 0) or np.any(f >= len(p)):
             raise ValueError("faces 含越界顶点")
         # 只复用内部留存且逐项相同的连接关系。宿主可在相同 ndarray 上改写下一帧。
