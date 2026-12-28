@@ -485,6 +485,15 @@ class SeriesRenderer:
             return d
         return []
 
+    def _paint_styled(self, painter, anim_t):
+        if not self.chart._option.get("chartStyle"):
+            return False
+        from .cartesian_style import enabled, geometry
+        if not enabled(self):
+            return False
+        geometry(self,anim_t).reference(painter)
+        return True
+
     def sampled_entries(self, data_length: int, viewport_px):
         """按当前视口宽度对该系列做运行时降采样，返回 ``[(x, y), ...]``。
 

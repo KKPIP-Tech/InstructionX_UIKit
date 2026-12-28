@@ -298,7 +298,15 @@ class BarSeriesRenderer(SeriesRenderer):
             })
 
     def _resolve_bar_width(self, slot_w):
-        bw = _to_float(self.opt.get("barWidth"), None)
+        value = self.opt.get("barWidth")
+        if isinstance(value,str) and value.endswith("%"):
+            from .styles import preset
+            if not preset(self.chart._option):
+                return max(2.,slot_w*.75)
+            pct = _to_float(value[:-1],None)
+            if pct is not None and 0<pct<=100:
+                return max(2.,slot_w*pct/100)
+        bw = _to_float(value, None)
         if bw is None:
             return max(2.0, slot_w * 0.75)
         if 0 < bw <= 1:
@@ -347,6 +355,8 @@ class BarSeriesRenderer(SeriesRenderer):
 
     def paint(self, p: QPainter, anim_t: float) -> None:
         if not self._bars:
+            return
+        if self._paint_styled(p,anim_t):
             return
         coord = self.chart.coord_for(self.opt)
         if not isinstance(coord, GridCoord):
@@ -452,6 +462,8 @@ class PictorialBarSeriesRenderer(BarSeriesRenderer):
         if not isinstance(coord, GridCoord):
             return
         val_axis = coord.x_axis if self._horizontal else coord.y_axis
+        if self._paint_styled(p,anim_t):
+            return
         sw, sh = self._symbol_size()
         repeat = self.opt.get("symbolRepeat", False)
         p.save()

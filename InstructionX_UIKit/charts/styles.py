@@ -66,14 +66,14 @@ def _check(obj, path, kind):
             _number(value, key, 1)
         elif name in ("width", "borderWidth", "radius"):
             _number(value, key)
-        elif name in ("color", "borderColor") and value is not None:
+        elif name in ("color", "borderColor","positiveColor","negativeColor") and value is not None:
             _color(value, key)
         elif name == "cap" and value not in ("butt", "round", "square"):
             raise ValueError(f"{key} 线帽不受支持")
         elif name == "join" and value not in ("bevel", "round", "miter"):
             raise ValueError(f"{key} 连接方式不受支持")
         elif name == "gradient":
-            if kind not in ("rangeArea", "rangeBar", "histogram", "waterfall", "profile"):
+            if kind not in ("rangeArea", "rangeBar", "histogram", "waterfall", "profile","bar","pictorialBar"):
                 raise ValueError(f"{key} 当前系列不支持该渐变")
             if not isinstance(value, (list, tuple)) or not 2 <= len(value) <= 32:
                 raise ValueError(f"{key} 需要 2 至 32 个渐变停靠点")
@@ -89,6 +89,12 @@ def _check(obj, path, kind):
 
 
 def validate(opt, path):
+    if opt.get("type") in ("bar","pictorialBar") and opt.get("label") is not None:
+        label = opt["label"]
+        if not isinstance(label,Mapping):
+            raise TypeError(f"{path}.label 需要映射")
+        if "minPercent" in label:
+            _number(label["minPercent"],f"{path}.label.minPercent",100)
     for state in (None, *_STATES):
         current = opt if state is None else opt.get(state)
         if not isinstance(current, Mapping):
