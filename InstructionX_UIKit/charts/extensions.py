@@ -90,6 +90,8 @@ def validate(option):
         from .dataset import bind
         option, _ = bind(option)
     from .panels import Panels, indexed
+    from .readout import validate as validate_readout
+    validate_readout(option.get("tooltip"), "tooltip")
     if indexed(option):
         Panels(option).validate()
         return
@@ -121,6 +123,8 @@ def validate(option):
         if not isinstance(item, dict):
             continue
         cls = adapter(item)
+        if cls is not None or native(item.get("type","line")):
+            validate_readout(item, f"series[{index}]")
         if cls is not None or mode and native(item.get("type", "line")):
             styles.validate(item, f"series[{index}]")
         if mode and item.get("progressFrame") is True and item.get("type")=="pie" and native("pie"):
