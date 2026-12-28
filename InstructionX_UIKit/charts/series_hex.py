@@ -10,7 +10,8 @@ from .extensions import Layer, builtin
 from .field_data import finite_array
 from .intensity import Scale
 from .primitives import ink
-from .hex_cells import Cells, buckets, hex_grid
+from .hex_cells import Cells, hex_grid
+from .hex_project import domain, group, project
 from .series_field import FieldLayer
 
 
@@ -59,33 +60,18 @@ class Hexbin(Layer):
         if not len(a):
             return
         plot, c = geom.plot, self._coord
-        x, y = a[:, 0], a[:, 1]
-        mask = ((x >= c.x_axis.vmin) & (x <= c.x_axis.vmax)
-                & (y >= c.y_axis.vmin) & (y <= c.y_axis.vmax))
-        if not mask.all():
-            on = np.flatnonzero(mask)
+        axes = domain(c.x_axis),domain(c.y_axis)
+        size = self.opt.get("radius",12.)
+        on,grouping = group(a,axes,plot.width(),plot.height(),size)
+        if on is not None:
             if not len(on):
                 return
-            a = a[on]
             ids = on if ids is None else ids[on]
-
-        def position(v, axis):
-            lo, hi = axis.vmin, axis.vmax
-            if getattr(axis, "logarithmic", False):
-                return (np.log(v) - math.log(lo)) / (math.log(hi) - math.log(lo))
-            return (v - lo) / (hi - lo or 1)
-        px = position(a[:,0], c.x_axis)*plot.width()
-        py = (1.-position(a[:,1], c.y_axis))*plot.height()
-        size = self.opt.get("radius", 12.)
-        weights = a[:,2] if a.shape[1]==3 else None
-        grouping = buckets(px,py,size,plot.width(),plot.height(),weights)
         self._hits = cells = Cells(self.name,plot,size,ids,grouping)
         totals = cells.totals
-        self.count = len(a)
+        self.count = len(cells.codes)
         self.total = float(totals.sum())
-        px += plot.left()
-        py += plot.top()
-        self._source = (ids,a,px,py)
+        self._source = ids,a,on,axes
         # 分箱由投影决定。窗口和缩放变化后旧桶的密度范围不再有意义。
         signature = (plot.width(), plot.height(), size, c.x_axis.vmin, c.x_axis.vmax,
                      c.y_axis.vmin, c.y_axis.vmax)
@@ -113,7 +99,13 @@ class Hexbin(Layer):
     def selected_in(self, rect):
         if self._source is None:
             return []
-        ids, data, x, y = self._source
+        ids, data, on, axes = self._source
+        if on is not None:
+            data = data[on]
+        plot = self._geometry.plot
+        x,y = project(data,axes,plot.width(),plot.height())
+        x += plot.left()
+        y += plot.top()
         chosen = np.flatnonzero((x >= rect.left()) & (x <= rect.right())
                                 & (y >= rect.top()) & (y <= rect.bottom()))
         return [dict(series=self.name, dataIndex=int(i if ids is None else ids[i]), value=data[i, 1], x=data[i, 0],
