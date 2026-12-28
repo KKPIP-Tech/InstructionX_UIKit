@@ -188,11 +188,20 @@ class Gallery(QWidget):
 
     def attach(self, page, applications, parameters):
         self.page = page
+        self.navigator = None
+        self.requested.connect(self._open)
         self._applications = applications
         self._parameters = parameters
         self.reposition.connect(self._jump)
         self.scenes.clicked.connect(self._jump)
         self.parameters.clicked.connect(self._jump)
+
+    def _open(self, key):
+        if self.navigator:
+            self.navigator.request(key)
+        else:
+            from ..window import Launchers
+            self._applications.findChild(Launchers).show_entry(key)
 
     def set_parameters_target(self, target):
         self._parameters = target

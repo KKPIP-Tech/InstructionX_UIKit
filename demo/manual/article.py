@@ -47,6 +47,9 @@ class Article(QObject):
         if entries := examples(key):
             from .focus import Chooser
             self.chooser = Chooser(self, entries)
+        if key=="charts" and hasattr(page,"gallery"):
+            from ..chart_lab.atlas.reader import Reader
+            self.charts = Reader(self)
 
     def _make_head(self):
         existing = self.layout.takeAt(0).widget()
@@ -178,6 +181,8 @@ class Article(QObject):
             self.positioned.emit(self._target)
 
     def locate(self, location):
+        if self.key=="charts" and hasattr(self,"charts") and not location.startswith("atlas/"):
+            self.charts.leave()
         if self.chooser and not location.startswith("example/"):
             owner = location.removeprefix("api/").partition(".")[0]
             self.chooser.display(owner if owner in self.chooser.entries else "")
@@ -200,18 +205,8 @@ class Article(QObject):
                              self.editor.section_switch.current() if self.editor else None,
                              self.api.state() if self.api else None)
         kind, _, name = location.partition("/")
-        if self.key=="charts" and kind=="atlas":
-            from ..chart_lab.atlas.catalog import BY_KEY
-            from ..chart_lab.window import Launchers
-            if name not in BY_KEY:
-                return False
-            for section in self._sections:
-                launcher = section.findChild(Launchers)
-                if launcher:
-                    self.scroll_to(section)
-                    launcher.show_entry(name)
-                    return True
-            return False
+        if self.key=="charts" and kind in ("atlas","category") and hasattr(self,"charts"):
+            return self.charts.locate(kind,name)
         if kind == "instrument":
             for section in self._sections:
                 if getattr(section, "instrument_anchor", None) == name:
