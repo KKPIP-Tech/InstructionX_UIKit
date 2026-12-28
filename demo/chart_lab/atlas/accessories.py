@@ -14,12 +14,12 @@ def _months():
 
 
 def grid(frame):
-    """交付量与计划使用同一组横向类目。悬停对照同月读数。"""
+    """交付量按万台计，与计划使用同一组横向类目。悬停对照同月读数。"""
     plan = [75,96,102,120,110,105,128,132,120,146,152,165]
-    actual = [n+round(17*np.sin(.22*frame+i)) for i,n in enumerate(plan)]
+    actual = [n+round(17*np.sin(.22*frame+i),3) for i,n in enumerate(plan)]
     return _option(dict(type="bar",name="交付",data=actual),
                    dict(type="line",name="计划",data=plan,lineStyle=dict(width=2.6)),
-                   x=_months(),y=dict(name="台",min=0,max=200),
+                   x=_months(),y=dict(name="万台",min=0,max=200),
                    grid=dict(left=62,top=34,right=46,bottom=54),tooltip=dict(trigger="axis"))
 
 
@@ -71,14 +71,14 @@ def markArea(frame):
 
 def markPoint(frame):
     """标出七天负载的最大值与最小值。切到下一帧后重新计算极值。"""
-    data = [round(59+26*np.sin(frame*.3+i)+7*np.cos(2*i)) for i in range(7)]
+    data = [round(59+26*np.sin(frame*.3+i)+7*np.cos(2*i),2) for i in range(7)]
     return _one("line","负载",data,x=[f"周{s}" for s in "一二三四五六日"],y=dict(name="%",min=0,max=112),
                 markPoint=dict(data=[dict(type="min",name="谷值"),dict(type="max",name="峰值")]))
 
 
 def markLine(frame):
-    """八条产线的单小时产量。虚线固定在每小时 75 件。"""
-    data = [round(75+18*np.sin(i*.8+frame*.23)) for i in range(8)]
+    """八条产线的滑动平均产量。虚线固定在每小时 75 件。"""
+    data = [round(75+18*np.sin(i*.8+frame*.23),2) for i in range(8)]
     return _one("bar","时产量",data,x=[f"{s} 线" for s in "ABCDEFGH"],y=dict(min=0,max=110,name="件"),
                 markLine=dict(data=[dict(name="目标",yAxis=75)],lineStyle=dict(type="dashed")))
 

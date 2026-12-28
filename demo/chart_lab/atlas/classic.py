@@ -29,10 +29,11 @@ def bar(frame):
 
 
 def pictorialBar(frame):
-    """仓位占用量。重复绘制的小矩形表示仓区相对容量。"""
+    """每格代表 10 个容量单位。末格按剩余用量填充，点选空位也能查看余量。"""
     n = [round(67+26*np.sin(i+frame*.22),2) for i in range(7)]
     return _one("pictorialBar","货位",n,x=[f"{s} 区" for s in "ABCDEFG"],y=dict(min=0,max=100),
-                symbol="rect",symbolRepeat=True,symbolSize=[36,12])
+                chartMode="capacity",symbol="rect",symbolUnit=10,capacity=100,
+                barWidth=40,symbolMargin=4,usedLabel="已用 ",availableLabel="可用 ")
 
 
 def scatter(frame):

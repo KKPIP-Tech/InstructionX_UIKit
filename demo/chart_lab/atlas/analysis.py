@@ -55,7 +55,7 @@ def histogram(frame):
 
 def waterfall(frame):
     """从期初余额逐项归因。起始帧的期末余额为七十万元。"""
-    terms = [-16,12,-24,8,-18+round(7*np.sin(.23*frame),1)]
+    terms = [-16,12,-24,8,-18+round(7*np.sin(.23*frame),3)]
     data = [dict(kind="start",value=108),*[dict(kind="delta",value=x) for x in terms],
             dict(kind="total")]
     return _one("waterfall","利润",data,x=["期初","材料","服务","运营","其他收入","折旧","期末"],
@@ -123,7 +123,7 @@ def volumeProfile(frame):
     for i in range(21):
         price = 30.+i*.5
         g = np.exp(-.5*((i-10.-2.*np.sin(frame*.15))/4.5)**2)
-        data.append([price,price+.5,round(12+g*76),round(7+g*(45+20*np.sin(i*.75)))])
+        data.append([price,price+.5,round(12+g*76,3),round(7+g*(45+20*np.sin(i*.75)),3)])
     return _one("volumeProfile","成交量",data,x=dict(type="value",name="万股"),
                 y=dict(min=30,max=40.5,name="元"))
 

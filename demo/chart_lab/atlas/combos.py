@@ -38,20 +38,20 @@ def pareto(frame):
     """按缺陷数降序排列。累计占比越过八成的类别由模板定位。"""
     counts = [252,168,106,82,55,34,17,9]
     labels = ["尺寸","表面","偏心","装配","涂层","强度","标签","包装"]
-    rows = [(key,n+round(min(12,n*.15)*np.sin(i+frame*.3)))
+    rows = [(key,100*n+round(100*min(12,n*.15)*np.sin(i+frame*.3)))
             for i,(key,n) in enumerate(zip(labels,counts))]
     return templates.pareto(rows,names=("缺陷数","累计占比"),dual_axis=True)
 
 
 def population(frame):
-    """同一年龄段的两组人数保持非负，在中轴两侧比较。"""
+    """各年龄段人数按万人计，左右两组人数均为非负数，量程左右对称。"""
     rows = []
     for i,v in enumerate([35,47,52,65,87,83,69,74,77,88,72,56,46,30,22,16,9]):
-        a = round(v*(1.01+.08*np.cos(.7*i+frame*.19)))
-        b = round(v*(.95+.013*i+.09*np.sin(.64*i+frame*.18)))
+        a = round(v*(1.01+.08*np.cos(.7*i+frame*.19)),3)
+        b = round(v*(.95+.013*i+.09*np.sin(.64*i+frame*.18)),3)
         rows.append((f"{i*5}–{i*5+4}" if i<16 else "80+",a,b))
     opt = templates.population(rows,names=("男","女"),gap=12.)
-    opt["xAxis"].update(min=-115,max=115)
+    opt["xAxis"].update(min=-115,max=115,name="万人")
     return opt
 
 
