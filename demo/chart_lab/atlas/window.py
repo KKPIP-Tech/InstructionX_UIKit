@@ -22,6 +22,8 @@ from .sources import source
 
 
 _PRESETS = (None,"analysis","monitor","report")
+_FACES = (None,"+Z","-Z","-Y","+Y","+X","-X")
+_FACE_NAMES = ("自由视角","XY  ·  +Z","XY  ·  −Z","XZ  ·  −Y","XZ  ·  +Y","YZ  ·  +X","YZ  ·  −X")
 
 
 def _row():
@@ -183,13 +185,18 @@ class AtlasWindow(Paper):
         self.preset = ComboBox(["示例样式","分析","监控","报告"],parent=self.preview)
         self.preset.setAccessibleName("图表样式预设")
         self.preset.currentIndexChanged.connect(self._restyle)
+        self.plane = ComboBox(_FACE_NAMES,parent=self.preview)
+        self.plane.setAccessibleName("平面与观察方向")
+        self.plane.setToolTip("从标注的轴端看向原点。选择自由视角恢复斜视，保持缩放和投影。")
+        self.plane.setSizePolicy(QSizePolicy.Fixed,QSizePolicy.Fixed)
+        self.plane.currentIndexChanged.connect(self._align)
         self.nav = _button(self.preview,"隐藏导航",self._navigator)
         self.projection = _button(self.preview,"切换投影",self._project)
         for b in (self.play,self.rate,self.step,self.patch,self.rejoin):
             controls.addWidget(b)
         controls.addStretch()
         self.tools = _row()
-        for b in (self.preset,self.projection,self.nav,self.reset,self.export):
+        for b in (self.preset,self.plane,self.projection,self.nav,self.reset,self.export):
             self.tools.addWidget(b)
         self.transport = controls
         self.preview_box = preview
@@ -244,7 +251,10 @@ class AtlasWindow(Paper):
         self._fit_tools()
 
     def _fit_tools(self):
-        stack = self.detail.width()<T("breakpoint.md")+T("space.12")
+        required = self.transport.minimumSize().width()
+        if self._stack_tools:
+            required+=self.tools.minimumSize().width()+self.transport.spacing()
+        stack = self.detail.width()<max(T("breakpoint.md")+T("space.12"),required+T("space.4"))
         if stack != self._stack_tools:
             self._stack_tools = stack
             if stack:
@@ -340,10 +350,15 @@ class AtlasWindow(Paper):
         self.guide.setText(entry.source.__doc__)
         self.shape.setText("数据    "+entry.shape)
         self.style.setText("样式    "+entry.styles)
+        self.plane.setVisible(entry.spatial)
+        if entry.spatial:
+            self.player.widget.camera_changed.connect(self._camera_state)
+            self._camera_state()
         self.nav.setVisible(entry.spatial)
         self.projection.setVisible(entry.spatial)
         self.nav.setText("隐藏导航")
         self.preset.setVisible(entry.mode in ("linked","2d"))
+        self._fit_tools()
         self.player.widget.setAccessibleName(entry.title)
         for view in self.player.views:
             view.item_clicked.connect(self._read)
@@ -371,7 +386,11 @@ class AtlasWindow(Paper):
         if not info:
             return
         name = info.get("series",self.entry.title)
-        raw = info.get("rawValue",info.get("value",info.get("position",info.get("world"))))
+        raw = info.get("rawValue")
+        if raw is None:
+            raw = info.get("value")
+        if raw is None:
+            raw = info.get("world",info.get("position"))
         index = info.get("sourceIndex",info.get("dataIndex",info.get("id")))
         fields = [str(name)]
         if index is not None:
@@ -413,6 +432,8 @@ class AtlasWindow(Paper):
             for key,label in (("previousShare","相邻"),("totalShare","全程")):
                 v = info[key]
                 fields.append(f"{label} {v:.1%}" if v is not None else f"{label} —")
+        if self.entry.spatial and "world" in info and raw is not info["world"]:
+            fields.append("XYZ  "+_abbreviate(info.get("original",info["world"])))
         if self.entry.key=="themeRiver" and "total" in info:
             fields.append(f"{info['x']} 合计 {info['total']:g}")
         if self.entry.key=="boxplot" and info.get("count"):
@@ -494,7 +515,9 @@ class AtlasWindow(Paper):
                 self.editor.set_language("python")
                 self.code_box.addWidget(self.editor,1)
             full = index==2
+            camera = self.player.widget.camera.snapshot() if self.entry.spatial else None
             self._code = source(self.entry,runnable=full,preset=self.player.preset,rate=self.clock.rate,
+                                camera=camera,
                                 dark=ThemeManager.instance().effective_mode=="dark")
             self.editor.set_text(self._code)
             self.copy.setText("复制脚本" if full else "复制配置")
@@ -577,6 +600,29 @@ class AtlasWindow(Paper):
 
     def _reset(self):
         self._load(self.entry)
+
+    def _camera_state(self,*_):
+        if not self.player or not self.entry.spatial:
+            return
+        from InstructionX_UIKit.charts.three.camera import FACES
+        pose = self.player.widget.camera.pose
+        face = pose.face()
+        if face and (pose.yaw,pose.tilt)!=FACES[face]:
+            face = None
+        with QSignalBlocker(self.plane):
+            self.plane.setCurrentIndex(_FACES.index(face))
+
+    def _align(self,index):
+        if not self.player or not self.entry.spatial or index<0:
+            return
+        camera = self.player.widget.camera
+        if index:
+            camera.align(_FACES[index],flip=False)
+        else:
+            from InstructionX_UIKit.charts.three.camera import Pose
+            defaults = Pose()
+            initial = self.player.config.get("camera",{})
+            camera.set_camera(dict(yaw=initial.get("yaw",defaults.yaw),tilt=initial.get("tilt",defaults.tilt)))
 
     def _navigator(self):
         widget = self.player.widget
