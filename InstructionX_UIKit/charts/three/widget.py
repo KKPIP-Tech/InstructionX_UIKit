@@ -398,6 +398,8 @@ class Chart3DWidget(QWidget):
                 yield (obj.index, i), batch
 
     def _request(self, *, damage=None):
+        if damage is None:
+            self._overlay.invalidate_axes()
         if not self._ui_active:
             return
         if self._surface is not None:
