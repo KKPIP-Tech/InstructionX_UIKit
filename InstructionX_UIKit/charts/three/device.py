@@ -169,6 +169,11 @@ class Surface(QRhiWidget):
         if self.isVisible() and not self.window().isMinimized():
             self._activity.request(self)
 
+    def refresh_all(self):
+        # 相机和换数可能在同一轮到达。以完整刷新接管排队的纹理刷新，避免同一目标绘制两遍。
+        self._activity.invalidate()
+        self.update()
+
     def showEvent(self, event):
         super().showEvent(event)
         if self._activity.attach():
@@ -190,7 +195,7 @@ class Surface(QRhiWidget):
         self._activity.invalidate()
 
     def _restore(self):
-        self.update()
+        self.refresh_all()
 
     def _fail(self, exc=None):
         if self.error is None:
