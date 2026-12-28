@@ -6123,6 +6123,8 @@ bucket、low_index、high_index 和最后一个有效样本之后的 end。缺�
 参考声道的可见区间。过零吸附可跨越相邻的原始样本块，遇到缺口、未加载区或摘要时停止。
 
 按需加载时订阅 `peaks_requested`，在 GUI 线程将原请求以 `request=...` 回传。
+未返回的区域用斜纹表示，整段缺样显示缺样提示。点击「重试」只重新请求当前视窗中含缺样的
+分块，修复之前仍可查看已有波形。如果没有已确认的缺口，重试会重新发起尚未完成的读取。
 `request_cancelled` 通知宿主停止解码。`set_snap_radius(n)` 在参考声道的原始采样上查找过零位置，
 `set_amplitude` 调整显示比例。控件通过 `range_requested(SourceRange)` 返回精确半开区间，
 由宿主决定是否同步到循环或项目，`set_selection` 不会再次发送请求。

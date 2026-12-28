@@ -271,6 +271,8 @@ class AudioWaveform(QWidget):
         self._pending, self._cache, self._visible = {}, OrderedDict(), {}
         self._memo, self._coverage, self._bytes = {}, {}, 0
         self._request_epoch = self._source_serial = 0
+        self._retry_requested = False
+        self._repairs = set()
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._fetch)
@@ -466,6 +468,7 @@ class AudioWaveform(QWidget):
                     or block.start > request.start or block.end < request.end or block.bucket > request.bucket):
                 return False
             del self._pending[request.request_id]
+            self._repairs.discard(request.request_id)
         key = channel, block.start, block.end, block.bucket
         if key in self._cache:
             self._bytes -= self._cache.pop(key).nbytes
@@ -518,6 +521,18 @@ class AudioWaveform(QWidget):
         if self.isVisible():
             self._timer.start(0)
 
+    def _repair_blocks(self, a, b, bucket):
+        # 原始采样中的缺口也要请求原始采样，缩小时的粗略摘要不能修补它。
+        for key in self._channels:
+            for lo, hi, block in self._segments(key, a, b):
+                if not block.missing or block.bucket > bucket:
+                    continue
+                step = block.bucket*2048
+                for start in range(lo//step*step, hi, step):
+                    end = min(start+step, self._length)
+                    if block._missing_in(max(start, lo), min(end, hi)):
+                        yield key, start, end, block.bucket
+
     def _fetch(self):
         if not self._channels or not self.isVisible():
             return
@@ -541,9 +556,20 @@ class AudioWaveform(QWidget):
                 end = min(self._length, start+step)
                 if not covered(key, start, end):
                     wanted.add((key, start, end, bucket))
+        retry, self._retry_requested = self._retry_requested, False
+        repairs = set()
+        if retry or self._repairs:
+            repairs.update(self._repair_blocks(a, b, bucket))
+        if retry:
+            wanted.update(repairs)
         for k, req in tuple(self._pending.items()):
             params = req.channel, req.start, req.end, req.bucket
-            if params not in wanted:
+            if not retry and k in self._repairs and params in repairs:
+                wanted.discard(params)
+                continue
+            restart = retry and (not repairs or params in repairs)
+            if params not in wanted or restart:
+                self._repairs.discard(k)
                 if self._pending.pop(k, None) is not None:
                     self.request_cancelled.emit(req)
                     if epoch != self._request_epoch:
@@ -552,10 +578,20 @@ class AudioWaveform(QWidget):
                 wanted.remove(params)
         for key, start, end, level in sorted(wanted):
             # 同步响应可一次带回相邻数据，也可能切换来源、窗口或隐藏控件。
-            if covered(key, start, end):
+            repair = (key, start, end, level) in repairs
+            if repair:
+                # 前一次同步回填可能已经补齐了多个块。
+                if not any(block.bucket == level and block._missing_in(lo, hi)
+                           for lo, hi, block in self._segments(key, max(a, start), min(b, end))):
+                    if level != bucket or covered(key, start, end):
+                        continue
+                    repair = False
+            elif covered(key, start, end):
                 continue
             cmd = PeakRequest(self._id, self._revision, self._stream, key, start, end, level)
             self._pending[cmd.request_id] = cmd
+            if repair:
+                self._repairs.add(cmd.request_id)
             self.peaks_requested.emit(cmd)
             if epoch != self._request_epoch:
                 return
@@ -565,20 +601,14 @@ class AudioWaveform(QWidget):
         self._timer.stop()
         requests = tuple(self._pending.values())
         self._pending.clear()
+        self._repairs.clear()
+        self._retry_requested = False
         return requests
 
     def _retry(self):
-        for key in tuple(self._cache):
-            if self._cache[key].missing:
-                self._bytes -= self._cache.pop(key).nbytes
-                self._memo.pop(key[0], None)
-                self._coverage.pop(key[0], None)
-        self._update_summary()
-        pending = self._detach_requests()
+        # 保留旧块，直到宿主送达更正数据。没有确认的缺口时允许重启挂起的读取。
+        self._retry_requested = True
         self._schedule()
-        self._view.invalidate_layer()
-        for cmd in pending:
-            self.request_cancelled.emit(cmd)
 
     def _apply(self):
         try:
