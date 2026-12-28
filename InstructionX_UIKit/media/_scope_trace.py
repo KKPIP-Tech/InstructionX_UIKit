@@ -85,6 +85,18 @@ class Trace:
             part[..., 3] = np.maximum(power[i] > 0, np.rint(power[i]*255))
         return image
 
+    def locate(self, x, code, span, codes, channel=0):
+        """将区域内源列与码值定位到命中桶中心。缺测和越界不画标记。"""
+        col = x*int(self.cols[-1])//span
+        row = code*self.levels//codes
+        if not (0 <= col < self.cols[-1] and self.rows[0] <= row < self.rows[-1]):
+            return None
+        ix = int(np.searchsorted(self.cols, col, side="right"))-1
+        iy = int(np.searchsorted(self.rows, row, side="right"))-1
+        if not self.counts[channel, iy, ix]:
+            return None
+        return (ix+.5)/self.counts.shape[2], (iy+.5)/self.counts.shape[1]
+
     def hit(self, x, y, start, span, codes):
         """返回原片列区间、码值区间及同一像素内各通道的真实样本计数。"""
         _, height, width = self.counts.shape

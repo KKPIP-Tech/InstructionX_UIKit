@@ -3,6 +3,7 @@
 
 from dataclasses import replace
 from math import ceil, isfinite, log2
+from operator import index
 
 import numpy as np
 from PySide6.QtCore import QEvent, QRectF, QSignalBlocker, Qt, QTimer, Signal
@@ -225,6 +226,38 @@ class _ScopePlot(Surface):
             p.text(area, tr(v, "media.empty"), text, "center")
         else:
             self.plots.append((mode, area, data, lo, hi))
+            if v._sample:
+                self._paint_sample(p, mode, area, data, size, lo, hi)
+
+    def _paint_sample(self, p, mode, area, data, size, lo, hi):
+        key, pixel, luma, rgb, chroma = self.v._sample
+        if key != self.v._frame.key:
+            return
+
+        def ring(u, v, color):
+            x, y = area.x()+u*area.width(), area.bottom()-v*area.height()
+            p.dot(x, y, 6, None, border="media.scope.field", width=4)
+            p.dot(x, y, 6, None, border=color, width=2)
+
+        if isinstance(data, Trace):
+            left, _, span, _ = key.region
+            levels = (luma,) if mode == "scopeLuma" else rgb
+            for i, code in enumerate(levels):
+                location = data.locate(pixel[0]-left, code, span, size, i)
+                if location is not None:
+                    x, y = location
+                    if mode == "scopeRGB":
+                        x = (x+i)/3
+                    color = "warning" if mode == "scopeLuma" else "media.scope."+("red", "green", "blue")[i]
+                    ring(x, y, color)
+        elif mode == "scopeVector" and chroma:
+            bins = data.shape[0]
+            u, v = (code*bins//size for code in chroma)
+            if data[v, u]:
+                ring((u+.5)/bins, (v+.5)/bins, "warning")
+        elif mode == "scopeHist" and lo <= luma <= hi and data[luma]:
+            x = area.x()+(luma-lo+.5)*area.width()/(hi+1-lo)
+            p.line(x, area.top(), x, area.bottom(), "warning", 2)
 
     def _histogram(self, p, area, data, lo, hi):
         for i in range(5):
@@ -255,6 +288,7 @@ class _ScopePlot(Surface):
         else:
             self.setAccessibleDescription("")
             self.v._status()
+        self.v._overlay()
         self.v.probe_changed.emit(result)
 
     def mouseMoveEvent(self, event):
@@ -273,13 +307,16 @@ class _ScopePlot(Surface):
                         x = x*3-part
                     a, _, width, _ = key.region
                     (x0, x1), (low, high), counts = data.hit(x, y, a, width, n)
-                    if mode == "scopeOverlay":
-                        domain = f"X [{x0},{x1})  RGB [{low},{high})"
-                        return self._probe({"domain": domain, "count": max(counts), "counts": counts,
-                                            "key": key, "mode": mode})
-                    channel = "RGB"[part] if mode == "scopeRGB" else "Y"
-                    count = counts[part]
+                    channel = "RGB"[part] if mode == "scopeRGB" else "RGB" if mode == "scopeOverlay" else "Y"
                     domain = f"X [{x0},{x1})  {channel} [{low},{high})"
+                    if mode == "scopeLuma" and key.signal_range.black is not None:
+                        start, end = key.signal_range.ire(low), key.signal_range.ire(high-1)
+                        domain += f"  {start:.1f}" + (f"–{end:.1f}" if high-low > 1 else "") + " IRE"
+                    result = dict(domain=domain, count=counts[part], key=key, mode=mode,
+                                  columns=(x0, x1), codes=(low, high), channel=channel)
+                    if mode == "scopeOverlay":
+                        result.update(count=max(counts), counts=counts)
+                    return self._probe(result)
                 else:
                     h, w = data.shape
                     col, row = int(x*w), int(y*h)
@@ -309,7 +346,7 @@ class VideoScopes(QWidget):
     def __init__(self, parent=None, *, backend="auto", compact=False):
         super().__init__(parent)
         self._compact = bool(compact)
-        self._frame = self._key = self._viewer = self._drag = None
+        self._frame = self._key = self._viewer = self._drag = self._sample = None
         self._mode, self._target = self._modes[0], .75
         self._gain = 1.
         self._overlay_rgb = False
@@ -528,6 +565,40 @@ class VideoScopes(QWidget):
         self._plot._probe(None)
         self._plot.redraw()
 
+    def set_sample(self, key, pixel, luma, *, rgb=None, chroma=None):
+        """标出宿主取样的源像素与整数码值。只接受当前分析帧，不从画面猜测色彩转换。"""
+        if (not self._frame or key != self._frame.key or key != self._key or self._paused
+                or self._hold.isChecked() or not self.isVisible()):
+            return False
+        try:
+            x, y = map(index, pixel)
+            luma = index(luma)
+            rgb = () if rgb is None else tuple(map(index, rgb))
+            chroma = () if chroma is None else tuple(map(index, chroma))
+        except (TypeError, ValueError) as exc:
+            raise ValueError("需要源像素位置与整数码值") from exc
+        n = 2**key.signal_range.bits
+        if (len(rgb) not in (0, 3) or len(chroma) not in (0, 2)
+                or not all(0 <= code < n for code in (luma, *rgb, *chroma))):
+            raise ValueError("取样通道或码值超出范围")
+        left, top, width, height = key.region
+        if not (left <= x < left+width and top <= y < top+height):
+            self.clear_sample()
+            return False
+        sample = (key, (x, y), luma, rgb, chroma)
+        if sample != self._sample:
+            self._sample = sample
+            self._status()
+            self._plot.redraw()
+        return True
+
+    def clear_sample(self):
+        """移除宿主取样标记，保留分析结果和冻结状态。"""
+        if self._sample:
+            self._sample = None
+            self._status()
+            self._plot.redraw()
+
     def set_target(self, key):
         """更新目标，不更改结果自带的帧编号。隐藏和冻结时只保留最后一个请求。"""
         if key is not None and not isinstance(key, AnalysisKey):
@@ -536,6 +607,7 @@ class VideoScopes(QWidget):
             return False
         self._cancel()
         self._key = key
+        self.clear_sample()
         if key is None:
             self._frame = None
             self._plot.invalidate()
@@ -565,6 +637,7 @@ class VideoScopes(QWidget):
         return self._accept(frame, "host")
 
     def _accept(self, frame, path, reason=""):
+        self._sample = None
         self._frame = frame
         self._key = frame.key
         self._version = max(self._version, frame.key.region_version)
@@ -642,6 +715,8 @@ class VideoScopes(QWidget):
             self._popup.hide()
         self._cancel()
         self._drag = None
+        self.clear_sample()
+        self._plot._probe(None)
         self._plot.images.clear()
         self._overlay()
         super().hideEvent(event)
@@ -649,6 +724,8 @@ class VideoScopes(QWidget):
     def on_ui_deactivated(self):
         self._cancel()
         self._paused = True
+        self.clear_sample()
+        self._plot._probe(None)
         self._drag = None
         self._overlay()
 
@@ -671,6 +748,7 @@ class VideoScopes(QWidget):
         self.hold_changed.emit(held)
 
     def _sync_hold(self):
+        self.clear_sample()
         if self._hold.isChecked():
             self._cancel()
         else:
@@ -704,6 +782,20 @@ class VideoScopes(QWidget):
             return
         k = f.key
         r = k.signal_range
+        if self._sample:
+            _, (x, y), luma, rgb, chroma = self._sample
+            parts = [f"({x}, {y})", f"Y′ {luma}"]
+            if r.black is not None:
+                parts.append(f"{r.ire(luma):.1f} IRE")
+            if rgb:
+                parts.append(f"RGB {rgb}")
+            if chroma and not self._compact:
+                parts.append(f"Cb {chroma[0]}  Cr {chroma[1]}")
+            label = "  ·  ".join(parts)
+            self._info.setText(label)
+            self._info.setToolTip(label)
+            self._info.setAccessibleDescription(label)
+            return
         parts = [tr(self, "media.scopeFrame", id=k.frame_id), f"{k.region}", f"{r.bits} bit",
                  r.space, r.transfer, tr(self, "media.scopeCount", count=f.count)]
         if k.grade_version or k.color_version or k.draft_id:
@@ -764,6 +856,7 @@ class VideoScopes(QWidget):
             self.destroyed.disconnect(self._cleanup)
             self._viewer.destroyed.disconnect(self._on_detach)
         self._viewer = viewer
+        self.clear_sample()
         self._drag = None
         self._region.setVisible(viewer is not None and not self._compact)
         if viewer is not None:
@@ -779,6 +872,7 @@ class VideoScopes(QWidget):
     def _on_detach(self):
         self.destroyed.disconnect(self._cleanup)
         self._viewer = self._drag = None
+        self.clear_sample()
         self._region.hide()
 
     def _overlay(self):
@@ -789,6 +883,19 @@ class VideoScopes(QWidget):
         if (not self._key or not self.isVisible() or self._paused
                 or self._key.identity != mapping.frame.identity):
             return
+        probe = self._plot.probe
+        if (probe and "columns" in probe and probe["key"] == self._key
+                and self._frame and self._frame.key == self._key and not self._drag):
+            start, end = probe["columns"]
+            _, top, _, height = self._key.region
+            band = QPainterPath()
+            band.addRect(QRectF(start, top, end-start, height))
+            band = mapping.forward.map(band)
+            painter.fillPath(band, ink("warning", .25))
+            painter.setPen(QPen(ink("media.scope.field", .85), 3))
+            painter.drawPath(band)
+            painter.setPen(QPen(ink("warning"), 1))
+            painter.drawPath(band)
         region = self._drag[2] if self._drag else self._key.region
         if not region or region == (0, 0, *self._key.size):
             return

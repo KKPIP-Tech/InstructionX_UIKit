@@ -1263,7 +1263,7 @@ def _scope_values(img, key):
 def video_scopes():
     """观察同一画面的亮度分布和 RGB 信号。横向对应源列，纵向对应电平，同一位置的样本越集中，迹线越亮。
 
-    对照海岸插画、八色色条与灰阶。点击「上下翻转」比较波形。在波形设置中切换峰值轮廓、RGB 并排与叠加，调整迹线亮度。选择区域后在画面框选。
+    移动到原画查看对应的亮度与颜色，移动到波形反查原画列。对照插画、色条与灰阶，点击「上下翻转」比较波形。在波形设置中切换峰值轮廓、RGB 并排与叠加，调整迹线亮度。选择区域后在画面框选。
 
     示例采用 BT.709 亮度系数与全量程 8 位 RGB。上下翻转整幅画面后，每列含有的电平不变。选区只统计框内像素。已有分析服务可直接回填 ScopeFrame。
     """
@@ -1300,6 +1300,9 @@ def video_scopes():
             self.scopes.set_trace_gain(.65)
             self.scopes.set_envelope(True)
             self.scopes.attach(self.viewer)
+            self.planes = None
+            self.viewer.pointer_moved.connect(self.sample)
+            self.viewer.pointer_clicked.connect(self.sample)
             self.scopes.analysis_requested.connect(self.analyze)
             col.addWidget(self.scopes, 3)
             self.number, self.epoch = 755, 0
@@ -1327,6 +1330,7 @@ def video_scopes():
 
         def show_frame(self):
             self.number += 1
+            self.planes = None
             self.image = self.original.flipped(Qt.Vertical) if self.advance.isChecked() else self.original
             frame = MediaFrame(self.image, "sample", self.number, self.number/60, epoch=self.epoch)
             self.viewer.set_frame(frame)
@@ -1338,7 +1342,21 @@ def video_scopes():
                 region_version=previous.region_version if same else 0))
 
         def analyze(self, key):
-            self.scopes.set_planes(key, columns=min(1920, self.image.width()), **_scope_planes(self.image))
+            if self.planes is None:
+                self.planes = _scope_planes(self.image)
+            self.scopes.set_planes(key, columns=min(1920, self.image.width()), **self.planes)
+
+        def sample(self, hit):
+            key = self.scopes.analysis_key()
+            frame = self.viewer.displayed_frame
+            if (hit is None or self.planes is None or not key or not frame or key.identity != frame.identity
+                    or (hit.source_id, hit.epoch, hit.clip_id, hit.frame_id, hit.pts) != key.identity):
+                self.scopes.clear_sample()
+                return
+            x, y = hit.pixel
+            planes = self.planes
+            self.scopes.set_sample(key, (x, y), planes["luma"][y, x], rgb=planes["rgb"][y, x],
+                                   chroma=(planes["cb"][y, x], planes["cr"][y, x]))
 
     return Example()
 
