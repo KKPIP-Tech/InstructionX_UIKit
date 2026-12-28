@@ -71,6 +71,8 @@ class ProjectionLayer(Layer):
 
 @mode("scatter","ternary")
 class Ternary(ProjectionLayer):
+    _point_hits = True
+
     @staticmethod
     def validate(opt,option):
         if len(opt["vertices"])!=3:
@@ -147,7 +149,8 @@ class Ternary(ProjectionLayer):
                 self._panel(geom,[(str(label),f"{n:.5g}") for label,n in zip(self.opt["vertices"],v)])
             geom.shape(marker(pos,size,self.opt.get("symbol","circle")),base,ink(T("color.bg.elevated")),1.5)
             self.hit(ellipse(pos,max(5.,size/2)),i,list(v),pos,rawValue=list(v),count=len(bucket),
-                     sourceIndices=[r[0] for r in bucket],components=list(v),group=meta.get("group",0))
+                     sourceIndices=[r[0] for r in bucket],components=list(v),group=meta.get("group",0),
+                     color=base, name=str(meta.get("name") or ""))
 
     @staticmethod
     def tooltip_value(info):
@@ -258,6 +261,7 @@ class Smith(ProjectionLayer):
         if run:
             self.runs.append(run)
         active = self.active()
+        self._pick_strokes = None
         style = self.opt.get("lineStyle") or {}
         for run in self.runs:
             points = [self._point(s[-1]) for s in run]
@@ -271,7 +275,9 @@ class Smith(ProjectionLayer):
                 if self.opt.get("showSymbol") is True or len(run)==1:
                     geom.dot(point,2.5,self.color())
                 self.hit(ellipse(point,7.),i,[z.real,z.imag],point,frequency=f,reference=self.opt["reference"],
-                         reflection=[w.real,w.imag],rawValue=[f,z.real,z.imag])
+                         reflection=[w.real,w.imag],rawValue=[f,z.real,z.imag],
+                         color=(ink(self.opt.get("accentColor"), T("color.danger")) if i == active
+                                else ink(style.get("color"), self.color())))
         readout = [("Z₀",f"{self.opt['reference']:g} Ω")]
         if self._hits:
             chosen = next((row for _,row in self._hits if row["index"]==active),None)
@@ -282,12 +288,28 @@ class Smith(ProjectionLayer):
                             ("Z",f"{complex(*chosen['value']):.3g} Ω"),("Γ",f"{complex(*chosen['reflection']):.3g}")]
         self._panel(geom,readout)
 
-    def hit_test(self,pos):
-        if not self._geometry.plot.contains(pos):
+    def hit_test(self, pos):
+        match = self._stroke_hit(pos, self._coord)
+        return match[1] if match else None
+
+    def _stroke_hit(self, pos, coord, *, axis=False):
+        if not self._hits or not self._geometry.plot.contains(pos):
             return None
-        hit = min((info for _,info in self._hits),key=lambda info:(info["pos"]-pos).manhattanLength(),
-                  default=None)
-        return dict(hit) if hit and (hit["pos"]-pos).manhattanLength()<=12 else None
+        # 无效阻抗和过大的频率间隔分段处理，避免跨越空白直连。
+        from .stroke import Stroke
+        if self._pick_strokes is None:
+            self._pick_strokes = []
+            offset = 0
+            for run in self.runs:
+                points = [row["pos"] for _, row in self._hits[offset:offset+len(run)]]
+                self._pick_strokes.append((offset, Stroke(points)))
+                offset += len(run)
+        best = None
+        for offset, stroke in self._pick_strokes:
+            hit = stroke.nearest(pos, self._geometry.plot, 12.)
+            if hit and (best is None or hit[0] <= best[0]):
+                best = hit[0], dict(self._hits[offset+hit[1]][1])
+        return best
 
     @staticmethod
     def tooltip_value(hit):

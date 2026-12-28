@@ -55,6 +55,8 @@ def layout(anchors, distance, limit):
 
 @builtin("beeswarm")
 class Beeswarm(Layer):
+    _point_hits = True
+
     @staticmethod
     def validate(opt, option):
         list(data(opt))
