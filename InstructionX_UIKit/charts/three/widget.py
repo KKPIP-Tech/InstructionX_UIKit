@@ -109,7 +109,8 @@ class Chart3DWidget(QWidget):
         return dict(series=tuple(sorted(REGISTRY)), backend=info.get("backend", "software-reference"),
                     deviceActive=bool(info.get("frames") and self.isVisible()),
                     fallbackReason=self._fallback_reason, projections=("orthographic", "perspective"),
-                    schemaVersions=(1,))
+                    schemaVersions=(1,), options=("set_series_data", "append_series_data", "patch_series_data",
+                                                 "submit_frame", "patch_frame", "update_series", "data_channel"))
 
     def diagnostics(self):
         result = dict(self._surface.stats) if self._surface else {}
@@ -242,6 +243,10 @@ class Chart3DWidget(QWidget):
     def patch_series_data(self, series, patch, *, base_revision, revision):
         """以源版本为条件修订若干行、对象或网格块。"""
         return frames.patch_data(self, series, patch, base_revision, revision)
+
+    def patch_frame(self, patches, *, base_revision, revision, sequence, timestamp_ns):
+        """按同一帧号修订多个系列。基准版本可为统一整数或按名称给出的映射。"""
+        return frames.patch_frame(self, patches, base_revision, revision, sequence, timestamp_ns)
 
     def submit_frame(self, frame, *, sequence, timestamp_ns):
         """同一时刻的系列快照整体通过或拒绝。时间戳使用同源单调纳秒。"""

@@ -301,7 +301,11 @@ def patch_data(owner, series, patch, base_revision, revision):
     rev = ordinal(revision, "revision")
     if base != state.revisions.get(index, 0) or rev <= base:
         return state.reject("stale-revision")
-    option = owner._option["series"][index]
+    data = _revised(owner._option["series"][index], patch)
+    return state.apply(owner, {index: (data, rev)}, patch=True)
+
+
+def _revised(option, patch):
     original = option.get("data", [])
     from .extensions import adapter, native
     kind = option.get("type")
@@ -323,11 +327,10 @@ def patch_data(owner, series, patch, base_revision, revision):
             data[key] = revise(original.get(key,[]),{"items":items})
     else:
         data = revise(original, patch)
-    return state.apply(owner, {index: (data, rev)}, patch=True)
+    return data
 
 
-def submit(owner, frame, sequence, timestamp_ns):
-    """显式 frameGroup 约束同帧数据。未分组的系列可独立更新。"""
+def _transaction(owner, frame, sequence, timestamp_ns):
     state = owner._frames
     seq = ordinal(sequence, "sequence")
     stamp = ordinal(timestamp_ns, "timestamp_ns")
@@ -354,6 +357,36 @@ def submit(owner, frame, sequence, timestamp_ns):
         old, ts = state.groups.get(i, (-1, -1))
         if seq <= old or stamp < ts:
             return state.reject("stale-frame")
-    changes = {i: (owned(data), max(seq, state.revisions.get(i, -1) + 1))
+    return mapping, (tuple(mapping), seq, stamp)
+
+
+def submit(owner, frame, sequence, timestamp_ns):
+    """显式 frameGroup 约束同帧数据。未分组的系列可独立更新。"""
+    result = _transaction(owner, frame, sequence, timestamp_ns)
+    if not result:
+        return False
+    state = owner._frames
+    mapping, identity = result
+    changes = {i: (owned(data), max(identity[1], state.revisions.get(i, -1) + 1))
                for i, data in mapping.items()}
-    return state.apply(owner, changes, frame=(tuple(mapping), seq, stamp))
+    return state.apply(owner, changes, frame=identity)
+
+
+def patch_frame(owner, patches, base_revision, revision, sequence, timestamp_ns):
+    """校验所有基准版本和增量，再一次性公布。只读的衍生系列跟随数据源。"""
+    result = _transaction(owner, patches, sequence, timestamp_ns)
+    if not result:
+        return False
+    mapping, identity = result
+    state = owner._frames
+    rev = ordinal(revision, "revision")
+    distinct = isinstance(base_revision, Mapping)
+    if distinct and base_revision.keys() != patches.keys():
+        raise ValueError("基准版本需要逐一对应本次修订的系列名")
+    for i, name in zip(mapping, patches, strict=True):
+        base = ordinal(base_revision[name] if distinct else base_revision, "base_revision")
+        if base != state.revisions.get(i, 0) or rev <= base:
+            return state.reject("stale-revision")
+    changes = {i: (_revised(owner._option["series"][i], change), rev)
+               for i, change in mapping.items()}
+    return state.apply(owner, changes, frame=identity, patch=True)
