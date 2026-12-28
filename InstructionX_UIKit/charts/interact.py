@@ -444,6 +444,10 @@ class BrushComponent(QObject):
         for r in self.chart.series_renderers:
             if not r.visible:
                 continue
+            from .extensions import direct
+            if direct(r) and hasattr(r, "selected_in"):
+                self.selected_items.extend(r.selected_in(self._rect.intersected(coord.plot)))
+                continue
             for i, item in enumerate(r.data()):
                 x, y = parse_data_point(item, i)
                 if y is None:
@@ -473,6 +477,9 @@ class BrushComponent(QObject):
         for item in self.selected_items:
             r = renderers.get(item.get("series"))
             if r is None or not r.visible:
+                continue
+            if "pos" in item:
+                out.append((item["pos"], r.color()))
                 continue
             y = item.get("value")
             if y is None:
