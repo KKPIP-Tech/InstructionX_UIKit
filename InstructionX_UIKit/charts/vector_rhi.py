@@ -61,6 +61,7 @@ class ArrowPass(_Pass):
     stride = 20
     program = "vector"
     fragment = "vector"
+    extra_format = Attr.Format.UNormByte4
 
     def __init__(self):
         super().__init__()
@@ -95,7 +96,7 @@ class ArrowPass(_Pass):
         if self.stride>20:
             attributes.append(Attr(1,3,Attr.Format.Float2,20))
         if self.stride==32:
-            attributes.append(Attr(1,4,Attr.Format.UNormByte4,28))
+            attributes.append(Attr(1,4,self.extra_format,28))
         layout.setAttributes(attributes)
         pipe.setVertexInputLayout(layout)
         blend = Pipeline.TargetBlend()

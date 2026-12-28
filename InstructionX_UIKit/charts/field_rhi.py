@@ -294,6 +294,7 @@ class FieldPasses:
             from .vector_rhi import ArrowPlane,ArrowPass
             from .trail_rhi import TrailPlane,TrailPass
             from .tile_rhi import TilePlane,TilePass
+            from .band_rhi import BandPlane,BandPass
             from .mesh_rhi import MeshPlane,MeshPass
             from .spectrum_rhi import SpectrumPlane,SpectrumPass
             from .lic_rhi import ConvolutionPlane,ConvolutionPass
@@ -301,7 +302,8 @@ class FieldPasses:
                 if isinstance(plane,ArrowPlane):
                     if not device.isFeatureSupported(QRhi.Feature.Instancing):
                         raise RuntimeError("当前设备不支持实例绘制")
-                    kind = (TilePass if isinstance(plane,TilePlane) else
+                    kind = (BandPass if isinstance(plane,BandPlane) else
+                            TilePass if isinstance(plane,TilePlane) else
                             TrailPass if isinstance(plane,TrailPlane) else ArrowPass)
                 elif isinstance(plane,MeshPlane):
                     kind = MeshPass
