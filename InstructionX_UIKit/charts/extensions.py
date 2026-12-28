@@ -9,6 +9,7 @@ from .primitives import Geometry
 
 _TYPES = {}
 _NATIVE = {}
+_MODES = {}
 
 
 def capture_adapters():
@@ -52,8 +53,19 @@ def builtin(name):
     return add
 
 
+def mode(base, key):
+    """只在宿主显式指定组合的几何变体时启用，不注册新的系列名。"""
+    def add(cls):
+        _MODES[base, key] = cls
+        return cls
+    return add
+
+
 def adapter(option):
     key = option.get("type")
+    variant = option.get("chartMode")
+    if isinstance(variant, str) and native(key):
+        return _MODES.get((key, variant))
     cls = _TYPES.get(key) if isinstance(key, str) else None
     return cls if cls is not None and SERIES_REGISTRY.get(key) is cls else None
 
@@ -90,7 +102,7 @@ def extent_series(series):
     result = []
     for item in series:
         cls = adapter(item)
-        if cls is not None and cls.grid:
+        if cls is not None and cls.grid and hasattr(cls, "bounds"):
             bounds = cls.bounds(item)
             count = cls.category_count(item) if hasattr(cls, "category_count") else len(bounds)
             result.append({"type": "line", "data": bounds, "_extentCount": count,

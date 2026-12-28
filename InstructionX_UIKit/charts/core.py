@@ -1502,7 +1502,8 @@ class ChartWidget(QWidget):
             if not isinstance(s, dict):
                 continue
             type_name = str(s.get("type") or "line")
-            cls = SERIES_REGISTRY.get(type_name)
+            from .extensions import adapter
+            cls = adapter(s) or SERIES_REGISTRY.get(type_name)
             if cls is None:
                 continue  # 未注册类型（C2/C3 尚未提供）安全跳过
             if i in reusable:
