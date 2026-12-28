@@ -255,7 +255,13 @@ class Chart3DWidget(QWidget):
             frames.validate_container(value, index)
             series[index] = dict(series[index], data=value)
         candidate = dict(self._option, series=series)
-        self._candidate = candidate, self._build(candidate, changes)
+        objects = self._build(candidate, changes)
+        for index in changes:
+            old, new = self._objects[index].meta, objects[index].meta
+            if (self._objects[index].kind == "streamline3D" and "fieldRevision" in old
+                    and index in self._frames.revisions and new.get("fieldRevision",-1)<old["fieldRevision"]):
+                raise ValueError(f"series[{index}] 拒绝过期流线")
+        self._candidate = candidate, objects
 
     def _accept_batch(self, changes):
         self._option, objects = self._candidate
