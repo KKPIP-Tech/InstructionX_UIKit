@@ -135,6 +135,10 @@ class Chart3DWidget(QWidget):
     def option(self):
         return copy.deepcopy(self._option)
 
+    def _volume_patch(self, index, data, blocks):
+        from .volume_cache import stage
+        return stage(self,index,data,blocks)
+
     def _build(self, option, changes=None):
         objects = []
         volumes = {}
@@ -144,7 +148,10 @@ class Chart3DWidget(QWidget):
             if previous is not None and previous.source is self._option["series"][index].get("data"):
                 from .volume_data import Volume
                 raw = option["series"][index]["data"]
-                volumes[id(raw)] = Volume(raw, previous=previous, touched=touched)
+                current = volumes[id(raw)] = Volume(raw, previous=previous, touched=touched)
+                if index in changes.pools:
+                    current._pool = changes.pools[index]
+                    current._pool.seal(current)
         for obj in self._objects:
             if "volume" in obj.meta:
                 volume = obj.meta["volume"]
