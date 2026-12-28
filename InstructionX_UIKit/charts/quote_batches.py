@@ -1,12 +1,54 @@
 # -*- coding: utf-8 -*-
 """按显示列分段的行情几何。只保留上一次布局，未改的块在软件和 Canvas 共用。"""
 
+from bisect import bisect_left, bisect_right
+from collections.abc import Sequence
 from dataclasses import dataclass
+from weakref import ref
 
 from PySide6.QtCore import QRectF
 
 from ..theme import T
-from .primitives import Geometry
+from .primitives import Geometry, rectangle
+
+
+class _HitRows(Sequence):
+    """仍可按序枚举和框选。仅在读数时构造字典，鼠标先缩小到相邻几列。"""
+
+    def __init__(self,r,boxes):
+        self._owner = ref(r)
+        self._rows = r._quote_groups
+        self._boxes = boxes
+
+    def __len__(self):
+        return len(self._boxes)
+
+    def __getitem__(self,i):
+        from .financial import make_info
+        if isinstance(i,slice):
+            return [self[j] for j in range(*i.indices(len(self)))]
+        r = self._owner()
+        return rectangle(self._boxes[i]),make_info(r,r._coord,self._rows[i])
+
+    def __eq__(self,other):
+        if not isinstance(other,Sequence):
+            return NotImplemented
+        return len(self)==len(other) and all(a==b for a,b in zip(self,other))
+
+    def at(self,pos):
+        from .financial import make_info
+        r = self._owner()
+        if not r._geometry.plot.contains(pos):
+            return None
+        # 每根线的半宽不超过所在列一半，只有 1px 最小命中宽度可能跨列。
+        # 两个单调分界来自交易区间本身。QPainterPath 保留边缘包含规则。
+        x = pos.x()
+        lo = bisect_left(self._rows,x-.5,key=lambda row:row["cx"]+row["band"]*.5)
+        hi = bisect_right(self._rows,x+.5,key=lambda row:row["cx"]-row["band"]*.5)
+        for i in range(hi-1,lo-1,-1):
+            if rectangle(self._boxes[i]).contains(pos):
+                return make_info(r,r._coord,self._rows[i])
+        return None
 
 
 @dataclass(slots=True)
@@ -82,7 +124,7 @@ class _PriceGeometry(Geometry):
 
 
 def assemble(r,g,quantity):
-    from .financial import build_rows
+    from .financial import build_rows, make_info
     from .axes import AxisModel
     c = r._coord
     y, x = c.y_axis,c.x_axis
@@ -109,4 +151,5 @@ def assemble(r,g,quantity):
         hits.extend(batch.hits)
     r._quote_batches = key,parts
     r._geometry = _PriceGeometry(g.plot,parts)
-    r._hits = hits
+    r._hits = _HitRows(r,hits) if type(x) is AxisModel else [
+        (rectangle(box),make_info(r,c,row)) for box,row in zip(hits,data)]
