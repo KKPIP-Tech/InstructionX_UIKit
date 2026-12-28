@@ -597,6 +597,7 @@ MESSAGES = {
     "media.outPoint": ("出", "Out"),
     "media.head": ("定位播放头", "Locate playhead"),
     "media.clearLoop": ("清除循环", "Clear loop"),
+    "media.liveStream": ("直播", "Live"),
     "media.goLive": ("回到直播", "Go live"),
     "media.startAt": ("起始帧", "Start frame"),
     "media.visibleFrames": ("可见帧数", "Visible frames"),

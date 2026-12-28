@@ -5956,6 +5956,9 @@ operation_id=edit.operation_id)` 接收，或用 `reject_edit` 恢复。组件�
 帧号从 0 开始，长度不是可定位的最后一帧。`FrameClock` 支持分数帧率及由调用方给出的变帧率 PTS 表。
 控件不接管播放线程、音频设备或全局按键。`set_capabilities` 可分别允许
 `play / pause / stop / step / seek / volume / speed / mode / fullscreen`。未知长度可传 `length=None`。
+设置 `live=True` 并传入 `length=None` 或移除 `seek` 能力即可显示无回看的直播控制条。
+直播有可回看的帧数时传入 `length` 并启用 `seek`，控制条会显示可定位范围与直播标识。
+
 拖动时的 `scrubbed` 是预览帧号，松手才发送定位命令。内联模式暂时显示预览时码，`position()` 和
 `presented_pts()` 始终表示宿主确认的位置。宿主可将自己的取消操作接到 `cancel_scrub()`，手势中断时返回
 `True` 并发出一次 `scrub_cancelled()`，可在这里撤下预览。切页、隐藏、失去鼠标捕获、关闭定位能力和更换
