@@ -6,7 +6,7 @@ NOTES = {
         "thumbnail_requested": "请求可见素材的缩略图，宿主按 ThumbnailRequest 调度解码。",
         "request_cancelled": "视窗或素材版本变化后撤销不再需要的缩略图请求。",
         "selection_changed": "用户选择素材时给出全部选中标识和当前主项标识。",
-        "preview_requested": "悬停浏览时给出素材标识与预览帧号，离开时可收到 None。",
+        "preview_requested": "按实际显示时间报告悬停处的素材标识与源帧号，结束预览时返回 None。",
         "insert_requested": "请求将主选素材的 SourceRange 插入当前工程。",
         "asset_activated": "报告用户打开的素材标识，供宿主切换源监视器。",
         "relink_requested": "请求为指定素材重新选择来源，宿主负责文件访问和校验。",

@@ -6146,6 +6146,9 @@ bucket、low_index、high_index 和最后一个有效样本之后的 end。缺�
 
 宿主订阅 `browse_requested` 打开自己的文件选择器，或接收用户拖入的路径。`request_import` 发出
 `import_requested(MediaImport)`，`report_import(batch_id, {path: error})` 合并进度，成功项传空错误。
+悬停卡片时，`preview_requested` 提供 `(source_id, frame)`，变帧率源按实际显示时间取帧。
+移出、滚动或更换来源时会发出一次 `None`，宿主据此撤销临时画面，不改变项目播放头。
+
 缩略图与 Filmstrip 使用相同的回填协议。插入按钮只发出 `insert_requested(SourceRange)`，
 拖入多轨视图后由 `MediaTimeline.insert_requested(MediaDrop)` 提供目标帧、轨与版本。
 可用 `set_drop_filter` 限制媒体类型，实际创建剪辑实例前仍需由宿主核对源版本与轨锁。
