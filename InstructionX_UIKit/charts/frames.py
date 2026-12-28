@@ -184,6 +184,7 @@ class FrameState:
         self.sequences = {}
         self.offsets = {}
         self.groups = {}
+        self.fresh_windows = set()
         self.last = None
         self.reason = ""
         self.rejected = 0
@@ -193,6 +194,7 @@ class FrameState:
         for channel in tuple(self.channels):
             if channel._index in (None, index):
                 channel.close()
+        self.fresh_windows.discard(index)
         for values in (self.revisions, self.sequences, self.offsets, self.groups):
             values.pop(index, None)
         if self.last and index in self.last[2]:
@@ -215,6 +217,7 @@ class FrameState:
         else:
             owner._validate_batch(changes, retired)
         for index, (value, revision) in changes.items():
+            self.fresh_windows.discard(index)
             self.revisions[index] = revision
             if append is None and not patch:
                 self.sequences.pop(index, None)
@@ -281,7 +284,7 @@ def append(owner, series, batch, sequence, capacity):
     cap = option.get("capacity") if capacity is None else capacity
     if cap is None:
         return state.reject("capacity-required")
-    current = option.get("data", [])
+    current = [] if index in state.fresh_windows else option.get("data", [])
     candidate = append_window(current, batch, cap)
     dropped = len(current) + len(batch) - len(candidate)
     return state.apply(owner, {index: (candidate, state.revisions.get(index, 0) + 1)},

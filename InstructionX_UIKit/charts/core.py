@@ -1740,7 +1740,10 @@ class ChartWidget(QWidget):
 
     def reset_data_source(self):
         """切换至新序号域，保留上一幅完整画面。"""
+        from .extensions import adapter
         self._frames.reset()
+        self._frames.fresh_windows.update(r._series_index for r in self._series
+                                          if getattr(adapter(r.opt), "fresh_window", False))
         return self._frames.generation
 
     def _frame_targets(self):
