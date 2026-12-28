@@ -596,13 +596,15 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         chart = self._chart
         focused = self.hasFocus()
         chart._viewport = viewport
+        if chart._keyboard:
+            chart._keyboard.attach(viewport)
         self.close()
         self.deleteLater()
         viewport.setGeometry(chart.rect())
         viewport.show()
         viewport.raise_()
         if focused:
-            viewport.setFocus(Qt.OtherFocusReason)
+            (chart if chart._keyboard else viewport).setFocus(Qt.OtherFocusReason)
 
     def mean_sync_ms(self, window=60):
         samples = self.sync_times[-window:]

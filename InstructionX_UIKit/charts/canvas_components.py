@@ -72,6 +72,12 @@ def build_tooltip_scene(chart):
         _dashed(commands, *linked)
         a, b, color = linked
         linked_keys.append((a.x(), a.y(), b.y(), color.getRgb()))
+    if getattr(chart, "_keyboard", None) and (mark := chart._keyboard.ring()):
+        point, color, radius = mark
+        path = QCanvasPath(2)
+        path.ellipse(QRectF(point.x()-radius, point.y()-radius, radius*2, radius*2))
+        commands.append(("stroke",path,color,2.))
+        linked_keys.append((point.x(),point.y(),radius,color.getRgb()))
     linked_key = tuple(linked_keys) or None
     if not tooltip.shown or not tooltip.active:
         return CanvasTooltipScene(commands, linked_key, QRectF()) if commands else None
