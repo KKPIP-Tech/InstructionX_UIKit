@@ -2952,6 +2952,9 @@ class ChartWidget(QWidget):
                         info = lookup(own_coord, anchor) if lookup else r.value_at_index(idx)
                     if not horizontal and (info is None or numeric and info.get("x") != anchor):
                         info = missing_at(self, r, own_coord, anchor, idx) or info
+                    if info is None and numeric and r.opt.get("type", "line") == "line":
+                        # 放大后区间内可能只有穿过窗口的线段，不含原始端点。
+                        info = r.hit_test(pos)
                 except Exception:
                     info = None
                 if info:

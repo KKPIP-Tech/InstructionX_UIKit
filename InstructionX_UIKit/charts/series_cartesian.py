@@ -1245,10 +1245,11 @@ class LineSeriesRenderer(_XYSeriesRenderer):
         if width <= 0 and size <= 0:
             return None
         radius = max(10., width*.5, size*.5)
-        nearest = stroke.nearest(pos, plot, float("inf") if axis else radius, line=width>0)
+        nearest = stroke.nearest(pos, plot, float("inf") if axis else radius,
+                                 line=width>0, with_anchor=True)
         if nearest is None:
             return None
-        distance, best = nearest
+        distance, best, position = nearest
         if geometry is not None:
             indices, values = self._gpu_entries
             index = int(indices[best])
@@ -1256,7 +1257,8 @@ class LineSeriesRenderer(_XYSeriesRenderer):
         else:
             x, y = self._entries[best]
             index = best if self._data_indices is None else int(self._data_indices[best])
-        position = QPointF(float(stroke.x[best]), float(stroke.y[best]))
+        if position is None:
+            position = QPointF(float(stroke.x[best]), float(stroke.y[best]))
         return distance, {"name": self.name, "value": y, "series": self.name,
                           "dataIndex": index, "x": x, "pos": position}
 
