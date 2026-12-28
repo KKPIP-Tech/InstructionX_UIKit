@@ -71,6 +71,9 @@ def faces(obj, opt, palette, vertices, indices, values, valid, rows, *, cells=Fa
         rgba[:, :, :3] *= (.62+.38*diffuse)[:, :, None]
     columns = {"faceIndex": rows, "vertices": indices, **(attributes or {})}
     meta = {"rows": rows, "constant": cells, "attributes": columns}
+    if (opt.get("showEdges", obj.kind in ("surface3D","deformation3D") or opt.get("mode")=="ribbon")
+            or opt.get("wireframe") or opt.get("levels") is not None):
+        meta["overlayEdges"] = True
     if original is not None:
         meta["source"] = original[indices]
     obj.batches.append(Batch("triangle", vertices[indices], rgba, rows if ids is None else ids,
