@@ -88,6 +88,18 @@ def source(entry, *, runnable=False, frame=0, dark=False, preset=None):
         initial += f'option["chartStyle"] = dict(preset={preset!r})\n'
     elif preset and entry.mode=="linked":
         initial += f'for config in option:\n    config["chartStyle"] = dict(preset={preset!r})\n'
+    from .player import access
+    settings = access(entry)
+    if entry.mode=="2d":
+        initial += f'option.update({settings[0]!r})\n'
+    elif entry.mode=="linked":
+        for i, opts in enumerate(settings):
+            initial += f'option[{i}].update({opts!r})\n'
+    elif entry.mode=="section":
+        for name, opts in zip(("field_chart","profile_chart"),settings):
+            create += f'\nchart.{name}.update_option({opts!r})'
+    else:
+        create += f'\nchart.setAccessibleName({entry.title!r})'
     parts.append(initial+create)
     if runnable:
         if entry.mode=="linked":

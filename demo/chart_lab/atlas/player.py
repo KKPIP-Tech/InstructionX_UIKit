@@ -9,6 +9,14 @@ from .catalog import resolve
 from .revisions import revision
 
 
+def access(entry):
+    """为预览与导出的脚本生成相同的逐图可访问说明。"""
+    parts = {"priceVolume":("价格","成交量"),"bode":("幅值","相位"),"fieldSlice":("场","剖面")}
+    return tuple(dict(keyboardNavigation=True, accessibleName=entry.title+part,
+                      accessibleDescription="方向键逐点查看，Enter 固定读数，Esc 清除。")
+                 for part in parts.get(entry.key,("",)))
+
+
 class Player:
     """交互时保留原控件。只有用户切换条目或恢复初始设置才重新创建。"""
 
@@ -22,17 +30,25 @@ class Player:
         if preset and self.entry.mode in ("2d","linked"):
             for config in self.config if isinstance(self.config,tuple) else [self.config]:
                 config["chartStyle"] = dict(preset=preset)
+        settings = access(self.entry)
+        if self.entry.mode=="2d":
+            self.config.update(settings[0])
         if self.entry.mode=="linked":
+            for cfg, opts in zip(self.config, settings):
+                cfg.update(opts)
             ratio = (3,1) if self.entry.key=="priceVolume" else (1,1)
             self.widget = templates.linked_charts(*self.config,ratio=ratio,parent=parent)
             self.views = (self.widget.top,self.widget.bottom)
         elif self.entry.mode=="section":
             self.widget = templates.field_slice(parent=parent,**self.config)
             self.views = (self.widget.field_chart,self.widget.profile_chart)
+            for view,opts in zip(self.views, settings):
+                view.update_option(opts)
         else:
             if self.entry.spatial:
                 from InstructionX_UIKit.charts.three import Chart3DWidget
                 self.widget = Chart3DWidget(parent)
+                self.widget.setAccessibleName(self.entry.title)
             else:
                 self.widget = ChartWidget(parent)
             self.widget.set_option(self.config)
