@@ -61,6 +61,7 @@ class ChartProbe:
         else:
             if self.info["backend"] != "canvas-widget":
                 raise ValueError("不能用其他后端代替直接 Canvas")
+            self.previous_field = dict(port.field_passes.stats) if hasattr(port,"field_passes") else {}
             self.old = port.sync_times, port._canvas_renderer.paint_times
             port.sync_times = _Timings(self.old[0], self.sync)
             port._canvas_renderer.paint_times = _Timings(self.old[1], self.paint)
@@ -104,6 +105,19 @@ class ChartProbe:
         self.last_objects = self.sync_objects
         self.pending = dict(self.synced, drawn=now(), draw_ms=ms, geometry=self.serial,
                             stale=not matches or not any(total), primitives=total)
+        planes = [plane for m in snapshots if m._visible and m._scene is not None
+                  for plane in getattr(m._scene,"field_planes",())]
+        if planes:
+            manager = self.port.field_passes
+            if manager.error or any(v.key not in manager.layers or manager.layers[v.key].frame is not v
+                                    or manager.layers[v.key].image is None for v in planes):
+                self.pending["stale"] = True
+            stats = dict(manager.stats)
+            self.pending.update(field_gpu=stats,field_gpu_delta={
+                k:v-self.previous_field.get(k,0) for k,v in stats.items()},
+                field_generation=manager.generation,field_error=manager.error,
+                field_sources=[dict(key=p.key,size=p.size.toTuple(),shape=p.field.values.shape) for p in planes])
+            self.previous_field = stats
 
     def spatial_sample(self):
         port, chart = self.port, self.chart
