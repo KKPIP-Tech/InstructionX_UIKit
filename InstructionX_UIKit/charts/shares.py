@@ -247,3 +247,97 @@ class Sectors(_Proportions):
             if band.contains(pos):
                 return dict(info)
         return super().hit_test(pos)
+
+
+@mode("funnel","conversion")
+class Conversion(_Proportions):
+    """保持数据源的业务顺序，明确选择以上一步或首步作分母，缺失比率不替换成零。"""
+
+    @staticmethod
+    def validate(opt,option):
+        _values(opt)
+        if opt.get("denominator","previous") not in ("previous","first"):
+            raise ValueError("denominator 需要 previous 或 first")
+        if opt.get("sort","none")!="none":
+            raise ValueError("转化率要求保留步骤原序")
+        _number(opt.get("gap",4.),"gap")
+        _number(opt.get("minSize",0.),"minSize",1.)
+        label = opt.get("label",{})
+        if not isinstance(label,dict) or label.get("position","outside") not in ("inside","outside"):
+            raise ValueError("label.position 需要 inside 或 outside")
+
+    def build(self,g):
+        from .primitives import path_of
+        items = _values(self.opt)
+        if not items:
+            self.active = None
+            return
+        peak = max(row["value"] for row in items)
+        label = self.opt.get("label",{})
+        fmt = self.opt.get("denominator","previous")
+        p = g.plot.adjusted(6,6,-6,-6)
+        gap = min(p.height()/(len(items)*2),self.opt.get("gap",4.))
+        h = (p.height()-gap*(len(items)-1))/len(items)
+        if p.width()<10 or h<1:
+            return
+        fm = _font()
+        show = bool(label.get("show",True) and h>=fm.height())
+        side = show and label.get("position","outside")=="outside" and p.width()>=fm.height()*13
+        name_width = min(p.width()*.24,max(fm.horizontalAdvance(v["name"]) for v in items)+16) if side else 0.
+        number_width = min(p.width()*.31,fm.horizontalAdvance("1234567    100.0%")+14) if side else 0.
+        area = p.adjusted(name_width,0,-number_width,0)
+        fraction = self.opt.get("minSize",0.)
+        def width(row):
+            if not row["value"]:
+                return 0.
+            return area.width()*(fraction+(1.-fraction)*(row["value"]/peak))
+        if self.active not in {r["id"] for r in items}:
+            self.active = None
+        cx = area.center().x()
+        for i,row in enumerate(items):
+            v = row["value"]
+            prev = items[i-1 if i else 0]["value"]
+            first = items[0]["value"]
+            base = prev if fmt=="previous" else first
+            pct = v/base*100. if base else None
+            y = p.top()+i*(gap+h)
+            top = width(row)*.5
+            bottom = width(items[i+1])*.5 if i+1<len(items) else top
+            path = path_of([QPointF(cx-top,y),QPointF(cx+top,y),QPointF(cx+bottom,y+h),
+                            QPointF(cx-bottom,y+h)],True)
+            color = self._brush(row,i)
+            active = self.active==row["id"]
+            g.shape(path,color,ink(T("color.text.primary")) if active else None,1.5)
+            hit = QRectF(p.left(),y,p.width(),h)
+            self.hit(hit,i,v,QPointF(cx,y+h*.5),name=row["name"],id=row["id"],
+                     color=color,percent=pct,denominator=base,denominatorMode=fmt,
+                     previousShare=v/prev if prev else None,totalShare=v/first if first else None,
+                     selected=active)
+            if not show:
+                continue
+            values = format_value(v)
+            if label.get("showRate",True):
+                values+="    "+_pct(pct)
+            if side:
+                _text(g,QRectF(p.left(),y,name_width-6,h),row["name"])
+                text_box = QRectF(area.right()+6,y,number_width-6,h)
+                if label.get("showRate",True) and text_box.width()>=fm.horizontalAdvance("000000  100.0%")+4:
+                    text_box.setWidth(text_box.width()*.5)
+                    _text(g,text_box,format_value(v))
+                    _text(g,text_box.translated(text_box.width(),0),_pct(pct),T("font.sm"),T("color.text.secondary"))
+                elif text_box.width()<fm.horizontalAdvance(values)+2 and h>=fm.height()*2+2:
+                    text_box.setHeight(h*.5)
+                    _text(g,text_box,format_value(v))
+                    if label.get("showRate",True):
+                        _text(g,text_box.translated(0,h*.5),_pct(pct),T("font.sm"),T("color.text.secondary"))
+                else:
+                    _text(g,text_box,values,T("font.sm"))
+            else:
+                text = row["name"]+"    "+values
+                if min(top,bottom)*2>=fm.horizontalAdvance(text)+6:
+                    _text(g,hit,text,color=_contrast(color))
+                else:
+                    w = min(hit.width(),fm.horizontalAdvance(text)+16)
+                    back = QRectF(cx-w/2,y+(h-fm.height())*.5-1,w,fm.height()+2)
+                    g.box(back,ink(T("color.bg.base"),opacity=.92),radius=4)
+                    _text(g,back,text,T("font.sm"))
