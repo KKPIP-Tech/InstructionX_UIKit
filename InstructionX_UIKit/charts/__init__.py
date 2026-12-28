@@ -75,7 +75,8 @@ from ._utils import warn_once
 for _mod in ("series_cartesian", "series_hierarchy", "components", "interact",
              "series_interval", "series_field", "series_flow", "series_distribution",
              "series_spectrum",
-             "series_volume"):
+             "series_volume",
+             "series_quality"):
     try:
         _importlib.import_module(f"{__name__}.{_mod}")
     except Exception as _exc:  # noqa: BLE001 —— 契约要求失败不影响 core
