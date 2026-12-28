@@ -175,6 +175,16 @@ def item_name(chart, renderer, info, value):
 def item_lines(chart, renderer, info):
     value = value_text(chart, renderer, info)
     kind = renderer.opt.get("type")
+    if kind in ("graph", "tree") and info.get("hasValue") is False:
+        return [(swatch(renderer, info), "", info["name"] or renderer.name)]
+    if kind == "themeRiver" and "x" in info and hasattr(renderer, "_times"):
+        return [(None, "", str(info["x"])), (swatch(renderer, info), info["name"], value)]
+    if kind == "radar" and hasattr(renderer, "_indicators") and "comparisons" not in info:
+        fmt = settings(chart, renderer, info)
+        rows = [(swatch(renderer, info), "", info["name"])]
+        for axis, sample in zip(renderer._indicators, info["value"]):
+            rows.append((None, axis["name"], render(sample, fmt)))
+        return rows
     if kind == "radar" and "comparisons" in info and hasattr(renderer, "_group_colors"):
         fmt = settings(chart, renderer, info)
         title = str(info.get("name") or renderer.name)
