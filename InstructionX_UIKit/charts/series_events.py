@@ -17,19 +17,23 @@ from .primitives import ink, rectangle
 def _lanes(opt, pulse=False):
     known = set()
     for i, item in enumerate(rows(opt.get("data", []))):
-        meta = item if isinstance(item, dict) else {}
-        raw = meta.get("value", item)
+        meta = item if isinstance(item, dict) else None
+        raw = meta.get("value",item) if meta is not None else item
         if not isinstance(raw, (list, tuple, np.ndarray)) or len(raw) != (3 if pulse else 4):
             raise ValueError(f"data[{i}] 需要泳道、时间和事件信息")
-        row, start, *other = raw
-        end, state = (start, other[0]) if pulse else other
+        if pulse:
+            row,start,state = raw
+            end = start
+        else:
+            row,start,end,state = raw
         if end is None:
             end = opt.get("now")
-        if not isinstance(row, (str, Integral)) or isinstance(row, Integral) and row < 0:
+        if (not isinstance(row,str) and
+                ((type(row) is not int and not isinstance(row,Integral)) or row<0)):
             raise ValueError(f"data[{i}] 泳道需要非负编号或标签")
-        if end is None or not all(map(isfinite, [start, end])) or end < start:
+        if end is None or not isfinite(start) or not isfinite(end) or end < start:
             raise ValueError(f"data[{i}] 时段起止顺序错误")
-        identity = state if pulse else meta.get("id", i)
+        identity = state if pulse else (i if meta is None else meta.get("id",i))
         key = row, identity
         if key in known:
             if pulse:
@@ -37,6 +41,10 @@ def _lanes(opt, pulse=False):
             raise ValueError(f"data[{i}] 时段标识重复")
         known.add(key)
         yield i, row, start, end, state, identity
+
+
+def _count(names):
+    return max(len(names),max((int(i)+1 for i in names if not isinstance(i,str)),default=0))
 
 
 class Lanes(Layer):
@@ -52,23 +60,27 @@ class Lanes(Layer):
 
     @classmethod
     def category_count(cls, opt):
-        a = [item[1] for item in _lanes(opt, cls.pulse)]
-        return max(max((int(i)+1 for i in a if not isinstance(i, str)), default=0), len(set(a)))
+        return _count({item[1] for item in _lanes(opt,cls.pulse)})
+
+    @classmethod
+    def extent_and_count(cls, opt):
+        data = list(_lanes(opt, cls.pulse))
+        if not data:
+            return [],0
+        count = _count({r[1] for r in data})
+        # 水平图按 [类目, 数值] 送入共享量程计算。
+        return [[0,min(r[2] for r in data)],[max(1,count),max(r[3] for r in data)]],count
 
     @classmethod
     def bounds(cls, opt):
-        data = list(_lanes(opt, cls.pulse))
-        if not data:
-            return []
-        # 水平图按 [类目, 数值] 送入共享量程计算。
-        return [[0, min(r[2] for r in data)], [max(1, cls.category_count(opt)), max(r[3] for r in data)]]
+        return cls.extent_and_count(opt)[0]
 
     def prepare(self, geom):
         self.entries = list(_lanes(self.opt, self.pulse))
         self.names = list(dict.fromkeys(x[1] for x in self.entries))
         self._pick = []
         c, p = self._coord, geom.plot
-        n = self.category_count(self.opt)
+        n = _count(self.names)
         self.band = c.y_axis.band_width(p.top(), p.bottom()) or p.height()/max(n, 1)
         self.height = min(self.band, self.opt.get("rowHeight", self.band*.7))
 
