@@ -151,7 +151,7 @@ def _axis_label(axis, x):
         all_cats = getattr(axis, "_all_categories", None) or []
         if 0 <= idx < len(all_cats):
             return all_cats[idx]
-    return format_value(x)
+    return axis.label(x) if hasattr(axis, "label") else format_value(x)
 
 
 def _category_point(data, axis, index):
@@ -881,8 +881,20 @@ class LineSeriesRenderer(_XYSeriesRenderer):
         else:
             if not (vmax > vmin):
                 return None
-            px = (ax - vmin) / (vmax - vmin) * (right - left) + left
-        py = (ay - ymin) / (ymax - ymin) * (top - bottom) + bottom
+            if getattr(x_axis, "logarithmic", False):
+                if _np.any(ax <= 0):
+                    return None
+                pos = (_np.log(ax) - math.log(vmin)) / (math.log(vmax) - math.log(vmin))
+                px = pos * (right - left) + left
+            else:
+                px = (ax - vmin) / (vmax - vmin) * (right - left) + left
+        if getattr(y_axis, "logarithmic", False):
+            if _np.any(ay <= 0):
+                return None
+            pos = (_np.log(ay) - math.log(ymin)) / (math.log(ymax) - math.log(ymin))
+            py = pos * (top - bottom) + bottom
+        else:
+            py = (ay - ymin) / (ymax - ymin) * (top - bottom) + bottom
         # 自检：首次使用时抽样比对矢量映射与逐点映射，一旦分歧即永久禁用。
         # 这条护栏的存在理由很实在——本快路径曾因「顺手对齐 int()」加了 trunc
         # 而与 map_point 的浮点语义不符，导致曲线整体偏移，但计数、非空等断言

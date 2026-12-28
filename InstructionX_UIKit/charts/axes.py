@@ -289,7 +289,7 @@ def _financial_extent(data, width):
     return (low, high) if low is not None else None
 
 
-def _grid_value_extent(series):
+def _grid_value_extent(series, *, padding=True):
     """在布局任一系列之前合并数值范围，同组柱按原始下标分正负累加。"""
     limits = []
     stacks = {}
@@ -317,7 +317,7 @@ def _grid_value_extent(series):
     if not limits:
         return 0.0, 1.0
     low, high = min(limits), max(limits)
-    if high > low and any(s.get("type") in _MARKER_SERIES for s in series):
+    if padding and high > low and any(s.get("type") in _MARKER_SERIES for s in series):
         pad = (high - low) * _MARKER_AXIS_PAD
         low -= pad
         high += pad
@@ -619,12 +619,11 @@ class GridCoord(Coord):
     def __init__(self, chart=None, option: dict = None):
         super().__init__(chart, option)
         xopt = dict(self.option.get("xAxis") or {})
-        yopt = dict(self.option.get("yAxis") or {})
         x_default = "category" if len(_data_sequence(xopt.get("data"))) else "value"
-        self.x_axis = (_LogFrequency(xopt) if xopt.get("scale") == "log" and self.option.get("chartStyle")
-                       else AxisModel(xopt, x_default))
+        from .scales import make_axis
+        self.x_axis = make_axis(self.option, "xAxis", x_default)
         self._full_x_range = (self.x_axis.vmin, self.x_axis.vmax)
-        self.y_axis = AxisModel(yopt, "value")
+        self.y_axis = make_axis(self.option, "yAxis", "value")
         self._horizontal_bars = False
         self._stream_y_range = None
         grid = dict(self.option.get("grid") or {})
@@ -669,6 +668,8 @@ class GridCoord(Coord):
         if value_axis.type == "value":
             if value_axis._fixed_range():
                 value_axis.set_extent()
+            elif hasattr(value_axis, "label"):
+                value_axis.set_extent(*_grid_value_extent(grid_series, padding=False))
             elif self._stream_y_range is not None and value_axis is self.y_axis:
                 low, high = self._stream_y_range
                 value_axis.vmin, value_axis.vmax = low, high
@@ -738,7 +739,7 @@ class GridCoord(Coord):
                 self.x_axis.vmin, self.x_axis.vmax = int(low), int(high) + 1
             elif xs:
                 lo_x, hi_x = min(xs), max(xs)
-                if any(s.get("type") in _MARKER_SERIES for s in grid_series) \
+                if not hasattr(self.x_axis, "label") and any(s.get("type") in _MARKER_SERIES for s in grid_series) \
                         and hi_x > lo_x:
                     pad = (hi_x - lo_x) * _MARKER_AXIS_PAD
                     lo_x -= pad
@@ -746,7 +747,7 @@ class GridCoord(Coord):
                 self.x_axis.set_extent(lo_x, hi_x)
                 user_lo = _opt_bound(self.x_axis.min)
                 user_hi = _opt_bound(self.x_axis.max)
-                if not getattr(self.x_axis, "logarithmic", False):
+                if not getattr(self.x_axis, "logarithmic", False) and not hasattr(self.x_axis, "label"):
                     self.x_axis.vmin = lo_x if user_lo is None else user_lo
                     self.x_axis.vmax = hi_x if user_hi is None else user_hi
             elif self.x_axis.type == "value":
@@ -774,6 +775,10 @@ class GridCoord(Coord):
             max(10.0, rect.height() - self.m_top - self.m_bottom),
         )
 
+        if hasattr(self.y_axis, "label"):
+            fm = QFontMetricsF(self.y_axis.label_font())
+            width = max((fm.horizontalAdvance(self.y_axis.label(t)) for t in self.y_axis.ticks()), default=0)
+            self.plot.setLeft(min(self.plot.right() - 10, max(self.plot.left(), rect.left() + width + 10)))
         ratio = (self.option.get("grid") or {}).get("aspect")
         if ratio and self.option.get("chartStyle") and self.x_axis.type == self.y_axis.type == "value":
             dx, dy = self.x_axis.vmax-self.x_axis.vmin, self.y_axis.vmax-self.y_axis.vmin
@@ -812,6 +817,7 @@ class GridCoord(Coord):
         c_text = QColor(T("color.text.secondary"))
         c_name = QColor(T("color.text.tertiary"))
 
+        from .scales import label, tick_layout
         # y 轴：水平网格线 + 刻度标签
         for tv, py in self._y_ticks():
             p.setPen(QPen(c_grid, 1))
@@ -821,7 +827,7 @@ class GridCoord(Coord):
                 QRectF(self.rect.left(), py - fm.height() / 2,
                        max(8.0, self.plot.left() - self.rect.left() - 6),
                        fm.height()),
-                Qt.AlignRight | Qt.AlignVCenter, format_value(tv))
+                Qt.AlignRight | Qt.AlignVCenter, label(self.y_axis, tv))
         # x 轴：类别标签 / 数值刻度 + 纵向网格线
         if self.x_axis.type == "category":
             cats = self.x_axis.categories
@@ -838,13 +844,12 @@ class GridCoord(Coord):
                 p.drawText(QRectF(px - 40, self.plot.bottom() + 4, 80, fm.height()),
                            Qt.AlignHCenter | Qt.AlignTop, str(cat))
         else:
-            for tv in self.x_axis.ticks():
-                px = self.x_axis.map(tv, self.plot.left(), self.plot.right())
+            for px, rect, text in tick_layout(self, fm):
                 p.setPen(QPen(c_grid, 1))
                 p.drawLine(QPointF(px, self.plot.top()), QPointF(px, self.plot.bottom()))
-                p.setPen(c_text)
-                p.drawText(QRectF(px - 40, self.plot.bottom() + 4, 80, fm.height()),
-                           Qt.AlignHCenter | Qt.AlignTop, format_value(tv))
+                if text is not None:
+                    p.setPen(c_text)
+                    p.drawText(rect, Qt.AlignHCenter | Qt.AlignTop, text)
         # 轴线（下 / 左）
         p.setPen(QPen(c_axis, 1))
         p.drawLine(self.plot.bottomLeft(), self.plot.bottomRight())

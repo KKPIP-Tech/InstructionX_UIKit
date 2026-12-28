@@ -90,7 +90,11 @@ def validate(option):
         from .dataset import bind
         option, _ = bind(option)
     series = option.get("series")
+    from .scales import extended
     if not isinstance(series, (list, tuple)):
+        if extended(option):
+            from .scales import validate as validate_scales
+            validate_scales(dict(option, series=[]))
         return
     from . import styles
     mode = styles.preset(option)
@@ -133,6 +137,9 @@ def validate(option):
                 cls.validate(item, option)
             except (ValueError, TypeError) as exc:
                 raise type(exc)(f"series[{index}].{item['type']} {exc}") from exc
+    if extended(option):
+        from .scales import validate as validate_scales
+        validate_scales(option)
 
 
 def extent_series(series):
