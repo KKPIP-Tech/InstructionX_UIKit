@@ -27,7 +27,10 @@ def position(v, axis):
 
 def visible(data, x_axis, y_axis):
     x,y = data[:,0],data[:,1]
-    mask = ((x>=x_axis[0]) & (x<=x_axis[1]) & (y>=y_axis[0]) & (y<=y_axis[1]))
+    # 裁剪按数值上下界，投影仍取原有端点顺序，保留每条轴的方向。
+    left, right = sorted(x_axis[:2])
+    bottom, top = sorted(y_axis[:2])
+    mask = (x>=left) & (x<=right) & (y>=bottom) & (y<=top)
     return None if mask.all() else np.flatnonzero(mask)
 
 
