@@ -117,9 +117,12 @@ def validate(opt, path):
         if not isinstance(current, Mapping):
             continue
         prefix = path if state is None else f"{path}.{state}"
-        if (opt.get("type") in ("scatter","effectScatter") and "symbol" in current
-                and current["symbol"] not in ("circle","diamond","triangle","rect")):
-            raise ValueError(f"{prefix}.symbol 不受支持")
+        if opt.get("type") in ("scatter","effectScatter") and "symbol" in current:
+            from .template_layers import check_symbol
+            try:
+                check_symbol(current["symbol"])
+            except ValueError as error:
+                raise ValueError(f"{prefix}.{error}") from error
         for key in _STYLES:
             if key in current and current[key] is not None:
                 kind = "profile" if opt.get("chartMode") == "profile" else opt.get("type", "line")
