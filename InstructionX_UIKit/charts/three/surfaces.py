@@ -103,6 +103,9 @@ def grid_edges(shape, valid, every):
 
 @series_type("mesh3D")
 def mesh(obj, opt, data, palette):
+    if opt.get("mode") == "radiation":
+        from .radiation import radiation
+        return radiation(obj,opt,data,palette)
     m = Triangles.read(data, 3)
     rows = np.flatnonzero(m.active())
     ids = np.asarray(data.get("ids", np.arange(len(m.faces))))
