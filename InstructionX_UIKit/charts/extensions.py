@@ -197,12 +197,24 @@ class Layer(SeriesRenderer):
     def paint(self, p, anim_t):
         self.geometry(anim_t).reference(p)
 
+    _point_hits = False
+
     def hit_test(self, pos):
-        if self._geometry.plot.contains(pos):
-            for shape, info in reversed(self._hits):
-                if shape.contains(pos):
-                    return dict(info)
-        return None
+        if not self._geometry.plot.contains(pos):
+            return None
+        best, distance = None, float("inf")
+        for shape, info in reversed(self._hits):
+            if not shape.contains(pos):
+                continue
+            if not self._point_hits:
+                return dict(info)
+            from .links import point_distance
+            delta = point_distance(pos, info)
+            if delta < distance:
+                best, distance = info, delta
+                if not delta:
+                    break
+        return dict(best) if best is not None else None
 
     def hit(self, shape, index, value, pos, **fields):
         self._hits.append((shape, dict(series=self.name, dataIndex=index, index=index,

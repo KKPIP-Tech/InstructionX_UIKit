@@ -39,6 +39,7 @@ def entries(data):
 
 @builtin("tensorField")
 class TensorField(Layer):
+    _point_hits = True
     components = 3
 
     @staticmethod

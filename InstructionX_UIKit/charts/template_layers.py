@@ -43,6 +43,8 @@ def _samples(opt):
 
 @mode("scatter", "samples")
 class Samples(Layer):
+    _point_hits = True
+
     @staticmethod
     def validate(opt, option):
         check_symbol(opt.get("symbol","circle"))
