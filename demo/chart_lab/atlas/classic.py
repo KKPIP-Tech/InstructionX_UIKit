@@ -72,16 +72,27 @@ def _prices(frame,n=20):
 def candlestick(frame):
     """每根蜡烛依次传入开、收、低、高。"""
     days,data = _prices(frame)
-    return _one("candlestick","交易日",data,x=days,y=dict(min=21,max=37,name="元"))
+    return _option(dict(type="candlestick",name="交易日",data=data,hollow="up",
+                        upperWickWidth=1.6,lowerWickWidth=1.6,itemStyle=dict(borderWidth=2.),
+                        valueFormat=dict(precision=2,unit="元")),
+                   x=days,y=dict(min=21,max=37,name="元"),tooltip=dict(trigger="axis"))
 
 
 def boxplot(frame):
-    """每个接口传入最小值、上下四分位、中位数和最大值。"""
+    """按组计算四分位数，须线止于组内正常样本的两端，另给出异常点与样本量。"""
     rng = np.random.default_rng(76)
-    data = [np.percentile(rng.lognormal(4.+.28*np.sin(frame*.18+i),.35,80),
-                          [0,25,50,75,100]).round(2).tolist() for i in range(6)]
+    data = []
+    for i in range(6):
+        raw = rng.lognormal(4.+.28*np.sin(frame*.18+i),.35,80)
+        q1,med,q3 = np.percentile(raw,[25,50,75])
+        span = (q3-q1)*1.5
+        valid = (raw>=q1-span)&(raw<=q3+span)
+        summary = [min(raw[valid]),q1,med,q3,max(raw[valid])]
+        data.append(dict(value=np.round(summary,2).tolist(),outliers=raw[~valid].round(2).tolist(),
+                         count=len(raw)))
     return _one("boxplot","延迟",data,x=["认证","列表","详情","检索","提交","同步"],
-                y=dict(name="ms",min=0,max=225))
+                y=dict(name="ms",min=0,max=200),barWidth=48,medianLineStyle=dict(width=3.),
+                outlierStyle=dict(symbol="diamond",symbolSize=9),valueFormat=dict(precision=1,unit="ms"))
 
 
 def heatmap(frame):
