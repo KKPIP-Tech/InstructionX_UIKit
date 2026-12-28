@@ -668,6 +668,16 @@ class GridCoord(Coord):
         self._horizontal_bars = self.y_axis.type == "category" and any(
             s.get("type") in ("bar", "pictorialBar")
             or getattr(adapter(s), "horizontal", False) for s in grid_series)
+        # 两轴范围完全由用户给定时，仍需刷新刻度和缩放基准，无需拆解整批输入。
+        x,y = self.x_axis,self.y_axis
+        if (type(x) is AxisModel and type(y) is AxisModel
+                and x.type=="value" and x._fixed_range()
+                and ((y.type=="value" and y._fixed_range())
+                     or (self._horizontal_bars and y.categories))):
+            x.set_extent()
+            y.set_extent()
+            self._full_x_range = x.vmin,x.vmax
+            return
         grid_series = extent_series(grid_series)
         value_series = grid_series
         if self.option.get("chartStyle") and any(s.get("type")=="boxplot" for s in grid_series):
