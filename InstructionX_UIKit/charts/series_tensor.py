@@ -64,7 +64,6 @@ class TensorField(Layer):
         source = _source(self.opt, self.chart._option["series"])
         self._field, ids, xy, m = entries(source.get("data"))
         self.axes = getattr(self, "axes", Axes()).update(ids, m, tolerance=self.opt.get("anisotropy", .025))
-        self._points = xy
         if not len(ids):
             return
         palette = self.chart.palette()
