@@ -123,10 +123,14 @@ class _Crosspoints(Surface):
             if end := self.cell(event.position()):
                 v.select_box(pair, end)
             self._click = None
-        elif v.focus_cell(*pair):
-            old = v._map.value(pair)
-            if v.toggle_cell(*pair):
-                self._click = pair, old, v._session.revision, v._map.ports.version
+        else:
+            # 焦点回调可同步切换布局或工程，不能把同一次松手应用到新快照。
+            generation = v._input_generation
+            self._click = None
+            if v.focus_cell(*pair) and v._pair == pair and generation == v._input_generation:
+                old = v._map.value(pair)
+                if v.toggle_cell(*pair):
+                    self._click = pair, old, v._session.revision, v._map.ports.version
         self.redraw()
 
     def mouseDoubleClickEvent(self, event):
@@ -171,6 +175,7 @@ class ChannelMatrix(QWidget):
         self._session.rejected.connect(self.edit_rejected)
         self._selected, self._pair, self._invalid = set(), None, False
         self._initialized = False
+        self._input_generation = 0
         self._preview = None
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
@@ -309,8 +314,7 @@ class ChannelMatrix(QWidget):
         if ports.version < old.version or (ports.version == old.version and (old.inputs or old.outputs)):
             return False
         self._map.set_ports(ports)
-        self._timer.stop()
-        self._view.down = self._view._click = self._view.box = None
+        self._stop_input()
         if self._session.pending:
             self._session.reject(self._session.pending.operation_id, tr(self, "media.routeMissing"))
         for box, channels in ((self._from, ports.inputs), (self._to, ports.outputs)):
@@ -332,15 +336,15 @@ class ChannelMatrix(QWidget):
     def set_routes(self, routes, revision, *, operation_id=None, reset=False):
         candidate = RouteMap()
         candidate.replace(routes)
-        if not reset and self._initialized and revision == self._session.revision and candidate.actual != self._map.actual:
-            return False
+        if not reset and self._initialized and revision == self._session.revision:
+            # 相同快照是幂等刷新，保留尚未提交的输入、拒绝原因和待回执请求。
+            return type(revision) is int and operation_id is None and candidate.actual == self._map.actual
         if not self._session.sync(revision, operation_id=operation_id, reset=reset):
             return False
         self._initialized = True
         self._map.replace(candidate.actual, clear=reset or operation_id is not None)
         self._invalid = False
-        self._view._click = None
-        self._timer.stop()
+        self._stop_input()
         self._refresh()
         return True
 
@@ -368,7 +372,8 @@ class ChannelMatrix(QWidget):
         self._refresh()
         self._expose()
         self.cell_focused.emit(input_id, output_id)
-        _announce(self._view, self.describe(*self._pair))
+        if self._pair == (input_id, output_id):
+            _announce(self._view, self.describe(input_id, output_id))
         return True
 
     def select_box(self, start, end):
@@ -445,9 +450,12 @@ class ChannelMatrix(QWidget):
                     self._timer.start(16)
 
     def _emit_preview(self):
-        if self._preview:
-            self.route_previewed.emit(*self._preview)
-        self._preview = None
+        # 回调期间的下一笔拖动需要保留，过时的增益不可覆盖已改写的草稿。
+        preview, self._preview = self._preview, None
+        if preview:
+            pairs, gain = preview
+            if all(self._map.value(pair) == gain for pair in pairs):
+                self.route_previewed.emit(pairs, gain)
 
     def toggle_cell(self, input_id, output_id):
         pair = input_id, output_id
@@ -467,7 +475,7 @@ class ChannelMatrix(QWidget):
 
     def revert(self):
         if not self._session.pending:
-            self._timer.stop()
+            self._stop_input()
             self._invalid = False
             self._map.replace(self._map.actual, clear=True)
             self._refresh()
@@ -494,7 +502,7 @@ class ChannelMatrix(QWidget):
         before = tuple(c.before for c in changes)
         edit = MediaEdit("routes", self._session.revision, tuple(c.pair for c in changes), before, changes,
                          context={"layout": self._map.ports.version})
-        self._timer.stop()
+        self._stop_input()
         sent = self._session.submit(edit)
         self._refresh()
         return sent
@@ -558,7 +566,7 @@ class ChannelMatrix(QWidget):
         if pair:
             self._from.setCurrentIndex(self._from.findData(pair[0]))
             self._to.setCurrentIndex(self._to.findData(pair[1]))
-            self._view.setAccessibleDescription(self.describe(*pair))
+        self._view.setAccessibleDescription(self.describe(*pair) if pair else "")
         db = r.value(pair) if pair else None
         if not self._invalid:
             self._gain.set_error(False)
@@ -572,9 +580,20 @@ class ChannelMatrix(QWidget):
         self._update_status()
         self._view.redraw()
 
-    def on_ui_deactivated(self):
+    def _stop_input(self):
+        self._input_generation += 1
         self._timer.stop()
         self._preview = None
+        view = self._view
+        view.down = view._click = view.box = None
+        view._double = False
+        if self._slider.isSliderDown():
+            with QSignalBlocker(self._slider):
+                self._slider._finish_touch(cancel=True)
+                self._slider.setSliderDown(False)
+
+    def on_ui_deactivated(self):
+        self._stop_input()
 
     def hideEvent(self, event):
         self.on_ui_deactivated()
