@@ -1292,6 +1292,7 @@ class ScatterSeriesRenderer(_XYSeriesRenderer):
 
     def layout(self, rect: QRectF) -> None:
         self._dots = []
+        self._dot_index = self._scatter_scale = None
         self._aggregated = False
         coord = self.chart.coord_for(self.opt)
         if coord is None:
@@ -1307,6 +1308,7 @@ class ScatterSeriesRenderer(_XYSeriesRenderer):
             dots = self._large_dots(coord, rect, fixed)
             if dots is not None:
                 self._dots = dots
+                self._index_dots(coord)
                 return
         thirds = [self._third_dim(it) for it in self.data_view()]
         known = [t for t in thirds if t is not None]
@@ -1323,15 +1325,24 @@ class ScatterSeriesRenderer(_XYSeriesRenderer):
             r = self._symbol_radius(fixed, thirds[i], zmin, zmax)
             self._dots.append({"pt": pt, "r": r, "value": y,
                                "index": i, "x": x})
+        self._index_dots(coord)
         if single and self.visible:
             radius = max((d["r"] for d in self._dots), default=0.0)
             if isinstance(self, EffectScatterSeriesRenderer) and radius:
                 radius = max(3.0, radius) * self._scale
             coord._reserve_symbol_radius(radius)
 
+    def _index_dots(self,coord):
+        from .styles import preset
+        if preset(self.chart._option) and isinstance(coord,GridCoord):
+            from .cartesian_style import DotIndex
+            from .extensions import native
+            if native(self.opt.get("type")):
+                self._dot_index = DotIndex(self,coord)
+
     # -- 绘制 -------------------------------------------------------------
     def paint(self, p: QPainter, anim_t: float) -> None:
-        if not self._dots:
+        if not self._dots or self._paint_styled(p,anim_t):
             return
         p.save()
         coord = self.chart.coord_for(self.opt)
@@ -1369,9 +1380,13 @@ class ScatterSeriesRenderer(_XYSeriesRenderer):
     def hit_test(self, pos: QPointF):
         best = None
         best_d = 1e9
-        for d in self._dots:
+        index = getattr(self,"_dot_index",None)
+        if index and not self.chart.coord_for(self.opt).plot.contains(pos):
+            return None
+        for d in index.near(pos) if index else self._dots:
             dist = math.hypot(d["pt"].x() - pos.x(), d["pt"].y() - pos.y())
-            if dist <= max(d["r"], 4.0) + 3 and dist < best_d:
+            if dist <= max(d["r"], 4.0) + 3 and (dist < best_d or (
+                    best and dist==best_d and d["index"]<best["index"])):
                 best_d = dist
                 best = d
         if best is None:
@@ -1426,6 +1441,8 @@ class EffectScatterSeriesRenderer(_AnimatedSeries, ScatterSeriesRenderer):
         self.chart.update()
 
     def paint(self, p: QPainter, anim_t: float) -> None:
+        if self._paint_styled(p,anim_t):
+            return
         super().paint(p, anim_t)
         if not self._dots:
             return

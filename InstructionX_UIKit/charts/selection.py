@@ -203,6 +203,9 @@ def within(r, rect):
             return hits
     else:
         kind = r.opt.get("type","line")
+        if (kind in ("scatter","effectScatter") and getattr(r,"_dot_index",None)
+                and not r._aggregated and native(kind)):
+            return r._dot_index.within(r,rect)
         if not native(kind) or kind in ("line","scatter","effectScatter"):
             return None
     return list(_intersections(r,rect))
