@@ -1578,6 +1578,8 @@ class BoxplotSeriesRenderer(SeriesRenderer):
                 continue
             x = i  # 五元数组不含类别，按下标对位 xAxis 类别
             cx = coord.x_axis.map(x, coord.plot.left(), coord.plot.right())
+            if self.opt.get("bandOffset") is not None and self.chart._option.get("chartStyle"):
+                cx += band * _to_float(self.opt["bandOffset"], 0.)
             self._items.append({"cx": cx, "w": w, "vals": nums[:5],
                                 "x": x, "index": i})
 

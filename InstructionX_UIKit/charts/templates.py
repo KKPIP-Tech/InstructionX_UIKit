@@ -267,3 +267,46 @@ def bland_altman(pairs, *, center, limits, name="", labels=("", "", ""),
     return _option([dict(type="scatter",chartMode="samples",name=name,data=dots,sourceIndices=indices,
                          symbolSize=symbol_size,accentColor=accent_color,markLine={"data":marks})],
                    missingPairs=missing,tooltip={"trigger":"item"},yAxis={"min":min(ys)-pad,"max":max(ys)+pad})
+
+
+def correlation(variables, cells, *, name="", precision=2, colors=None, **style):
+    """接收按同一变量顺序计算的系数。未配对、常量或样本不足的值可用 None 表示。"""
+    variables = list(variables)
+    if len(set(variables)) != len(variables):
+        raise ValueError("变量名需要唯一")
+    scale = {"type":"diverging","min":-1,"max":1,"center":0}
+    if colors is not None:
+        scale["colors"] = list(colors)
+    series = dict(type="heatmap", chartMode="correlation",data=cells,variables=variables, name=name,
+                  colorScale=scale,precision=precision,**style)
+    axis = {"type":"category","data":variables}
+    return _option([series],variables,yAxis=axis,tooltip={"trigger":"item"},legend={"show":False})
+
+
+def raincloud(groups, *, names, max_width=120., box_width=14., jitter=.18,
+              seed=0, box_offset=0., symbol_size=5., density_style=None):
+    """每组传入 name、samples、density 以及由相同窗口计算的五数概括 box。"""
+    if not 0 <= jitter <= .3 or not -.3 <= box_offset <= .3 or box_width<=0 or len(names)!=3:
+        raise ValueError("箱体位置、点列宽度、系列名数量或箱宽无效")
+    rng = np.random.default_rng(seed)
+    cats, violins, boxes, dots = [],[],[],[]
+    for i, group in enumerate(groups):
+        label,box = group["name"],group["box"]
+        if len(box)!=5 or not np.isfinite(box).all() or (np.diff(box)<0).any():
+            raise ValueError(f"groups[{i}] 五数概括需要递增")
+        cats.append(str(label))
+        violins.append(dict(name=label,density=group["density"]))
+        boxes.append(list(box))
+        for j,y in enumerate(group["samples"]):
+            if y is None or not isfinite(y):
+                continue
+            offset = .14+rng.random()*jitter
+            dots.append(dict(value=[i,y],offset=offset,rawValue=y,
+                             details=dict(group=label,sampleIndex=j)))
+    common = dict(frameGroup="rain")
+    return _option([dict(type="violin", name=names[0],data=violins,side="left",maxWidth=max_width,
+                         areaStyle=density_style or {}, **common),
+                    dict(type="boxplot", name=names[1],data=boxes,barWidth=box_width,
+                         bandOffset=box_offset,**common),
+                    dict(type="scatter", chartMode="samples",name=names[2],data=dots,
+                         symbolSize=symbol_size,**common)], cats, tooltip={"trigger":"item"})

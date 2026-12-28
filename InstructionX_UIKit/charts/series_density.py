@@ -35,6 +35,8 @@ class Density(Layer):
     @classmethod
     def validate(cls, opt, option):
         list(_groups(opt))
+        if opt.get('side', 'both') not in ('both', 'left', 'right'):
+            raise ValueError('side 需要 both、left 或 right')
         for k in ("maxWidth", "overlap", "densityMax"):
             if k in opt and (not isfinite(opt[k]) or opt[k] <= 0):
                 raise ValueError(f"{k} 必须为有限正数")
@@ -71,6 +73,8 @@ class Density(Layer):
                 if self.horizontal:
                     return QPointF(self._coord.x_axis.map(value, p.left(), p.right()),
                                    mid-(density*scale if sign > 0 else 0.))
+                if self.opt.get("side") == ("left" if sign > 0 else "right"):
+                    sign = 0
                 return QPointF(mid+sign*density*scale, self._coord.y_axis.map(value, p.bottom(), p.top()))
 
             top = [point(x, y, 1) for x, y in zip(v, d)]
