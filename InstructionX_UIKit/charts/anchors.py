@@ -91,17 +91,6 @@ def _layer(r, i):
                 return hit
 
 
-def _named_row(r, i):
-    """饼、漏斗和仪表可剔除无效行，漏斗还可以独立排序。"""
-    from .series_hierarchy import _parse_named_values
-    rows = [(idx,v) for idx,item in enumerate(r.data_view()) for _,v in _parse_named_values([item])]
-    if r.opt.get("type")=="funnel":
-        order = r.opt.get("sort") or "descending"
-        if order in ("descending","ascending"):
-            rows.sort(key=lambda pair:pair[1],reverse=order=="descending")
-    return rows[i][0]
-
-
 def _native(r, i):
     kind = r.opt.get("type","line")
     c = r.chart.coord_for(r.opt)
@@ -152,22 +141,22 @@ def _native(r, i):
         s = r._sectors[i]
         if s["a0"]!=s["a1"]:
             p = r._pt((s["a0"]+s["a1"])*.5,(s["r0"]+s["r1"])*.5)
-            return dict(pos=p,name=s["name"],value=s["value"],color=s["color"],dataIndex=_named_row(r,i))
+            return dict(pos=p,name=s["name"],value=s["value"],color=s["color"],dataIndex=s["index"])
     if kind=="radar":
         row = r._polys[i]
         if row["points"]:
-            return dict(pos=row["points"][0], name=row["name"], value=row["values"], dataIndex=i)
+            return dict(pos=row["points"][0], name=row["name"], value=row["values"], dataIndex=i, color=row["color"])
     if kind=="funnel":
         row = r._layers[i]
         return dict(pos=row["poly"].boundingRect().center(),name=row["name"],value=row["value"],
-                    color=row["color"],dataIndex=_named_row(r,i))
+                    color=row["color"],dataIndex=row["index"])
     if kind=="gauge":
         return dict(pos=r._pt(r._value_angle(r._value),r._radius*.85),name=r._entries[0][0],
-                    value=r._value,dataIndex=_named_row(r,0))
+                    value=r._value,dataIndex=r._source_index)
     if kind in ("sankey","graph"):
         row = r._nodes[i]
         pos = row["pos"] if kind=="graph" else row["rect"].center()
-        return dict(pos=pos,name=row["name"],value=row.get("value",i),dataIndex=i)
+        return dict(pos=pos,name=row["name"],value=row.get("value",i),dataIndex=i,color=row["color"])
     if kind in ("tree","treemap","sunburst"):
         node = r._nodes[i]
         if kind=="tree":
@@ -176,7 +165,7 @@ def _native(r, i):
             pos = node.rect.center()
         else:
             pos = r._pt((node.a0+node.a1)*.5,sum(r._ring(node.level))*.5)
-        return dict(pos=pos,name=node.name,value=node.value)
+        return dict(pos=pos,name=node.name,value=node.value,color=node.color)
     if kind=="lines":
         row = r._segments[i]
         pos = row["p0"]

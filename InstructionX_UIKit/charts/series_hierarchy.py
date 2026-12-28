@@ -112,10 +112,10 @@ def _series_palette_color(chart, index):
     return QColor(pal[index % len(pal)])
 
 
-def _parse_named_values(data):
-    """解析 [{"name","value"}] / 数值 数据 → [(name, value)]（负值剔除）。"""
+def _indexed_values(data):
+    """解析 [{"name","value"}] / 数值 数据 → [(name, value, 原始下标)]（负值剔除）。"""
     out = []
-    for item in data or []:
+    for i, item in enumerate(data if data is not None else ()):
         if isinstance(item, dict):
             name = str(item.get("name") or "")
             v = item.get("value")
@@ -124,8 +124,12 @@ def _parse_named_values(data):
         fv = _to_float(v, None) if not isinstance(v, bool) else None
         if fv is None or fv < 0:
             continue
-        out.append((name, fv))
+        out.append((name, fv, i))
     return out
+
+
+def _parse_named_values(data):
+    return [(name, value) for name, value, _ in _indexed_values(data)]
 
 
 # ---------------------------------------------------------------------------
@@ -159,7 +163,8 @@ class PieSeriesRenderer(SeriesRenderer):
     # -- 布局 -------------------------------------------------------------
     def layout(self, rect: QRectF) -> None:
         self._sectors = []
-        entries = _parse_named_values(self.data())
+        rows = _indexed_values(self.data())
+        entries = [(name, value) for name, value, _ in rows]
         label_opt = dict(self.opt.get("label") or {})
         label_show = bool(label_opt.get("show", True))
         label_pos = str(label_opt.get("position") or "outside")
@@ -199,7 +204,7 @@ class PieSeriesRenderer(SeriesRenderer):
             elif rose == "area":
                 scale = _clamp(math.sqrt(_clamp(v / vmax, 0.0, 1.0)), 0.05, 1.0)
             self._sectors.append({
-                "name": name, "value": v,
+                "name": name, "value": v, "index": rows[i][2],
                 "color": ((self.color() if i == 0 else QColor(T("color.border")))
                           if "progress" in self.opt and self.chart._option.get("chartStyle")
                           else _series_palette_color(self.chart, i)),
@@ -366,13 +371,13 @@ class PieSeriesRenderer(SeriesRenderer):
             a0 = sec["a0"] % 360.0
             a1 = sec["a1"] % 360.0
             in_angle = (a0 <= a < a1) if a0 <= a1 else (a >= a0 or a < a1)
-            if "progress" in self.opt and sec["a1"] - sec["a0"] >= 360:
+            if sec["a1"] - sec["a0"] >= 360:
                 in_angle = True
             if in_angle and sec["r0"] - 1 <= r <= sec["r1"] + 1:
                 pct = sec["value"] / (self._total or 1.0) * 100
                 return {"name": sec["name"], "value": sec["value"],
-                        "series": self.name, "dataIndex": i,
-                        "percent": round(pct, 2)}
+                        "series": self.name, "dataIndex": sec["index"],
+                        "color": QColor(sec["color"]), "percent": round(pct, 2)}
         return None
 
 
@@ -532,7 +537,7 @@ class RadarSeriesRenderer(SeriesRenderer):
             if QPolygonF(poly["points"]).containsPoint(pos, Qt.OddEvenFill):
                 return {"name": poly["name"] or self.name,
                         "value": list(poly["values"]),
-                        "series": self.name, "dataIndex": k}
+                        "series": self.name, "dataIndex": k, "color": QColor(poly["color"])}
         return None
 
 
@@ -596,7 +601,9 @@ class GaugeSeriesRenderer(SeriesRenderer):
         half = min(rect.width(), rect.height()) / 2
         self._radius = max(12.0, _parse_pct(self.opt.get("radius", "75%"),
                                             half, half) - 8.0)
-        self._entries = _parse_named_values(self.data())
+        rows = _indexed_values(self.data())
+        self._entries = [(name, value) for name, value, _ in rows]
+        self._source_index = rows[0][2] if rows else None
         self._value = self._entries[0][1] if self._entries else self._vmin()
 
     # 屏幕坐标：a 为自 3 点方向顺时针度数
@@ -739,8 +746,10 @@ class GaugeSeriesRenderer(SeriesRenderer):
             rel = (a - start) % 360.0
             if rel > (end - start) + 1e-6:
                 return None
-        name = self._entries[0][0] if self._entries else self.name
-        return {"name": name, "value": self._value, "series": self.name}
+        if not self._entries:
+            return None
+        return {"name": self._entries[0][0], "value": self._value, "series": self.name,
+                "dataIndex": self._source_index}
 
 
 # ---------------------------------------------------------------------------
@@ -766,7 +775,7 @@ class FunnelSeriesRenderer(SeriesRenderer):
 
     def layout(self, rect: QRectF) -> None:
         self._layers = []
-        entries = _parse_named_values(self.data())
+        entries = _indexed_values(self.data())
         if not entries:
             return
         sort = str(self.opt.get("sort") or "descending")
@@ -785,7 +794,7 @@ class FunnelSeriesRenderer(SeriesRenderer):
         h = (rect.height() - gap * (n - 1)) / n
         if h <= 1:
             return
-        vmax = max(v for _, v in entries) or 1.0
+        vmax = max(v for _, v, _ in entries) or 1.0
         min_frac = _clamp(_to_float(self.opt.get("minSize"), 0.12), 0.0, 1.0)
         max_w = max(20.0, rect.width() - margin_l - margin_r)
         cx = rect.left() + margin_l + max_w / 2
@@ -793,7 +802,7 @@ class FunnelSeriesRenderer(SeriesRenderer):
         def width_of(v):
             return max_w * (min_frac + (1 - min_frac) * v / vmax)
 
-        for i, (name, v) in enumerate(entries):
+        for i, (name, v, source) in enumerate(entries):
             top_w = width_of(v)
             bot_w = width_of(entries[i + 1][1]) if i + 1 < n \
                 else width_of(v) * min_frac / max(min_frac, 1e-6)
@@ -806,7 +815,7 @@ class FunnelSeriesRenderer(SeriesRenderer):
                 QPointF(cx - bot_w / 2, y1),
             ])
             self._layers.append({
-                "name": name, "value": v, "poly": poly,
+                "name": name, "value": v, "poly": poly, "index": source,
                 "color": _series_palette_color(self.chart, i),
                 "cy": (y0 + y1) / 2, "left": cx - top_w / 2,
                 "right": cx + top_w / 2,
@@ -872,7 +881,8 @@ class FunnelSeriesRenderer(SeriesRenderer):
         for i, layer in enumerate(self._layers):
             if layer["poly"].containsPoint(pos, Qt.OddEvenFill):
                 return {"name": layer["name"], "value": layer["value"],
-                        "series": self.name, "dataIndex": i}
+                        "series": self.name, "dataIndex": layer["index"],
+                        "color": QColor(layer["color"])}
         return None
 
 
@@ -1090,7 +1100,7 @@ class SunburstSeriesRenderer(SeriesRenderer):
             a0 = node.a0 % 360.0
             a1 = node.a1 % 360.0
             in_angle = (a0 <= a < a1) if a0 <= a1 else (a >= a0 or a < a1)
-            if not in_angle:
+            if not in_angle and node.a1 - node.a0 < 360:
                 continue
             r0, r1 = self._ring(node.level)
             if r0 - 1 <= r <= r1 + 1:
@@ -1099,7 +1109,7 @@ class SunburstSeriesRenderer(SeriesRenderer):
         if best is None:
             return None
         return {"name": best.name, "value": best.value, "series": self.name,
-                "depth": best.level}
+                "depth": best.level, "color": QColor(best.color)}
 
 
 # ---------------------------------------------------------------------------
@@ -1273,7 +1283,7 @@ class TreemapSeriesRenderer(SeriesRenderer):
         if best is None:
             return None
         return {"name": best.name, "value": best.value, "series": self.name,
-                "depth": best.depth}
+                "depth": best.depth, "color": QColor(best.color)}
 
 
 # ---------------------------------------------------------------------------
@@ -1474,7 +1484,7 @@ class TreeSeriesRenderer(SeriesRenderer):
         if best is None:
             return None
         return {"name": best.name, "value": best.value, "series": self.name,
-                "depth": int(best.x)}
+                "depth": int(best.x), "color": QColor(best.color)}
 
 
 # ---------------------------------------------------------------------------
@@ -1715,12 +1725,13 @@ class SankeySeriesRenderer(SeriesRenderer):
         for nd in self._nodes:
             if nd["rect"].contains(pos):
                 return {"name": nd["name"], "value": nd["value"],
-                        "series": self.name, "depth": nd["depth"]}
-        for band in self._bands:
+                        "series": self.name, "depth": nd["depth"], "color": QColor(nd["color"])}
+        for band in reversed(self._bands):
             if band["path"].contains(pos):
                 return {"name": f"{band['source']} → {band['target']}",
                         "value": band["value"], "series": self.name,
-                        "source": band["source"], "target": band["target"]}
+                        "source": band["source"], "target": band["target"],
+                        "color": QColor(band["color"])}
         return None
 
 
@@ -1763,7 +1774,8 @@ class GraphSeriesRenderer(SeriesRenderer):
                 size = item.get("symbolSize")
             else:
                 name, size = str(item), None
-            nodes.append({"name": name, "size": size})
+            nodes.append({"name": name, "size": size,
+                          "value": item.get("value", i) if isinstance(item, dict) else i})
             name_index.setdefault(name, i)
         edges = []
 
@@ -1813,7 +1825,7 @@ class GraphSeriesRenderer(SeriesRenderer):
         for i, nd in enumerate(nodes):
             size = _to_float(nd["size"], default_size)
             self._nodes.append({
-                "name": nd["name"], "size": _clamp(size, 4.0, 60.0),
+                "name": nd["name"], "size": _clamp(size, 4.0, 60.0), "value": nd["value"],
                 "pos": QPointF(positions[i][0], positions[i][1]),
                 "color": _series_palette_color(self.chart, i),
             })
@@ -1926,8 +1938,8 @@ class GraphSeriesRenderer(SeriesRenderer):
         if best is None:
             return None
         i, nd = best
-        return {"name": nd["name"], "value": i, "series": self.name,
-                "dataIndex": i}
+        return {"name": nd["name"], "value": nd["value"], "series": self.name,
+                "dataIndex": i, "color": QColor(nd["color"])}
 
 
 # ---------------------------------------------------------------------------
@@ -1996,7 +2008,7 @@ class LinesSeriesRenderer(_AnimatedSeries, SeriesRenderer):
             except Exception:
                 continue
             self._segments.append({
-                "p0": p0, "p1": p1, "index": index,
+                "p0": p0, "p1": p1, "index": index, "coords": (tuple(c0[:2]), tuple(c1[:2])),
                 "name": str(item.get("name") or ""),
                 "value": item.get("value"),
             })
@@ -2068,7 +2080,7 @@ class LinesSeriesRenderer(_AnimatedSeries, SeriesRenderer):
             return None
         i, seg = best
         return {"name": seg["name"] or self.name, "value": seg["value"],
-                "series": self.name, "dataIndex": i}
+                "series": self.name, "dataIndex": seg["index"], "coords": seg["coords"]}
 
 
 # ---------------------------------------------------------------------------
