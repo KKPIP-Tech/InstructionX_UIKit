@@ -103,7 +103,7 @@ def _blocks(data, changes):
             result[key] = target
         target = result[key]
         patch = np.asarray(change["values"])
-        start = tuple(ordinal(i, "块起点") for i in change["start"])
+        start = tuple(ordinal(i, "blocks.start") for i in change["start"])
         if len(start) != target.ndim or patch.ndim != target.ndim or not patch.size:
             raise ValueError("块维度不符或为空")
         end = tuple(a + size for a, size in zip(start, patch.shape))
