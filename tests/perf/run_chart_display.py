@@ -66,6 +66,7 @@ def options():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("keys", nargs="+")
     parser.add_argument("--profile",choices=["demo","data16","data90","source","view","both","window"],default="demo")
+    parser.add_argument("--queued",action="store_true",help="等值面通道准备与直接入口分开记录")
     parser.add_argument("--labels",action="store_true")
     parser.add_argument("--pick",action="store_true")
     parser.add_argument("--position-patch",action="store_true")
@@ -77,6 +78,9 @@ def options():
     parser.add_argument("--diagnostic",action="store_true",help="跳过系统会话计数核对，仅定位问题")
     parser.add_argument("--enforce",action="store_true", help="任一计时项失败时以非零退出")
     args = parser.parse_args()
+    if (args.queued and (args.profile in ("demo","window","view") or args.pick or args.labels or
+                         args.position_patch or not set(args.keys)<={"K02","K05"})):
+        parser.error("后台等值面需要 K02 或 K05 的数据工况，不能混用其他诊断")
     if not (0<args.seconds<=3600 and .1<=args.warmup<=60 and 1<=args.rounds<=50):
         parser.error("无效测量区间")
     return args
@@ -120,6 +124,9 @@ def main():
                         scene = Gallery(key,args.rate)
                     elif args.profile=="window":
                         scene = WindowScene(app,key,folder)
+                    elif args.queued:
+                        from tests.perf.chart_space_scene import QueuedSurface
+                        scene = QueuedSurface(key,args.profile)
                     elif key[:1] in ("J","K"):
                         from tests.perf.chart_space_scene import SpaceScene
                         scene = SpaceScene(key,args.profile,labels=args.labels,pick=args.pick,

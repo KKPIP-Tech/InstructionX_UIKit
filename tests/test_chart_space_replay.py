@@ -45,6 +45,34 @@ class Workloads(unittest.TestCase):
             count = np.count_nonzero(positions()!=before)
             self.assertEqual(count*4,12288 if "data" in r.fields else 0)
 
+    def test_queued(self):
+        from tests.perf.chart_space_scene import QueuedSurface
+        from PySide6.QtCore import QEventLoop, QTimer
+        from time import perf_counter_ns
+        for case in ("K02","K05"):
+            r = QueuedSurface(case,"both")
+            w = r.window
+            self.addCleanup(w.close)
+            p = Sample()
+            r.probes = {0:p}
+            for n in (1,4,10):
+                r.consume(dict(data=n,sample=perf_counter_ns(),received=perf_counter_ns()))
+            self.assertEqual(p.view,10)
+            self.assertFalse(hasattr(p,"data"))
+            loop = QEventLoop()
+            timeout = QTimer(loop)
+            timeout.setSingleShot(True)
+            timeout.timeout.connect(loop.quit)
+            timeout.start(8000)
+            r.channel.applied.connect(loop.quit)
+            loop.exec()
+            self.assertEqual(p.data,10)
+            self.assertFalse(r.faults)
+            self.assertFalse(r.submitted)
+            self.assertEqual(w.data_status()["revisions"][0],10)
+            np.testing.assert_array_equal(w._objects[0].meta["volume"].values,r.source.snapshot(10)["values"])
+            r.channel.close()
+
     def test_sparse(self):
         r = SpaceScene("K04","data16")
         w = r.window
