@@ -44,10 +44,12 @@ def _abbreviate(value):
 
 
 class AtlasWindow(Paper):
-    def __init__(self, entry="rangeArea", parent=None):
-        super().__init__(parent, Qt.Window)
-        self.setWindowTitle("图表图鉴 · InstructionX UIKit")
-        self.setAttribute(Qt.WA_DeleteOnClose)
+    def __init__(self, entry="rangeArea", parent=None, *, embedded=False):
+        super().__init__(parent, Qt.Widget if embedded else Qt.Window)
+        self.embedded = embedded
+        if not embedded:
+            self.setWindowTitle("图表图鉴 · InstructionX UIKit")
+            self.setAttribute(Qt.WA_DeleteOnClose)
         self.player = self.editor = None
         self._playing = False
         self._in_tick = False
@@ -60,21 +62,22 @@ class AtlasWindow(Paper):
         self.refresh.setSingleShot(True)
         self.refresh.setInterval(160)
         self.refresh.timeout.connect(self._state)
-        self.resize(1280,800)
         layout = _row()
         self.setLayout(layout)
-        pad = T("layout.page.pad")
+        pad = 0 if embedded else T("layout.page.pad")
         layout.setContentsMargins(pad,pad,pad,pad)
         layout.setSpacing(pad)
-        self.sidebar = QWidget(self)
-        self.sidebar.setFixedWidth(T("layout.sidebar.w"))
-        self.divider = Rule(self,vertical=True)
         self.detail = QWidget(self)
         self.detail.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Expanding)
-        layout.addWidget(self.sidebar)
-        layout.addWidget(self.divider)
+        if not embedded:
+            self.resize(1280,800)
+            self.sidebar = QWidget(self)
+            self.sidebar.setFixedWidth(T("layout.sidebar.w"))
+            self.divider = Rule(self,vertical=True)
+            layout.addWidget(self.sidebar)
+            layout.addWidget(self.divider)
+            self._catalog()
         layout.addWidget(self.detail,1)
-        self._catalog()
         self._article()
         self._compact_layout()
         self.select(entry)
@@ -120,7 +123,7 @@ class AtlasWindow(Paper):
         self.listing.itemClicked.connect(self._activate)
 
     def _article(self):
-        body = column(self.detail)
+        body = column(self.detail,"layout.card.gap" if self.embedded else "layout.gutter")
         top = _row()
         self.menu = _button(self.detail,"目录",self._toggle_menu)
         self.menu.setSizePolicy(QSizePolicy.Fixed,QSizePolicy.Fixed)
@@ -137,6 +140,9 @@ class AtlasWindow(Paper):
         top.addWidget(self.tab)
         self.theme = _button(self.detail,"切换主题",self._theme)
         top.addWidget(self.theme)
+        if self.embedded:
+            self.menu.hide()
+            self.theme.hide()
         body.addLayout(top)
         self.guide = label(self.detail,"","lg",wrap=True)
         body.addWidget(self.guide)
@@ -209,7 +215,7 @@ class AtlasWindow(Paper):
 
     def _compact_layout(self):
         compact = self.width()<T("breakpoint.lg")
-        if self._compact != compact:
+        if not self.embedded and self._compact != compact:
             self._compact = compact
             self.menu.setVisible(compact)
             self.sidebar.setVisible(not compact)
@@ -260,6 +266,10 @@ class AtlasWindow(Paper):
 
     def select(self, key):
         entry = resolve(key)
+        if self.embedded:
+            if entry!=self.entry:
+                self._load(entry)
+            return
         with QSignalBlocker(self.filter), QSignalBlocker(self.search):
             self.filter.setCurrentIndex(0)
             self.search.clear()
@@ -372,7 +382,7 @@ class AtlasWindow(Paper):
         self.backend.setText(f"后端    {' / '.join(devices)}     ·     {state}     ·     数据源 {p.generation}     ·     帧 {p.sequence}")
 
     def _sync(self):
-        visible = (self.isVisible() and not self.isMinimized() and not self.detail.isHidden()
+        visible = (self.isVisible() and not self.window().isMinimized() and not self.detail.isHidden()
                    and self.tab.current()==0)
         if self.player:
             if visible:
@@ -511,7 +521,7 @@ class AtlasWindow(Paper):
     def showEvent(self,event):
         super().showEvent(event)
         self._sync()
-        if self.entry:
+        if self.entry and not self.embedded:
             self.listing.scrollToItem(self.listing.item(self.entry.number-1),QListWidget.PositionAtCenter)
         self.refresh.start()
 

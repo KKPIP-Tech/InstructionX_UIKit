@@ -1768,8 +1768,6 @@ def create_page() -> QWidget:
     from ..chart_lab.atlas.gallery import Gallery
     gallery = Gallery()
     applications = _applications_section()
-    from ..chart_lab.window import Launchers
-    gallery.requested.connect(applications.findChild(Launchers).show_entry)
     sec_cart = Section("直角坐标系列（11 种 · grid / 平行 / 日历）")
     sec_cart.layout().addWidget(ResponsiveCardGrid(_make_cards(_CARTESIAN_CARDS)))
 
