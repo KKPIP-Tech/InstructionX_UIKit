@@ -144,7 +144,8 @@ class DataChannel(QObject):
             candidate = frames.append_window(current, batch, self._capacity)
             dropped = len(current) + len(batch) - len(candidate)
             return state.apply(view, {index: (candidate, revision + len(packets))},
-                               append=(index, last.sequence, dropped))
+                               append=(index, last.sequence, dropped),
+                               retired=frames.retirement(view, index, current, batch, dropped))
         for packet in packets:
             obj = packet.payload
             if not isinstance(obj, dict) or not {"base_revision", "revision", "patch"} <= obj.keys():
