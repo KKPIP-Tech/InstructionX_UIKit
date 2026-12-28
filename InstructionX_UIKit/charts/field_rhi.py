@@ -64,8 +64,12 @@ def _dirty(before,after,step=64):
 
 
 def _upload(update,texture,old,new,stats,key):
+    _regions(update,texture,_dirty(old,new),stats,key)
+
+
+def _regions(update,texture,blocks,stats,key):
     entries = []
-    for j,i,block in _dirty(old,new):
+    for j,i,block in blocks:
         msg = Upload(block.tobytes())
         msg.setDestinationTopLeft(QPoint(i,j))
         msg.setSourceSize(QSize(block.shape[1],block.shape[0]))
@@ -152,7 +156,7 @@ class _Pass:
         self.bindings.setBindings([Binding.uniformBuffer(0,frag,self.uniform),
             Binding.sampledTexture(1,frag,self.numeric,self.sampler),
             Binding.sampledTexture(2,frag,self.validity,self.sampler),
-            Binding.sampledTexture(3,frag,self.ramp,self.sampler)])
+            Binding.sampledTexture(3,frag,self.ramp,self.sampler),*self._extra_inputs(device)])
         _create(self.bindings)
 
     def _output(self,device,size):
@@ -171,12 +175,23 @@ class _Pass:
         pipe.setRenderPassDescriptor(self.desc)
         _create(pipe)
 
+    fragment = "field"
+
+    def _extra_inputs(self,device):
+        return ()
+
     def _stages(self,pipe):
-        pipe.setShaderStages([Stage(Stage.Type.Vertex,_shader("vert")),Stage(Stage.Type.Fragment,_shader("frag"))])
+        pipe.setShaderStages([Stage(Stage.Type.Vertex,_shader("vert")),Stage(Stage.Type.Fragment,_shader("frag",self.fragment))])
         layout = QRhiVertexInputLayout()
         layout.setBindings([QRhiVertexInputBinding(8)])
         layout.setAttributes([Attr(0,0,Attr.Format.Float2,0)])
         pipe.setVertexInputLayout(layout)
+
+    _parameters = staticmethod(_params)
+
+    def _texture_updates(self,updates,plane,values,mask,stats):
+        _upload(updates,self.numeric,self.old,values,stats,"values")
+        _upload(updates,self.validity,self.bits,mask,stats,"mask")
 
     def prepare(self,device,cb,plane,stats):
         if self.frame is plane:
@@ -188,7 +203,7 @@ class _Pass:
             raise ValueError("场数据或输出超过设备纹理上限")
         self._inputs(device,field.values.shape)
         self._output(device,size)
-        params = _params(device,plane)
+        params = self._parameters(device,plane)
         # 先将所有空值归零，着色器根据独立有效位决定是否允许内插。
         values = np.where(field.valid,field.values,0.).astype(np.float32,copy=False)
         mask = field.valid.astype(np.uint8)*255
@@ -196,8 +211,7 @@ class _Pass:
         updates = device.nextResourceUpdateBatch()
         try:
             old_regions = stats["regions"]
-            _upload(updates,self.numeric,self.old,values,stats,"values")
-            _upload(updates,self.validity,self.bits,mask,stats,"mask")
+            self._texture_updates(updates,plane,values,mask,stats)
             _upload(updates,self.ramp,self.lut,lut,stats,"table")
             if old_regions==stats["regions"] and self.params==params and self.frame is not None:
                 self.frame = plane
@@ -264,6 +278,7 @@ class FieldPasses:
         try:
             from .vector_rhi import ArrowPlane,ArrowPass
             from .mesh_rhi import MeshPlane,MeshPass
+            from .spectrum_rhi import SpectrumPlane,SpectrumPass
             for k,plane in frames.items():
                 if isinstance(plane,ArrowPlane):
                     if not device.isFeatureSupported(QRhi.Feature.Instancing):
@@ -274,7 +289,7 @@ class FieldPasses:
                 else:
                     if not device.isTextureFormatSupported(Texture.Format.R32F):
                         raise RuntimeError("当前设备不支持单精度数值纹理")
-                    kind = _Pass
+                    kind = SpectrumPass if isinstance(plane,SpectrumPlane) else _Pass
                 if k in self.layers and type(self.layers[k]) is not kind:
                     self.layers.pop(k).clear()
                 if k not in self.layers:
