@@ -1,0 +1,137 @@
+# -*- coding: utf-8 -*-
+"""图鉴 083 至 094。组合模板以调用方的业务输入生成基础图层。"""
+
+from statistics import NormalDist
+
+import numpy as np
+
+from InstructionX_UIKit.charts import templates
+
+from .classic import _prices
+
+
+def sparkline(frame):
+    """三条服务流量使用同一量程。最后一个实测样本单独标记。"""
+    x = np.arange(96)+frame
+    option = None
+    for i,name in enumerate(("检索","发布","计费")):
+        a = 370.-135.*i+32.*np.sin(.21*x+i)+16.*np.cos(.68*x-i)
+        points = (a+94.*np.exp(-((x%72-21.-7*i)/4.)**2)).round().tolist()
+        line = templates.sparkline(points,name=name,limits=(0,560))
+        line["series"][1]["name"] = name+"末点"
+        if option is None:
+            option = line
+        else:
+            option["series"].extend(line["series"])
+    return option
+
+
+def percentBar(frame):
+    """先汇总各地区渠道原值，再按地区独立归一化。"""
+    regions = ["东北","华北","华东","华中","华南","西北","西南"]
+    channels = {k:[round(136+67*np.cos(i*1.62+j+frame*.19)+27*j)
+                   for i in range(len(regions))] for j,k in enumerate(("门店","线上","分销"))}
+    return templates.percent_bar(regions,channels,label_min=14)
+
+
+def pareto(frame):
+    """按缺陷数降序排列。累计占比越过八成的类别由模板定位。"""
+    counts = [252,168,106,82,55,34,17,9]
+    labels = ["尺寸","表面","偏心","装配","涂层","强度","标签","包装"]
+    rows = [(key,n+round(min(12,n*.15)*np.sin(i+frame*.3)))
+            for i,(key,n) in enumerate(zip(labels,counts))]
+    bar,curve = templates.pareto(rows,names=("缺陷数","累计占比"))
+    # 双窗格每图一个序列，使用同一点的类目定位标记。
+    cross = curve["series"].pop()
+    line = curve["series"][0]
+    line["markPoint"] = dict(data=[dict(name=cross["name"],coord=cross["data"][0])])
+    line["markLine"] = curve.pop("markLine")
+    return bar,curve
+
+
+def population(frame):
+    """同一年龄段的两组人数保持非负，在中轴两侧比较。"""
+    rows = []
+    for i,v in enumerate([35,47,52,65,87,83,69,74,77,88,72,56,46,30,22,16,9]):
+        a = round(v*(1.01+.08*np.cos(.7*i+frame*.19)))
+        b = round(v*(.95+.013*i+.09*np.sin(.64*i+frame*.18)))
+        rows.append((f"{i*5}–{i*5+4}" if i<16 else "80+",a,b))
+    opt = templates.population(rows,names=("男","女"),gap=12.)
+    opt["xAxis"].update(min=-115,max=115)
+    return opt
+
+
+def progressRing(frame):
+    """四条产线各有独立的实绩和目标。悬停圆环核对完成比例。"""
+    items = [dict(name=f"{k} 线",value=round((.86-.14*i+.12*np.sin(i+frame*.24))*target),
+                  target=target) for i,(k,target) in enumerate(zip("ABCD",[960,820,690,1080]))]
+    return templates.progress_ring(items,start_angle=90,width=14,gap=4)
+
+
+def controlChart(frame):
+    """按工艺要求给定控制线，三个越限样本可以按原序号回查。"""
+    x = np.arange(48)
+    data = 20.+.036*np.sin(x*.53+frame*.18)+.021*np.sin(x*1.71)
+    data[[8,23,38]] += [.17,-.18,.2]
+    opt = templates.control_chart(data,center=20.,low=19.90,high=20.1,
+                                  names=("测量","中心","下限","上限","越限"))
+    opt["yAxis"] = dict(name="mm",min=19.7,max=20.3)
+    return opt
+
+
+def qqPlot(frame):
+    """使用相同的分位位置配对样本和理论分位数，突出两端偏差。"""
+    normal = NormalDist()
+    x = np.array([normal.inv_cdf((i+.5)/80) for i in range(80)])
+    y = np.sort(x+.055*x**3+.09*np.sin(x*5.+.26*frame))
+    return templates.qq_plot(np.column_stack((x,y)),name="残差",reference_name="标准正态")
+
+
+def correlation(frame):
+    """六组设备指标按相同时间窗求相关系数，以零为色阶中心。"""
+    names = ["转速","流量","温度","压力","电流","振动"]
+    x = np.linspace(0,12,140)
+    a = np.sin(x)
+    b = np.cos(x*.63+frame*.14)
+    coef = np.corrcoef([a,a+b*.3,b,b*.83-a*.58,a+.85*np.sin(3.*x),-b+.58*np.cos(x)])
+    cells = [[i,j,float(coef[j,i])] for j in range(6) for i in range(6)]
+    return templates.correlation(names,cells,name="相关系数",precision=2)
+
+
+def depthBook(frame):
+    """同一快照的买卖档分别从最优报价向外累计。"""
+    def side(sign):
+        return [[round(23.+sign*.01*(i+1),2),round(35+23*np.sin(i*.44+sign*frame*.23)+i*.9)]
+                for i in range(32)]
+    return templates.depth_book(side(-1),side(1),names=("买入","卖出"))
+
+
+def ohlcBar(frame):
+    """按日期排列商品四价，左侧短线表示开盘价，右侧为收盘价。"""
+    days,data = _prices(frame,32)
+    opt = templates.ohlc_bar(days,data,name="商品",tick_length=8.)
+    opt["yAxis"] = dict(min=20,max=42,name="元 / 吨")
+    return opt
+
+
+def windRose(frame):
+    """风频按方向和风速分档统计，静风占比单列。"""
+    directions = ["北","北东北","东北","东东北","东","东东南","东南","南东南",
+                  "南","南西南","西南","西西南","西","西西北","西北","北西北"]
+    x = np.arange(16)*np.pi/8.
+    weights = np.array([(.8+.64*np.cos(2.*x-.9+frame*.06)+.12*np.cos(i+x))**(i+1)
+                        for i in range(3)])
+    values = weights/weights.sum()*96.
+    return templates.wind_rose(directions,dict(zip(("0–3 m/s","3–6 m/s","6+ m/s"),values)),
+                               calm=4.,maximum=20.)
+
+
+def filledArea(frame):
+    """蓄水量以指定基线填充，仪表断报时在缺口两侧分别闭合。"""
+    values = [round(680-225*np.cos(i*.48+.14*frame)+52*np.sin(i*.92)) for i in range(24)]
+    values[13] = None
+    labels = [f"{1+i//12} 年 {1+i%12} 月" for i in range(24)]
+    opt = templates.filled_area(values,categories=labels,name="蓄水量",baseline=200.,
+                                area_style=dict(opacity=.36),line_style=dict(width=2.5))
+    opt["yAxis"] = dict(min=200,max=1050,name="万 m³")
+    return opt
