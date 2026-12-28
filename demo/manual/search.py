@@ -40,6 +40,12 @@ def _symbols():
             names = tuple(normalized(value) for value in
                           (entry.name, entry.title, entry.label, prefix + entry.name))
             records.append((names, "example/" + entry.name, entry.label))
+        if key=="charts":
+            from ..chart_lab.atlas.catalog import ENTRIES
+            for item in ENTRIES:
+                names = tuple(normalized(s) for s in (item.key,item.title,"charts."+item.key,
+                              "图鉴"+item.key,"图鉴"+item.title,"图鉴"+f"{item.number:03d}"))
+                records.append((names,"atlas/"+item.key,"图鉴 · "+item.title))
         for member in reference(key):
             name = member.name
             caption = f"{member.kind} · {name}"
