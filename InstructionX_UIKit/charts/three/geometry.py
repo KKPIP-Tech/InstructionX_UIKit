@@ -104,6 +104,29 @@ def union(boxes):
     return np.asarray((np.min(np.asarray(keep)[:, 0], axis=0), np.max(np.asarray(keep)[:, 1], axis=0)))
 
 
+def point_ids(row_ids, n):
+    """保留整型精度和混合类型编号。单调递增或递减的数值列无需构建哈希表。"""
+    if row_ids is None:
+        return np.arange(n)
+    numeric = isinstance(row_ids, np.ndarray) and row_ids.dtype.kind in "iuf"
+    ids = np.asarray(row_ids) if numeric else np.asarray(row_ids, dtype=object)
+    if ids.shape != (n,):
+        raise ValueError("点 ID 必须唯一且与位置一一对应")
+    if numeric:
+        if ids.dtype.kind == "f" and not np.isfinite(ids).all():
+            raise ValueError("点 ID 需要有效的标识")
+        if np.all(ids[1:] > ids[:-1]) or np.all(ids[1:] < ids[:-1]):
+            return ids
+        distinct = len(np.unique(ids))
+    else:
+        if any(k is None or (isinstance(k,(float,np.floating)) and not np.isfinite(k)) for k in ids):
+            raise ValueError("点 ID 需要有效的标识")
+        distinct = len(set(ids.tolist()))
+    if distinct != n:
+        raise ValueError("点 ID 必须唯一且与位置一一对应")
+    return ids
+
+
 def positions(data, *, line=False):
     source = data if isinstance(data, dict) else {}
     a = source.get("vertices", source.get("points", data))
@@ -140,13 +163,8 @@ def positions(data, *, line=False):
         fields = finite_array(source["values"], "values", 1, allow_missing=True)
         if len(fields) != n:
             raise ValueError("values 长度不符")
-    ids = np.arange(n) if row_ids is None else np.asarray(row_ids, dtype=object)
-    if row_ids is not None and any(k is None or (isinstance(k,(float,np.floating)) and not np.isfinite(k))
-                                   for k in ids):
-        raise ValueError("点 ID 需要有效的标识")
-    if ids.shape != (n,) or len(set(ids.tolist())) != n:
-        raise ValueError("点 ID 必须唯一且与位置一一对应")
-    valid = np.isfinite(values).all(axis=1)
+    ids = point_ids(row_ids, n)
+    valid = np.isfinite(values[:,0]) & np.isfinite(values[:,1]) & np.isfinite(values[:,2])
     if fields is not None:
         valid &= np.isfinite(fields)
     size = source.get("sizes", a[:, 4] if a.shape[1] >= 5 else None)
@@ -171,9 +189,10 @@ def scatter(obj, opt, data, palette):
     if symbol not in ("sphere","circle","square","diamond"):
         raise ValueError("symbol 需要 sphere、circle、square 或 diamond")
     size = opt.get("symbolSize", 7.) if sizes is None else sizes
-    size = np.broadcast_to(np.asarray(size, dtype=float), (len(ids),))[valid]
+    keep = slice(None) if valid.all() else valid
+    size = np.broadcast_to(np.asarray(size, dtype=float), (len(ids),))[keep]
     if values is not None:
-        values = values[valid]
+        values = values[keep]
     if opt.get("sizeMapping") == "area":
         weights = values if sizes is None else size
         if weights is None or (weights < 0).any():
@@ -202,7 +221,7 @@ def scatter(obj, opt, data, palette):
         chosen = np.flatnonzero((size>0) & (colors[:,3]>0))[:limit]
         obj.meta["labels"] = [(vertices[i],str(text[i])) for i in meta["rows"][chosen] if text[i] is not None]
         obj.meta["labelRadii"] = [size[j]*.5 for j in chosen if text[meta["rows"][j]] is not None]
-    obj.batches.append(Batch("point", vertices[valid, None], colors, ids[valid], size, values, meta))
+    obj.batches.append(Batch("point", vertices[keep, None], colors, ids[keep], size, values, meta))
 
 
 @series_type("line3D")
