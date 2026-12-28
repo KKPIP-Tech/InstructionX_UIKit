@@ -182,3 +182,69 @@ class Rose(Layer):
     @staticmethod
     def tooltip_value(hit):
         return f"{hit['direction']}   {hit['value']:g}   Σ {hit['total']:g}"
+
+
+@mode("lines","stems")
+class Stems(Layer):
+    @staticmethod
+    def validate(opt,option):
+        if not isfinite(opt.get("baseline",0.)):
+            raise ValueError("基线需要有限值")
+        previous = None
+        for i,meta,x,y in _samples(opt):
+            if previous is not None and x<=previous:
+                raise ValueError(f"data[{i}] 采样下标需要递增")
+            previous = x
+
+    @staticmethod
+    def bounds(opt):
+        data = list(_samples(opt))
+        baseline = opt.get("baseline",0.)
+        if not data:
+            return []
+        return [[data[0][2],min(baseline,min(y for _,_,_,y in data))],
+                [data[-1][2],max(baseline,max(y for _,_,_,y in data))]]
+
+    def build(self,geom):
+        style = self.opt.get("lineStyle") or {}
+        base = self.opt.get("baseline",0.)
+        p,c = geom.plot,self._coord
+        by = c.map_point(0,base).y()
+        geom.line([QPointF(p.left(),by),QPointF(p.right(),by)],ink(T("color.border.strong")))
+        self.samples = []
+        self.gaps = []
+        last = None
+        for i,meta,x,y in _samples(self.opt):
+            if last is not None and x-last>self.opt.get("interval",1.)*1.000001:
+                self.gaps.append((last,x))
+                a,b = c.map_point(last,base),c.map_point(x,base)
+                if self.opt.get("showGaps",True):
+                    geom.box(QRectF(a.x(),p.top(),b.x()-a.x(),p.height()),ink(T("color.warning"),opacity=.12))
+            last = x
+            q = c.map_point(x,y)
+            self.samples.append((i,x,y,q))
+            geom.polyline([QPointF(q.x(),by),q],style,self.color())
+            hit = QRectF(q.x()-3,min(by,q.y())-2,6,abs(by-q.y())+4)
+            self.hit(rectangle(hit),i,y,q,x=x,rawValue=meta.get("rawValue",[x,y]))
+
+    def step_sample(self, cursor, key):
+        from PySide6.QtCore import Qt
+        from bisect import bisect_right,bisect_left
+        xs = [s[1] for s in self.samples]
+        if not xs:
+            return False
+        if key==Qt.Key_Home:
+            idx=0
+        elif key==Qt.Key_End:
+            idx=-1
+        elif key==Qt.Key_Right:
+            idx=0 if cursor is None else min(len(xs)-1,bisect_right(xs,cursor))
+        elif key==Qt.Key_Left:
+            idx=-1 if cursor is None else max(0,bisect_left(xs,cursor)-1)
+        else:
+            return False
+        i,x,y,q = self.samples[idx]
+        self.chart.set_cursor(x,origin="keyboard")
+        self.chart.tooltip.show_at(q,[(self.color(),self.name,f"{x:g}   {y:g}")])
+        self.chart.update()
+        return True
