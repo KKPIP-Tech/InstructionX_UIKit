@@ -200,8 +200,19 @@ def _grid(commands, coord):
               font, text_color, QCanvasPainter.TextAlign.Right,
               QCanvasPainter.TextBaseline.Middle)
     if coord.x_axis.type == "category":
+        from .styles import preset
+        # 稠密类目已按实际字宽排布，平行线彼此不相交，标签也位于绘图区之外。
+        # 仅合并显式预设的同色竖线，旧配置仍保留原始的命令次序。
+        path = None
+        if preset(coord.option) and len(coord.x_axis.categories) > max(1., plot.width()):
+            path = QCanvasPath()
+            commands.append(("stroke", path, grid_color, 1.))
         for px, category in coord._category_ticks(fm, font):
-            _line(commands, QPointF(px, plot.top()), QPointF(px, plot.bottom()), grid_color)
+            if path is None:
+                _line(commands, QPointF(px, plot.top()), QPointF(px, plot.bottom()), grid_color)
+            else:
+                path.moveTo(px, plot.top())
+                path.lineTo(px, plot.bottom())
             if category is not None:
                 _text(commands, category, QRectF(px - 40, plot.bottom() + 4, 80, fm.height()),
                       font, text_color, QCanvasPainter.TextAlign.Center,
