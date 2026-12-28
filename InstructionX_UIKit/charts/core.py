@@ -1147,6 +1147,11 @@ class ChartWidget(QWidget):
             return
         self._apply_option(option)
 
+    def export_data(self, scope="raw", *, series=None):
+        """返回独立的数据快照。raw 为全部数据，visible 使用当前视窗，summary 给出桶或统计。"""
+        from .data_export import snapshot
+        return snapshot(self, scope, series)
+
     def export_image(self, *, size=None, dpr=None, background=None):
         """按逻辑尺寸和像素比重新排版输出 QImage。保留当前视窗、图例可见性与数据版本。"""
         from .printing import render
