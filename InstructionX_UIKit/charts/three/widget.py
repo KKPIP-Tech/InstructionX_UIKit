@@ -139,7 +139,7 @@ class Chart3DWidget(QWidget):
         from .volume_cache import stage
         return stage(self,index,data,blocks)
 
-    def _build(self, option, changes=None):
+    def _build(self, option, changes=None, *, style_only=False):
         objects = []
         volumes = {}
         blocks = getattr(changes, "blocks", {})
@@ -185,7 +185,9 @@ class Chart3DWidget(QWidget):
             if refs:
                 obj.meta["sourceIndex"] = next(j for j, s in enumerate(option["series"]) if s is source)
             origin = obj.meta.get("sourceIndex",index)
-            obj.meta["generation"] = (self._frames.generation if changes is not None and origin in changes
+            # 重连后仅调整外观仍在展示上一数据源。新快照到达后才切换读数和选区。
+            replaced = not style_only and changes is not None and origin in changes
+            obj.meta["generation"] = (self._frames.generation if replaced
                                       else self._frames.source_generation(origin))
             objects.append(obj)
         return objects
@@ -243,7 +245,7 @@ class Chart3DWidget(QWidget):
         options = list(self._option["series"])
         options[index] = item
         candidate = dict(self._option, series=options)
-        objects = self._build(candidate, {index})
+        objects = self._build(candidate, {index}, style_only="data" not in patch)
         if "data" in patch:
             self._frames.drop(index)
         self._option = candidate
