@@ -120,7 +120,7 @@ def show_points(parent, xyz, source, session):
 
 #### 按用途查找示例
 
-「Qt 原生控件」「属性动画」「自绘动画」和「高级组件 → ChartWidget」还可单独打开 33 个 Qt 控件、28 个属性动画、24 个自绘动画和 27 个图表示例。使用页内下拉框或上一个、下一个按钮逐项浏览。调整动效时长或图表选项后，可复制按当前参数生成的脚本。回到总览时沿用原控件和设置。图表示例数量包含坐标系、地图与综合示例，系列种类单独统计。
+「Qt 原生控件」「属性动画」「自绘动画」可单独打开 33 个 Qt 控件、28 个属性动画和 24 个自绘动画。进入「高级组件 → ChartWidget」可按用途浏览 [120 项图鉴](CHARTS.md#图鉴索引)，按标题、编号或英文标识搜索。原有 27 个图表示例仍在「参数演示」中。调整动效时长或图表选项后，可复制按当前参数生成的脚本。回到总览时沿用原控件和设置。
 
 #### 接入数据模型
 
@@ -3827,7 +3827,7 @@ CoverFlow(items=["一月", "二月", "三月", "四月", "五月"])   # 立体�
 
 ## 7. 图表用法（InstructionX_UIKit.charts 原生引擎）
 
-`InstructionX_UIKit.charts` 提供 QWidget 接口和 ECharts 风格的 option。真实窗口默认用 `QCanvasPainterWidget` 直接绘制，Qt 通过 QRhi 自动选择平台后端。图表不依赖 WebView、JavaScript 或 QtCharts。默认配色来自主题令牌，支持亮暗切换。Demo「图表」页（`demo/pages/charts.py`）包含 21 个系列、4 个坐标系、交互组件、按需加载的 16 图同屏和巨量数据示例。
+`InstructionX_UIKit.charts` 提供 QWidget 接口和 ECharts 风格的 option。真实窗口默认用 `QCanvasPainterWidget` 直接绘制，Qt 通过 QRhi 自动选择平台后端。图表不依赖 WebView、JavaScript 或 QtCharts。默认配色来自主题令牌，支持亮暗切换。[图表开发指南](CHARTS.md)按 12 个类别索引 53 种二维系列、14 种三维基础系列、37 种组合和 16 项配套。需要独立三维控件与视角导航器时，从 `InstructionX_UIKit.charts.three` 导入 `Chart3DWidget` 和 `ChartViewNavigator`。下面以原有系列为例，更多输入格式和组合写法可从图鉴直达 Demo 源码。
 
 ### 7.1 快速上手
 
@@ -3858,6 +3858,7 @@ chart.set_stream_data([135, 124, 153, 162, 175, 245], series="线下门店")
 ```
 
 - `set_option(option)`：全量替换并播放入场动画；`update_option(option)`：dict 深合并、list 替换，数据变化自动插值过渡。
+- 改一项配置用 `chart.update_series("线下门店", {"barWidth": 0.5})`。新图可用 `ChartWidget.validate_option(option)` 预检，再通过 `set_option` 挂载。用 `chart.export_data("raw")` 读取原始数据，或用 `chart.save_png("chart.png", size=(960, 540), dpr=2)` 导出图片。
 - option 可显式设置 `schema_version`，当前版本为 `1`；省略时按当前版本处理，非法、过期或未来版本会抛出 `ValueError`，避免把不兼容的模型静默交给渲染器。
 - `chart.option()` 取当前 option 拷贝；`chart.anim.set_progress(1.0)` 直接跳到动画末帧（截图 / 测试用）。
 - 配色：默认调色板实时取主题令牌（`color.primary / success / warning / danger / …`）；option 顶层 `"color": ["#...", ...]` 可覆盖。
@@ -4066,7 +4067,7 @@ model.update_option({"title": {"text": "由宿主提供的标题"}})
 
 - 默认直接绘制。显式设置 `UIKIT_CHART_BACKEND=rhi` 时使用 QQuickView 呈现 QPainter 绘制的完整快照。离屏环境和设备不可用时支持软件绘制。宿主不需要指定具体图形 API。
 - 由调用方传入数据、文案和事件处理函数。Demo 自己生成示例数据、管理采集线程，并在切页或最小化时暂停采集。图表只管理自身的动画、入图定时器和绘制。自行接入外部数据源时，调用方仍需管理生产者的暂停与关闭。
-- 在仓库根目录运行 `uv run main.py`，打开「图表」页。巨量数据示例默认在后台准备 150 万点，滚动到曲线并停稳后再测量。参考绘制耗时、采样点数、流式入图频率和窗口呈现帧率分别统计。
+- 在仓库根目录运行 `uv run main.py`，打开「高级组件 → ChartWidget」。进入「工作台」体验监控、工程、经营、行情和科学场景，也可以运行 `uv run --no-sync python -m demo.chart_lab atlas --entry 038` 直接查看区间带。原页的巨量数据示例默认在后台准备 150 万点，滚动到曲线并停稳后再测量。参考绘制耗时、采样点数、流式入图频率和窗口呈现帧率分别统计。
 - 图表公共契约见本节及 `InstructionX_UIKit/charts/core.py`、`series_cartesian.py`、`series_hierarchy.py` 的公开 API；可经 `register_series` / `register_component` 扩展自定义系列与组件。仓库不依赖未随发行包分发的私有 SPEC 文件。
 
 ### 7.8 实验性折线图元
@@ -4121,9 +4122,9 @@ stats = view.render_stats()
 显式 RHI 快照中，完整系列、坐标轴、组件与 tooltip 在 GUI 线程由 QPainter 生成最终帧，再通过纹理节点呈现；RHI 不等于自动加速 QPainter。默认 Canvas 复用相同布局与数据管线，以 QCanvasPainter 命令直接绘制。诊断时可设置 `UIKIT_CHART_BACKEND=raster` 强制软件参考，但不能把软件计时当作真实交换帧。旧 `UIKIT_CHART_GL`、`gl_available()`、`QOpenGLWidget` 与 VBO / GLSL 管线已移除。
 
 ```python
-viewport = chart._viewport       # 私有诊断入口，不属于稳定公共 API
-print(viewport.rhi_api())        # RHI 初始化后为实际 GraphicsApi，例如 Direct3D11
-print(viewport.active_backend()) # "rhi"；软件视口没有该方法
+info = chart.capabilities()  # 在真实窗口的第一帧后查询
+print(info["backend"], info["canvasActive"], info["graphicsApi"])
+print(info["directCanvas"], info["fallbackReason"])
 ```
 
 ### 8.2 自动降采样与保真承诺
@@ -4168,6 +4169,15 @@ chart.set_option({"series": [{"type": "line", "name": "信号", "data": ys}]})
 ```
 
 ### 8.3 实时数据接入
+
+| 输入方式 | 推荐入口 |
+| --- | --- |
+| 已有的折线滑窗 | `set_stream_data` 或 `chart.stream()`，沿用原有节拍。 |
+| 单系列的整批替换、追加和修订 | `set_series_data`、`append_series_data` 和 `patch_series_data`。追加要指定容量，等长行补丁按左闭右开区间替换。 |
+| 多条曲线或同一时刻的不同图层 | 为源系列声明同一个 `frameGroup`，用 `submit_frame` 或 `patch_frame` 同时更新。缺组员或版本不符时保留上一帧。 |
+| 采集线程发批次 | GUI 线程创建 `data_channel`，生产线程调用 `post`。通过 `status()` 查积压，通过 `resync_requested` 处理缺号和版本失配。 |
+
+[完整代码](CHARTS.md#更新数据)演示整帧替换、局部修订、队列与重连。多视图共享游标和缩放可用 `InstructionX_UIKit.charts.links.ChartLink`，三维相机可通过 `camera.snapshot()` 存档。
 
 界面线程已经持有整个数据窗口时，可直接调用 `chart.set_stream_data(values, series="信号")`。它只替换目标系列的数据，保留其他系列与样式。参数 `series` 接受从 0 开始的渲染器序号或系列名。名称按字符串精确匹配，重名时取第一项，建议使用唯一名称。找不到目标返回 `False`。用名称绑定的采集会话每次提交都会重新定位，系列重排后仍写入同名系列，移除后跳过写入。
 
@@ -4229,7 +4239,9 @@ from InstructionX_UIKit.charts.stream import RingBuffer, FrameCoalescer
 
 `benchmark()` 为兼容旧调用保留返回字段：`cpu_ms` 是 QPainter 参考绘制耗时，`gpu_ms` 当前为 `None`，`gl` 恒为 `False`，`rhi` 报告实际平台后端。`gpu_active` 只表示 RHI 已初始化，不表示存在独立顶点上传；`ok` 只判断参考绘制预算，不能代替真实 FPS。异常几何仍由 `ChartWidget.overload_limited()` 的 400 万点护栏处理，不再引用 `gl_series.GL_MAX_POINTS`。
 
-### 8.5 当前性能瓶颈
+### 8.5 性能测量与历史对照
+
+先记录物理像素、实际后端、输入规模和交互方式。图鉴中的 30 Hz 与 60 Hz 是数据播放目标，`data_status()` 提供已接收版本。需要另查外部呈现事件，确认新画面到达屏幕的时刻。特别是分时行情、叠加等值线的标量场、曲面和体绘制，不能用单层图的结果推断组合性能。下列数字保留早期对照条件。
 
 RHI 负责平台呈现，但不会自动加速 QPainter 的 CPU 路径光栅化。初步分段测量（候选实现 `f8ddfc3`，不是最终性能验收）：
 
@@ -4242,7 +4254,7 @@ RHI 负责平台呈现，但不会自动加速 QPainter 的 CPU 路径光栅化�
 
 普通实线的 `RoundJoin` 与整帧快照是显式 RHI 快照路径的主要成本。上述数值属于该历史路径的测量，不是直接 Canvas 的正式结果。真实 3840×2160、八个 2 万点系列的初步短测中，一张 Chart 约 1.19 FPS，另一张仅 1 帧，Blueprint 约 2.39 FPS，且有多个 286–455ms UI 长任务，**该路径不满足 60 FPS 门槛**。原生几何、渐变描边和改变笔型均产生像素差异；零像素线程分片最快仍约 154ms，独立进程分片约 62ms，均未作为正式加速路径接入。
 
-默认 Canvas 实现已覆盖现有系列、交互与视觉近似检查；所有者允许不同光栅化器存在轻微像素差异，但不能有错图、明显错位或缺失内容。当前双图 Canvas 短测约 62.4 FPS，两个视口 P95 约 18.0–18.5ms、P99 约 30.8–31.2ms，仍因 P95 超过 16.67ms 未达标。该短测不替代 3840×2160、5×60 秒正式结果。
+原有系列在默认 Canvas 的视觉检查允许轻微光栅化差异，不能有错图、明显错位或缺失内容。早期双图 Canvas 短测约 62.4 FPS，两个视口 P95 约 18.0–18.5ms、P99 约 30.8–31.2ms，仍因 P95 超过 16.67ms 未达标。该短测不替代 3840×2160、5×60 秒正式结果。
 
 ### 8.6 RHI、缩放与真实验收
 

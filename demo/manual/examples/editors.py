@@ -5,9 +5,9 @@
 def charts():
     """用 ChartWidget 将坐标轴、系列和交互组合在同一张图中。
 
-    将鼠标移到折线上查看数值。试着把系列的 type 改为 bar，比较相同数据的表达。
+    将鼠标移到折线上查看数值。试着把系列的 type 改为 bar，比较相同数据的表达。打开图鉴中的 038 区间带，播放实测线与上下界，切到脚本页复制完整程序。
 
-    set_option() 建立完整配置。更新时 series 列表整体替换，持续写入同一系列的窗口数据可以用 set_stream_data()。
+    set_option() 建立完整配置。更新时 series 列表整体替换，单系列可用 update_series() 或 set_stream_data()。多条曲线需要同时换数时，用 frameGroup 分组后调用 submit_frame()。
     """
     from InstructionX_UIKit.charts import ChartWidget
 
