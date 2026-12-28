@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """连续、对称、对数和分段色标。只映射显示颜色，不替换探针原值。"""
 
+from functools import lru_cache
+
 import numpy as np
 from PySide6.QtGui import QColor, QImage
 
@@ -17,6 +19,15 @@ def image_of(rgba):
     return image.copy()
 
 
+@lru_cache(maxsize=64)
+def _table(colors):
+    """缓存精确的 RGBA 值，主题改变后自动使用新的键。"""
+    offset = np.linspace(0,1,len(colors))
+    samples = np.linspace(0,1,1024)
+    out = np.stack([np.interp(samples,offset,col) for col in zip(*colors)],axis=-1)
+    return out.round().astype(np.uint8).tobytes()
+
+
 class Scale:
     def __init__(self, opt, values, valid, palette, previous=None):
         self.opt = opt.get("colorScale") or {}
@@ -28,13 +39,24 @@ class Scale:
             raise ValueError("分段色标至少需要一个级别")
         self.unit = self.opt.get("unit", opt.get("unit", ""))
         positive = valid & (values > 0) if self.mode == "log" else valid
-        if previous is not None and not self.opt.get("auto", False):
-            low, high = previous
-        elif np.any(positive):
-            domain = values[positive]
-            low, high = float(np.min(domain)), float(np.max(domain))
+        # 大型体场和时频矩阵不为范围统计复制有效域。保留有效值的越界标记。
+        limits = None
+        if values.size and positive.all():
+            limits = values.min(),values.max()
+        fixed = previous is not None and not self.opt.get("auto",False)
+        if fixed:
+            low,high = previous
+        elif "min" in self.opt and "max" in self.opt:
+            low,high = self.opt["min"],self.opt["max"]
+        elif limits is not None:
+            low,high = limits
+        elif positive.any():
+            info = np.iinfo(values.dtype) if values.dtype.kind in "iu" else np.finfo(values.dtype)
+            limits = (np.min(values,where=positive,initial=info.max),
+                      np.max(values,where=positive,initial=info.min))
+            low,high = limits
         else:
-            low, high = (1., 10.) if self.mode == "log" else (0., 1.)
+            low,high = (1.,10.) if self.mode=="log" else (0.,1.)
         low, high = float(self.opt.get("min", low)), float(self.opt.get("max", high))
         if not np.isfinite([low, high]).all() or low > high:
             raise ValueError("colorScale 量程无效")
@@ -49,22 +71,24 @@ class Scale:
         if low == high:
             high = low + max(1., abs(low) * .01)
         self.domain = low, high
-        self.under = bool(np.any(positive & (values < low)))
-        self.over = bool(np.any(positive & (values > high)))
+        if limits is None:
+            self.under = bool(np.any(positive & (values < low)))
+            self.over = bool(np.any(positive & (values > high)))
+        else:
+            self.under = bool(limits[0]<low)
+            self.over = bool(limits[1]>high)
         default = (palette[0], T("color.bg.elevated"), T("color.danger")) if self.mode == "diverging" else (
             palette[0], T("color.success"), T("color.warning"), T("color.danger"))
         colors = self.opt.get("colors", default)
         if not 2 <= len(colors) <= 256:
             raise ValueError("colorScale.colors 需要 2 至 256 个颜色")
-        self._colors = np.array([QColor(c).getRgb() for c in colors])
-        if any(not QColor(c).isValid() for c in colors):
+        parsed = [QColor(c) for c in colors]
+        if any(not c.isValid() for c in parsed):
             raise ValueError("colorScale.colors 包含无效颜色")
         self.opacity = float(opt.get("opacity", 1.))
         if not 0 <= self.opacity <= 1:
             raise ValueError("opacity 需要在 0 至 1 之间")
-        offset = np.linspace(0, 1, len(colors))
-        self.lut = np.stack([np.interp(np.linspace(0, 1, 1024), offset, col)
-                             for col in self._colors.T], axis=-1).round().astype(np.uint8)
+        self.lut = np.frombuffer(_table(tuple(c.getRgb() for c in parsed)),np.uint8).reshape(1024,4)
 
     def thresholds(self):
         """首尾与量程相等时，它们只定义区间边界。"""
