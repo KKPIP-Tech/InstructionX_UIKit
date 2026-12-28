@@ -1147,6 +1147,11 @@ class ChartWidget(QWidget):
             return
         self._apply_option(option)
 
+    def create_data_table(self, parent=None, *, scope="visible", series=None, headers=None):
+        """为当前快照创建只读表格。行按需取值，更新数据后可用表格的 refresh 刷新。"""
+        from .table import DataTable
+        return DataTable(self, parent, scope, series, headers)
+
     def export_data(self, scope="raw", *, series=None):
         """返回独立的数据快照。raw 为全部数据，visible 使用当前视窗，summary 给出桶或统计。"""
         from .data_export import snapshot
