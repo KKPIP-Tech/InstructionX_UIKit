@@ -508,6 +508,8 @@ MESSAGES = {
     "media.sampleOut": ("排除端采样", "Exclusive end"),
     "media.sampleRange": ("{count} 个采样  ·  {seconds} 秒", "{count} samples  ·  {seconds} s"),
     "media.zeroCross": ("过零吸附", "Zero crossing"),
+    "media.waveLoading": ("等待波形", "Waiting for waveform"),
+    "media.waveGap": ("缺失采样", "Missing samples"),
     "media.missingSamples": ("缺失 {count} 个采样", "{count} samples missing"),
     "media.noSnap": ("无原始样本，过零吸附不可用", "Raw samples unavailable for snapping"),
     "media.retry": ("重试", "Retry"),
