@@ -7,6 +7,7 @@ from PySide6.QtCore import QPointF, QRectF
 
 from ..theme import T
 from .primitives import ink, rectangle
+from .quote_columns import QuoteRows
 
 
 def _window(c,n):
@@ -45,6 +46,9 @@ def groups(r,c,*,quantity=False):
     if n<=0:
         return
     columns = min(n,columns)
+    if isinstance(data,QuoteRows) and data.ready and data.native and data.quantity==quantity:
+        yield from _revised_groups(data,begin,end,columns,c,cell)
+        return
     for k in range(columns):
         a = begin+(k*n+columns-1)//columns
         b = begin+((k+1)*n+columns-1)//columns
@@ -71,6 +75,30 @@ def groups(r,c,*,quantity=False):
                 hi = max(_prices(data[j])[3] for j in range(start,a))
                 part.update(value=[first[0],last[1],lo,hi],up=last[1]>=first[0])
             yield part
+
+
+def _revised_groups(data,begin,end,columns,c,cell):
+    """用列缓存取得每组极值，成交量保持与独立重建相同的 fsum 累加次序。"""
+    import numpy as np
+    edges,active = data.intervals(begin,end,columns)
+    starts,ends = edges[:-1][active].tolist(),edges[1:][active].tolist()
+    if not data.quantity:
+        offsets = edges[:-1]-begin
+        lows = np.minimum.reduceat(data.low[begin:end],offsets)[active].tolist()
+        highs = np.maximum.reduceat(data.high[begin:end],offsets)[active].tolist()
+    x,plot = c.x_axis,c.plot
+    left,right = plot.left(),plot.right()
+    for k,(a,b) in enumerate(zip(starts,ends)):
+        x1,x2 = x.map(a,left,right),x.map(b-1,left,right)
+        first,last = data[a],data[b-1]
+        if data.quantity:
+            up = (last["close"]>=first["open"] if "open" in first and "close" in last
+                  else last["up"])
+            value = fsum(data.low[a:b].tolist())
+        else:
+            opening,closing = _prices(first)[0],_prices(last)[1]
+            up,value = closing>=opening,[opening,closing,lows[k],highs[k]]
+        yield dict(index=a,end=b,cx=(x1+x2)*.5,band=x2-x1+cell,up=up,value=value)
 
 
 def make_info(r, c, part, i=None):

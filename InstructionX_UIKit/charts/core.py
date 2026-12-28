@@ -472,6 +472,9 @@ class SeriesRenderer:
             if getattr(d, "ndim", 1) != 1:
                 return d.tolist() if getattr(d, "ndim", 0) == 2 else []
             return [float(x) for x in d]
+        from .quote_columns import QuoteRows
+        if isinstance(d,QuoteRows):
+            return copy.deepcopy(d)
         return d if isinstance(d, list) else []
 
     def data_view(self):
@@ -1978,7 +1981,9 @@ class ChartWidget(QWidget):
             if retired and index in retired:
                 self._option["series"][index].update(retired[index])
                 r.opt.update(retired[index])
-            buf = to_buffer(value)
+            from .quote_columns import QuoteRows
+            # 空档行即使占满整个交易窗口，也不能转成一列标量 NaN。
+            buf = None if isinstance(value,QuoteRows) else to_buffer(value)
             data = buf if buf is not None else value
             if (self._option.get("chartStyle") and r.opt.get("type")=="pie" and r.opt.get("progressFrame")
                     and isinstance(data,list) and data and isinstance(data[0],dict)

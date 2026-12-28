@@ -31,6 +31,7 @@ from ..theme import T
 from ..tokens import _ui_font
 from ._utils import to_float as _utils_to_float
 from .data import NumericBuffer, _data_sequence, _finite_value, _is_data_row
+from .quote_columns import QuoteRows
 
 try:  # pragma: no cover - 环境相关分支（无 numpy 时走纯 Python 逐点路径）
     import numpy as _np
@@ -232,6 +233,8 @@ _MARKER_AXIS_PAD = 0.03
 
 def _series_extent(data, key):
     """只取目标维度的有限值。标量没有显式 x，由调用方按原始长度补下标。"""
+    if isinstance(data, QuoteRows) and data.ready and data.quantity:
+        return None if key == "x" else data.extent
     if isinstance(data, NumericBuffer):
         if key == "x":
             return None
@@ -275,6 +278,8 @@ def _lines_extent(data, key):
 
 def _financial_extent(data, width):
     """K 线与箱线按完整记录取极值，记录内没有独立的横坐标。"""
+    if width == 4 and isinstance(data, QuoteRows) and data.ready and not data.quantity:
+        return data.extent
     low = high = None
     for item in _data_sequence(data):
         row = item.get("value") if isinstance(item, dict) else item

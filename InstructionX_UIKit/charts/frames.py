@@ -336,6 +336,13 @@ def _revised(option, patch):
             data[key] = revise(original.get(key,[]),{"items":items})
     else:
         data = revise(original, patch)
+        if (isinstance(data,list) and len(data) >= 512 and "start" in patch
+                and option.get("chartMode") in ("ohlc","volume")):
+            from .quotes import OHLC, Volume
+            cls = adapter(option)
+            if cls in (OHLC, Volume):
+                from .quote_columns import QuoteRows
+                data = QuoteRows(data,original,int(patch["start"]),int(patch["end"]),cls is Volume)
     return data
 
 

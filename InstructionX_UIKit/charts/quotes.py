@@ -6,6 +6,7 @@ from numbers import Integral
 
 from .extensions import Layer, mode
 from .frames import rows
+from .quote_columns import QuoteRows
 
 
 def levels(data):
@@ -62,8 +63,8 @@ class DepthBook:
         return depth_book(self.bids.items(), self.asks.items(), **kwargs)
 
 
-def ohlc(data):
-    for i,row in enumerate(rows(data)):
+def ohlc(data, *, start=0):
+    for i,row in enumerate(rows(data),start):
         if isinstance(row,dict):
             row = row.get("value")
         if row is None or not len(row) or all(v is None for v in row):
@@ -106,7 +107,19 @@ def aggregate(price,volume,groups):
 class OHLC(Layer):
     @staticmethod
     def validate(opt,option):
-        list(ohlc(opt.get("data",[])))
+        data = opt.get("data",[])
+        if isinstance(data,QuoteRows) and not data.quantity:
+            if not data.ready:
+                for i,_,_,low,high in ohlc(data[data.start:data.end],start=data.start):
+                    data.valid[i] = True
+                    data.low[i],data.high[i] = low,high
+                    # 非原生浮点价格仍按原对象比较和返回，避免大整数或十进制价格舍入。
+                    if type(low) is not float or type(high) is not float:
+                        data.native = False
+                data.seal()
+        else:
+            for _ in ohlc(data):
+                pass
         for key in ("tickLength","wickWidth","bodyWidth"):
             if key in opt and (not isfinite(opt[key]) or opt[key]<=0):
                 raise ValueError(f"{key} 需要正数")
@@ -126,13 +139,24 @@ class Volume(Layer):
 
     @staticmethod
     def validate(opt,option):
-        for row in rows(opt.get("data",[])):
+        data = rows(opt.get("data",[]))
+        cached = isinstance(data,QuoteRows) and data.quantity
+        if cached and data.ready:
+            return
+        start,end = (data.start,data.end) if cached else (0,len(data))
+        for i in range(start,end):
+            row = data[i]
             if row is None:
                 continue
             if not isinstance(row,dict) or not isfinite(row.get("value",float("nan"))) or row["value"]<0:
                 raise ValueError("成交量需要非负数")
             if "up" not in row or not all(isfinite(row[k]) for k in ("open","close") if k in row):
                 raise ValueError("成交量需要涨跌方向和有效的对照价")
+            if cached:
+                data.valid[i] = True
+                data.low[i] = row["value"]
+        if cached:
+            data.seal()
 
     def build(self,geom):
         from .financial import quote_layer
