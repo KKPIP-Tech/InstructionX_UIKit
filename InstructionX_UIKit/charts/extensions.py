@@ -91,6 +91,11 @@ def validate(option):
         return
     from . import styles
     mode = styles.preset(option)
+    grid = option.get("grid")
+    if mode and isinstance(grid,dict) and "aspect" in grid:
+        from math import isfinite
+        if not isfinite(grid["aspect"]) or grid["aspect"]<=0:
+            raise ValueError("grid.aspect 需要有限正数")
     axis = option.get("xAxis")
     if mode and isinstance(axis, dict) and axis.get("scale") == "log":
         from math import isfinite
