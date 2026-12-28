@@ -220,11 +220,13 @@ def line(obj, opt, data, palette):
     for k in offsets:
         if 0 < k < len(vertices):
             keep[k-1] = False
+    from .trajectory import timeline
+    cursor = timeline(obj,opt,values,valid,keep,vertices,ids)
     index = np.flatnonzero(keep)
     distance = np.linalg.norm(vertices[index + 1] - vertices[index], axis=1)
     obj.meta.update(length=float(distance.sum()), segments=distance)
-    tail = int(opt.get("tail", len(index)))
-    if tail < 0:
+    tail = opt.get("tail", len(index))
+    if not isinstance(tail,(int,np.integer)) or tail < 0:
         raise ValueError("tail 需要非负整数")
     index = index[-tail:] if tail else index[:0]
     if not valid.any():
@@ -241,10 +243,16 @@ def line(obj, opt, data, palette):
                                  values[pairs] if values is not None else None,
                                  {"rows": index, "pattern": style.get("type", "solid")}))
     if opt.get("showSymbol", False) or valid.sum() == 1:
-        samples = np.flatnonzero(valid)[::max(1, int(opt.get("symbolInterval", 1)))]
+        displayed = valid
+        if "tail" in opt and valid.sum()>1:
+            displayed = np.zeros_like(valid)
+            displayed[index] = displayed[index+1] = True
+        samples = np.flatnonzero(displayed)[::max(1, int(opt.get("symbolInterval", 1)))]
         obj.batches.append(Batch("point", vertices[samples, None], full[samples], ids[samples],
                                  opt.get("symbolSize", 6.), None if values is None else values[samples],
                                  {"rows": samples}))
+    if cursor is not None:
+        obj.batches.append(cursor)
 
 
 def build_object(index, option, palette, data=None, *, previous=None, volume=None):
