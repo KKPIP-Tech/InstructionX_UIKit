@@ -19,7 +19,7 @@ from .camera import ChartCamera, Gesture, Pose, Projection
 from .geometry import REGISTRY, build_object, union
 from .grid import BoxGrid
 from .navigator import ChartViewNavigator, handle_key
-from .overlay import Overlay, annotations, reference, stable_annotations
+from .overlay import Overlay, annotations, reference, annotation_damage
 from .picking import pick
 
 
@@ -363,7 +363,7 @@ class Chart3DWidget(QWidget):
             self._selected.update(revision=self._frames.revisions.get(source,0),unit=grid.get("unit",""),
                                   geometryRevision=self._geometry_version)
             self._project_selection()
-        self._request(geometry_only=can_reuse and stable_annotations(self,previous))
+        self._request(damage=annotation_damage(self,previous) if can_reuse else None)
 
     def _has_scale(self):
         return (self._option.get("colorScale", {}).get("show", True)
@@ -383,12 +383,14 @@ class Chart3DWidget(QWidget):
             for i, batch in enumerate(obj.batches):
                 yield (obj.index, i), batch
 
-    def _request(self, *, geometry_only=False):
+    def _request(self, *, damage=None):
         if not self._ui_active:
             return
         if self._surface is not None:
-            if geometry_only:
+            if damage is not None:
                 self._surface.refresh()
+                if not damage.isEmpty():
+                    self._overlay.update(damage)
                 return
             self._surface.update()
         else:
