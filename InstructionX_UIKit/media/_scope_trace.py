@@ -56,9 +56,17 @@ class Trace:
         energy /= np.diff(self.rows).astype(np.float32)[None, :, None]
         return -np.expm1(-energy)
 
-    def texture(self, gain):
+    def texture(self, gain, *, overlay=False):
         power = self.strength(gain)
         channels, h, w = power.shape
+        if overlay:
+            # 同一位置的三路是真实加色。等强 RGB 同时命中时呈中性灰白，未命中处网格可见。
+            image = QImage(w, h, QImage.Format_RGBA8888)
+            rgba = np.frombuffer(image.bits(), np.uint8).reshape(h, w, 4)[::-1]
+            peak = power.max(axis=0)
+            rgba[..., 3] = np.maximum(peak > 0, np.rint(peak*255))
+            rgba[..., :3] = np.rint(np.moveaxis(power, 0, -1)*(255/np.where(peak > 0, peak, 1))[..., None])
+            return image
         image = QImage(w*channels, h, QImage.Format_RGBA8888)
         rgba = np.frombuffer(image.bits(), np.uint8).reshape(h, image.width(), 4)[::-1]
         colors = ("red", "green", "blue") if channels == 3 else ("luma",)

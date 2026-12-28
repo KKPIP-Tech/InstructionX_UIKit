@@ -6302,7 +6302,15 @@ meter.push_levels(MeterBlock(1, 0, 2, (1.0, .5), (1., .25), (True, False)))
 数量不匹配、旧区域或过期版本都无法冒充当前测量。
 
 `attach(viewer)` 让检视器支持源区域框选，`set_region((x,y,w,h))` 使用原片像素。
-`set_mode` 支持 dual、luma、rgb、vector 和 histogram，`set_hold(True)` 冻结读数，
+`set_mode` 支持 dual、luma、rgb、rgb_overlay、vector 和 histogram。亮度波形按源列统计码值，
+同一源列上分布越密的地方越亮。RGB 并排显示三路相同增益的分量，叠加显示在同一位置合成颜色，
+三路等强时为中性灰白。点击工具栏「波形设置」可切换到这两种显示，并调整迹线亮度。
+`set_trace_gain(gain)` 接受 0.125 至 8 倍，`trace_gain()` 返回当前倍数。默认值为 1。
+缩小窗口时先汇总同一显示格内的计数，指针读数对应汇总后的源列和码值区间。
+叠加模式的 `probe_changed` 字典另含按 R、G、B 排列的 `counts`，`count` 取三者最大值。
+设置增益和排列不改变素材、分析帧或计数，不请求重新解码。
+
+`set_hold(True)` 冻结读数，
 保留独立播放时钟。原片复查由 `original_requested` 交给宿主，采样区间和桶计数通过
 `probe_changed` 读取。未知信号范围下只显示原始码值。
 
