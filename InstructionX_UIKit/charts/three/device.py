@@ -15,6 +15,7 @@ from ...theme import T
 from ..composition import ChartActivity
 from .buffers import FORMATS, PROGRAMS, QUAD, dirty, pack, pack_grid, pack_indexed, shader
 from .geometry import GridEdges, IndexedFaces
+from .heads import CONE, Heads
 
 
 def _release(resource):
@@ -45,14 +46,16 @@ def _scissor(plot, logical, physical):
 
 def _pipeline(device, target, bindings, kind, transparent, edges):
     result = device.newGraphicsPipeline()
-    program = "slice" if kind == "slice" else PROGRAMS[kind]
+    program = kind if kind in ("slice", "heads") else PROGRAMS[kind]
     if kind == "slice":
         kind = "triangle"
+    fragment = "faces" if program == "heads" else program
     result.setShaderStages([Stage(Stage.Type.Vertex, shader(program, "vert")),
-                            Stage(Stage.Type.Fragment, shader(program, "frag"))])
+                            Stage(Stage.Type.Fragment, shader(fragment, "frag"))])
     layout = QRhiVertexInputLayout()
     streams, attributes = [], []
-    for i, spec in enumerate(FORMATS[kind]):
+    formats = ((3,), (3,3,3,3), (4,)) if kind == "heads" else FORMATS[kind]
+    for i, spec in enumerate(formats):
         mode = (Stream.Classification.PerVertex if i == 0 or kind == "triangle"
                 else Stream.Classification.PerInstance)
         streams.append(Stream(sum(spec)*4, mode))
@@ -107,7 +110,9 @@ class _GpuBatch:
         elif not indexed and len(self.buffers) == 3:
             _release(self.buffers.pop())
             self.previous.pop()
-        if isinstance(batch, GridEdges):
+        if isinstance(batch, Heads):
+            arrays = batch.pack(origin)
+        elif isinstance(batch, GridEdges):
             arrays = pack_grid(batch, origin, self.key, self.previous[1])
         else:
             arrays = (pack_indexed(batch, origin, self.key, self.previous[2])
@@ -130,7 +135,7 @@ class _GpuBatch:
         if isinstance(batch, GridEdges):
             self.transparent = batch.rgba[3] < .9999
         else:
-            colors = batch.rgba if indexed else batch.colors
+            colors = batch.rgba if indexed or isinstance(batch, Heads) else batch.colors
             self.transparent = bool((colors[..., 3] < .9999).any())
         self.key = batch
 
@@ -145,6 +150,7 @@ class Resources:
         self.rays = {}
         self.device = self.uniform = self.bindings = self.quad = self.origin = None
         self.initial = True
+        self.cone = None
 
     def clear(self):
         for resource in self.pipelines.values():
@@ -155,7 +161,7 @@ class Resources:
             part.clear()
         if self.opaque is not None:
             self.opaque.clear()
-        for resource in (self.bindings, self.uniform, self.quad):
+        for resource in (self.bindings, self.uniform, self.quad, self.cone):
             _release(resource)
         self.__init__()
 
@@ -298,7 +304,8 @@ class Surface(QRhiWidget):
         else:
             batches = owner._draw_batches()
         for key, batch in batches:
-            if not len(batch.ids):
+            heads = isinstance(batch, Heads)
+            if not len(batch.tips if heads else batch.ids):
                 continue
             active.add(key)
             if key not in r.batches:
@@ -308,8 +315,11 @@ class Surface(QRhiWidget):
             if grid is not None and key[0]==-1 and batch.meta["plane"] not in planes:
                 continue
             bindings = r.bindings
-            signature = batch.kind, record.transparent
-            section = batch.meta.get("slice")
+            if heads and r.cone is None:
+                r.cone = _buffer(r.device, CONE.nbytes)
+                update.updateDynamicBuffer(r.cone, 0, CONE.tobytes())
+            signature = ("heads" if heads else batch.kind), record.transparent
+            section = None if heads else batch.meta.get("slice")
             if section is not None:
                 from .field_gpu import GpuVolume, SliceMaterial
                 index = key[0]
@@ -326,7 +336,7 @@ class Surface(QRhiWidget):
                     r.materials[index].prepare(r, update, r.volumes[source], section, stats)
                 bindings = r.materials[index].bindings
                 signature = "slice", bool(np.any(r.materials[index].lut[:, 3] < 255))
-            edges = bool(batch.meta.get("overlayEdges"))
+            edges = not heads and bool(batch.meta.get("overlayEdges"))
             pipeline_key = signature + (bool(rays),edges)
             if pipeline_key not in r.pipelines:
                 r.pipelines[pipeline_key] = _pipeline(r.device, scene_target, bindings, *signature, edges)
@@ -385,6 +395,11 @@ class Surface(QRhiWidget):
                     cb.setViewport(QRhiViewport(0, 0, w, h))
                     cb.setScissor(clip)
                     cb.setShaderResources(bindings)
+                    if isinstance(record.key, Heads):
+                        cb.setVertexInput(0, [(b, 0) for b in (r.cone, *record.buffers)])
+                        cb.draw(18, len(record.key.tips))
+                        self.stats["draws"] += 1
+                        continue
                     n = len(record.key.ids)
                     if len(record.buffers) == 3:
                         cb.setVertexInput(0, [(b, 0) for b in record.buffers[:2]], record.buffers[2], 0,

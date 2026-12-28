@@ -6,6 +6,7 @@ from math import isfinite
 import numpy as np
 
 from .geometry import Batch, colors_for, series_type, xyz
+from .heads import Heads
 from .surfaces import unit
 
 
@@ -28,6 +29,11 @@ def arrows(obj, start, delta, colors, ids, rows, values, opt, *, attributes=None
     slope = opt.get("headSlope",.44)
     if not 0 < ratio <= 1 or not 0 < slope <= 2:
         raise ValueError("headRatio 或 headSlope 超出范围")
+    if obj.kind == "vectorField3D" and len(tips) >= 1024:
+        radius = (length*ratio*slope)[:,None]
+        obj.batches.append(Heads(tips, ratio*delta, left*radius, up*radius, colors, ids, rows,
+                                 values, attributes))
+        return
     steps = 6
     theta = np.arange(steps)*np.pi*2/steps
     ring = left[:,None]*np.cos(theta)[None,:,None]+up[:,None]*np.sin(theta)[None,:,None]
@@ -41,7 +47,9 @@ def arrows(obj, start, delta, colors, ids, rows, values, opt, *, attributes=None
 
 
 def identities(data,count):
-    ids = np.asarray(data.get("ids",np.arange(count)),dtype=object)
+    if "ids" not in data:
+        return np.arange(count)
+    ids = np.asarray(data["ids"],dtype=object)
     if ids.shape!=(count,) or len(set(ids.tolist()))!=count:
         raise ValueError("ids 需要与位置一一对应且唯一")
     return ids
