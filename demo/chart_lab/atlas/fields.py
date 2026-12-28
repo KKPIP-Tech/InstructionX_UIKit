@@ -3,7 +3,7 @@
 
 import numpy as np
 
-from InstructionX_UIKit.charts import templates as chart
+from InstructionX_UIKit.charts import templates
 
 
 def _series(kind,name,data,**style):
@@ -48,7 +48,7 @@ def contour(frame):
 def filledContour(frame):
     """八个温区共用有序边界，连续读数保留小数位。"""
     t,_ = _grid(frame)
-    return chart.filled_contour(t,[10,14,18,22,26,30,34,38,42],name="温区",
+    return templates.filled_contour(t,[10,14,18,22,26,30,34,38,42],name="温区",
                                 color_scale=dict(min=10,max=42,unit="°C",show=True),
                                 label=dict(show=True))
 
@@ -93,7 +93,7 @@ def streamline(frame):
 def lic(frame):
     """固定噪声种子，仅改变速度场。连续纹理表示走向，稀疏箭头区分正反方向。"""
     _,v = _grid(frame,161)
-    return chart.lic(v,name="速度",seed=45,radius=7,contrast=2.85,length=22.,density=64.)
+    return templates.lic(v,name="速度",seed=45,radius=7,contrast=2.85,length=22.,density=64.)
 
 
 def tensorField(frame):
@@ -146,7 +146,7 @@ def slopeField(frame):
     start = [-1.7,-.6,.6,1.7]
     y0 = a*(.5*np.cos(t)+np.sin(t))/1.25
     solutions = [np.column_stack([t,y0+(v-y0[0])*np.exp(-.5*t)]) for v in start]
-    opt = chart.slope_field(data,solutions,initial=[[0.,v] for v in start],name="斜率",
+    opt = templates.slope_field(data,solutions,initial=[[0.,v] for v in start],name="斜率",
                             names=[f"初值 {v:g}" for v in start])
     opt["series"][-1]["name"] = "起点"
     opt.update(xAxis=dict(type="value",min=0,max=7),yAxis=dict(min=-2.2,max=2.2))
@@ -156,5 +156,5 @@ def slopeField(frame):
 def fieldOverlay(frame):
     """温度、等温线与流速采用同一坐标和时间。等温线直接引用温度数据。"""
     t,v = _grid(frame)
-    return chart.field_overlay(t,v,[14.,20.,26.,32.,38.],names=["温度","等温线","流向"],
+    return templates.field_overlay(t,v,[14.,20.,26.,32.,38.],names=["温度","等温线","流向"],
             scalar_style=dict(colorScale=_scale()),vector_style=dict(length=24.,density=43.))
