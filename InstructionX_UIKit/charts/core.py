@@ -1085,6 +1085,9 @@ class ChartWidget(QWidget):
             raise TypeError("option 模型必须是 ChartOptionModel 或 None")
         if model is self._option_model:
             return
+        if model is not None:
+            from .extensions import validate
+            validate(model._option)
         if self._option_model is not None:
             self._option_model._views.discard(self)
             try:
@@ -1152,6 +1155,12 @@ class ChartWidget(QWidget):
         """按绘制的反序命中，返回本次数据版本的独立快照。"""
         self._layout_all()
         return links.pick(self, QPointF(pos))
+
+    @staticmethod
+    def validate_option(option):
+        """显式预检版本和原生扩展字段。不会创建窗口或改写 option。"""
+        from .schema import preflight
+        return preflight(option)
 
     def capabilities(self) -> dict:
         """返回注册类型、直接绘制适配范围及当前设备的独立快照。"""
