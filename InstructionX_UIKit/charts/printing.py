@@ -42,7 +42,7 @@ class _PrintView(ChartWidget):
             if source.opt.get("chartMode")=="axes" and hasattr(source,"filters"):
                 dest.order,dest.filters = source.order,dict(source.filters)
             for attr in ("current_path", "_domain", "_domain_view", "threshold", "active",
-                         "_cell_domain", "_scatter_domain", "_phase"):
+                         "_cell_domain", "_scatter_domain", "_colors_by_name", "_phase"):
                 if hasattr(source, attr):
                     setattr(dest, attr, getattr(source, attr))
         for old, new in zip(original._components, self._components):
