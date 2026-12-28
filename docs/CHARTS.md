@@ -133,6 +133,8 @@ accepted = feed.post([[4, 9], [5, 11]], sequence=11)
 
 - `snapshot` 允许合并成最新快照，`append` 配合 `capacity` 保留滑动窗口，`patch` 传含 `base_revision`、`revision`、`patch` 的字典。`first_sequence` 规定首批。`max_batches` 与 `max_bytes` 限制待处理数据。
 - `post` 返回是否收下，`applied` 报告应用状态。`status()` 可查积压、丢弃和采样年龄。默认复制输入。传 `release` 借用数组时，成功后保持只读，直到收到 `release(sequence)`。拒收时仍由调用方持有。回调可能在生产线程执行，避免直接访问 UI。
+- 采集继续时，在 GUI 线程调用 `feed.set_paused(True)`，本通道的读数、选区和导出仍对应暂停时的数据。通道按序处理新批次，只留一个最新窗口，其数据另受 `max_bytes` 限制。调用 `feed.set_paused(False)` 一次追到最新，隐藏的视图在重新激活后才会更新。要停止采样，请由宿主暂停生产者。
+- `status()` 的 `visible_sequence` 和 `buffered_sequence` 分别是通道最后已应用和暂存的批次号。`visible_age_ns`、`age_ns` 分别从这两类数据的接收时刻起算。暂停时可查 `frozen_bytes`、`buffered_bytes` 和追加窗口的 `pending_retired_rows`。当 `history_expired` 为真，宿主可提示“当前画面已超出保留窗口”。同一系列应只有一个写入者。若收到 `history-replaced` 或 `history-over-budget`，请从完整快照重新同步。
 - 断流提示可设 `stale_ms` 并监听 `stale_changed`。缺号超出 `max_gap_ms` 或修订失配时处理 `resync_requested`。先停止旧生产者，在 GUI 线程关闭通道，调用 `reset_data_source()`，送入新来源的完整快照，再为下一批重建通道。停用页面时调用 `on_ui_deactivated()`，恢复用 `on_ui_activated()`。销毁前结束生产并 `close()`。
 
 切换数据源时调用 `reset_data_source()`，从第零批或第一批重新开始。新源首次整批或追加前，旧值仍可查询，不能用新源的局部补丁改写。此时 `data_status()["retainedSources"]` 将尚待更新的源系列序号映射到旧代次。导出的每个系列带 `sourceGeneration`，在部分恢复时按它区分来源。新源第一批追加从空窗口开始。若要继续旧窗口，先整批传入需要保留的数据。

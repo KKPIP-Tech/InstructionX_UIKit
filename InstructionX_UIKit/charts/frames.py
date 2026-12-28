@@ -394,11 +394,13 @@ def replace(owner, series, data, revision):
     return state.apply(owner, {index: (owned(data), rev)})
 
 
-def retirement(owner, index, current, batch, dropped):
+def retirement(owner, index, current, batch, dropped, previous=None):
     if dropped <= 0:
-        return None
+        return previous
     hook = getattr(owner, "_retire_rows", None)
     if hook is not None:
+        if previous:
+            return hook(index, current, batch, dropped, previous)
         return hook(index, current, batch, dropped)
     return None
 

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """原生视图与线程安全收件箱之间的合批连接。所有控件操作都在 GUI 线程。"""
 
+from dataclasses import dataclass
 from threading import Lock
 from time import monotonic_ns
 from weakref import ref
@@ -10,7 +11,7 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
 from shiboken6 import isValid
 
 from . import frames
-from .inbox import Inbox
+from .inbox import Inbox, footprint
 
 
 def _join(packets):
@@ -23,6 +24,36 @@ def _join(packets):
             raise ValueError("追加批次的类型不一致")
         return np.concatenate(arrays, axis=0)
     return [row for batch in rows for row in batch]
+
+
+@dataclass(slots=True)
+class _Batch:
+    """留存一次提交所需的自有数据，不保留包、借用回调或历史窗口链。"""
+
+    changes: dict
+    sequence: int
+    stamp: int
+    received: int
+    frame: tuple | None = None
+    append: tuple | None = None
+    retired: dict | None = None
+    size: int = 0
+    rows: int = 0
+
+
+def _basis(view, index):
+    """防止程序从另一路改写可见版本后，以旧版本为基础的修订覆盖新数据。"""
+    state = view._frames
+    series = view._option["series"]
+    indices = (i for i, _ in view._frame_targets()) if index is None else (index,)
+    return tuple((i, state.source_generation(i), state.revisions.get(i),
+                  state.sequences.get(i), id(series[i].get("data"))) for i in indices)
+
+
+def _bytes(value):
+    if isinstance(value, frames.NumericBuffer):
+        return footprint(value.raw)
+    return footprint(value)
 
 
 class DataChannel(QObject):
@@ -53,7 +84,10 @@ class DataChannel(QObject):
         self._last_received = None
         self._stale = False
         self._problem = ""
-        self._updates = 0
+        self._updates = self._retired = 0
+        self._visible_received = self._visible_stamp = self._visible_sequence = None
+        self._paused = False
+        self._clear_history()
         self._epoch = view._frames.generation
         self._scheduled = False
         self._active = view._ui_active
@@ -65,15 +99,62 @@ class DataChannel(QObject):
         self._age = QTimer(self)
         self._age.setSingleShot(True)
         self._age.timeout.connect(self._timeout)
-        self.destroyed.connect(lambda *_: inbox.reset(close=True))
+        weak = ref(self)
+
+        def dispose(*_):
+            channel = weak()
+            if channel is not None:
+                channel._paused = False
+                channel._clear_history()
+            inbox.reset(close=True)
+        self.destroyed.connect(dispose)
         view._frames.channels.add(self)
 
     def status(self):
         status = self._inbox.status()
         received = self._last_received
+        now = monotonic_ns()
+        pending = self._pending
+        count = pending.append[2] if pending and pending.append else 0
         status.update(commits=self._updates, problem=self._problem, stale=self._stale,
-                      age_ns=None if received is None else max(0, monotonic_ns() - received))
+                      age_ns=None if received is None else max(0, now - received),
+                      source_generation=self._epoch, paused=self._paused,
+                      visible_sequence=self._visible_sequence, visible_sample_ns=self._visible_stamp,
+                      visible_age_ns=None if self._visible_received is None else max(0, now-self._visible_received),
+                      frozen_bytes=self._frozen_bytes, buffered_bytes=pending.size if pending else 0,
+                      buffered_sequence=pending.sequence if pending else None,
+                      buffered_rows=pending.rows if pending else 0,
+                      retired_rows=self._retired, pending_retired_rows=count,
+                      history_expired=bool(self._frozen_rows and pending and pending.append
+                                           and (self._new_source or count >= self._frozen_rows)))
         return status
+
+    def set_paused(self, paused):
+        """在 GUI 线程冻结本通道的可见数据，继续消费采样。恢复时只提交最新完整窗口。"""
+        if self._inbox.status()["closed"]:
+            return
+        paused = bool(paused)
+        if paused == self._paused:
+            return
+        view = self._view()
+        if view is None or not isValid(view) or self._epoch != view._frames.generation:
+            self.close()
+            return
+        if paused and self._basis is None:
+            self._basis = _basis(view, self._index)
+            data = [view._option["series"][i].get("data", []) for i, *_ in self._basis]
+            self._frozen_bytes = sum(_bytes(value) for value in data)
+            if self._inbox.mode == "append":
+                self._frozen_rows = len(data[0])
+                self._new_source = self._index in view._frames.fresh_windows
+        self._paused = paused
+        if not paused:
+            self._flush()
+
+    def _clear_history(self):
+        self._basis = self._pending = None
+        self._frozen_bytes = self._frozen_rows = 0
+        self._new_source = False
 
     def post(self, values, *, sequence, timestamp_ns=None, generation=None, release=None):
         """在采集线程复制或借用一批数据。只有成功进入队列才转移所有权。"""
@@ -92,6 +173,8 @@ class DataChannel(QObject):
 
     def close(self):
         """撤销在途数据和定时器，允许宿主继续查询末次状态。"""
+        self._paused = False
+        self._clear_history()
         self._inbox.reset(close=True)
         with self._lock:
             self._active = False
@@ -112,7 +195,8 @@ class DataChannel(QObject):
             self._age.stop()
         elif changed:
             self._flush()
-            if self._stale_ms is not None and self._last_received is not None:
+            if (self._stale_ms is not None and self._last_received is not None
+                    and not self._inbox.status()["closed"]):
                 self._timeout()
 
     def _timeout(self):
@@ -123,32 +207,44 @@ class DataChannel(QObject):
             self._stale = True
             self.stale_changed.emit(True)
 
-    def _commit(self, view, packets):
+    def _prepare(self, view, packets):
         last = packets[-1]
         index = self._index
-        if index is None:
-            return frames.submit(view, last.payload, last.sequence, last.stamp)
+        prior = self._pending
         state = view._frames
+        batch = _Batch({}, last.sequence, last.stamp, last.received)
+        if index is None:
+            result = frames._transaction(view, last.payload, last.sequence, last.stamp)
+            if not result:
+                return None
+            mapping, batch.frame = result
+            batch.changes = {i: (frames.owned(data), max(last.sequence, state.revisions.get(i, -1)+1))
+                             for i, data in mapping.items()}
+            return batch
         option = view._option["series"][index]
-        revision = state.revisions.get(index, 0)
         if self._inbox.mode == "snapshot":
             if last.sequence <= state.revisions.get(index, -1):
                 return state.reject("stale-revision")
-            return state.apply(view, {index: (frames.owned(last.payload), last.sequence)})
-        current = option.get("data", [])
+            batch.changes[index] = frames.owned(last.payload), last.sequence
+            return batch
+        current, revision = (prior.changes[index] if prior else
+                             (option.get("data", []), state.revisions.get(index, 0)))
         if self._inbox.mode == "append":
-            start = packets[0].sequence
-            if index in state.sequences and state.sequences[index] + 1 != start:
+            previous = prior.sequence if prior else state.sequences.get(index)
+            if previous is not None and previous + 1 != packets[0].sequence:
                 return state.reject("missing-sequence")
-            batch = _join(packets)
-            if index in state.fresh_windows:
+            incoming = _join(packets)
+            if not prior and index in state.fresh_windows:
                 current = []
             from .quote_columns import structured
-            candidate = frames.append_window(current, batch, self._capacity, quote=structured(option))
-            dropped = len(current) + len(batch) - len(candidate)
-            return state.apply(view, {index: (candidate, revision + len(packets))},
-                               append=(index, last.sequence, dropped),
-                               retired=frames.retirement(view, index, current, batch, dropped))
+            candidate = frames.append_window(current, incoming, self._capacity, quote=structured(option))
+            dropped = len(current) + len(incoming) - len(candidate)
+            batch.rows = len(candidate)
+            batch.changes[index] = candidate, revision + len(packets)
+            batch.append = (index, last.sequence, dropped + (prior.append[2] if prior else 0))
+            batch.retired = frames.retirement(view, index, current, incoming, dropped,
+                                              prior.retired if prior else None)
+            return batch
         if index in state.retained:
             return state.reject("snapshot-required")
         for packet in packets:
@@ -158,8 +254,33 @@ class DataChannel(QObject):
             if frames.ordinal(obj["base_revision"], "base_revision") != revision:
                 return state.reject("stale-revision")
             revision = frames.ordinal(obj["revision"], "revision", revision + 1)
-            current = frames._revised(dict(option,data=current), obj["patch"])
-        return state.apply(view, {index: (current, revision)}, patch=True)
+            current = frames._revised(dict(option, data=current), obj["patch"])
+        batch.changes[index] = current, revision
+        return batch
+
+    def _commit(self, view, packets):
+        state = view._frames
+        if self._basis is not None and self._basis != _basis(view, self._index):
+            return state.reject("history-replaced")
+        batch = self._prepare(view, packets) if packets else self._pending
+        if not batch:
+            return False
+        if self._paused:
+            batch.size = sum(_bytes(data) for data, _ in batch.changes.values())
+            if batch.size > self._inbox.byte_limit:
+                return state.reject("history-over-budget")
+            self._pending = batch
+            return True
+        state.apply(view, batch.changes, frame=batch.frame, append=batch.append,
+                    patch=self._inbox.mode == "patch", retired=batch.retired)
+        if batch.append:
+            self._retired += batch.append[2]
+        self._updates += 1
+        self._visible_sequence = batch.sequence
+        self._visible_stamp = batch.stamp
+        self._visible_received = batch.received
+        self._clear_history()
+        return True
 
     @Slot()
     def _flush(self):
@@ -172,31 +293,42 @@ class DataChannel(QObject):
             self.close()
             return
         packets = self._inbox.drain()
-        if packets:
+        if packets or (self._pending and not self._paused):
             reason = ""
+            commits = self._updates
             try:
                 if not self._commit(view, packets):
                     reason = view._frames.reason
+            except frames._IncompleteBlocks:
+                reason = "incomplete-blocks"
             except (TypeError, ValueError, IndexError, OverflowError) as exc:
                 reason = str(exc)
             finally:
                 self._inbox.release(packets)
             if self._inbox.status()["closed"]:
                 return
-            self._problem = reason
+            if reason or not self._inbox.status()["resync"]:
+                self._problem = reason
             if reason:
+                if self._paused and self._inbox.mode == "snapshot":
+                    self._pending = None
+                else:
+                    self._clear_history()
                 if self._inbox.mode != "snapshot":
                     self._inbox.block()
                 self.resync_requested.emit(self.status())
                 return
-            self._updates += 1
-            self._last_received = packets[-1].received
-            if self._stale:
-                self._stale = False
-                self.stale_changed.emit(False)
-            if self._stale_ms is not None:
-                self._timeout()
-            self.applied.emit(self.status())
+            if packets:
+                self._last_received = packets[-1].received
+                if self._stale:
+                    self._stale = False
+                    self.stale_changed.emit(False)
+                if self._stale_ms is not None and not self._inbox.status()["closed"]:
+                    self._timeout()
+            if self._updates != commits and not self._inbox.status()["closed"]:
+                self.applied.emit(self.status())
+        elif not self._paused and self._basis is not None:
+            self._clear_history()
         status = self._inbox.status()
         if status["closed"]:
             return

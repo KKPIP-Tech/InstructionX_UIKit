@@ -66,6 +66,10 @@ class Inbox:
         self._generation = 0
         self.reset(first_sequence)
 
+    @property
+    def byte_limit(self):
+        return self._budget
+
     @staticmethod
     def release(items):
         """释放通知不能在锁内调用，宿主可安全提交下一份数据。"""
