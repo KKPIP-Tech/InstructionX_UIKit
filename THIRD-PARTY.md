@@ -59,10 +59,6 @@ SOFTWARE.
 | numpy | BSD-3-Clause | <https://numpy.org/> | 图表引擎的大规模数据管线 |
 | Mermaid | MIT | <https://github.com/mermaid-js/mermaid> | MarkdownView 的 Mermaid 图表渲染（内置 `mermaid.min.js`） |
 
-### 视频示波器的实拍样例
-
-Demo 从本机已安装的 Matplotlib 读取 `sample_data/grace_hopper.jpg`。可参看 [Matplotlib 的样例](https://matplotlib.org/stable/gallery/images_contours_and_fields/image_clip_path.html) 和美国海军历史与遗产司令部的 [Grace M. Hopper 肖像档案 NH 96919-KN](https://www.history.navy.mil/content/history/nhhc/our-collections/photography/numerical-list-of-images/nhhc-series/nh-series/NH-96000/NH-96919-KN.html)。仓库不另附照片，组件库不读取样例。若本机没有这张图片，Demo 直接显示自行生成的八色色条。
-
 ## 3. Canvas GPU 绘制模块
 
 - 项目：Qt Canvas Painter（`PySide6.QtCanvasPainter`）

@@ -1298,16 +1298,15 @@ def _scope_values(img, key):
 def video_scopes():
     """观察同一画面的亮度分布和 RGB 信号。横向对应源列，纵向对应电平，同一位置的样本越集中，迹线越亮。
 
-    先看实拍照片，再选八色色条或灰阶。点击「上下翻转」比较波形。在波形设置中切换 RGB 并排与叠加、调整迹线亮度。也可打开本地图片并框选区域。
+    对照海岸插画、八色色条与灰阶。点击「上下翻转」比较波形。在波形设置中切换 RGB 并排与叠加、调整迹线亮度。选择区域后在画面框选。
 
     示例采用 BT.709 亮度系数与全量程 8 位 RGB。上下翻转整幅画面后，每列含有的电平不变。选区只统计框内像素。已有分析服务可直接回填 ScopeFrame。
     """
-    from pathlib import Path
     import numpy as np
-    from PySide6.QtCore import QSignalBlocker, Qt
-    from PySide6.QtGui import QImage, QImageReader
-    from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QVBoxLayout, QWidget
-    from InstructionX_UIKit import T, set_font
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+    from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+    from InstructionX_UIKit import T
     from InstructionX_UIKit.components import Button, ComboBox, VideoScopes, VideoViewer
     from InstructionX_UIKit.media import AnalysisKey, MediaFrame, SignalRange
 
@@ -1320,26 +1319,17 @@ def video_scopes():
             self.viewer = VideoViewer(self, controls=False)
             self.viewer.setMinimumHeight(154)
             col.addWidget(self.viewer, 2)
-            self.sources = ComboBox(["实拍照片", "八色色条", "十一阶灰阶", "海岸插画"], parent=self)
+            self.sources = ComboBox(["海岸插画", "八色色条", "十一阶灰阶"], parent=self)
             self.sources.setAccessibleName("分析素材")
             self.sources.currentIndexChanged.connect(self.choose)
             self.advance = Button("上下翻转", parent=self)
             self.advance.setCheckable(True)
             self.advance.clicked.connect(self.show_frame)
-            self.open_file = Button("打开图片", parent=self)
-            self.open_file.clicked.connect(self.open_image)
             controls = QHBoxLayout()
             controls.setSpacing(T("layout.inline.gap"))
             controls.addWidget(self.sources, 1)
             controls.addWidget(self.advance)
-            controls.addWidget(self.open_file)
             col.addLayout(controls)
-            self.notice = QLabel(self)
-            self.notice.setTextFormat(Qt.PlainText)
-            self.notice.setWordWrap(True)
-            self.notice.hide()
-            set_font(self.notice, "sm")
-            col.addWidget(self.notice)
             self.scopes = VideoScopes(self)
             self.scopes.setMinimumHeight(318)
             self.scopes.set_trace_gain(1.)
@@ -1347,27 +1337,11 @@ def video_scopes():
             self.scopes.analysis_requested.connect(self.analyze)
             col.addWidget(self.scopes, 3)
             self.number, self.epoch = 755, 0
-            self.local = None
             self.choose(0)
 
         def pattern(self, index):
             if index == 0:
-                # 只用本机已安装依赖的示例，无文件时仍能校验电平。
-                try:
-                    from matplotlib import get_data_path
-                    photo = QImage(str(Path(get_data_path())/"sample_data"/"grace_hopper.jpg"))
-                    if not photo.isNull():
-                        return photo
-                except (ImportError, OSError):
-                    pass
-                self.message("未找到实拍样例，已切换到八色色条。")
-                index = 1
-                with QSignalBlocker(self.sources):
-                    self.sources.setCurrentIndex(index)
-            if index == 3:
                 return _media_still((960, 540), 756, 12)
-            if index == 4:
-                return self.local
             if index == 1:
                 colors = np.array([[1, 1, 1], [1, 1, 0], [0, 1, 1], [0, 1, 0],
                                    [1, 0, 1], [1, 0, 0], [0, 0, 1], [0, 0, 0]], np.uint8)*255
@@ -1378,12 +1352,7 @@ def video_scopes():
             raster = np.tile(line, (540, 1, 1))
             return QImage(raster.data, len(line), 540, raster.strides[0], QImage.Format_RGB888).copy()
 
-        def message(self, text):
-            self.notice.setText(text)
-            self.notice.setVisible(bool(text))
-
         def choose(self, index):
-            self.message("")
             self.original = self.pattern(index)
             self.epoch += 1
             self.advance.setChecked(False)
@@ -1401,26 +1370,6 @@ def video_scopes():
             self.scopes.set_target(AnalysisKey.for_frame(
                 frame, r, region=previous.region if same else None,
                 region_version=previous.region_version if same else 0))
-
-        def open_image(self):
-            name, _ = QFileDialog.getOpenFileName(self, "选择分析图片", "", "图片 (*.png *.jpg *.jpeg *.bmp *.webp)")
-            if name:
-                self.read_image(name)
-
-        def read_image(self, name):
-            reader = QImageReader(str(name))
-            reader.setAutoTransform(True)
-            image = reader.read()
-            if image.isNull():
-                self.message("无法读取这张图片，已保留之前的分析。")
-                return False
-            self.local = image
-            with QSignalBlocker(self.sources):
-                if self.sources.count() == 4:
-                    self.sources.addItem("本地图片")
-                self.sources.setCurrentIndex(4)
-            self.choose(4)
-            return True
 
         def analyze(self, key):
             self.scopes.set_planes(key, columns=min(1920, self.image.width()), **_scope_planes(self.image))
