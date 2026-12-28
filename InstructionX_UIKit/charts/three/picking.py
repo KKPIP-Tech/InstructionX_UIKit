@@ -4,11 +4,15 @@
 import numpy as np
 
 
-def _weights(batch, projected, point, tolerance):
+def _weights(batch, projected, point, tolerance, *, subset=None):
+    def widths():
+        w = np.asarray(batch.width)
+        return w if subset is None or w.ndim==0 else w[subset]
+
     x, y = point
     delta = projected[:, :, :2] - (x, y)
     if batch.kind == "point":
-        radius = np.asarray(batch.width) * .5
+        radius = widths() * .5
         d2 = np.sum(delta[:, 0]**2, axis=1)
         return np.flatnonzero((radius > 0) & (d2 <= (radius + tolerance)**2)), None
     if batch.kind == "line":
@@ -16,7 +20,7 @@ def _weights(batch, projected, point, tolerance):
         ll = np.sum(d*d, axis=1)
         t = np.clip(-np.sum(delta[:, 0]*d, axis=1) / np.where(ll > 0, ll, 1.), 0., 1.)
         d2 = np.sum((delta[:, 0] + d*t[:, None])**2, axis=1)
-        width = np.asarray(batch.width)
+        width = widths()
         keep = (width > 0) & (d2 <= (width*.5+tolerance)**2)
         if batch.meta.get("pattern") in ("dashed", "dotted"):
             dash = width * (4 if batch.meta["pattern"] == "dashed" else 1)

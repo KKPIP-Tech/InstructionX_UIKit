@@ -4,6 +4,7 @@
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFontMetricsF, QPainter, QPen, QPolygonF
+from .callouts import callouts
 from .grid import axis_layout, guide_edges
 from PySide6.QtWidgets import QWidget
 
@@ -94,27 +95,20 @@ def annotations(p, owner):
                 value = lo * (hi/lo)**f
             p.drawText(QRectF(r.right()+6, r.bottom()-r.height()*f-10, 58, 20),
                        Qt.AlignLeft | Qt.AlignVCenter, f"{value:.4g}")
-    marked = [r for _,_,_,r in labels]
-    for obj in owner._visible():
-        for xyz, label in obj.meta.get("labels", ()):
-            x, y, _ = q.project(xyz)
-            rect = QRectF(x-27, y-10, 54, 20)
-            if not q.plot.contains(rect) or any(r.intersects(rect) for r in marked):
-                continue
-            marked.append(rect)
-            p.fillRect(rect, QColor(T("color.bg.elevated")))
-            p.drawText(rect, Qt.AlignCenter, str(label))
+    selected, notes = callouts(owner, q, QFontMetricsF(p.font()), labels)
+    for rect, label in notes:
+        p.fillRect(rect, QColor(T("color.bg.elevated")))
+        p.drawText(rect, Qt.AlignCenter, label)
     lines = [str(grid.get("unit", ""))]
     for obj in owner._visible():
         if obj.meta.get("legend"):
             lines.append(str(obj.meta["legend"]))
     if owner._selected is not None:
         hit = owner._selected
-        x, y, _ = q.project(hit["world"])
-        if np.isfinite([x, y]).all() and q.plot.contains(QPointF(x,y)):
+        if selected is not None:
             p.setBrush(Qt.NoBrush)
             p.setPen(QPen(QColor(T("color.primary")), 2))
-            p.drawEllipse(QPointF(x, y), 8, 8)
+            p.drawEllipse(selected, 8, 8)
             coords = ", ".join(f"{v:.5g}" for v in hit.get("original",hit["world"]))
             lines.append(f"{hit['series']}  ({coords})")
     p.setPen(QColor(T("color.text.secondary")))

@@ -63,7 +63,7 @@ def network(obj,opt,data,palette):
         raise ValueError("bundle 需要在 [0,1] 内，loopRadius 为正")
     ids = np.asarray(list(lookup),dtype=object)
     adjacency = {k:set() for k in lookup}
-    drawn,proxy,members,values,sizes,colors,labels = [],[],[],[],[],[],[]
+    drawn,proxy,members,values,sizes,colors,labels,radii = [],[],[],[],[],[],[],[]
     group_ids = {k:i for i,k in enumerate(groups)}
     for i,record in enumerate(nodes):
         group = group_of[i]
@@ -82,6 +82,7 @@ def network(obj,opt,data,palette):
                     palette[group_ids[group]%len(palette)])
         colors.append(color.getRgbF())
         if opt.get("showLabel",False) or "label" in record:
+            radii.append(sizes[-1]*.5)
             labels.append((position,str(group if group in collapsed else record.get("label",ids[i]))))
     edge_ids,origins,tracks,weights,connections,seen = [],[],[],[],[],set()
     for j,edge in enumerate(edges):
@@ -123,7 +124,7 @@ def network(obj,opt,data,palette):
                       "role":np.broadcast_to("node",(len(proxy),)),"members":members,
                       "group":np.array(group_of,dtype=object)[proxy],
                       "fixed":np.array([bool(nodes[j].get("fixed")) for j in proxy])}}))
-    obj.meta.update(adjacency=adjacency,labels=labels,lookup=lookup,positions=p,
+    obj.meta.update(adjacency=adjacency,labels=labels,labelRadii=radii,lookup=lookup,positions=p,
                     baseColors=[b.colors.copy() for b in obj.batches],
                     emphasize=opt.get("highlightAdjacent",True))
     if opt.get("focusId") in adjacency:
