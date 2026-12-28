@@ -48,10 +48,13 @@ def describe(view, r, info):
             data.setdefault("rawValue", owned(source[row]))
     if view._option.get("chartStyle"):
         source = r.opt.get("sourceIndices")
-        if source is not None and isinstance(row, Integral) and 0 <= row < len(source):
+        if (source is not None and "sourceIndex" not in info
+                and isinstance(row, Integral) and 0 <= row < len(source)):
             data["sourceIndex"] = source[row]
-        if isinstance(r.opt.get("progress"), dict):
+        if r.opt.get("type") == "pie" and r.opt.get("progressFrame") and isinstance(r.opt.get("progress"), dict):
             data.update(owned(r.opt["progress"]))
+            data["rawValue"] = data.get("value")
+            data["percent"] = None if data.get("ratio") is None else data["ratio"]*100.
         if isinstance(data.get("rawValue"), dict):
             item = data["rawValue"]
             for key in ("percent", "rawValue", "difference", "denominator", "category"):

@@ -1815,6 +1815,10 @@ class ChartWidget(QWidget):
                 r.opt.update(retired[index])
             buf = to_buffer(value)
             data = buf if buf is not None else value
+            if (self._option.get("chartStyle") and r.opt.get("type")=="pie" and r.opt.get("progressFrame")
+                    and isinstance(data,list) and data and isinstance(data[0],dict)
+                    and isinstance(data[0].get("progress"),dict)):
+                r.opt["progress"] = self._option["series"][index]["progress"] = data[0]["progress"]
             r.opt["data"] = self._option["series"][index]["data"] = data
             r._stream_revision += 1
         for coord in self._coords:
@@ -2607,6 +2611,12 @@ class ChartWidget(QWidget):
                 from .extensions import direct
                 fmt = getattr(r, "tooltip_value", None) if direct(r) else None
                 value = fmt(hit) if callable(fmt) else format_value(hit.get("value"))
+                if self._option.get("chartStyle") and r.opt.get("type")=="pie":
+                    progress = r.opt.get("progress")
+                    if r.opt.get("progressFrame") and isinstance(progress,dict) and "ratio" in progress:
+                        ratio = progress["ratio"]
+                        pct = "—" if ratio is None else f"{ratio:.1%}"
+                        value = f"{format_value(progress['value'])} / {format_value(progress['target'])}  {pct}"
                 self.tooltip.show_at(pos, [(r.color(), name, value)])
                 return
         self.tooltip.hide()

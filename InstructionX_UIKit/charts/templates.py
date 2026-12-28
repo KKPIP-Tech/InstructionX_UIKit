@@ -121,11 +121,31 @@ def progress_ring(items, *, start_angle=0, width=12., gap=3.):
         ratio = value/target if target else None
         ratio_drawn = min(1., ratio or 0.)
         radius = 100-i*(width+gap)
+        progress = dict(value=value,target=target,ratio=ratio,index=i)
         rings.append(dict(type="pie", name=row["name"], startAngle=start_angle,
                           radius=[f"{radius-width}%", f"{radius}%"], label={"show": False},
-                          data=[ratio_drawn, 1-ratio_drawn],
-                          progress=dict(value=value, target=target, ratio=ratio, index=i)))
+                          data=[dict(value=ratio_drawn,progress=progress),
+                                dict(value=1.-ratio_drawn,progress=progress)],
+                          progress=progress,progressFrame=True))
     return _option(rings, preset="report", tooltip={"trigger": "item"})
+
+
+def check_progress(series):
+    """进度和两个可见扇区必须来自同一版原值，零目标不生成虚假的百分数。"""
+    data = series["data"]
+    if not isinstance(data,(tuple,list)) or len(data)!=2 or not all(isinstance(d,dict) for d in data):
+        raise ValueError("圆环需要两个扇区")
+    info = data[0].get("progress")
+    if not isinstance(info,dict) or info!=data[1].get("progress"):
+        raise ValueError("两个扇区的实绩和目标不一致")
+    actual, target = info.get("value"), info.get("target")
+    if not all(map(isfinite,(actual,target))) or min(actual,target)<0:
+        raise ValueError("实绩或目标无效")
+    ratio = actual / target if target else None
+    fill = min(1.,ratio or 0.)
+    if (info.get("ratio")!=ratio or [d.get("value") for d in data]!=[fill,1.-fill]
+            or "ratio" not in info):
+        raise ValueError("实绩、目标和进度不一致")
 
 
 def control_chart(data, *, center, low, high, names, line_style=None, symbol_size=9):
@@ -330,11 +350,12 @@ def ecdf(samples, *, name="", guides=(), line_style=None, error=None):
         while j < len(good) and good[j][0] == x:
             j += 1
         src = [ix for _,ix in good[i:j]]
-        meta = {"count":j-i,"cumulativeCount":j,"sourceIndices":src,"total":len(good)}
+        meta = {"count":j-i,"cumulativeCount":j,"sourceIndices":src,"total":len(good),
+                "sourceIndex":src[0]}
         if error is not None:
             meta["error"] = error
         if i==0:
-            dots.append(dict(value=[x,0.],rawValue=x,details={"total":len(good)}))
+            dots.append(dict(value=[x,0.],rawValue=x,details={"total":len(good),"sourceIndex":src[0]}))
             indices.append(src[0])
         dots.append(dict(value=[x,j/len(good)],rawValue=x,details=meta))
         indices.append(src[0])
