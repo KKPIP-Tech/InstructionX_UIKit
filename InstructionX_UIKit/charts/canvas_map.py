@@ -31,6 +31,20 @@ class _CanvasLayer(_CanvasHierarchyView):
         self._signature = self._sync_key(renderer)
 
 
+class _CanvasStyled(_CanvasHierarchyView):
+    """旧渲染器仍负责布局、索引和事件，两条绘制路径读同一组已布局记录。"""
+
+    def _sync_key(self, r):
+        return (r.chart._opt_version,r._stream_revision,r.chart.anim.t,
+                id(getattr(r,"_bars",None)),r.chart._label_revision,r.color().getRgb())
+
+    def set_geometry(self,renderer,anim_t):
+        from .cartesian_style import geometry
+        self._reset(renderer,anim_t)
+        self._scene = geometry(renderer,anim_t).canvas()
+        self._signature = self._sync_key(renderer)
+
+
 class CanvasMapView(_CanvasHierarchyView):
     def _sync_key(self, renderer):
         visual_maps = tuple(repr(getattr(component, "opt", None))
@@ -94,6 +108,10 @@ class CanvasComponentsChartViewport(CanvasNetworkChartViewport):
     def _model_for(self, renderer, coord):
         if direct(renderer):
             return _CanvasLayer(renderer, coord)
+        if renderer.chart._option.get("chartStyle"):
+            from .cartesian_style import enabled
+            if enabled(renderer):
+                return _CanvasStyled(renderer,coord)
         if type(renderer) is MapSeriesRenderer:
             return CanvasMapView(renderer, coord)
         return super()._model_for(renderer, coord)
