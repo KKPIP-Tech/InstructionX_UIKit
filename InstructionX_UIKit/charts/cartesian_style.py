@@ -17,8 +17,11 @@ def enabled(r):
     from .extensions import native
     from .core import SERIES_REGISTRY
     kind = r.opt.get("type","line")
-    if (r.opt.get("chartMode") or not preset(r.chart._option) or not native(kind) or type(r) is not SERIES_REGISTRY[kind]
-            or not isinstance(r.chart.coord_for(r.opt), GridCoord)):
+    if (r.opt.get("chartMode") or not preset(r.chart._option) or not native(kind) or type(r) is not SERIES_REGISTRY[kind]):
+        return False
+    if kind in ("heatmap","map"):
+        return r.opt.get("colorScale") is not None
+    if not isinstance(r.chart.coord_for(r.opt), GridCoord):
         return False
     item = r.chart._option["series"][r._series_index]
     opts = [item] + [item[key] for key in ("select","blur","emphasis") if isinstance(item.get(key),dict)]
@@ -43,6 +46,9 @@ def enabled(r):
 
 
 def geometry(r,progress):
+    if r.opt.get("type") in ("heatmap","map"):
+        from .cells import draw
+        return draw(r,progress)
     c = r.chart.coord_for(r.opt)
     g = Geometry(c.plot)
     kind = r.opt.get("type","line")

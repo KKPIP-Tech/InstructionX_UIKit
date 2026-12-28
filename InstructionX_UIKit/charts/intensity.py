@@ -42,7 +42,9 @@ class Scale:
             raise ValueError("对数下界必须为正数")
         if self.mode == "diverging":
             center = float(self.opt.get("center", 0))
-            delta = max(abs(center - low), abs(high - center))
+            if not np.isfinite(center):
+                raise ValueError("colorScale.center 需要有限数")
+            delta = max(abs(center - low), abs(high - center)) or 1.
             low, high = center - delta, center + delta
         if low == high:
             high = low + max(1., abs(low) * .01)
@@ -107,7 +109,7 @@ def reserve_scales(content, renderers):
 
     layers = []
     for layer in renderers:
-        if layer.opt.get("type") in ("scatter","effectScatter") and layer.chart._option.get("chartStyle"):
+        if layer.opt.get("type") in ("scatter","effectScatter","heatmap","map") and layer.chart._option.get("chartStyle") and not direct(layer):
             from .cartesian_style import enabled
             if not enabled(layer):
                 continue

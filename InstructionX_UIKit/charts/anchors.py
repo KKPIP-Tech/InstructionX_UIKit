@@ -132,6 +132,9 @@ def _native(r, i):
         return dict(pos=pos,value=data,dataIndex=node["index"],x=node["x"])
     if kind=="heatmap":
         cell = r._cells[i]
+        if hasattr(r,"_cell_rows"):
+            from .cells import info
+            return info(r,cell)
         return dict(pos=cell["rect"].center(), name=cell["label"], value=cell["value"], dataIndex=cell["index"])
     if kind=="parallel":
         row = r._rows[i]
@@ -183,6 +186,8 @@ def _native(r, i):
         return dict(pos=pos,name=row["name"],value=row["value"],dataIndex=row["index"])
     if kind=="map":
         name,poly = r._polys[i]
+        if hasattr(r,"_region_hits"):
+            return dict(r._region_hits[name])
         return dict(pos=poly.boundingRect().center(),name=name,value=r._value_map().get(name))
 
 

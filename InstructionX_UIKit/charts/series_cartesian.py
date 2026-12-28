@@ -1809,6 +1809,11 @@ class HeatmapSeriesRenderer(SeriesRenderer):
         self._cells = []
         coord = self.chart.coord_for(self.opt)
         self._calendar = isinstance(coord, CalendarCoord)
+        from .cartesian_style import enabled
+        if enabled(self) and isinstance(coord,(CalendarCoord,GridCoord)):
+            from .cells import heat
+            heat(self,coord,rect)
+            return
         items = self._parse_items()
         if not items or coord is None:
             return
@@ -1838,7 +1843,7 @@ class HeatmapSeriesRenderer(SeriesRenderer):
 
     # -- 绘制 -------------------------------------------------------------
     def paint(self, p: QPainter, anim_t: float) -> None:
-        if not self._cells:
+        if self._paint_styled(p,anim_t) or not self._cells:
             return
         p.save()
         coord = self.chart.coord_for(self.opt)
@@ -1858,6 +1863,13 @@ class HeatmapSeriesRenderer(SeriesRenderer):
 
     # -- 交互 -------------------------------------------------------------
     def hit_test(self, pos: QPointF):
+        if hasattr(self,"_cell_rows"):
+            from .cells import info
+            if self._cell_rect.contains(pos):
+                for cell in reversed(self._cells):
+                    if cell["rect"].contains(pos):
+                        return info(self,cell)
+            return None
         for cell in self._cells:
             if cell["rect"].adjusted(-1, -1, 1, 1).contains(pos):
                 return {"name": cell["label"], "value": cell["value"],

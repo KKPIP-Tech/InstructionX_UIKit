@@ -123,7 +123,9 @@ def _subset(r, data):
         data = data["stations"]
     if not isinstance(data, (list, np.ndarray, tuple, NumericBuffer)):
         return dict(selection="object", data=_copy(data), **domain)
-    if domain and layer and kind in {"eventRaster", "statusTimeline", "gantt", "footprint",
+    if kind in ("map","heatmap") and native(kind) and hasattr(r,"_cell_rows"):
+        ids = sorted(r._cell_rows)
+    elif domain and layer and kind in {"eventRaster", "statusTimeline", "gantt", "footprint",
                                      "volumeProfile", "hexbin", "renko", "beeswarm"}:
         ids = sorted({int(i) for hit in _hits(r) for i in hit.get("sourceIndices", [hit["index"]])
                       if 0 <= i < len(data)})
