@@ -22,7 +22,7 @@ def line(frame):
 def bar(frame):
     """两季度签约额使用共同的地区顺序。"""
     a = [73,51,97,115,82,56]
-    b = [round(v*(1.13+.25*np.sin(i+frame*.25))) for i,v in enumerate(a)]
+    b = [round(v*(1.13+.25*np.sin(i+frame*.25)),2) for i,v in enumerate(a)]
     return _option(dict(type="bar",name="一季度",data=a),dict(type="bar",name="二季度",data=b),
                    x=["北区","东区","中区","南区","西区","新区"],y=dict(min=0,max=170,name="万元"),
                    tooltip=dict(trigger="axis"))
@@ -30,7 +30,7 @@ def bar(frame):
 
 def pictorialBar(frame):
     """仓位占用量。重复绘制的小矩形表示仓区相对容量。"""
-    n = [round(67+26*np.sin(i+frame*.22)) for i in range(7)]
+    n = [round(67+26*np.sin(i+frame*.22),2) for i in range(7)]
     return _one("pictorialBar","货位",n,x=[f"{s} 区" for s in "ABCDEFG"],y=dict(min=0,max=100),
                 symbol="rect",symbolRepeat=True,symbolSize=[36,12])
 
@@ -49,11 +49,12 @@ def scatter(frame):
 
 
 def effectScatter(frame):
-    """告警点仍使用站点的物理位置。每帧展示当前告警集合。"""
+    """告警泵站位置固定。宿主按播放时间提供各站的涟漪进度，暂停时一并定格。"""
     coords = [[18.,22.],[72.,48.],[35.,61.],[84.,15.],[56.,33.],[12.,52.],[48.,11.],[91.,62.]]
-    current = [coords[(int(frame)+i)%len(coords)] for i in range(5)]
+    current = [dict(id=i,value=point,phase=(frame/7.+i*.38)%1.) for i,point in enumerate(coords)]
     return _one("effectScatter","泵站",current,x=dict(type="value",min=0,max=100,name="m"),
-                y=dict(min=0,max=75,name="m"),symbolSize=15,rippleEffect=dict(period=3.5,scale=3.))
+                y=dict(min=0,max=75,name="m"),symbolSize=15,
+                rippleEffect=dict(clock="data",scale=4.,indices=[0,1,3,4,7]))
 
 
 def _prices(frame,n=20):
@@ -125,7 +126,7 @@ def pie(frame):
 def radar(frame):
     """六项供应商评分。每个维度的量程由宿主固定在 0 到 100。"""
     indicators = [dict(name=v,max=100) for v in ("质量","交期","服务","产能","价格","响应")]
-    current = [round(79+16*np.sin(i+frame*.22)) for i in range(6)]
+    current = [round(79+16*np.sin(i+frame*.22),2) for i in range(6)]
     rows = [dict(name="上季度",value=[63,86,70,91,75,68]),dict(name="本季度",value=current)]
     return _one("radar","评估",rows,indicator=indicators,shape="polygon",splitNumber=5,
                 areaStyle=dict(opacity=.24))
@@ -133,7 +134,7 @@ def radar(frame):
 
 def gauge(frame):
     """计算节点的当前负载。指针和进度弧使用相同读数。"""
-    value = round(53.+31.*np.sin(frame*.14)+8.*np.cos(frame*.43),1)
+    value = round(53.+31.*np.sin(frame*.14)+8.*np.cos(frame*.43),3)
     return _one("gauge","处理器", [dict(name="负载 %",value=value)],min=0,max=100,
                 pointer=dict(show=True,length="62%"),anchor=dict(show=True),
                 progress=dict(show=True,width=12),title=dict(show=True),detail=dict(show=True))
@@ -168,14 +169,18 @@ def treemap(frame):
 
 
 def tree(frame):
-    """树形服务拓扑。节点保留标识，标签展示当前实例数。"""
+    """服务拓扑中标签给出实例数，叶子直径随负载连续变化。"""
     data = []
     for i,(label,names) in enumerate((("接入",["认证","网关"]),("计算",["队列","任务","检索"]),
                                      ("存储",["缓存","归档"]))):
-        leaves = [dict(id=key,name=f"{key} × {1+(int(frame)+i+j)%8}") for j,key in enumerate(names)]
+        leaves = []
+        for j,key in enumerate(names):
+            load = 52.+35.*np.sin(.36*frame+2*i+1.5*j)
+            leaves.append(dict(id=key,name=f"{key} × {1+(int(frame/8)+i+j)%8}",
+                               value=round(load,2),symbolSize=9.+.24*load))
         data.append(dict(name=label,id=label,children=leaves))
     root = dict(name="服务",id="root",children=data)
-    return _one("tree","架构",[root],orient="LR",edge="curve",symbolSize=12,label=dict(show=True))
+    return _one("tree","架构",[root],orient="LR",edge="curve",symbolSize=31,label=dict(show=True))
 
 
 def sankey(frame):
@@ -185,7 +190,7 @@ def sankey(frame):
     links = []
     for i in range(3):
         for j in range(3,7):
-            amount = round((52.-i*11)*(1.+.54*np.sin(j+frame*.23+i*2))/(j-2))
+            amount = round((52.-i*11)*(1.+.54*np.sin(j+frame*.23+i*2))/(j-2),2)
             links.append(dict(id=f"{i}-{j}",source=i,target=j,value=amount))
     return _one("sankey","能量",dict(nodes=nodes,links=links),relationFrame=True,
                 nodeWidth=18,nodeGap=24,label=dict(show=True))
@@ -194,7 +199,7 @@ def sankey(frame):
 def graph(frame):
     """数据服务的十二个节点。位置采用环形布局，点径随当前工作量改变。"""
     labels = ["接入","认证","校验","聚合","队列","存储","索引","查询","缓存","调度","统计","报表"]
-    nodes = [dict(id=i,name=k,symbolSize=round(23+11*np.sin(frame*.27+i))) for i,k in enumerate(labels)]
+    nodes = [dict(id=i,name=k,symbolSize=round(23+11*np.sin(frame*.27+i),2)) for i,k in enumerate(labels)]
     edges = [(i,i+1) for i in range(11)]+[(0,4),(2,5),(6,9),(3,10),(5,8)]
     links = [dict(id=k,source=i,target=j) for k,(i,j) in enumerate(edges)]
     return _one("graph","依赖",dict(nodes=nodes,links=links),relationFrame=True,
@@ -204,11 +209,12 @@ def graph(frame):
 def lines(frame):
     """配送中心到仓站的路线。坐标为合成平面距离，不引用地理底图。"""
     routes = [[4,5],[6,22],[16,30],[21,13],[27,4],[32,25],[41,11],[45,30],[48,18]]
-    data = [dict(name=f"仓站 {i+1}",coords=[[24.,18.],routes[i]])
-            for i in ((int(frame)+j)%len(routes) for j in range(6))]
+    data = [dict(id=i,name=f"仓站 {i+1}",coords=[[24.,18.],point],
+                 phase=(frame/(7.+i%4)+i/len(routes))%1.) for i,point in enumerate(routes)]
     return _one("lines","配送",data,x=dict(type="value",min=0,max=52,name="km"),
                 y=dict(min=0,max=34,name="km"),lineStyle=dict(width=2.6,curveness=.27),
-                trailEffect=dict(show=True,period=3.5,symbolSize=7))
+                symbol=["circle","arrow"],symbolSize=[8,13],endLabel=dict(show=True),
+                trailEffect=dict(clock="data",show=True,symbolSize=8))
 
 
 def map(frame):
