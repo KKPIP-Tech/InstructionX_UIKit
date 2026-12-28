@@ -125,19 +125,24 @@ def check_inherited_streams() -> None:
         root = Path(temporary)
         (root / "tests").mkdir()
         (root / "tests" / "test_output.py").write_text(
-            "import subprocess, sys\n"
+            "import os, subprocess, sys\n"
+            "from pathlib import Path\n"
             "print('脚本日志')\n"
             "print('另一条输出', file=sys.stderr)\n"
-            "subprocess.Popen([sys.executable, '-u', 'helper.py'], stdout=sys.stdout, stderr=sys.stderr)\n",
+            "root = Path.cwd()\n"
+            "env = {k: v for k, v in os.environ.items() if k.upper() not in ('TEMP', 'TMP', 'TMPDIR')}\n"
+            "subprocess.Popen([sys.executable, '-u', str(root/'helper.py'), str(root)], "
+            "cwd=root.parent, env=env, stdout=sys.stdout, stderr=sys.stderr)\n",
             encoding="utf-8")
         # 通过文件握手覆盖继承句柄的情况，辅助程序有独立退出期限。
         (root / "helper.py").write_text(
             "from pathlib import Path\n"
-            "import time\n"
+            "import sys, time\n"
+            "root = Path(sys.argv[1])\n"
             "end = time.monotonic() + 6\n"
-            "while not Path('release').exists() and time.monotonic() < end:\n"
+            "while not (root/'release').exists() and time.monotonic() < end:\n"
             "    time.sleep(.02)\n"
-            "Path('done').write_text('ok' if Path('release').exists() else 'late')\n",
+            "(root/'done').write_text('ok' if (root/'release').exists() else 'late')\n",
             encoding="utf-8")
         log = StringIO()
         with redirect_stderr(log):
