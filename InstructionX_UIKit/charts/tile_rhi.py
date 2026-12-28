@@ -44,6 +44,9 @@ class Tiles:
             if radius>=0.:
                 geom.box(QRectF(x-w,y-h,2*w,2*h),QColor(*color),QColor(*line),width,radius)
                 continue
+            if radius==-3.:
+                geom.line([QPointF(x-w,y-h),QPointF(x+w,y+h)],QColor(*line),width)
+                continue
             if radius==-2.:
                 geom.line([QPointF(x-w,y+h),QPointF(x+w,y-h)],QColor(*color))
                 continue
