@@ -1956,6 +1956,8 @@ class ChartWidget(QWidget):
             self._layout_key = key
         component_rects = {}
         content = self._content_rect(component_rects=component_rects)
+        from .intensity import reserve_scales
+        reserve_scales(content, self._series)
         for c in self._coords:
             c.layout(content)
         # 先确定可视窗口，避免首帧和流式刷新按旧坐标放点、再按新坐标画轴。

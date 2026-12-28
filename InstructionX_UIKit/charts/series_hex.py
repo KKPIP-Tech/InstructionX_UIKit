@@ -42,6 +42,8 @@ def hex_grid(x, y, radius):
 
 @builtin("hexbin")
 class Hexbin(Layer):
+    supports_scale = True
+
     @staticmethod
     def validate(opt, option):
         from .core import default_palette
@@ -85,8 +87,12 @@ class Hexbin(Layer):
         visible = ids[on]
         ordered_ids = visible[order]
         self._source = (visible, data, px+plot.left(), py+plot.top())
-        scale = Scale(self.opt, totals, np.ones(len(totals), bool), self.chart.palette(),
-                      getattr(self, "_domain", None))
+        # 分箱由投影决定。窗口和缩放变化后旧桶的密度范围不再有意义。
+        signature = (plot.width(), plot.height(), size, c.x_axis.vmin, c.x_axis.vmax,
+                     c.y_axis.vmin, c.y_axis.vmax)
+        previous = self._domain if signature == getattr(self, "_domain_view", None) else None
+        scale = Scale(self.opt, totals, np.ones(len(totals), bool), self.chart.palette(), previous)
+        self._domain_view = signature
         self._domain = scale.domain
         style = self.opt.get("itemStyle") or {}
         stroke = ink(style.get("borderColor"), T("color.bg.elevated"))
