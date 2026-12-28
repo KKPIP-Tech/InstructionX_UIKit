@@ -13,7 +13,9 @@ layout(location = 0) out vec4 result;
 void main()
 {
     float r = sizeMode.x;
-    float t = length(local);
+    vec2 offset = abs(local);
+    float t = sizeMode.y < -1.5 ? offset.x + offset.y
+            : sizeMode.y < -0.5 ? max(offset.x, offset.y) : length(local);
     float coverage = 1.0 - smoothstep(r - 0.5 * params.pixel.z, r + 0.5 * params.pixel.z, t);
     if (coverage <= 0.0 || r <= 0.0 || color.a <= 0.0)
         discard;
@@ -22,5 +24,5 @@ void main()
     float light = sizeMode.y > 0.0 ? 0.77 + 0.32 * max(0.0, dot(vec3(uv, h), vec3(-0.4, 0.5, 0.76))) : 1.0;
     float alpha = color.a * coverage;
     result = vec4(color.rgb * light * alpha, alpha);
-    gl_FragDepth = max(0.0, gl_FragCoord.z - h * r * params.depth.x * abs(sizeMode.y));
+    gl_FragDepth = max(0.0, gl_FragCoord.z - h * r * params.depth.x * max(0.0, sizeMode.y));
 }

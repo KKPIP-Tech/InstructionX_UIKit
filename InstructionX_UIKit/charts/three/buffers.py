@@ -37,7 +37,8 @@ def pack(batch, origin):
     if batch.kind == "line":
         style[:, -1] = {"dashed": 4., "dotted": 1.}.get(batch.meta.get("pattern"), 0.)
     else:
-        style[:, -1] = float(batch.meta.get("sphere", True))
+        style[:, -1] = {"square":-1., "diamond":-2.}.get(
+            batch.meta.get("symbol"),float(batch.meta.get("sphere", True)))
     return vertices, style
 
 

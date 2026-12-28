@@ -167,6 +167,9 @@ def scatter(obj, opt, data, palette):
     obj.meta["stableIds"] = explicit
     if not valid.any():
         return
+    symbol = opt.get("symbol", "sphere" if opt.get("sphere", True) else "circle")
+    if symbol not in ("sphere","circle","square","diamond"):
+        raise ValueError("symbol 需要 sphere、circle、square 或 diamond")
     size = opt.get("symbolSize", 7.) if sizes is None else sizes
     size = np.broadcast_to(np.asarray(size, dtype=float), (len(ids),))[valid]
     if values is not None:
@@ -182,10 +185,23 @@ def scatter(obj, opt, data, palette):
         part = np.clip((weights-lo)/(hi-lo), 0., 1.)
         size = np.sqrt(low**2+part*(high**2-low**2))
         obj.meta["sizeRange"] = (lo, hi)
+        obj.meta["areaLegend"] = dict(range=(lo,hi),diameters=(low,high),symbol=symbol,
+                                      unit=str(opt.get("sizeUnit","")))
         obj.meta["legend"] = f"○ {lo:g} – {hi:g} {opt.get('sizeUnit', '')}".strip()
     colors, obj.scale = colors_for(opt, values, int(valid.sum()), palette, obj.index)
-    obj.batches.append(Batch("point", vertices[valid, None], colors, ids[valid], size,
-                            values, {"rows": np.flatnonzero(valid), "sphere": opt.get("sphere", True)}))
+    meta = {"rows": np.flatnonzero(valid), "sphere": symbol=="sphere", "symbol": symbol}
+    label = opt.get("label")
+    if isinstance(label,dict) and label.get("show"):
+        limit = label.get("maxCount",32)
+        if type(limit) is not int or not 0<=limit<=1024:
+            raise ValueError("label.maxCount 需要 0 至 1024 的整数")
+        text = source.get("labels",ids)
+        if len(text)!=len(ids):
+            raise ValueError("labels 应逐点提供")
+        chosen = np.flatnonzero((size>0) & (colors[:,3]>0))[:limit]
+        obj.meta["labels"] = [(vertices[i],str(text[i])) for i in meta["rows"][chosen] if text[i] is not None]
+        obj.meta["labelRadii"] = [size[j]*.5 for j in chosen if text[meta["rows"][j]] is not None]
+    obj.batches.append(Batch("point", vertices[valid, None], colors, ids[valid], size, values, meta))
 
 
 @series_type("line3D")
