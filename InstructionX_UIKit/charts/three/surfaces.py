@@ -45,7 +45,13 @@ def faces(obj, opt, palette, vertices, indices, values, valid, rows, *, cells=Fa
     """默认双面着色。法向在物理坐标中计算，不受屏幕宽高影响。"""
     if not len(indices):
         return
-    vertex_n, face_n = normals(vertices, indices, vectors=vectors, flat=opt.get("flatShading"))
+    layout = obj.meta.get("_gridLayout")
+    if layout is not None and not opt.get("flatShading") and valid.all():
+        if layout.smooth is None:
+            layout.smooth = _RegularNormals(layout.xy, layout.axes[-1].shape)
+        vertex_n,face_n = layout.smooth.for_heights(vertices[:,2]),None
+    else:
+        vertex_n, face_n = normals(vertices, indices, vectors=vectors, flat=opt.get("flatShading"))
     if normal is not None:
         supplied = finite_array(normal, "normals", 2)
         if supplied.shape != vertex_n.shape or not np.all(np.linalg.norm(supplied, axis=1) > 0):
@@ -179,6 +185,37 @@ def _contours(obj, f, opt, factor, base):
                 obj.meta.setdefault("labels", []).append((path[len(path)//2], f"{level:g}"))
 
 
+class _RegularNormals:
+    """每个四边形按左上到右下的对角线拆面，平面边向量和面积权重只算一次。"""
+
+    def __init__(self, xy, shape):
+        self.shape = shape
+        self.x, self.y = self._sides(xy[:,0]), self._sides(xy[:,1])
+        self.zsum = self._component(self.x,self.y)
+
+    def _sides(self, a):
+        p = a.reshape(self.shape)
+        origin = p[:-1,:-1]
+        return p[:-1,1:]-origin, p[1:,1:]-origin, p[1:,:-1]-origin
+
+    def _component(self, u, v):
+        a = u[0]*v[1]-u[1]*v[0]
+        b = u[1]*v[2]-u[2]*v[1]
+        # 与逐面累加一致。左上和右下收到两个面的贡献，其余角各收到一个。
+        both = a+b
+        s = np.zeros(self.shape,dtype=float)
+        s[:-1,:-1] = both
+        s[:-1,1:] += a
+        s[1:,1:] += both
+        s[1:,:-1] += b
+        return s.ravel()
+
+    def for_heights(self, z):
+        sides = self._sides(z)
+        return unit(np.array([self._component(self.y,sides),
+                              self._component(sides,self.x),self.zsum]).T)
+
+
 class _GridLayout:
     """每个系列仅随当前曲面持有一套投影前的平面坐标和拓扑。"""
 
@@ -189,6 +226,7 @@ class _GridLayout:
         x, y = field.world(*np.meshgrid(field.x, field.y))
         self.xy = np.column_stack((x.ravel(),y.ravel()))
         shape = field.valid.shape
+        self.smooth = None
         self.faces, self.rows = grid_indices(shape, field.valid)
         row, col = np.divmod(self.rows, len(field.x)-1)
         self.cells = np.column_stack((len(field.y)-2-row if field.reversed_y else row,
