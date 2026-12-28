@@ -13,7 +13,8 @@ from PySide6.QtWidgets import (
 from InstructionX_UIKit.components import Button, ComboBox, LineEdit, ListWidget, SegmentedControl
 from InstructionX_UIKit.theme import T, ThemeManager, set_property
 from ...manual.primitives import Paper, Rule, column, label
-from .catalog import ENTRIES, GROUPS, find, resolve
+from .catalog import ENTRIES, resolve
+from .browse import OWNER, TOPICS, search
 from .player import Player
 from .sources import source
 
@@ -100,7 +101,8 @@ class AtlasWindow(Paper):
         self.search = LineEdit(placeholder="搜索名称、编号或配置项",clearable=True,parent=self.sidebar)
         self.search.setAccessibleName("搜索图表")
         self.search.returnPressed.connect(self._choose_first)
-        self.filter = ComboBox(["所有分类",*GROUPS],parent=self.sidebar)
+        self.filter = ComboBox(["所有分类", "三维视图", "二维视图",
+                                *(t.title for t in TOPICS)], parent=self.sidebar)
         self.filter.setAccessibleName("按图表分类筛选")
         self.listing = ListWidget(item_height=T("layout.control.h.lg"),parent=self.sidebar)
         self.listing.setAccessibleName("图表目录")
@@ -108,7 +110,7 @@ class AtlasWindow(Paper):
         self.listing.setVerticalScrollMode(ListWidget.ScrollPerPixel)
         for entry in ENTRIES:
             row = self.listing.add_item(entry.label,data=entry.key)
-            row.setToolTip(f"{entry.title}  ·  {entry.key}")
+            row.setToolTip(f"{OWNER[entry.key].title}  ·  {entry.title}  ·  {entry.key}")
             row.setData(Qt.AccessibleTextRole,entry.label+" "+entry.key)
         self.nothing = label(self.sidebar,"未找到匹配项。试试编号或英文标识。","md",role="secondary",wrap=True)
         self.nothing.hide()
@@ -246,7 +248,10 @@ class AtlasWindow(Paper):
 
     def _filter(self,*_):
         index = self.filter.currentIndex()
-        hits = find(self.search.text(),GROUPS[index-1] if index>0 else "")
+        hits = search(self.search.text(),TOPICS[index-3].key if index>=3 else "")
+        if index in (1,2):
+            hits = [e for e in hits if e.spatial==(index==1)]
+        self._first_match = hits[0].number-1 if hits else -1
         keys = {e.number for e in hits}
         self.count.setText(f"{len(hits)} / {len(ENTRIES)}")
         self.nothing.setVisible(not hits)
@@ -259,10 +264,8 @@ class AtlasWindow(Paper):
                 self.listing.setCurrentRow(-1)
 
     def _choose_first(self):
-        for i in range(self.listing.count()):
-            if not self.listing.item(i).isHidden():
-                self._choose(i)
-                return
+        if self._first_match>=0:
+            self._choose(self._first_match)
 
     def select(self, key):
         entry = resolve(key)
