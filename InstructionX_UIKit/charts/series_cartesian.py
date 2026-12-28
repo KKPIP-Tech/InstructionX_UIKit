@@ -389,14 +389,29 @@ class BarSeriesRenderer(SeriesRenderer):
 
     # -- 交互 -------------------------------------------------------------
     def hit_test(self, pos: QPointF):
+        match = self._bar_hit(pos)
+        return match[1] if match else None
+
+    def _bar_hit(self, pos):
+        """精确覆盖优先，容差只用于邻近留白。相叠的柱子按最后绘制的优先。"""
         if not self._plot.contains(pos):
             return None
-        for bar in self._bars:
-            r = bar["rect"].adjusted(-2, -2, 2, 2)
-            if r.contains(pos):
-                return {"name": bar["label"], "value": bar["y"],
-                        "series": self.name, "dataIndex": bar["index"]}
-        return None
+        nearest = None
+        distance = math.inf
+        for bar in reversed(self._bars):
+            rect = bar["rect"]
+            if rect.isEmpty() or not rect.adjusted(-2, -2, 2, 2).contains(pos):
+                continue
+            dx = max(0., rect.left()-pos.x(), pos.x()-rect.right())
+            dy = max(0., rect.top()-pos.y(), pos.y()-rect.bottom())
+            gap = dx*dx + dy*dy
+            if gap < distance:
+                distance, nearest = gap, bar
+                if not gap:
+                    break
+        if nearest is not None:
+            return distance, {"name": nearest["label"], "value": nearest["y"],
+                              "series": self.name, "dataIndex": nearest["index"]}
 
     def value_at_index(self, index: int):
         for bar in self._bars:
