@@ -319,6 +319,10 @@ class MediaWorkbench(QWidget):
         v.sample_requested.connect(self.compare)
         v.reference_requested.connect(self.reference)
         self.scopes.analysis_requested.connect(self.analyze)
+        # 只跟随检视器已画出的帧。合并同一轮的重绘，避免绘制回调内修改其他面板布局。
+        self._scope_timer = QTimer(self, singleShot=True)
+        self._scope_timer.timeout.connect(self._sync_scope)
+        self.video.frame_drawn.connect(self._frame_drawn)
         self.inspector.parameter_requested.connect(self.parameter)
         for bar in (self.transport, self.caption_clock):
             bar.command_requested.connect(self.command)
@@ -356,7 +360,6 @@ class MediaWorkbench(QWidget):
         seq = state.sequence
         if reset:
             self._epoch += 1
-            self._last_scope = -1
         t = self.timeline
         try:
             if reset:
@@ -473,12 +476,17 @@ class MediaWorkbench(QWidget):
             self.describe_picture()
         if self.mode.current() == 1 or force:
             self.captions.set_picture(image)
-        if (not self._alarm.isActive() or frame//8 != self._last_scope
-                or not self.scopes.analysis_key() or self.scopes.analysis_key().identity[:3] != sample.identity[:3]):
-            self._last_scope = frame//8
-            self.scopes.set_target(AnalysisKey.for_frame(sample, SignalRange(8, 0, 255, 128, "BT.709", "sRGB")))
         if self.tools.currentIndex() == 7 and not self._alarm.isActive():
             self.use_tool(7)
+
+    def _frame_drawn(self, frame):
+        if not self._scope_timer.isActive():
+            self._scope_timer.start(0)
+
+    def _sync_scope(self):
+        frame = self.video.displayed_frame
+        if frame and self._frame and frame.identity == self._frame.identity:
+            self.scopes.set_target(AnalysisKey.for_frame(self._frame, SignalRange(8, 0, 255, 128, "BT.709", "sRGB", 255)))
 
     def analyze(self, key):
         if not self._frame or key.identity != self._frame.identity:
