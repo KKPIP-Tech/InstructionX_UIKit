@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """可拖动、可直接设置路径的场剖面。两张图按同一数据版本提交。"""
 
+from collections.abc import Mapping
+
 import numpy as np
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QVBoxLayout, QWidget
@@ -96,6 +98,7 @@ class FieldSliceWidget(QWidget):
         self._path = np.empty((0, 2))
         self._field = self._marker = self._data = None
         self._revision = -1
+        self._visible_revision = self._visible_generation = None
         self._step = None
         self._samples = None
         self.field_chart = _SliceChart(self)
@@ -132,6 +135,7 @@ class FieldSliceWidget(QWidget):
         if not self.field_chart.set_series_data(0, data, revision=revision):
             return False
         self._revision, self._data, self._field = revision, data, f
+        self._visible_revision, self._visible_generation = revision, self.field_chart._frames.generation
         self._commit(path, step, samples)
         return True
 
@@ -142,9 +146,20 @@ class FieldSliceWidget(QWidget):
 
     def patch_data(self, patch, *, base_revision, revision):
         """只在剖线采样邻域受影响时重算曲线。坐标或方向变更会重算全线。"""
-        if self._field is None or base_revision != self._revision or revision <= self._revision:
-            return False
-        data = frames.revise(self._data, patch)
+        base_revision = frames.ordinal(base_revision, "base_revision")
+        revision = frames.ordinal(revision, "revision")
+        state = self.field_chart._frames
+        if self._field is None or 0 in state.retained:
+            return state.reject("snapshot-required")
+        if (base_revision != self._revision or revision <= self._revision
+                or state.revisions.get(0) != base_revision):
+            return state.reject("stale-revision")
+        if not isinstance(patch, Mapping) or "blocks" not in patch:
+            raise ValueError("剖面场修订需要 blocks")
+        try:
+            data = frames.revise(self._data, patch)
+        except frames._IncompleteBlocks:
+            return state.reject("incomplete-blocks")
         field = Field.read(data)
         affected = False
         xy = self._samples[1]
@@ -165,6 +180,7 @@ class FieldSliceWidget(QWidget):
         if not self.field_chart.set_series_data(0, data, revision=revision):
             return False
         self._revision, self._data, self._field = revision, data, field
+        self._visible_revision, self._visible_generation = revision, state.generation
         self.section_changed.emit(self.section())
         return True
 
@@ -206,8 +222,10 @@ class FieldSliceWidget(QWidget):
         if self._samples is None:
             return None
         d, p, z = self._samples
-        return frames.owned(dict(revision=self._revision, distance=d, points=p, values=z,
-                                 path=self._path, unit=self._field.unit))
+        return frames.owned(dict(revision=self._visible_revision,
+                                 sourceGeneration=self._visible_generation,
+                                 distance=d, points=p, values=z, path=self._path,
+                                 unit=self._field.unit))
 
     def on_ui_deactivated(self):
         for v in (self.field_chart, self.profile_chart):

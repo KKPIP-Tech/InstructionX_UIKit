@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QWidget, QVBoxLayout
 
 from ..theme import T
 from .core import ChartWidget
-from .frames import owned, ordinal, revise
+from .frames import _IncompleteBlocks, owned, ordinal, revise
 from .schema import preflight
 
 
@@ -122,7 +122,10 @@ class LinkedCharts(QWidget):
             if (renderer._series_index in view._frames.retained or
                     view.data_status()["revisions"].get(renderer._series_index,0) != base):
                 return False
-            data.append(revise(renderer.opt.get("data",[]),patch))
+            try:
+                data.append(revise(renderer.opt.get("data",[]),patch))
+            except _IncompleteBlocks:
+                return view._frames.reject("incomplete-blocks")
         return self.set_data(*data,revision=revision)
 
     def reset_data_source(self):

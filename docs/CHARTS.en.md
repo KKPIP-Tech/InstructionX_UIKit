@@ -106,6 +106,8 @@ A return value of `False` means the change did not apply. Check `reason` and `re
 
 **If one revision arrives in pieces**, collect them in the host and submit the set together. When the layout is known in advance, add `"blockLayout": [{"field": "values", "start": [0, 0], "shape": [1, 1]}]` alongside `blocks`, with one entry per block. The field defaults to `values`. List mask blocks separately under `mask`. Blocks may arrive in any order and must be disjoint within each field. A synchronous call with missing blocks returns `False` with reason `incomplete-blocks`. Retry the complete set against the same base revision. A channel requests resynchronization on an incomplete packet. Wrong shapes, duplicates, or undeclared blocks fail validation. If you omit the layout, the supplied blocks still define one complete revision.
 
+The `patch_data()` methods on `field_slice()` and `linked_charts()` accept the same block layout. A missing block leaves both panels on the previous data. Check `data_status()` on the affected chart. After a source change, `revision` and `sourceGeneration` in `section()` identify the profile you can still read. Start the new source with a full `set_data()` call.
+
 ### Shared columns and worker threads
 
 Use `dataset` for shared columns and `encode` to map columns to axes. Both lines here share one time column.
