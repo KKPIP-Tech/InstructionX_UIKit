@@ -354,6 +354,8 @@ class RangeBar(_Intervals):
     @classmethod
     def validate(cls, opt, option):
         super().validate(opt, option)
+        if _columns(opt) is not None:
+            return
         ids = [row["id"] for row in rows(opt.get("data", [])) if isinstance(row, dict) and "id" in row]
         if len(ids) != len(set(ids)):
             raise ValueError("区间 ID 重复")
@@ -370,6 +372,9 @@ class RangeBar(_Intervals):
         lanes = defaultdict(list)
         items = [r for r in self.chart.series_renderers if type(r) is type(self) and r.visible
                  and self.chart.coord_for(r.opt) is coord]
+        from .bar_groups import draw
+        if draw(self,items,geom,horizontal):
+            return
         for r in items:
             for i, name, lo, hi in _triples(r.opt):
                 if lo is None or name is None:
@@ -407,3 +412,11 @@ class RangeBar(_Intervals):
                 anchor = shape.boundingRect().intersected(p).center()
                 self.hit(shape, i, (lo, hi), anchor, id=meta.get("id", i), low=lo, high=hi,
                          duration=hi-lo, category=key, lane=k, name=str(key))
+
+    def hit_test(self,pos):
+        from .bar_groups import BarHits
+        if isinstance(self._hits,BarHits):
+            if self._geometry.plot.contains(pos):
+                return self._hits.at(pos)
+            return None
+        return super().hit_test(pos)
