@@ -110,7 +110,8 @@ class _GpuBatch:
         if isinstance(batch, GridEdges):
             arrays = pack_grid(batch, origin, self.key, self.previous[1])
         else:
-            arrays = pack_indexed(batch, origin) if indexed else pack(batch, origin)
+            arrays = (pack_indexed(batch, origin, self.key, self.previous[2])
+                      if indexed else pack(batch, origin))
         for i, array in enumerate(arrays):
             buffer = self.buffers[i]
             if buffer is None or buffer.size() < array.nbytes:
