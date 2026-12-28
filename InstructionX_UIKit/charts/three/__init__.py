@@ -3,4 +3,6 @@
 
 from .camera import ChartCamera
 
-__all__ = ["ChartCamera"]
+from .navigator import ChartViewNavigator
+
+__all__ = ["ChartCamera", "ChartViewNavigator"]
