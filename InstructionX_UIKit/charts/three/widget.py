@@ -344,6 +344,7 @@ class Chart3DWidget(QWidget):
             self._bounds = np.array(box, dtype=float)
             self._grid = BoxGrid(self._bounds)
         self._geometry_version += 1
+        self._update_anchor()
         if self._selected:
             obj = objects[self._selected["seriesIndex"]]
             source = obj.meta.get("sourceIndex",obj.index)
@@ -384,6 +385,12 @@ class Chart3DWidget(QWidget):
         else:
             self.update()
         self._overlay.update()
+
+    def _update_anchor(self):
+        self.camera._anchor = None
+        if self._selected:
+            q = self.projection()
+            self.camera._anchor = (np.asarray(self._selected["world"])-q.origin, q.scale, q.radius)
 
     def _project_selection(self):
         if self._selected:
@@ -554,7 +561,8 @@ class Chart3DWidget(QWidget):
         self.setFocus(Qt.MouseFocusReason)
         mode = ("pan" if modifiers & Qt.ShiftModifier else
                 "zoom" if modifiers & (Qt.ControlModifier | Qt.MetaModifier) else "rotate")
-        self._gesture = Gesture(self.camera.pose, point, mode, self.projection(), pointer)
+        self._gesture = Gesture(self.camera.pose, point, mode, self.projection(), pointer,
+                                anchor=self.camera._anchor)
 
     def cancel_gesture(self):
         old, self._gesture = self._gesture, None
@@ -594,6 +602,7 @@ class Chart3DWidget(QWidget):
                 self._selected["geometryRevision"] = self._geometry_version
                 self._project_selection()
             self._request()
+        self._update_anchor()
         self._overlay.update()
         if self._selected:
             self.item_clicked.emit(copy.deepcopy(self._selected))

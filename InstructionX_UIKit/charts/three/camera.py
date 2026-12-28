@@ -68,6 +68,7 @@ class ChartCamera(QObject):
         self.pose = Pose()
         self.revision = 0
         self.sensitivity = .4
+        self._anchor = None
 
     def snapshot(self):
         return asdict(self.pose)
@@ -99,11 +100,31 @@ class ChartCamera(QObject):
     def wheel(self, steps):
         self.set_camera({"zoom": zoom_limit(self.pose.zoom * 1.2**max(-3., min(3., steps)))})
 
-    def rotate(self, start, dx, dy):
+    def _orbit(self, start, angles, anchor):
+        """在有选中项的图上保持目标的屏幕位置，不将点击变为自动平移。"""
+        if anchor is not None:
+            offset, scale, radius = anchor
+            before = ((offset - start.pivot)*scale) @ start.basis().T
+            after = start.changed(angles).basis()
+            if start.projection == "perspective":
+                p = _perspective(radius, radius - (np.asarray(start.pivot)*scale) @ start.basis()[2])
+                # 越过另一面时，自动近裁面可能改变透视距离。等比例修正屏幕平面分量。
+                d = before[2]
+                next_p = _perspective(radius, d - (offset*scale) @ after[2] + radius)
+                before[:2] *= (1.-d*next_p)/(1.-d*p)
+            angles["pivot"] = offset - (before @ after)/scale
+        return self.set_camera(angles)
+
+    def rotate(self, start, dx, dy, *, anchor=None):
         rate = math.radians(self.sensitivity)
         reverse = -1 if math.cos(start.tilt) < 0 else 1
-        return self.set_camera({"yaw": start.yaw - dx * rate * reverse,
-                                "tilt": start.tilt + dy * rate})
+        angles = {"yaw": start.yaw - dx * rate * reverse,
+                  "tilt": start.tilt + dy * rate}
+        return self._orbit(start, angles, anchor)
+
+
+def _perspective(radius, nearest):
+    return 1/max(radius*3.4, nearest/.75)
 
 
 class Projection:
@@ -124,10 +145,9 @@ class Projection:
         self.pivot = self.origin + np.asarray(pose.pivot, dtype=float)
         self.center = np.array([plot.center().x(), plot.center().y()])
         self.factor = min(plot.width(), plot.height()) * .44 * pose.zoom / self.radius
-        distance = self.radius * 3.4
         nearest = np.dot((self.origin - self.pivot) * self.scale, self.basis[2]) + self.radius
         self.span = max(1.e-12, abs(nearest-self.radius) + self.radius * 1.05)
-        self.p = 0 if pose.projection == "orthographic" else 1/max(distance, nearest/.75)
+        self.p = 0 if pose.projection == "orthographic" else _perspective(self.radius, nearest)
         if reference is not None:
             self.origin = np.zeros(3)
             self.pivot = np.asarray(pose.pivot)
@@ -176,12 +196,13 @@ class Projection:
 class Gesture:
     """按下时固定轨道方向与投影，后续只使用总位移。"""
 
-    def __init__(self, start, pos, mode="rotate", projection=None, pointer=None):
+    def __init__(self, start, pos, mode="rotate", projection=None, pointer=None, *, anchor=None):
         self.pose = start
         self.pos = QPointF(pos)
         self.mode = mode
         self.projection = projection
         self.pointer = pointer
+        self.anchor = anchor
         self.dragged = False
 
     def drag(self, camera, pos):
@@ -197,7 +218,9 @@ class Gesture:
         if self.mode == "zoom":
             return camera.set_camera({"zoom": zoom_limit(self.pose.zoom*math.exp(
                 max(-20., min(20., -.009*dy))))})
-        return camera.rotate(self.pose, dx, dy)
+        if dx==0 and dy==0:
+            return camera.set_camera(asdict(self.pose))
+        return camera.rotate(self.pose, dx, dy, anchor=self.anchor)
 
     def cancel(self, camera):
         return camera.set_camera(asdict(self.pose))

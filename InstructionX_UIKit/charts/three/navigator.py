@@ -32,10 +32,12 @@ def handle_key(camera, event):
     step = radians(1 if mods & Qt.ShiftModifier else 15)
     if key in (Qt.Key_Left, Qt.Key_Right):
         rev = -1 if np.cos(camera.pose.tilt) < 0 else 1
-        camera.set_camera({"yaw": camera.pose.yaw + rev * (step if key == Qt.Key_Left else -step)})
+        camera._orbit(camera.pose, {"yaw": camera.pose.yaw + rev * (
+            step if key == Qt.Key_Left else -step)}, camera._anchor)
         return True
     if key in (Qt.Key_Down, Qt.Key_Up):
-        camera.set_camera({"tilt": camera.pose.tilt + (step if key == Qt.Key_Down else -step)})
+        camera._orbit(camera.pose, {"tilt": camera.pose.tilt + (
+            step if key == Qt.Key_Down else -step)}, camera._anchor)
         return True
     return False
 
@@ -245,7 +247,8 @@ class ChartViewNavigator(QWidget):
 
     def begin(self, point, face="", pointer=None):
         if self._gesture is None:
-            self._gesture = Gesture(self.camera.pose, point, pointer=pointer)
+            self._gesture = Gesture(self.camera.pose, point, pointer=pointer,
+                                    anchor=self.camera._anchor)
             self._press_face = face
 
     def move_gesture(self, point):
