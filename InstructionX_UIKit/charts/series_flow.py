@@ -127,6 +127,12 @@ class Streamline(Layer):
         scale = Scale(self.opt, speeds, np.isfinite(speeds), self.chart.palette(), getattr(self, "_domain", None))
         self._domain = scale.domain
         style = self.opt.get("lineStyle") or {}
+        if (sum(len(path[3]) for path in self.paths)>=64 and style.get("width",1.75)>0
+                and getattr(getattr(self.chart,"_viewport",None),"field_passes",None) is not None):
+            from .flow_segments import draw
+            draw(self,geom,scale)
+            FieldLayer.color_bar(self,geom,scale)
+            return
         size = self.opt.get("arrowSize", 5.)
         spacing = self.opt.get("arrowInterval", 96.)
         width = style.get("width", 1.75)
@@ -164,6 +170,11 @@ class Streamline(Layer):
             if seed is not None and self.opt.get("showSeed", True):
                 geom.dot(self._coord.map_point(*seed), 3, self.color(), ink(T("color.bg.elevated")))
         FieldLayer.color_bar(self, geom, scale)
+
+    def hit_test(self,pos):
+        if hasattr(self._hits,"at") and self._geometry.plot.contains(pos):
+            return self._hits.at(pos)
+        return super().hit_test(pos)
 
 
 def wind_code(speed):

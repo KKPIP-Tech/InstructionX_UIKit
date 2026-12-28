@@ -58,6 +58,8 @@ class ArrowPlane(FieldPlane):
 
 class ArrowPass(_Pass):
     premultiplied = True
+    stride = 20
+    program = "vector"
 
     def __init__(self):
         super().__init__()
@@ -77,18 +79,21 @@ class ArrowPass(_Pass):
             _create(self.bindings)
         if self.instances is None or count>self.capacity:
             capacity = max(64,1<<(max(1,count)-1).bit_length())
-            obj = _create(device.newBuffer(Buffer.Type.Dynamic,Buffer.UsageFlag.VertexBuffer,capacity*20))
+            obj = _create(device.newBuffer(Buffer.Type.Dynamic,Buffer.UsageFlag.VertexBuffer,capacity*self.stride))
             _release(self.instances)
             self.instances,self.capacity = obj,capacity
             self.old = None
 
     def _stages(self,pipe):
-        pipe.setShaderStages([Stage(Stage.Type.Vertex,_shader("vert","vector")),
+        pipe.setShaderStages([Stage(Stage.Type.Vertex,_shader("vert",self.program)),
                               Stage(Stage.Type.Fragment,_shader("frag","vector"))])
         layout = QRhiVertexInputLayout()
-        layout.setBindings([Stream(8),Stream(20,Stream.Classification.PerInstance)])
-        layout.setAttributes([Attr(0,0,Attr.Format.Float2,0),Attr(1,1,Attr.Format.Float4,0),
-                              Attr(1,2,Attr.Format.UNormByte4,16)])
+        layout.setBindings([Stream(8),Stream(self.stride,Stream.Classification.PerInstance)])
+        attributes = [Attr(0,0,Attr.Format.Float2,0),Attr(1,1,Attr.Format.Float4,0),
+                      Attr(1,2,Attr.Format.UNormByte4,16)]
+        if self.stride>20:
+            attributes.append(Attr(1,3,Attr.Format.Float2,20))
+        layout.setAttributes(attributes)
         pipe.setVertexInputLayout(layout)
         blend = Pipeline.TargetBlend()
         blend.enable = True
@@ -113,7 +118,7 @@ class ArrowPass(_Pass):
             changed = False
             for start,end in ranges(self.old,instances):
                 block = instances[start:end].tobytes()
-                updates.updateDynamicBuffer(self.instances,start*20,block)
+                updates.updateDynamicBuffer(self.instances,start*self.stride,block)
                 stats["instance_bytes"] = stats.get("instance_bytes",0)+len(block)
                 stats["instance_regions"] = stats.get("instance_regions",0)+1
                 changed = True
