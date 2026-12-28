@@ -131,8 +131,13 @@ class DataZoomComponent(QObject):
         else:
             lo, hi = coord._full_x_range
             span = hi - lo
-            axis.vmin = lo + start / 100.0 * span
-            axis.vmax = lo + end / 100.0 * span
+            if getattr(axis, "logarithmic", False):
+                duration = math.log(hi)-math.log(lo)
+                axis.vmin = lo if start==0 else math.exp(math.log(lo)+duration*start/100.)
+                axis.vmax = hi if end==100 else math.exp(math.log(lo)+duration*end/100.)
+            else:
+                axis.vmin = lo + start / 100.0 * span
+                axis.vmax = lo + end / 100.0 * span
             if axis.vmax <= axis.vmin:
                 axis.vmax = axis.vmin + max(1e-6, span * 0.01)
             _, _, ticks = nice_ticks(axis.vmin, axis.vmax)

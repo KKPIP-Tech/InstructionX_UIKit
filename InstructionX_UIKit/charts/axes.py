@@ -565,6 +565,45 @@ def _margin_px(spec, total):
     return total * v / 100.0 if is_pct else v
 
 
+class _LogFrequency(AxisModel):
+    """正频率坐标。对外范围和游标仍使用原始频率，窗口比例按对数距离计算。"""
+
+    logarithmic = True
+
+    def set_extent(self, data_min=None, data_max=None, segments=5):
+        lo = float(self.min if self.min is not None else data_min or 1.)
+        hi = float(self.max if self.max is not None else data_max or 10.)
+        self.vmin = lo if lo>0 and math.isfinite(lo) else 1.
+        self.vmax = hi if hi>self.vmin and math.isfinite(hi) else self.vmin*10
+
+    def ticks(self):
+        lo,hi = self.vmin,self.vmax
+        if not 0 < lo < hi:
+            return []
+        a,b = math.log10(lo),math.log10(hi)
+        if b-a<.65:
+            return [x for x in nice_ticks(lo,hi)[-1] if lo<=x<=hi]
+        factors = (1,2,5) if b-a<2.2 else (1,)
+        stride = max(1,math.ceil((b-a)/8))
+        return [x for k in range(math.floor(a),math.floor(b)+1,stride)
+                for f in factors if lo <= (x:=f*10.**k) <= hi]
+
+    def map(self,value,start,end,*,local=False):
+        x = float(value)
+        if x<=0 or self.vmax<=self.vmin or self.vmin<=0:
+            return start-(end-start)
+        return start+(end-start)*(math.log(x)-math.log(self.vmin))/(math.log(self.vmax)-math.log(self.vmin))
+
+    def invert(self,px,start,end):
+        if end==start or self.vmin<=0:
+            return self.vmin
+        if px==end:
+            return self.vmax
+        if px==start:
+            return self.vmin
+        return math.exp(math.log(self.vmin)+(px-start)/(end-start)*(math.log(self.vmax)-math.log(self.vmin)))
+
+
 class GridCoord(Coord):
     """直角坐标系：grid 边距 + x/y 轴 + 刻度网格线。
 
@@ -582,7 +621,8 @@ class GridCoord(Coord):
         xopt = dict(self.option.get("xAxis") or {})
         yopt = dict(self.option.get("yAxis") or {})
         x_default = "category" if len(_data_sequence(xopt.get("data"))) else "value"
-        self.x_axis = AxisModel(xopt, x_default)
+        self.x_axis = (_LogFrequency(xopt) if xopt.get("scale") == "log" and self.option.get("chartStyle")
+                       else AxisModel(xopt, x_default))
         self._full_x_range = (self.x_axis.vmin, self.x_axis.vmax)
         self.y_axis = AxisModel(yopt, "value")
         self._horizontal_bars = False
@@ -706,8 +746,9 @@ class GridCoord(Coord):
                 self.x_axis.set_extent(lo_x, hi_x)
                 user_lo = _opt_bound(self.x_axis.min)
                 user_hi = _opt_bound(self.x_axis.max)
-                self.x_axis.vmin = lo_x if user_lo is None else user_lo
-                self.x_axis.vmax = hi_x if user_hi is None else user_hi
+                if not getattr(self.x_axis, "logarithmic", False):
+                    self.x_axis.vmin = lo_x if user_lo is None else user_lo
+                    self.x_axis.vmax = hi_x if user_hi is None else user_hi
             elif self.x_axis.type == "value":
                 self.x_axis.set_extent(0.0, 1.0)
         # 数据更新后保留新的全量范围。缩放只改可视边界，不以旧窗口反推全量。

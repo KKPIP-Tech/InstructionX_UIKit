@@ -81,6 +81,13 @@ def validate(option):
         return
     from . import styles
     mode = styles.preset(option)
+    axis = option.get("xAxis")
+    if mode and isinstance(axis, dict) and axis.get("scale") == "log":
+        from math import isfinite
+        lo, hi = axis.get("min"), axis.get("max")
+        if (axis.get("type", "value") != "value" or lo is None or hi is None or
+                not 0 < lo < hi or not isfinite(hi)):
+            raise ValueError("xAxis.scale 对数频率需要明确的正 min、max")
     if any(isinstance(s, dict) and s.get("alignedField") for s in series):
         from .series_field import validate_alignment
         validate_alignment(series, adapter)

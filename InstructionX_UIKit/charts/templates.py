@@ -411,3 +411,53 @@ def linked_charts(top, bottom, *, ratio=(3,1), parent=None):
     widget = LinkedCharts(parent, ratio=ratio)
     widget.set_options(top,bottom)
     return widget
+
+
+def bode(samples, *, names, cutoff=None, unwrap=True, frequency_unit="Hz", magnitude_unit="dB",
+         phase_unit="°", limits=None):
+    """输入为频率、幅度、角度。幅度值由宿主按所声明单位给定。每个连续段单独展开。"""
+    from math import pi
+    if phase_unit not in ("°","rad") or len(names)!=2:
+        raise ValueError("需要两项图名及 ° 或 rad 相位单位")
+    period = 2*pi if phase_unit=="rad" else 360.
+    top,bottom,indices,skipped = [],[],[],[]
+    previous = previous_x = None
+    for i,(x,a,b) in enumerate(samples):
+        if x is None or not isfinite(x) or x<=0:
+            skipped.append(i)
+            previous = None
+            continue
+        if previous_x is not None and x<previous_x:
+            raise ValueError("扫频序列需要按频率递增")
+        if a is None or b is None or not (isfinite(a) and isfinite(b)):
+            top.append([x,None])
+            bottom.append([x,None])
+            previous = None
+        else:
+            angle = b if not unwrap or previous is None else b+round((previous-b)/period)*period
+            top.append(dict(value=[x,a],rawValue=[x,a,b],details=dict(frequency=x,phase=angle)))
+            bottom.append(dict(value=[x,angle],rawValue=[x,a,b],details=dict(frequency=x,magnitude=a)))
+            previous = angle
+        previous_x = x
+        indices.append(i)
+    if limits is not None:
+        lo,hi = limits
+    else:
+        lo,hi = (samples[indices[0]][0],samples[indices[-1]][0]) if indices else (1.,10.)
+        if hi==lo:
+            lo,hi = lo/2,hi*2
+    if not 0 < lo < hi or not isfinite(hi):
+        raise ValueError("正频率范围无效")
+    marks = []
+    if cutoff is not None:
+        if not isfinite(cutoff) or cutoff<=0:
+            raise ValueError("截止频率需要正数")
+        marks.append({"xAxis":cutoff})
+    result = []
+    for data,name,unit in zip((top,bottom),names,(magnitude_unit,phase_unit)):
+        s = dict(type="line",chartMode="profile",name=name,data=data,sourceIndices=indices,
+                 unit=unit,markLine={"data":marks},orderedPath=True)
+        result.append(_option([s], xAxis={"type":"value","scale":"log","min":lo,"max":hi,"name":frequency_unit},
+                              yAxis={"name":unit},grid={"left":76,"right":24}, skipped=skipped,
+                              phaseUnwrapped=bool(unwrap), legend={"show":False}))
+    return tuple(result)
