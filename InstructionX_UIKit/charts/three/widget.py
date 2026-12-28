@@ -122,7 +122,7 @@ class Chart3DWidget(QWidget):
                     schemaVersions=(1,), options=("set_series_data", "append_series_data", "patch_series_data",
                                                  "submit_frame", "patch_frame", "update_series", "data_channel",
                                                  "export_image", "save_png", "export_data", "create_data_table",
-                                                 "points_in_rect"))
+                                                 "points_in_rect","path_sample"))
 
     def diagnostics(self):
         result = dict(self._surface.stats) if self._surface else {}
@@ -551,6 +551,21 @@ class Chart3DWidget(QWidget):
         distance, points, values = f.section(path, step)
         return dict(distance=distance, points=points, values=values, unit=f.unit,
                     revision=self._frames.revisions.get(index, 0))
+
+    def path_sample(self, time, *, series=0):
+        """查询时刻对应的原始位置。缺测或断流返回 None，尾迹长度不影响查询。"""
+        from .trajectory import probe
+        index = frames._index(self,series)
+        if index is None:
+            return None
+        obj = self._objects[index]
+        result = probe(obj,time)
+        if result is not None:
+            offset = self._frames.offsets.get(index,0)
+            result.update(seriesIndex=index,series=obj.name,revision=self._frames.revisions.get(index,0),
+                          sourceGeneration=self._frames.generation,
+                          sourceRows=[offset+r for r in result["rowRange"]])
+        return result
 
     def path_length(self, series=0):
         """原始轨迹的物理长度，断点、显示倍率和投影不进入计算。"""
