@@ -47,3 +47,34 @@ def relation(opt):
         seen.add(ident)
         result.append(dict(link,source=positions[source],target=positions[target],value=weight))
     return normalized,result
+
+
+def revise_network(snapshot,patch):
+    """节点删除一并清除悬空边，新增和已有 ID 的更新组成一个待校验快照。"""
+    from .frames import owned, revise
+    if not isinstance(snapshot,dict) or set(snapshot)!={"nodes","links"}:
+        raise ValueError("编辑需要关系快照")
+    removed = {}
+    result = {}
+    for name,key in (("nodes","Nodes"),("links","Links")):
+        deletes = patch.get("remove"+key,())
+        additions = patch.get("add"+key,())
+        if not isinstance(deletes,(list,tuple)) or not isinstance(additions,(list,tuple)):
+            raise TypeError("新增或移除需要按列表给出")
+        ids = [_ref(v) for v in deletes]
+        removed[name] = set(ids)
+        current = snapshot[name]
+        if ids or additions:
+            if any(not isinstance(v,dict) or "id" not in v for v in current):
+                raise ValueError("增删需要显式稳定 id")
+            if len(ids)!=len(removed[name]) or removed[name]-{v["id"] for v in current}:
+                raise ValueError("待移除标识重复或不存在")
+            if any(not isinstance(v,dict) or "id" not in v for v in additions):
+                raise ValueError("新增关系需要显式稳定 id")
+        copy = revise(current,{"items":patch[name]}) if name in patch else current
+        result[name] = [v for v in copy if not removed[name] or v["id"] not in removed[name]]
+        if name=="links" and removed["nodes"]:
+            result[name] = [v for v in result[name] if v["source"] not in removed["nodes"]
+                            and v["target"] not in removed["nodes"]]
+        result[name].extend(owned(additions))
+    return result
