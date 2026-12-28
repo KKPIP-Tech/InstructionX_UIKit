@@ -71,8 +71,13 @@ class Hexbin(Layer):
         if not len(on):
             return
         data = a[on]
-        px = (x[on]-c.x_axis.vmin)*(plot.width()/(c.x_axis.vmax-c.x_axis.vmin or 1))
-        py = (c.y_axis.vmax-y[on])*(plot.height()/(c.y_axis.vmax-c.y_axis.vmin or 1))
+        def position(v, axis):
+            lo, hi = axis.vmin, axis.vmax
+            if getattr(axis, "logarithmic", False):
+                return (np.log(v) - math.log(lo)) / (math.log(hi) - math.log(lo))
+            return (v - lo) / (hi - lo or 1)
+        px = position(x[on], c.x_axis)*plot.width()
+        py = (1.-position(y[on], c.y_axis))*plot.height()
         size = self.opt.get("radius", 12.)
         q, r = hex_grid(px, py, size)
         order = np.lexsort((q, r))

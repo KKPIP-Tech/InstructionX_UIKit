@@ -1905,7 +1905,8 @@ class ChartWidget(QWidget):
         except (TypeError, KeyError, IndexError):
             return False
         from .extensions import direct
-        if direct(renderers[idx]):
+        from .scales import extended
+        if direct(renderers[idx]) or extended(self._option):
             try:
                 self._validate_batch({renderers[idx]._series_index: (values, None)})
             except (TypeError, ValueError):
@@ -1921,7 +1922,7 @@ class ChartWidget(QWidget):
         coord = self.coord_for(series_option)
         if isinstance(coord, GridCoord) and (refresh_axes is not False or y_range is not None):
             # 自动量程只属于当前画面，切换配置时不能把上次算出的边界当成调用方约束。
-            coord._stream_y_range = y_range
+            coord._stream_y_range = None if hasattr(coord.y_axis, "label") else y_range
         if refresh_axes is None:
             # 公开入口也接受同长度的新横坐标和量程。固定纵轴的标量流只需看长度。
             refresh_axes = not (
@@ -2715,6 +2716,8 @@ class ChartWidget(QWidget):
             cats = axis.categories if axis.type == "category" else []
             if isinstance(idx, int) and 0 <= idx < len(cats):
                 title = cats[idx]
+            elif numeric and selected is not None and hasattr(axis, "label"):
+                title = axis.label(selected)
         if title:
             lines.insert(0, (None, "", title))
         self.tooltip.show_at(pos, lines, marker_pos=marker or pos)

@@ -172,6 +172,7 @@ def _text(commands, text, rect, font, color, align, baseline):
 
 
 def _grid(commands, coord):
+    from .scales import label, tick_layout
     from .styles import grid_color as resolve_grid
     font = coord.x_axis.label_font()
     fm = QFontMetricsF(font)
@@ -182,7 +183,7 @@ def _grid(commands, coord):
     plot, rect = coord.plot, coord.rect
     for tick, py in coord._y_ticks():
         _line(commands, QPointF(plot.left(), py), QPointF(plot.right(), py), grid_color)
-        _text(commands, format_value(tick),
+        _text(commands, label(coord.y_axis, tick),
               QRectF(rect.left(), py - fm.height() / 2,
                      max(8.0, plot.left() - rect.left() - 6), fm.height()),
               font, text_color, QCanvasPainter.TextAlign.Right,
@@ -198,13 +199,11 @@ def _grid(commands, coord):
                       font, text_color, QCanvasPainter.TextAlign.Center,
                       QCanvasPainter.TextBaseline.Top)
     else:
-        for tick in coord.x_axis.ticks():
-            px = coord.x_axis.map(tick, plot.left(), plot.right())
+        for px, box, text in tick_layout(coord, fm):
             _line(commands, QPointF(px, plot.top()), QPointF(px, plot.bottom()), grid_color)
-            _text(commands, format_value(tick),
-                  QRectF(px - 40, plot.bottom() + 4, 80, fm.height()),
-                  font, text_color, QCanvasPainter.TextAlign.Center,
-                  QCanvasPainter.TextBaseline.Top)
+            if text is not None:
+                _text(commands, text, box, font, text_color, QCanvasPainter.TextAlign.Center,
+                      QCanvasPainter.TextBaseline.Top)
     _line(commands, plot.bottomLeft(), plot.bottomRight(), axis_color)
     _line(commands, plot.bottomLeft(), plot.topLeft(), axis_color)
     if coord.x_axis.name:
