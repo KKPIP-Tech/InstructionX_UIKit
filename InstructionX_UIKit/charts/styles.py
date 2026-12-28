@@ -105,6 +105,9 @@ def validate(opt, path):
         for k in ("color","background"):
             if k in opt["endLabel"]:
                 _color(opt["endLabel"][k],f"{path}.endLabel.{k}")
+    if opt.get("type") in ("heatmap","map") and not opt.get("chartMode") and opt.get("colorScale") is not None:
+        from .cells import validate as validate_cells
+        validate_cells(opt,path)
     if opt.get("type")=="boxplot" and not opt.get("chartMode"):
         from .boxes import validate as validate_boxes
         validate_boxes(opt,path)

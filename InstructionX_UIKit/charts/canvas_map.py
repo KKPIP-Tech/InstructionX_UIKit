@@ -36,6 +36,7 @@ class _CanvasStyled(_CanvasHierarchyView):
 
     def _sync_key(self, r):
         return (r.chart._opt_version,r._stream_revision,r.chart.anim.t,
+                id(getattr(r,"_cells",None)),id(getattr(r,"_polys",None)),
                 id(getattr(r,"_bars",None)),id(getattr(r,"_dots",None)),getattr(r,"_phase",None),
                 id(getattr(r,"_points",None)),id(getattr(r,"_segments",None)),id(getattr(r,"_items",None)),
                 r.chart._label_revision,r.color().getRgb())

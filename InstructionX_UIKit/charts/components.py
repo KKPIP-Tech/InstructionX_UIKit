@@ -681,6 +681,17 @@ class MapSeriesRenderer(SeriesRenderer):
 
     # -- 协议 ------------------------------------------------------------
     def layout(self, rect: QRectF) -> None:
+        from .cartesian_style import enabled
+        if enabled(self):
+            from .cells import regions
+            if not hasattr(self,"_boundaries") or rect!=self._rect:
+                self._layout_regions(rect)
+                self._boundaries = self._polys
+            regions(self)
+        else:
+            self._layout_regions(rect)
+
+    def _layout_regions(self,rect):
         self._rect = QRectF(rect)
         self._polys = []
         regions = self._regions()
@@ -721,7 +732,7 @@ class MapSeriesRenderer(SeriesRenderer):
         return lerp_color(T("color.primary.subtle"), T("color.primary"), frac)
 
     def paint(self, p: QPainter, anim_t: float = 1.0) -> None:
-        if not self._polys:
+        if self._paint_styled(p,anim_t) or not self._polys:
             return
         values = self._value_map()
         vals = [v for v in values.values() if v is not None]
@@ -754,6 +765,11 @@ class MapSeriesRenderer(SeriesRenderer):
         p.restore()
 
     def hit_test(self, pos: QPointF):
+        if hasattr(self,"_region_hits"):
+            for name,poly in reversed(self._polys):
+                if poly.containsPoint(pos, Qt.OddEvenFill):
+                    return dict(self._region_hits[name])
+            return None
         values = self._value_map()
         for name, poly in reversed(self._polys):
             if poly.containsPoint(pos, Qt.OddEvenFill):
