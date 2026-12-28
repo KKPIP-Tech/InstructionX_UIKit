@@ -625,7 +625,8 @@ def media_transport():
             self.timer.timeout.connect(self.tick)
             self.speed = Fraction(1)
             self.set_capabilities(("play", "pause", "stop", "seek", "step", "mode", "speed"))
-            self.set_state(length=1920, frame_rate=60, position=756, playback_id="program", mode="repeat",
+            self.set_state(length=1920, frame_rate=60, position=756, playback_id="program",
+                           offset=0, drop_frame=False, mode="repeat",
                            loop_span=(720, 1200), name="序列 01  /  模拟时钟")
             self.command_requested.connect(self.confirm)
             self.activity_changed.connect(self.subscribe)

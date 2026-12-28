@@ -96,7 +96,7 @@ class Ruler(Surface):
         if lanes is None or lanes.review or lanes.curves:
             return None
         tools = lanes.tools
-        return (v._window, v._bounds, v._unit, v._sample_rate, v._clock, v._origin, v._loop, self.preview,
+        return (v._window, v._bounds, v._unit, v._sample_rate, v._clock, v._loop, self.preview,
                 self.overview, tools.selected, tools.track, tools.links, lanes.offset, hit_size(self),
                 frozenset(tools.collapsed), frozenset(lanes.expanded))
 

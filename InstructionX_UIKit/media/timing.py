@@ -140,15 +140,21 @@ class TimeSegment:
 
 @dataclass(frozen=True, slots=True)
 class FrameClock:
-    """项目非丢帧时码和可选的变帧率 PTS 索引。索引按呈现顺序传入。"""
+    """时码与可选的变帧率 PTS 索引。offset 和 drop_frame 只修改显示编号。"""
 
     rate: Fraction
     pts: tuple = ()
+    offset: int = 0
+    drop_frame: bool = False
 
     def __post_init__(self):
         rate = rational(self.rate)
         if rate <= 0:
             raise ValueError("帧率须为正数")
+        if type(self.offset) is not int or type(self.drop_frame) is not bool:
+            raise ValueError("时码偏移必须为整数帧，跳号开关必须为布尔值")
+        if self.drop_frame and rate*1001 not in (30000, 60000, 120000):
+            raise ValueError("跳号时码需要支持该计数规则的精确有理帧率")
         object.__setattr__(self, "rate", rate)
         pts = tuple(map(rational, self.pts))
         if any(a >= b for a, b in zip(pts, pts[1:])):
@@ -173,12 +179,24 @@ class FrameClock:
     def timecode(self, frame):
         """负帧、长于一天的项目和三位帧编号均保留，不对 24 小时取模。"""
         nominal = max(1, round(self.rate))
-        seconds, index = divmod(abs(frame), nominal)
+        frame += self.offset
+        number = abs(frame)
+        if self.drop_frame:
+            # 每十分钟的第一分钟不跳号，其余九分钟跳过最前面的编号。始终按整数帧计算。
+            minute = nominal*60
+            skip = nominal//15
+            blocks, inside = divmod(number, 10*minute-9*skip)
+            omitted = 9*blocks
+            if inside >= minute:
+                omitted += 1+(inside-minute)//(minute-skip)
+            number += omitted*skip
+        seconds, index = divmod(number, nominal)
         minutes, seconds = divmod(seconds, 60)
         hours, minutes = divmod(minutes, 60)
         digits = max(2, len(str(nominal - 1)))
         sign = "-" if frame < 0 else ""
-        return f"{sign}{hours:02d}:{minutes:02d}:{seconds:02d}:{index:0{digits}d}"
+        separator = ";" if self.drop_frame else ":"
+        return f"{sign}{hours:02d}:{minutes:02d}:{seconds:02d}{separator}{index:0{digits}d}"
 
 
 @dataclass(frozen=True, slots=True)

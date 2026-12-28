@@ -81,6 +81,8 @@ sys.exit(app.exec())
 
 `MediaTransport.scrubbed` 提供预览帧。用 `command_requested` 接收松手后发出的定位请求，交给播放器并回填实际到达的帧号。宿主可把自己的取消操作绑定至 `cancel_scrub()`。收到 `scrub_cancelled` 后撤下预览，读取最新确认位置即可。取消预览不改变播放器的运行状态。
 
+播放条和时间轴都可传入 `offset` 设置时码起点。需要跳号计数时使用精确帧率并显式传入 `drop_frame=True`。计数与 [FFmpeg 的时码规则](https://ffmpeg.org/doxygen/trunk/timecode_8c_source.html)对照验证。使用示例见[时码与时间单位](USAGE.md#mediatimeline-时间标尺与共享视野)。
+
 ### 已有 GPU 画面或分析结果
 
 宿主已有 Qt RHI 纹理时，用 [VideoTexture](USAGE.md#直接从宿主的-qrhi-纹理取帧) 按当前设备借出 RGBA8 或 NV12。检视器在同一命令队列复制到自己的纹理，用于后续重绘和取点。每次借用对应同一帧，设备切换后可能再次请求。没有备用画面时，使用 `texture_requested` 的侧别和帧对象调用 `supply_texture`。A 侧的固定参考补图后仍保持锁定。

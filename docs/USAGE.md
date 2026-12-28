@@ -6004,6 +6004,21 @@ timeline.display_unit("samples")
 
 `set_bounds` 与 `set_window` 的两个端点都是秒，可以传 `Fraction`。位置、循环端点和数值输入使用帧号。
 `display_unit` 可在 `tc`、`frames` 和 `samples` 之间切换。只改变读数，不移动播放头。
+
+`FrameClock`、`MediaTransport.set_state` 与 `MediaTimeline.set_timebase` 共用 `offset`（整数帧）和
+`drop_frame`（默认关闭）。`offset` 只参与时码编号，帧号、定位、PTS、循环和采样计数保持原值。
+传入精确分数帧率后可显式启用丢帧时码。例如下方的第 1800 帧显示为 `00:01:00;02`，视频没有丢掉画面。
+支持的精确分母为 1001，分子为 30000、60000 或 120000。更换序列帧率时须重新指定计数制式。
+
+```python
+from fractions import Fraction
+from InstructionX_UIKit.media import FrameClock
+
+clock = FrameClock(Fraction(30000, 1001), drop_frame=True)
+assert clock.timecode(1800) == "00:01:00;02"
+assert clock.timecode(17982) == "00:10:00;00"
+```
+
 `window_changed(window, anchor, source, revision)` 传递用户调整的有理时间窗，外部回填不会重复通知。
 
 点击或拖动标尺发出 `seek_requested(cmd)`。宿主用 `set_position(frame, request=cmd, pts=actual_seconds)`

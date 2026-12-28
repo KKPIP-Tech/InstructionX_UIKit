@@ -231,9 +231,10 @@ class MediaTransport(QWidget):
             self._refresh()
 
     def set_state(self, *, length, frame_rate, position=0, epoch=None, playing=False,
-                  live=False, status="", loop_span=None, mode="once", name="", pts=(), playback_id=None):
+                  live=False, status="", loop_span=None, mode="once", name="", pts=(), playback_id=None,
+                  offset=0, drop_frame=False):
         """载入完整时钟快照。长度用帧数，循环用左闭右开帧号，直播可不传总帧数。"""
-        clock = FrameClock(frame_rate, pts)
+        clock = FrameClock(frame_rate, pts, offset=offset, drop_frame=drop_frame)
         if ((length is not None and (type(length) is not int or length < 0))
                 or (clock.pts and length != len(clock.pts)) or type(position) is not int
                 or position < 0 or (length is not None and position >= max(1, length))):
@@ -510,7 +511,8 @@ class MediaTransport(QWidget):
             notes.append(self._reason or tr(self, "media.noSeek"))
         if not self._seek.isSliderDown():
             self._set_note("  ·  ".join(notes))
-        self._fps.setText(tr(self, "media.fps", rate=str(self._clock.rate)) if valid else "")
+        rate_key = "media.fpsDrop" if self._clock.drop_frame else "media.fps"
+        self._fps.setText(tr(self, rate_key, rate=str(self._clock.rate)) if valid else "")
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
