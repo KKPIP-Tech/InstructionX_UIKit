@@ -2,7 +2,7 @@
 """视频示波器。仅接受与请求凭证匹配的结果，冻结期间只记最新目标。"""
 
 from dataclasses import replace
-from math import ceil, isfinite
+from math import ceil, isfinite, log2
 
 import numpy as np
 from PySide6.QtCore import QEvent, QRectF, QSignalBlocker, Qt, QTimer, Signal
@@ -12,6 +12,7 @@ from shiboken6 import isValid
 
 from ..accessibility import _announce
 from ..i18n import bind_text, tr, watch
+from ..icons import get_icon
 from ..media._rows import ToolRow
 from ..media._scope_compute import ScopeCompute, _Job
 from ..media._surface import Surface, _Canvas, ink
@@ -21,7 +22,10 @@ from ..theme import T, ThemeManager, set_font
 from .button import Button
 from .checkbox import CheckBox
 from .combo_box import ComboBox
+from .icon_button import IconButton
+from .popover import Popover
 from .segmented import SegmentedControl
+from .slider import Slider
 
 
 class _ScopeCanvas(_Canvas):
@@ -113,7 +117,8 @@ class _ScopePlot(Surface):
         cached = self.images.get("trace")
         if cached is None or cached[0] != stamp:
             trace = Trace.project(data, size, lo, hi, width, height)
-            cached = self.images["trace"] = (stamp, trace, trace.texture(gain))
+            image = trace.texture(gain, overlay=mode == "scopeOverlay")
+            cached = self.images["trace"] = (stamp, trace, image)
         _, trace, image = cached
         p.image(area, image)
         if parade:
@@ -143,6 +148,8 @@ class _ScopePlot(Surface):
         self.plots = []
         w, h = self.width(), self.height()
         mode = self.v._mode
+        if mode == "scopeRGB" and self.v._overlay_rgb:
+            mode = "scopeOverlay"
         if mode == "scopeDual" and w >= 640 and not self.v._compact:
             cut = max(w*.56, w-h-16)
             self._panel(p, QRectF(0, 0, cut-6, h), "scopeLuma")
@@ -164,7 +171,8 @@ class _ScopePlot(Surface):
         data = None
         if frame:
             data = {"scopeLuma": frame.waveform, "scopeRGB": frame.rgb,
-                    "scopeVector": frame.vectorscope, "scopeHist": frame.histogram}[mode]
+                    "scopeVector": frame.vectorscope, "scopeHist": frame.histogram,
+                    "scopeOverlay": frame.rgb}[mode]
         lo, hi = (r.black, r.white) if known and not v._full.isChecked() else (0, size-1)
         if mode == "scopeVector":
             diameter = min(outer.width()-68, outer.height()-80)
@@ -207,7 +215,7 @@ class _ScopePlot(Surface):
                 data = self._trace(p, area, mode, data, size, lo, hi)
         p.text(outer.adjusted(14, 4, -8, 0).intersected(QRectF(outer.left(), 4, outer.width(), 26)),
                title, "text.secondary", "left", "sm", True)
-        text = "media.scope.luma" if mode in ("scopeLuma", "scopeRGB") else "text.secondary"
+        text = "media.scope.luma" if mode in ("scopeLuma", "scopeRGB", "scopeOverlay") else "text.secondary"
         if data is None:
             msg = tr(v, "media.scopeUnavailable") if frame else v._waiting()
             p.text(area, msg, text, "center")
@@ -235,7 +243,11 @@ class _ScopePlot(Surface):
             return
         self.probe = result
         if result:
-            description = tr(self, "media.scopeProbe", domain=result["domain"], count=result["count"])
+            if "counts" in result:
+                description = tr(self, "media.scopeOverlayProbe", domain=result["domain"],
+                                 red=result["counts"][0], green=result["counts"][1], blue=result["counts"][2])
+            else:
+                description = tr(self, "media.scopeProbe", domain=result["domain"], count=result["count"])
             self.setAccessibleDescription(description)
             self.v._info.setText(description)
         else:
@@ -259,6 +271,10 @@ class _ScopePlot(Surface):
                         x = x*3-part
                     a, _, width, _ = key.region
                     (x0, x1), (low, high), counts = data.hit(x, y, a, width, n)
+                    if mode == "scopeOverlay":
+                        domain = f"X [{x0},{x1})  RGB [{low},{high})"
+                        return self._probe({"domain": domain, "count": max(counts), "counts": counts,
+                                            "key": key, "mode": mode})
                     channel = "RGB"[part] if mode == "scopeRGB" else "Y"
                     count = counts[part]
                     domain = f"X [{x0},{x1})  {channel} [{low},{high})"
@@ -294,6 +310,7 @@ class VideoScopes(QWidget):
         self._frame = self._key = self._viewer = self._drag = None
         self._mode, self._target = self._modes[0], .75
         self._gain = 1.
+        self._overlay_rgb = False
         self._paused = self._queued = False
         self._version = 0
         self._pending = self._ready = None
@@ -321,7 +338,14 @@ class VideoScopes(QWidget):
         self._menu.activated.connect(self._select_single)
         row.addWidget(self._title)
         row.addStretch()
-        for widget in (self._tabs, self._menu, self._hold, self._full):
+        self._settings = IconButton(parent=self)
+        bind_text(self._settings, "media.scopeDisplay", "accessibleName")
+        bind_text(self._settings, "media.scopeDisplay", "toolTip")
+        self._settings.clicked.connect(self._show_options)
+        self._popup = None
+        ThemeManager.instance().theme_changed.connect(self._update_icon)
+        self._update_icon()
+        for widget in (self._tabs, self._menu, self._hold, self._full, self._settings):
             row.addWidget(widget)
         column.addWidget(row)
         self._plot = _ScopePlot(self, backend)
@@ -386,21 +410,97 @@ class VideoScopes(QWidget):
         self._tabs.set_current(max(0, index-int(self._single)), animate=False, emit=False)
         self._menu.setCurrentIndex(max(0, index-1))
 
+    def _update_icon(self):
+        self._settings.set_icon(get_icon("settings-profiles"))
+
+    def _show_options(self):
+        if not self._popup:
+            popup = self._popup = Popover(parent=self)
+            body = QWidget(popup)
+            body.setMinimumWidth(T("layout.control.h.md")*8)
+            col = QVBoxLayout(body)
+            col.setContentsMargins(0, 0, 0, 0)
+            col.setSpacing(T("layout.inline.gap"))
+            self._gain_label = QLabel(body)
+            self._gain_label.setTextFormat(Qt.PlainText)
+            self._slider = Slider(minimum=-30, maximum=30, parent=body)
+            self._slider.set_tip_enabled(False)
+            bind_text(self._slider, "media.scopeIntensity", "accessibleName")
+            self._slider.valueChanged.connect(self._adjust_gain)
+            self._rgb_switch = SegmentedControl(parent=body)
+            bind_text(self._rgb_switch, "media.scopeLayout", "accessibleName")
+            self._rgb_switch.currentChanged.connect(self._arrange)
+            default = Button(parent=body)
+            bind_text(default, "media.scopeResetGain")
+            default.clicked.connect(self._reset_gain)
+            for item in (self._rgb_switch, self._gain_label, self._slider, default):
+                col.addWidget(item)
+            popup.set_content(body)
+        self._sync_options()
+        self._popup.show_for(self._settings, placement="bottom")
+
+    def _sync_options(self):
+        if self._popup:
+            self._popup.set_title(tr(self, "media.scopeDisplay"))
+            self._rgb_switch.set_items([tr(self, "media.scopeParade"), tr(self, "media.scopeOverlay")],
+                                       emit=False)
+            self._rgb_switch.set_current(int(self._overlay_rgb), animate=False, emit=False)
+            self._sync_gain()
+
+    def _sync_gain(self):
+        if self._popup:
+            with QSignalBlocker(self._slider):
+                self._slider.setValue(round(log2(self._gain)*10))
+            label = tr(self, "media.scopeGain", value=f"{self._gain:.0%}")
+            self._gain_label.setText(label)
+            self._slider.setAccessibleDescription(label)
+
+    def _arrange(self, index):
+        self.set_mode("rgb_overlay" if index else "rgb", target=self._target)
+
+    def _adjust_gain(self, value):
+        self.set_trace_gain(2**(value/10))
+
+    def _reset_gain(self):
+        self.set_trace_gain(1.)
+
+    def set_trace_gain(self, gain):
+        """设置亮度和 RGB 示波迹线增益（1/8 至 8），保留原始计数和冻结状态。"""
+        if not isfinite(gain) or not .125 <= gain <= 8:
+            raise ValueError("波形增益超出范围")
+        self._gain = float(gain)
+        self._sync_gain()
+        self._plot.redraw()
+
+    def trace_gain(self):
+        """当前示波迹线增益。"""
+        return self._gain
+
     def _retranslate(self):
+        self._sync_options()
         self._sync_modes(translate=True)
         self._status()
 
     def _select_single(self, index):
         if 0 <= index < len(self._keys)-1:
-            self.set_mode(self._keys[index+1], target=self._target)
+            self._choose(self._keys[index+1])
 
     def _change(self, index):
         if 0 <= index < self._tabs.count():
-            self.set_mode(self._keys[index+int(self._single)], target=self._target)
+            self._choose(self._keys[index+int(self._single)])
+
+    def _choose(self, mode):
+        self.set_mode("rgb_overlay" if mode == "rgb" and self._overlay_rgb else mode, target=self._target)
 
     def set_mode(self, mode, *, target=.75):
-        if mode not in self._keys or not isfinite(target) or not 0 < target <= 1:
+        """选择 dual、luma、rgb 并排、rgb_overlay 叠加、vector 或 histogram。"""
+        if mode not in (*self._keys, "rgb_overlay") or not isfinite(target) or not 0 < target <= 1:
             raise ValueError("分析模式或色靶幅度无效")
+        if mode in ("rgb", "rgb_overlay"):
+            self._overlay_rgb = mode == "rgb_overlay"
+            mode = "rgb"
+            if self._popup:
+                self._rgb_switch.set_current(int(self._overlay_rgb), animate=False, emit=False)
         index = self._keys.index(mode)
         self._target, self._mode = target, self._modes[index]
         self._sync_selection()
@@ -518,6 +618,8 @@ class VideoScopes(QWidget):
             self._request()
 
     def hideEvent(self, event):
+        if self._popup:
+            self._popup.hide()
         self._cancel()
         self._drag = None
         self._plot.images.clear()

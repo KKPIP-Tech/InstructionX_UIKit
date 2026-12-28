@@ -1298,7 +1298,7 @@ def _scope_values(img, key):
 def video_scopes():
     """将画面的整数分量交给示波器，以相同的分析版本查看波形、矢量、RGB 和直方图。
 
-    点击选择区域后在上方画面反向或正向框选。冻结后切换画面，读数仍属于冻结帧，解除时追到最新帧。
+    在波形设置中切换 RGB 并排或叠加、调整迹线亮度。选择区域后在画面框选。冻结后切换画面，解除时追到最新帧。
 
     示例由宿主指定色彩转换，示波器在支持计算和回读的 GPU 上分桶。已有分析服务可直接回填对应版本的 ScopeFrame。
     """
@@ -1321,6 +1321,7 @@ def video_scopes():
             col.addWidget(self.advance)
             self.scopes = VideoScopes(self)
             self.scopes.setMinimumHeight(318)
+            self.scopes.set_trace_gain(1.)
             self.scopes.attach(self.viewer)
             self.scopes.analysis_requested.connect(self.analyze)
             col.addWidget(self.scopes, 3)
