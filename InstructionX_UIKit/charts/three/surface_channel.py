@@ -25,9 +25,9 @@ class _Changes(dict):
 def _compute(tasks):
     started = monotonic_ns()
     volumes, results = {}, {}
-    for index, source, opt, old in tasks:
+    for index, source, opt, old, touched in tasks:
         if id(source) not in volumes:
-            volumes[id(source)] = Volume(source)
+            volumes[id(source)] = Volume(source,previous=old.get("volume"),touched=touched)
         results[index] = isosurfaces._prepare(volumes[id(source)],opt,old)
     return results, monotonic_ns()-started
 
@@ -47,7 +47,8 @@ def _tasks(view, changes):
         item = view._option["series"][obj.index]
         opt = {k:item[k] for k in _KEYS if k in item}
         old = {k:obj.meta[k] for k in ("volume","tiles","meshKey") if k in obj.meta}
-        tasks.append((obj.index, changes[source][0], opt, old))
+        touched = getattr(changes,"blocks",{}).get(source)
+        tasks.append((obj.index, changes[source][0], opt, old, touched))
     return tasks
 
 
@@ -141,6 +142,7 @@ class SurfaceChannel(DataChannel):
         self._completed += 1
         if self._paused:
             return self._buffer(view,batch)
-        batch.changes = _Changes(batch.changes)
+        if not hasattr(batch.changes,"blocks"):
+            batch.changes = _Changes(batch.changes)
         batch.changes.prepared = results
         return self._install_batch(view,batch)

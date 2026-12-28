@@ -248,6 +248,7 @@ class DataChannel(QObject):
             return batch
         if index in state.retained:
             return state.reject("snapshot-required")
+        revisions = []
         for packet in packets:
             obj = packet.payload
             if not isinstance(obj, dict) or not {"base_revision", "revision", "patch"} <= obj.keys():
@@ -255,7 +256,15 @@ class DataChannel(QObject):
             if frames.ordinal(obj["base_revision"], "base_revision") != revision:
                 return state.reject("stale-revision")
             revision = frames.ordinal(obj["revision"], "revision", revision + 1)
-            current = frames._revised(dict(option, data=current), obj["patch"])
+            revisions.append(obj["patch"])
+        stage = getattr(view, "_volume_sequence", None)
+        if stage is not None and prior is None and option.get("type") in ("slice3D","volume3D","isosurface3D"):
+            result = stage(index,current,revisions,revision)
+            if result is not None:
+                batch.changes = result
+                return batch
+        for patch in revisions:
+            current = frames._revised(dict(option, data=current), patch)
         batch.changes[index] = current, revision
         return batch
 

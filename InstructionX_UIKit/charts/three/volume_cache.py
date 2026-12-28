@@ -59,7 +59,7 @@ class Revisions:
                 break
 
 
-def stage(owner,index,data,blocks):
+def stage(owner,index,data,blocks,*,seal=True):
     """只处理独立数值场。掩码、标定和混合字段修订继续使用完整副本。"""
     from collections.abc import Mapping
     from ..frames import _blocks
@@ -68,12 +68,46 @@ def stage(owner,index,data,blocks):
     volume = owner._objects[index].meta.get("volume")
     if (volume is None or volume.source is not data or not (4<<20) <= volume.values.nbytes <= (64<<20)
             or not isinstance(blocks,(list,tuple)) or not blocks):
-        return _blocks(data,blocks,touched),touched,None
+        return _blocks(data,blocks,touched,seal=seal),touched,None
     name = "V" if isinstance(data,dict) and "V" in data else "values"
     source = data.get(name) if isinstance(data,dict) else data
     if (source is not volume.values or source.flags.writeable
             or any(not isinstance(b,Mapping) or b.get("field","values")!=name for b in blocks)):
-        return _blocks(data,blocks,touched),touched,None
+        return _blocks(data,blocks,touched,seal=seal),touched,None
     pool = getattr(volume,"_pool",None) or Revisions()
-    value = _blocks(data,blocks,touched,storage=pool.acquire(volume))
+    value = _blocks(data,blocks,touched,storage=pool.acquire(volume),seal=seal)
     return value,touched,pool
+
+
+def stage_sequence(owner, index, data, patches, revision):
+    """同源连续块更新只分配一次备用体。每批独立检查重叠，后批可以修订前批。"""
+    from collections.abc import Mapping
+    from ..frames import _PatchBatch, _blocks, _complete_patch
+
+    name = "V" if isinstance(data,dict) and "V" in data else "values"
+    groups = []
+    for patch in patches:
+        patch = _complete_patch(patch)
+        if not isinstance(patch,Mapping) or set(patch)!={"blocks"}:
+            return None
+        rows = patch["blocks"]
+        if not isinstance(rows,(list,tuple)) or not rows or any(
+                not isinstance(b,Mapping) or b.get("field","values")!=name for b in rows):
+            return None
+        groups.append(rows)
+    changes = _PatchBatch()
+    previous = owner._objects[index].meta.get("volume")
+    if previous is None or previous.source is not data:
+        return None
+    value,touched,pool = stage(owner,index,data,groups[0],seal=len(groups)==1)
+    spans = dict.fromkeys(touched[name])
+    for i, rows in enumerate(groups[1:],2):
+        target = value[name] if isinstance(value,dict) else value
+        touched = {}
+        value = _blocks(value,rows,touched,storage=target,seal=i==len(groups))
+        spans.update(dict.fromkeys(touched[name]))
+    changes[index] = value,revision
+    changes.blocks[index] = {name:tuple(spans)}
+    if pool is not None:
+        changes.pools[index] = pool
+    return changes
