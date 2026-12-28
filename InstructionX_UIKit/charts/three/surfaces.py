@@ -49,13 +49,15 @@ def _edges(obj, points, pairs, opt, *, pickable=False, values=None):
 
 
 def faces(obj, opt, palette, vertices, indices, values, valid, rows, *, cells=False,
-          original=None, normal=None, ids=None, attributes=None, vectors=None):
+          original=None, normal=None, ids=None, attributes=None, vectors=None, prepared_normals=None):
     """默认双面着色。法向在物理坐标中计算，不受屏幕宽高影响。"""
     if not len(indices):
         return
     layout = obj.meta.get("_gridLayout")
     grid = obj.meta.get("_heightGrid")
-    if (grid is not None and grid.indices is indices and not opt.get("flatShading")
+    if prepared_normals is not None:
+        vertex_n,face_n = prepared_normals
+    elif (grid is not None and grid.indices is indices and not opt.get("flatShading")
             and valid.all() and normal is None):
         vertex_n,face_n = grid.smooth.for_heights(vertices[:,2]),None
     elif layout is not None and not opt.get("flatShading") and valid.all():
