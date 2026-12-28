@@ -228,6 +228,8 @@ class BarSeriesRenderer(SeriesRenderer):
                 continue
             if s.get("coordinateSystem") not in (None, "cartesian2d", "grid"):
                 continue
+            if hasattr(coord, "_panel") and self.chart.coord_for(s) is not coord:
+                continue
             key = ("stack", str(s.get("stack"))) if s.get("stack") \
                 else ("own", idx)
             if key not in slot_keys:
@@ -319,6 +321,8 @@ class BarSeriesRenderer(SeriesRenderer):
             if not isinstance(r, BarSeriesRenderer) or not r.visible:
                 continue
             if str(r.opt.get("stack") or "") != str(stack):
+                continue
+            if getattr(self.chart, "_panels", None) and self.chart.coord_for(r.opt) is not self.chart.coord_for(self.opt):
                 continue
             for i, item in enumerate(r.data()):
                 _, y = parse_data_point(item, i)

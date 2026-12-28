@@ -89,6 +89,10 @@ def validate(option):
     if "dataset" in option:
         from .dataset import bind
         option, _ = bind(option)
+    from .panels import Panels, indexed
+    if indexed(option):
+        Panels(option).validate()
+        return
     series = option.get("series")
     from .scales import extended
     if not isinstance(series, (list, tuple)):

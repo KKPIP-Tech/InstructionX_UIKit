@@ -181,6 +181,16 @@ def _grid(commands, coord):
     text_color = QColor(T("color.text.secondary"))
     name_color = QColor(T("color.text.tertiary"))
     plot, rect = coord.plot, coord.rect
+    if getattr(coord, "_right_axis", False):
+        from .panels import right_labels
+        _line(commands, plot.bottomRight(), plot.topRight(), axis_color)
+        for text, box, y in right_labels(coord, fm):
+            if y is not None:
+                _line(commands, QPointF(plot.right(),y), QPointF(plot.right()+4,y), axis_color)
+            _text(commands, text, box, font, name_color if y is None else text_color,
+                  QCanvasPainter.TextAlign.Right if y is None else QCanvasPainter.TextAlign.Left,
+                  QCanvasPainter.TextBaseline.Middle)
+        return
     for tick, py in coord._y_ticks():
         _line(commands, QPointF(plot.left(), py), QPointF(plot.right(), py), grid_color)
         _text(commands, label(coord.y_axis, tick),

@@ -85,7 +85,7 @@ def build_tooltip_scene(chart):
         tuple((color.getRgb() if color is not None else None, name, str(value))
               for color, name, value in tooltip._lines),
     )
-    coord = chart.primary_coord()
+    coord = chart._coord_at(marker)
     if coord is not None:
         _marker(commands, coord, marker)
     box, radius, font, lines = tooltip._layout()

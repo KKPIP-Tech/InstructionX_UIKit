@@ -701,6 +701,8 @@ class GridCoord(Coord):
             # category 类型也是空操作。
             xs = []
             scalar_max = None
+            if getattr(self, "_shared_x_series", None) is not None:
+                grid_series = extent_series(self._shared_x_series)
             for s in grid_series:
                 data = s.get("data")
                 if data is None or not hasattr(data, "__len__"):
@@ -807,6 +809,10 @@ class GridCoord(Coord):
             yield tick, self.y_axis.map(value, start, end, local=True)
 
     def paint_axes(self, p: QPainter) -> None:
+        if getattr(self, "_right_axis", False):
+            from .panels import paint_right
+            paint_right(p, self)
+            return
         p.save()
         font = self.x_axis.label_font()
         p.setFont(font)
