@@ -1757,6 +1757,13 @@ def _massive_data_section() -> Section:
     return box
 
 
+def _applications_section():
+    from ..chart_lab.window import Launchers
+    box = Section("应用场景", description="从实际任务看多图联动。独立窗口提供实时数据、暂停回查和完整脚本。")
+    box.layout().addWidget(Launchers(box))
+    return box
+
+
 def create_page() -> QWidget:
     sec_cart = Section("直角坐标系列（11 种 · grid / 平行 / 日历）")
     sec_cart.layout().addWidget(ResponsiveCardGrid(_make_cards(_CARTESIAN_CARDS)))
@@ -1781,7 +1788,7 @@ def create_page() -> QWidget:
         "21 个系列各配演示卡（随页面宽度 1~3 列自适应排布），另设四坐标系、"
         "map、组件综合与巨量数据演示（大图整行撑满）。参数修改即按新 option "
         "重建图表。",
-        [sec_cart, sec_hier, sec_rel, sec_coord,
+        [_applications_section(), sec_cart, sec_hier, sec_rel, sec_coord,
          _comprehensive_section(), sec_multi, massive])
     massive.demo._watch_scroll_area(page)
     return page
