@@ -91,6 +91,11 @@ class ParticleTrace(Layer):
 
     def build(self, geom):
         self.paths, self.now, self.dropped = trails(self.opt)
+        if (len(self.opt.get("data",[]))>=64 and (self.opt.get("lineStyle") or {}).get("width",2.)>0
+                and getattr(getattr(self.chart,"_viewport",None),"field_passes",None) is not None):
+            from .particle_segments import draw
+            draw(self,geom)
+            return
         stroke = QPainterPathStroker()
         stroke.setWidth(8.)
         style = self.opt.get("lineStyle") or {}
@@ -125,6 +130,11 @@ class ParticleTrace(Layer):
                     self.hit(shape.united(ellipse(p, max(4.,size))), idx, [x,y], p, particleId=identity,
                              generation=generation, time=t, age=self.now-t, head=head, rawValue=raw)
                     prev = p
+
+    def hit_test(self,pos):
+        if hasattr(self._hits,"at") and self._geometry.plot.contains(pos):
+            return self._hits.at(pos)
+        return super().hit_test(pos)
 
     @staticmethod
     def tooltip_value(info):
