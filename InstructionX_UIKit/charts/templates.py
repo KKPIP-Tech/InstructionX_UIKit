@@ -159,3 +159,40 @@ def filled_contour(data, levels, *, name="", colors=None, color_scale=None, **st
         scale["colors"] = list(colors)
     return _option([dict(type="contour", data=data, name=name, levels=levels,
                          filled=True, colorScale=scale, **style)])
+
+
+def field_overlay(scalar, vector, levels, *, names, scalar_style=None, contour_style=None,
+                  vector_style=None, group="overlay"):
+    """叠加同域标量、等值线和固定箭长的方向。只需给两个源提交同一帧。"""
+    z, lines, uv = names
+    if not all(isinstance(n, str) and n for n in names) or len(set(names)) != 3:
+        raise ValueError("图层需要不同的非空名称")
+    common = dict(frameGroup=group, alignedField=True)
+    return _option([
+        {**(scalar_style or {}), "type": "scalarField", "name": z, "data": scalar, **common},
+        {"opacity": .8, **(contour_style or {}), "type": "contour", "name": lines,
+         "fieldRef": z, "levels": levels, "frameGroup": group},
+        {"equalLength": True, "colorBy": "series", **(vector_style or {}),
+         "type": "vectorField", "name": uv, "data": vector, **common},
+    ], preset="monitor")
+
+
+def slope_field(samples, solutions=(), *, initial=(), length=16., density=24., name="", names=None):
+    """方向场与宿主的解曲线。NaN 使方向缺失，无穷斜率表示垂直切线。"""
+    a = np.asarray(samples, dtype=float)
+    if not a.size:
+        a = np.empty((0, 3))
+    if a.ndim != 2 or a.shape[1] != 3:
+        raise ValueError("斜率需要 [x,y,dy/dx]")
+    slope = a[:, 2]
+    vectors = np.column_stack((a[:, :2], np.where(np.isinf(slope), 0., 1.),
+                               np.where(np.isinf(slope), np.sign(slope), slope)))
+    group = "slope"
+    series = [dict(type="vectorField", name=name, data=vectors, length=length, density=density,
+                   equalLength=True, showHead=False, colorBy="series", frameGroup=group)]
+    for i, path in enumerate(solutions):
+        series.append(dict(type="line", data=path, name=names[i] if names else str(i+1),
+                           lineStyle={"type": "solid"}, showSymbol=False, frameGroup=group))
+    if len(initial):
+        series.append(dict(type="scatter", data=initial, symbolSize=8, frameGroup=group))
+    return _option(series, preset="analysis")
