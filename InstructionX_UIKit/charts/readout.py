@@ -44,9 +44,13 @@ def settings(chart, renderer, info):
     if "unit" not in config:
         unit = info.get("unit") or opt.get("unit")
         coord = chart.coord_for(opt)
-        if unit is None and isinstance(coord, GridCoord) and preset(chart._option):
+        if unit is None and isinstance(coord, GridCoord):
             axis = coord.x_axis if coord._horizontal_bars else coord.y_axis
-            unit = axis.name
+            unit = axis.opt.get("unit")
+            # 监控预设允许单独的单位作为轴名，描述性标题不能自动拼在读数后。
+            if (unit is None and not config.get("percent") and preset(chart._option) == "monitor"
+                    and axis.name and axis.name != renderer.name and not any(c.isspace() for c in axis.name)):
+                unit = axis.name
         if unit:
             config["unit"] = str(unit)
     return config
