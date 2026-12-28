@@ -310,3 +310,38 @@ def raincloud(groups, *, names, max_width=120., box_width=14., jitter=.18,
                          bandOffset=box_offset,**common),
                     dict(type="scatter", chartMode="samples",name=names[2],data=dots,
                          symbolSize=symbol_size,**common)], cats, tooltip={"trigger":"item"})
+
+
+def filled_area(data, *, categories=None, name="", baseline=0., area_style=None, line_style=None):
+    """每个连续段分别闭合到同一数值基线。"""
+    layer = dict(type="line",chartMode="profile",data=data,name=name,baseline=baseline,
+                 areaStyle=area_style or {},lineStyle=line_style or {},showSymbol=False)
+    return _option([layer],categories)
+
+
+def ecdf(samples, *, name="", guides=(), line_style=None, error=None):
+    """精确右连续经验分布，重复值只跳一次。可附宿主提供的分位参考线。"""
+    good = sorted((value,i) for i,value in enumerate(samples) if value is not None and isfinite(value))
+    dots,indices = [],[]
+    i = 0
+    while i < len(good):
+        j = i+1
+        x = good[i][0]
+        while j < len(good) and good[j][0] == x:
+            j += 1
+        src = [ix for _,ix in good[i:j]]
+        meta = {"count":j-i,"cumulativeCount":j,"sourceIndices":src,"total":len(good)}
+        if error is not None:
+            meta["error"] = error
+        if i==0:
+            dots.append(dict(value=[x,0.],rawValue=x,details={"total":len(good)}))
+            indices.append(src[0])
+        dots.append(dict(value=[x,j/len(good)],rawValue=x,details=meta))
+        indices.append(src[0])
+        i = j
+    marks = []
+    for threshold in guides:
+        marks.append(dict(xAxis=threshold))
+    layer = dict(type="line",chartMode="profile",name=name,step="end",cumulative=True,
+                 data=dots,sourceIndices=indices,lineStyle=line_style or {},markLine={"data":marks})
+    return _option([layer],yAxis={"min":0.,"max":1.},tooltip={"trigger":"item"})

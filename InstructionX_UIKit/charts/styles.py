@@ -73,7 +73,7 @@ def _check(obj, path, kind):
         elif name == "join" and value not in ("bevel", "round", "miter"):
             raise ValueError(f"{key} 连接方式不受支持")
         elif name == "gradient":
-            if kind not in ("rangeArea", "rangeBar", "histogram", "waterfall"):
+            if kind not in ("rangeArea", "rangeBar", "histogram", "waterfall", "profile"):
                 raise ValueError(f"{key} 当前系列不支持该渐变")
             if not isinstance(value, (list, tuple)) or not 2 <= len(value) <= 32:
                 raise ValueError(f"{key} 需要 2 至 32 个渐变停靠点")
@@ -96,7 +96,8 @@ def validate(opt, path):
         prefix = path if state is None else f"{path}.{state}"
         for key in _STYLES:
             if key in current and current[key] is not None:
-                _check(current[key], f"{prefix}.{key}", opt.get("type", "line"))
+                kind = "profile" if opt.get("chartMode") == "profile" else opt.get("type", "line")
+                _check(current[key], f"{prefix}.{key}", kind)
 
 
 def effective(option, item, index, state=None):
