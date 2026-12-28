@@ -200,6 +200,18 @@ class Article(QObject):
                              self.editor.section_switch.current() if self.editor else None,
                              self.api.state() if self.api else None)
         kind, _, name = location.partition("/")
+        if self.key=="charts" and kind=="atlas":
+            from ..chart_lab.atlas.catalog import BY_KEY
+            from ..chart_lab.window import Launchers
+            if name not in BY_KEY:
+                return False
+            for section in self._sections:
+                launcher = section.findChild(Launchers)
+                if launcher:
+                    self.scroll_to(section)
+                    launcher.show_entry(name)
+                    return True
+            return False
         if kind == "instrument":
             for section in self._sections:
                 if getattr(section, "instrument_anchor", None) == name:

@@ -125,7 +125,7 @@ class Launchers(QWidget):
 
     def __init__(self, parent):
         super().__init__(parent)
-        self.lab = None
+        self.lab = self.atlas = None
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(T("layout.card.gap"))
@@ -135,6 +135,26 @@ class Launchers(QWidget):
         self.open = Button("打开工作台", variant="primary", parent=self)
         self.open.clicked.connect(self.launch)
         row.addWidget(self.open)
+        self.browse = Button("打开图鉴", parent=self)
+        self.browse.clicked.connect(self.open_atlas)
+        row.addWidget(self.browse)
+
+    def open_atlas(self):
+        self.show_entry()
+
+    def show_entry(self,key=None):
+        from .atlas.window import AtlasWindow
+        if self.atlas is None:
+            self.atlas = AtlasWindow(key or "rangeArea",self)
+            self.atlas.destroyed.connect(self._atlas_released)
+        elif key:
+            self.atlas.select(key)
+        self.atlas.showNormal()
+        self.atlas.raise_()
+        self.atlas.activateWindow()
+
+    def _atlas_released(self):
+        self.atlas = None
 
     def launch(self):
         key = tuple(SCENES)[self.select.currentIndex()]
