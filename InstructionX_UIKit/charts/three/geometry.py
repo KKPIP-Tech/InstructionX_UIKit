@@ -228,6 +228,8 @@ def build_object(index, option, palette, data=None, *, previous=None, volume=Non
             obj.meta['volume'] = volume
         if previous is not None and previous.kind == kind and kind == "tensor3D":
             obj.meta["_axes"] = previous.meta.get("axes")
+        if previous is not None and previous.kind == kind == "isosurface3D":
+            obj.meta["_previous"] = previous.meta
         try:
             REGISTRY[kind](obj, option, data, palette)
         except (ValueError, TypeError, IndexError, KeyError, OverflowError) as exc:

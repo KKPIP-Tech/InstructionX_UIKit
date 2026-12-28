@@ -10,6 +10,7 @@ from . import deformation as _deformation
 from . import ellipsoids as _ellipsoids
 from . import network as _network
 from . import slices as _slices
+from . import isosurfaces as _isosurfaces
 from .navigator import ChartViewNavigator
 
 from .widget import Chart3DWidget
