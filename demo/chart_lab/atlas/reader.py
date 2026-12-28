@@ -1,127 +1,166 @@
 # -*- coding: utf-8 -*-
-"""在手册正文中阅读选中的图表，沿用独立窗口的交互、配置、脚本和销毁流程。"""
+"""按选择加载图表、参数示例、联动工作台和性能演示。"""
 
-from PySide6.QtCore import QEvent
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QWidget
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QScrollArea, QSizePolicy, QStackedWidget, QWidget
 
-from InstructionX_UIKit.theme import T
+from InstructionX_UIKit.theme import T, set_property
 from ...manual.primitives import Link, column, label
-from ..window import Launchers
+from ...manual.showcase import examples
+from ..window import Launchers, SCENES
 from .browse import BY_TOPIC, OWNER
 from .catalog import BY_KEY
 
 
-class Reader(QWidget):
-    def __init__(self, article):
-        super().__init__(article.root)
-        self.article = article
-        self.gallery = article.page.gallery
-        self.launcher = article.page.findChild(Launchers)
-        self.panel = None
-        self._inline = False
-        self.hide()
-        layout = column(self,"space.2")
-        head = QHBoxLayout()
-        head.setSpacing(T("layout.inline.gap"))
-        self.back = Link("返回图鉴","charts",self,symbol="view-grid",scale="md")
-        self.group = label(self,"","md",role="secondary")
-        self.position = label(self,"","md",role="secondary")
-        self.previous = Link("上一项",parent=self,symbol="arrow-left",scale="md")
-        self.next = Link("下一项",parent=self,after="arrow-right",scale="md")
-        self.parameters = Link("调节参数",parent=self,symbol="settings",scale="md")
-        self.expand = Link("独立窗口",parent=self,after="nav-arrow-right",scale="md")
-        self.expand.clicked.connect(self._expand)
-        for b in (self.back,self.previous,self.next,self.parameters):
-            b.requested.connect(article.navigate_requested)
-        for b in (self.back,self.group,self.position,self.previous,self.next):
-            head.addWidget(b)
-        head.addStretch(1)
-        head.addWidget(self.parameters)
-        head.addWidget(self.expand)
-        layout.addLayout(head)
-        article.layout.insertWidget(article.layout.indexOf(self.gallery),self)
-        self.gallery.navigator = self
-        article.page.viewport().installEventFilter(self)
+def _scroll(parent, widget):
+    page = QScrollArea(parent)
+    page.setWidgetResizable(True)
+    page.setFrameShape(QFrame.NoFrame)
+    page.setFocusPolicy(Qt.NoFocus)
+    set_property(page.viewport(), "role", "plain")
+    page.setWidget(widget)
+    return page
 
-    def request(self, name):
-        self._inline = True
-        try:
-            self.article.navigate_requested.emit("charts#atlas/"+name)
-        finally:
-            self._inline = False
+
+class Reader(QWidget):
+    requested = Signal(str)
+
+    def __init__(self, directory, parent):
+        super().__init__(parent)
+        self.directory = directory
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+        self.panel = self.form = self.lab = self.massive = self.wall = self.compare = None
+        self.launcher = Launchers(self)
+        self.launcher.hide()
+        self.entries = {e.name: e for e in examples("charts")}
+        self._current = None
+        body = column(self, "space.2")
+        row = QHBoxLayout()
+        row.setSpacing(T("layout.inline.gap"))
+        self.group = label(self, "", "md", "medium", "secondary")
+        self.group.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.previous = Link("", parent=self, symbol="nav-arrow-left")
+        self.next = Link("", parent=self, symbol="nav-arrow-right")
+        self.position = label(self, "", "md", role="secondary")
+        self.parameters = Link("参数示例", parent=self, symbol="settings", scale="md")
+        self.overview = Link("同屏对照", "example/all", self, symbol="view-grid", scale="md")
+        self.overview.setToolTip("并排查看全部 27 个参数示例")
+        self.back = Link("返回图表", parent=self, symbol="arrow-left", scale="md")
+        self.expand = Link("独立窗口", parent=self, symbol="open-new-window", scale="md")
+        self.expand.clicked.connect(self._expand)
+        for button in (self.previous, self.next, self.parameters, self.overview, self.back):
+            button.requested.connect(self.requested)
+        row.addWidget(self.group, 1)
+        for control in (self.previous, self.position, self.next, self.parameters, self.overview, self.back, self.expand):
+            row.addWidget(control)
+        body.addLayout(row)
+        self.pages = QStackedWidget(self)
+        self.pages.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+        body.addWidget(self.pages, 1)
 
     def _expand(self):
-        if self.panel:
+        if self.directory.mode == "scene":
+            self.launcher.select.setCurrentIndex(tuple(SCENES).index(self.lab.key))
+            self.launcher.launch()
+        else:
             self.launcher.show_entry(self.panel.entry.key)
 
-    def _fit(self):
-        if self.panel:
-            height = self.article.page.viewport().height()-self.back.height()-T("space.12")
-            self.panel.setFixedHeight(max(T("breakpoint.sm")-T("space.12"),
-                                          min(T("breakpoint.lg"),height)))
-
-    def eventFilter(self, watched, event):
-        if event.type()==QEvent.Resize:
-            self._fit()
-        return super().eventFilter(watched,event)
-
-    def leave(self):
-        if self.panel is None:
-            return
-        panel, self.panel = self.panel, None
-        self.hide()
-        panel.close()
-        self.layout().removeWidget(panel)
-        panel.deleteLater()
-        self.gallery.show()
-        self._anchor(self.gallery)
-
-    def _anchor(self, target):
-        for i,(name,widget) in enumerate(self.article.anchors):
-            if widget is self.gallery or widget is self:
-                self.article.anchors[i] = (name,target)
-                break
-
-    def locate(self, kind, name):
-        if kind=="category":
-            if name not in BY_TOPIC:
-                return False
-            self.gallery.clear()
-            self.gallery.choose_topic(name)
-            self.article.scroll_to(self.gallery)
-            return True
-        if name not in BY_KEY:
-            return False
-        entry = BY_KEY[name]
-        topic = OWNER[name]
-        matches = self.gallery.matches
-        if entry not in matches or not self.gallery.topic and not self.gallery.search.text():
-            matches = topic.entries
-        index = matches.index(entry)
-        # 已经从旧入口打开的独立窗口继续响应外部定位。手册内点击始终留在正文。
-        if self.launcher.atlas is not None and self.panel is None and not self._inline:
-            self.launcher.show_entry(name)
-            return True
-        self.group.setText(topic.title)
-        self.position.setText(f"{index+1} / {len(matches)}")
-        for offset, button in ((-1,self.previous),(1,self.next)):
-            j = index+offset
-            valid = 0<=j<len(matches)
-            button.setEnabled(valid)
-            button.target = "charts#atlas/"+matches[j].key if valid else ""
-            button.setToolTip(matches[j].title if valid else "")
-        self.parameters.setVisible(name in self.article.chooser.entries)
-        self.parameters.target = "charts#example/"+name
-        if self.panel is None:
-            from .window import AtlasWindow
-            self.panel = AtlasWindow(entry,self,embedded=True)
-            self.panel.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Fixed)
-            self.layout().addWidget(self.panel)
+    def _toolbar(self, mode, key):
+        atlas = mode == "atlas"
+        self.overview.setVisible(mode == "example" and key != "all")
+        self.back.setVisible(not atlas)
+        last = self.panel.entry.key if self.panel else "line"
+        if mode == "example" and key != "all":
+            last = key if key in BY_KEY else "calendar"
+        self.back.target = "atlas/"+last
+        self.parameters.setVisible(atlas and key in self.entries)
+        self.parameters.target = "example/"+key
+        self.expand.setVisible(mode in {"atlas", "scene"})
+        if atlas:
+            items = self.directory.matches
+            index = items.index(BY_KEY[key])
+            self.group.setText(OWNER[key].title)
+            self.position.setText(f"{index+1} / {len(items)}")
+            for offset, button in ((-1, self.previous), (1, self.next)):
+                i = index+offset
+                valid = 0 <= i < len(items)
+                button.setEnabled(valid)
+                button.target = "atlas/"+items[i].key if valid else ""
+                text = "上一项" if offset == -1 else "下一项"
+                button.setToolTip(text+"  "+items[i].title if valid else text)
+                button.setAccessibleName(button.toolTip())
+        elif mode == "example" and key == "all":
+            self.group.setText("参数示例  /  同屏对照")
+        elif mode == "example":
+            self.group.setText("参数示例  /  "+self.entries[key].group)
         else:
-            self.panel.select(entry)
-        self._fit()
-        self.gallery.hide()
-        self.show()
-        self._anchor(self)
-        self.article.scroll_to(self)
+            self.group.setText("联动工作台" if mode == "scene" else "性能演示")
+        for control in (self.previous, self.next, self.position):
+            control.setVisible(atlas)
+
+    def locate(self, route):
+        mode, _, key = route.partition("/")
+        if mode == "category" and key in BY_TOPIC:
+            self.directory._queries["atlas"] = ""
+            if self.directory.mode == "atlas":
+                self.directory.search.clear()
+            mode, key = "atlas", BY_TOPIC[key].entries[0].key
+            route = mode+"/"+key
+        valid = {"atlas": BY_KEY, "scene": SCENES, "example": self.entries,
+                 "performance": ("massive", "wall")}
+        if route != "example/all" and key not in valid.get(mode, ()):
+            return False
+        self.directory.select(route)
+        self._current = self.entries.get(key) if mode == "example" else None
+        self._toolbar(mode, key)
+        if mode == "atlas":
+            if self.panel is None:
+                from .window import AtlasWindow
+                self.panel = AtlasWindow(key, self.pages, embedded=True)
+                self.pages.addWidget(self.panel)
+            else:
+                self.panel.select(key)
+            target = self.panel
+        elif route == "example/all":
+            if self.compare is None:
+                from ...pages.charts import create_comparison_page
+                self.compare = create_comparison_page()
+                self.pages.addWidget(self.compare)
+            target = self.compare
+        elif mode == "example":
+            if self.form is None:
+                from .parameters import Parameters
+                self.form = Parameters(self.pages)
+                self.form_page = _scroll(self.pages, self.form)
+                self.pages.addWidget(self.form_page)
+            self.form.select(self._current)
+            self.form_page.verticalScrollBar().setValue(0)
+            target = self.form_page
+        elif mode == "scene":
+            from ..window import LabWindow
+            if self.lab is None:
+                self.lab = LabWindow(key, self.pages, embedded=True)
+                self.lab_page = _scroll(self.pages, self.lab)
+                self.pages.addWidget(self.lab_page)
+            else:
+                self.lab.select(key)
+            target = self.lab_page
+        else:
+            target = self._performance(key)
+        self.pages.setCurrentWidget(target)
         return True
+
+    def _performance(self, key):
+        from ...pages.charts import MassiveDataDemo, MultiChartWallDemo
+        if key == "massive":
+            if self.massive is None:
+                self.massive = MassiveDataDemo(self.pages)
+                self.massive_page = _scroll(self.pages, self.massive)
+                self.massive._watch_scroll_area(self.massive_page)
+                self.pages.addWidget(self.massive_page)
+            return self.massive_page
+        if self.wall is None:
+            self.wall = MultiChartWallDemo(self.pages)
+            self.wall_page = _scroll(self.pages, self.wall)
+            self.pages.addWidget(self.wall_page)
+        return self.wall_page

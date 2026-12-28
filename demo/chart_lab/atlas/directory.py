@@ -263,20 +263,19 @@ class Directory(QWidget):
         self.route = route
         mode, _, key = route.partition("/")
         if mode in self.modes:
-            self._last[mode] = key
+            if route != "example/all":
+                self._last[mode] = key
             if mode != self.mode or route not in self.items:
                 self.mode = mode
                 index = self.modes.index(mode)
                 self.tabs.set_current(index, animate=False, emit=False)
                 self.caption.setText(("图表目录", "参数示例", "工作台")[index])
                 self.search.setPlaceholderText(("搜索图名、编号或配置项", "搜索图名或参数", "搜索工作台")[index])
-                query = self._queries[mode]
-                if query and (mode+"/"+key not in {
-                        mode+"/"+name for _, _, rows in _groups(mode, query) for name, *_ in rows}):
-                    query = ""
                 with QSignalBlocker(self.search):
-                    self.search.setText(query)
+                    self.search.setText(self._queries[mode])
                 self._filter()
+                if route not in self.items and self.search.text():
+                    self.search.clear()
         self._highlight(True)
 
     @property

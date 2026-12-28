@@ -44,12 +44,12 @@ class Article(QObject):
         self._make_links()
         self.layout.addStretch(1)
         self.chooser = None
-        if entries := examples(key):
+        if key == "charts" and hasattr(page, "gallery"):
+            page.gallery.article = self
+            self.charts = self.chooser = page.gallery.reader
+        elif entries := examples(key):
             from .focus import Chooser
             self.chooser = Chooser(self, entries)
-        if key=="charts" and hasattr(page,"gallery"):
-            from ..chart_lab.atlas.reader import Reader
-            self.charts = Reader(self)
 
     def _make_head(self):
         existing = self.layout.takeAt(0).widget()
@@ -181,9 +181,10 @@ class Article(QObject):
             self.positioned.emit(self._target)
 
     def locate(self, location):
-        if self.key=="charts" and hasattr(self,"charts") and not location.startswith("atlas/"):
-            self.charts.leave()
-        if self.chooser and not location.startswith("example/"):
+        if hasattr(self, "charts"):
+            if not location or location.partition("/")[0] in {"atlas", "category", "example", "scene", "performance"}:
+                return self.page.gallery.locate(location)
+        elif self.chooser and not location.startswith("example/"):
             owner = location.removeprefix("api/").partition(".")[0]
             self.chooser.display(owner if owner in self.chooser.entries else "")
         if not location:
@@ -205,8 +206,6 @@ class Article(QObject):
                              self.editor.section_switch.current() if self.editor else None,
                              self.api.state() if self.api else None)
         kind, _, name = location.partition("/")
-        if self.key=="charts" and kind in ("atlas","category") and hasattr(self,"charts"):
-            return self.charts.locate(kind,name)
         if kind == "instrument":
             for section in self._sections:
                 if getattr(section, "instrument_anchor", None) == name:

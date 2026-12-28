@@ -64,23 +64,29 @@ _DATA = {
 }
 
 
-def entries():
+def definitions():
+    """目录、代码和参数表单共用相同的图名与配置。"""
     groups = (
         ("直角坐标与多维数据", charts._CARTESIAN_CARDS),
         ("层级与占比", charts._HIERARCHY_CARDS),
         ("关系与流向", charts._RELATION_CARDS),
         ("坐标系与地图", charts._COORD_CARDS),
-        ("组合与交互", (("timeline", None, charts._COMP_SPECS, ""),)),
+        ("组合与交互", (("timeline 年度销售总览", charts._build_comprehensive, charts._COMP_SPECS, charts._COMP_KEYS),)),
     )
     for group, records in groups:
-        for label, build, specs, _ in records:
+        for label, build, specs, hint in records:
             name = label.split()[0]
             if build is charts._build_heatmap_calendar:
                 name = "calendarHeatmap"
-            title, summary, detail = _DATA[name]
-            controls = " · ".join(spec[2] for spec in specs)
-            yield group, name, title, summary, "ChartWidget.set_option(option)", (
-                detail + "\n\n可调参数  " + controls)
+            yield group, name, (label, build, specs, hint)
+
+
+def entries():
+    for group, name, (_, _, specs, _) in definitions():
+        title, summary, detail = _DATA[name]
+        controls = " · ".join(spec[2] for spec in specs)
+        yield group, name, title, summary, "ChartWidget.set_option(option)", (
+            detail + "\n\n可调参数  " + controls)
 
 
 def source(card, *, runnable=False):
