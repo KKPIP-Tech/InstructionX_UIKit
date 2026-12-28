@@ -221,6 +221,28 @@ class Layer(SeriesRenderer):
                                        value=value, pos=pos, **fields)))
 
 
+class TrailLayer(Layer):
+    """流线和粒子以实际轨迹段的距离排序，跨系列也使用同一标准。"""
+
+    def _trail_hit(self, pos):
+        if not self._geometry.plot.contains(pos) or not len(self._hits):
+            return None
+        if hasattr(self._hits, "nearest"):
+            return self._hits.nearest(pos)
+        from ._utils import dist_point_segment
+        best = None
+        for (shape, info), (a, b) in zip(self._hits, self._segments):
+            if shape.contains(pos):
+                distance = dist_point_segment(pos, a, b)**2
+                if not best or distance <= best[0]:
+                    best = distance, dict(info)
+        return best
+
+    def hit_test(self, pos):
+        hit = self._trail_hit(pos)
+        return hit[1] if hit else None
+
+
 def transfer_state(source,dest,patch):
     """外观切换和导出只沿用渲染器声明的交互值。完整换表、类型变更不传递。"""
     from copy import deepcopy

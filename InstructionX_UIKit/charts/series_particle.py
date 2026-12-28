@@ -8,7 +8,7 @@ import numpy as np
 from PySide6.QtGui import QPainterPathStroker
 
 from ..theme import T
-from .extensions import Layer, builtin
+from .extensions import TrailLayer, builtin
 from .frames import rows
 from .primitives import ink, path_of, ellipse
 from .series_field import arrow
@@ -64,7 +64,7 @@ def trails(opt):
 
 
 @builtin("particleTrace")
-class ParticleTrace(Layer):
+class ParticleTrace(TrailLayer):
     fresh_window = True
 
     @staticmethod
@@ -90,6 +90,7 @@ class ParticleTrace(Layer):
         return [coords.min(axis=0).tolist(), coords.max(axis=0).tolist()]
 
     def build(self, geom):
+        self._segments = []
         self.paths, self.now, self.dropped = trails(self.opt)
         if (len(self.opt.get("data",[]))>=64 and (self.opt.get("lineStyle") or {}).get("width",2.)>0
                 and getattr(getattr(self.chart,"_viewport",None),"field_passes",None) is not None):
@@ -129,12 +130,8 @@ class ParticleTrace(Layer):
                         geom.dot(p, size*.7, color)
                     self.hit(shape.united(ellipse(p, max(4.,size))), idx, [x,y], p, color=base if head else color, particleId=identity,
                              generation=generation, time=t, age=self.now-t, head=head, rawValue=raw)
+                    self._segments.append((p if prev is None else prev, p))
                     prev = p
-
-    def hit_test(self,pos):
-        if hasattr(self._hits,"at") and self._geometry.plot.contains(pos):
-            return self._hits.at(pos)
-        return super().hit_test(pos)
 
     @staticmethod
     def tooltip_value(info):

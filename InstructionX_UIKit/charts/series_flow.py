@@ -7,7 +7,7 @@ from PySide6.QtCore import QPointF
 from PySide6.QtGui import QPainterPathStroker
 
 from ..theme import T
-from .extensions import Layer, builtin
+from .extensions import Layer, TrailLayer, builtin
 from .field_data import Field, finite_array
 from .intensity import Scale
 from .primitives import ink, path_of, ellipse
@@ -83,7 +83,7 @@ def _paths(data):
 
 
 @builtin("streamline")
-class Streamline(Layer):
+class Streamline(TrailLayer):
     supports_scale = True
 
     @staticmethod
@@ -132,6 +132,7 @@ class Streamline(Layer):
             step = self.opt.get("step", min(np.diff(f.x).min(), np.diff(f.y).min())*.5)
             data = integrate_flow(data, self.opt["seeds"], step=step,
                                   max_steps=self.opt.get("maxSteps", 256))
+        self._segments = []
         self.paths = list(_paths(data))
         if not self.paths:
             return
@@ -176,6 +177,7 @@ class Streamline(Layer):
                                 self.directions.append((mid, direction))
                             interval += max(2., spacing)
                     distance += length
+                    self._segments.append((a, b))
                     self.hit(stroker.createStroke(path_of([a, b])), i, float(speed[j]), (a+b)*.5,
                              segment=int(j), id=identity, color=color, seed=seed, point=xy[j].tolist(),
                              unit=self.opt.get("unit", ""))
@@ -183,10 +185,6 @@ class Streamline(Layer):
                 geom.dot(self._coord.map_point(*seed), 3, self.color(), ink(T("color.bg.elevated")))
         FieldLayer.color_bar(self, geom, scale)
 
-    def hit_test(self,pos):
-        if hasattr(self._hits,"at") and self._geometry.plot.contains(pos):
-            return self._hits.at(pos)
-        return super().hit_test(pos)
 
 
 def wind_code(speed):
