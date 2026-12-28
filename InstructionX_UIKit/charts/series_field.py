@@ -130,7 +130,7 @@ class ScalarField(FieldLayer):
 
     def paint_field(self, geom, f, scale):
         from .axes import AxisModel
-        from .field_plane import FieldPlane, compatible, sampled
+        from .field_plane import FieldPlane, display_origin, sampled
         rect = _region(f, self._coord).intersected(geom.plot)
         if rect.isEmpty():
             return
@@ -139,10 +139,11 @@ class ScalarField(FieldLayer):
         bounds = (*_axes(self._coord,rect.topLeft()),*_axes(self._coord,rect.bottomRight()))
         smooth = self.opt.get("interpolation","bilinear")=="bilinear"
         renormalize = bool(self.opt.get("renormalize",False))
-        if (getattr(getattr(self.chart,"_viewport",None),"field_passes",None) is not None and compatible(f,scale)
+        if (getattr(getattr(self.chart,"_viewport",None),"field_passes",None) is not None
                 and type(self._coord.x_axis).map is type(self._coord.y_axis).map is AxisModel.map
-                and self._coord.x_axis.type == self._coord.y_axis.type == "value"):
-            geom.items.append(FieldPlane(self._series_index,f,scale,rect,bounds,size,smooth,renormalize))
+                and self._coord.x_axis.type == self._coord.y_axis.type == "value"
+                and (origin:=display_origin(f,scale)) is not None):
+            geom.items.append(FieldPlane(self._series_index,f,scale,rect,bounds,size,smooth,renormalize,origin))
             return
         geom.texture(rect,sampled(f,scale,size,bounds,smooth,renormalize))
 

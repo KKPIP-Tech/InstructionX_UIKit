@@ -10,7 +10,8 @@ from .intensity import image_of
 class FieldPlane:
     """仅引用本帧数据，不持有视口、图层或图表。"""
 
-    def __init__(self, key, field, scale, rect, bounds, size, smooth, renormalize):
+    def __init__(self, key, field, scale, rect, bounds, size, smooth, renormalize, origin=0.):
+        self.origin = origin
         self.key = key
         self.field = field
         self.scale = scale
@@ -48,15 +49,52 @@ def sampled(field,scale,size,bounds,smooth,renormalize):
     return image_of(rgba)
 
 
-def compatible(f,scale):
+def display_origin(f,scale):
+    """均匀标量场选取可保持每个样点色阶的局部零点，原数据和探针不参与平移。"""
     if not np.array_equal(f.direction,np.eye(2)):
-        return False
+        return None
     for a in (f.x,f.y):
         # 允许 float32 均匀坐标的舍入，局部误差仍不得达到一个采样间距的千分之一。
         step = (a[-1]-a[0])/(len(a)-1)
         if not np.allclose(a,np.linspace(a[0],a[-1],len(a)),rtol=0.,atol=abs(step)*.0005):
-            return False
-    return numeric_range(f.values, f.valid, scale)
+            return None
+    if numeric_range(f.values,f.valid,scale):
+        return 0.
+    if scale.mode!="piecewise":
+        return None
+    cuts = scale.thresholds()
+    if not 0<len(cuts)<=MAX_CUTS:
+        return None
+    values = f.values[f.valid].astype(float,copy=False)
+    if len(values)==0:
+        return None
+    reference = np.searchsorted(cuts,values,side="right")
+    with np.errstate(over="ignore"):
+        shifted = np.searchsorted(cuts.astype("f"),values.astype("f"),side="right")
+    wrong = np.flatnonzero(reference!=shifted)
+    if not len(wrong):
+        return None
+    index = min(reference[wrong[0]],shifted[wrong[0]])
+    origin = float(cuts[index])
+    z,edges = values-origin,cuts-origin
+    lo,hi = np.asarray(scale.domain)-origin
+    bound = float(np.finfo(np.float32).max)
+    if not np.finfo(np.float32).tiny<hi-lo<bound or max(abs(lo),abs(hi),np.max(abs(z)),np.max(abs(edges)))>=bound:
+        return None
+    rounded = edges.astype("f")
+    data = z.astype("f")
+    if np.any(rounded[1:]<=rounded[:-1]) or not np.array_equal(
+            reference,np.searchsorted(rounded,data,side="right")):
+        return None
+    if scale.opt.get("under") is not None and not np.array_equal(values<scale.domain[0],data<np.float32(lo)):
+        return None
+    if scale.opt.get("over") is not None and not np.array_equal(values>scale.domain[1],data>np.float32(hi)):
+        return None
+    return origin
+
+
+def compatible(f,scale):
+    return display_origin(f,scale) is not None
 
 
 MAX_CUTS = 64

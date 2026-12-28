@@ -82,7 +82,7 @@ def _regions(update,texture,blocks,stats,key):
         update.uploadTexture(texture,desc)
 
 
-def _color_params(device,scale):
+def _color_params(device,scale,origin=0.):
     """规则网格和三角形复用同一设备色标，分段数为负表示连续模式。"""
     def rgba(key,default=None):
         arg = scale.opt.get(key)
@@ -92,12 +92,13 @@ def _color_params(device,scale):
     params = np.zeros((_PARAM_BYTES//16,4),np.float32)
     # QRhi 的纹理原点与图像原点不一定相同，D3D / Metal / Vulkan 使用各自的裁剪空间。
     sign = -1 if device.isYUpInNDC()!=device.isYUpInFramebuffer() else 1
-    params[1] = *scale.domain,scale.mode=="log",sign
+    lo,hi = scale.domain
+    params[1] = lo-origin,hi-origin,scale.mode=="log",sign
     params[2,2:] = scale.opacity,-1.
     if scale.mode=="piecewise":
         cuts = scale.thresholds()
         params[2,3] = len(cuts)
-        params[8:].flat[:len(cuts)] = cuts
+        params[8:].flat[:len(cuts)] = cuts-origin
     params[3] = rgba("missingColor",QColor(Qt.transparent))
     params[4] = rgba("under")
     params[5] = rgba("over")
@@ -106,7 +107,7 @@ def _color_params(device,scale):
 
 
 def _params(device,plane):
-    params = _color_params(device,plane.scale)
+    params = _color_params(device,plane.scale,plane.origin)
     params[0] = plane.region()
     params[2,:2] = plane.smooth,plane.renormalize
     params[7] = len(plane.field.x)-1,len(plane.field.y)-1,0.,0.
@@ -194,7 +195,10 @@ class _Pass:
     def _values(plane):
         # 无效样点独立置零，掩码决定是否允许内插。
         field = plane.field
-        return np.where(field.valid,field.values,0.).astype(np.float32,copy=False)
+        z = field.values
+        if getattr(plane,"origin",0.):
+            z = z.astype(float,copy=False)-plane.origin
+        return np.where(field.valid,z,0.).astype(np.float32,copy=False)
 
     def _texture_updates(self,updates,plane,values,mask,stats):
         _upload(updates,self.numeric,self.old,values,stats,"values")
