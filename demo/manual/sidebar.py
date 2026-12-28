@@ -20,25 +20,25 @@ from .primitives import Link, Rule, column, icon, ink, label
 
 _NEW = ("新增", "本轮新增", "新增组件")
 _ALIASES = {
-    "export_panel": ("M24", "输出预设", "任务队列", "导出视频",),
-    "channel_matrix": ("M11", "声道发送", "通道路由", "混音",),
-    "loudness_history": ("M10", "LUFS", "真峰值", "响度范围", "响度复测",),
-    "spectrum_analyzer": ("M09", "FFT", "频谱分析", "瀑布图",),
-    "spatial_audio_panner": ("M07", "7.1.4", "空间点位", "扬声器", "声对象",),
-    "effect_browser": ("M21", "转场", "特效",),
-    "color_inspector": ("M23", "色轮", "LUT", "亮度曲线", "曝光",),
-    "video_scopes": ("M05", "亮度波形", "矢量示波", "直方图", "RGB",),
+    "export_panel": ("AV24", "输出预设", "任务队列", "导出视频",),
+    "channel_matrix": ("AV11", "声道发送", "通道路由", "混音",),
+    "loudness_history": ("AV10", "LUFS", "真峰值", "响度范围", "响度复测",),
+    "spectrum_analyzer": ("AV09", "FFT", "频谱分析", "瀑布图",),
+    "spatial_audio_panner": ("AV07", "7.1.4", "空间点位", "扬声器", "声对象",),
+    "effect_browser": ("AV21", "转场", "特效",),
+    "color_inspector": ("AV23", "色轮", "LUT", "亮度曲线", "曝光",),
+    "video_scopes": ("AV05", "亮度波形", "矢量示波", "直方图", "RGB",),
     "media_workbench": ("媒体工作台", "综合工作台", "海岸短片", "剪辑", "MediaWorkbench"),
-    "caption_editor": ("M18", "M22", "字幕", "双语校对", "转写",),
-    "keyframe_editor": ("M16", "曲线", "贝塞尔", "关键帧",),
-    "audio_level_meter": ("M06", "峰值", "RMS", "电平", "削波",),
-    "media_bin": ("M19", "素材", "分箱", "取段", "导入", "代理",),
-    "filmstrip": ("M12", "取段", "缩略图", "胶片",),
-    "audio_waveform": ("M08", "过零", "波形选区",),
-    "media_timeline": ("M13", "M14", "M17", "时间标尺", "轨道", "标记", "标记审阅", "批注",),
-    "media_transport": ("M15", "播放", "定位", "逐帧",),
-    "clip_inspector": ("M20", "参数", "属性检查器", "混合值", "批量修改",),
-    "video_viewer": ("M01", "M02", "M03", "M04", "双帧对比", "划像", "构图", "裁切变换", "蒙版", "钢笔", "MaskEditor", "实时视频预览", "VideoPreview", "取点", "像素", "媒体组件"),
+    "caption_editor": ("AV18", "AV22", "字幕", "双语校对", "转写",),
+    "keyframe_editor": ("AV16", "曲线", "贝塞尔", "关键帧",),
+    "audio_level_meter": ("AV06", "峰值", "RMS", "电平", "削波",),
+    "media_bin": ("AV19", "素材", "分箱", "取段", "导入", "代理",),
+    "filmstrip": ("AV12", "取段", "缩略图", "胶片",),
+    "audio_waveform": ("AV08", "过零", "波形选区",),
+    "media_timeline": ("AV13", "AV14", "AV17", "时间标尺", "轨道", "标记", "标记审阅", "批注",),
+    "media_transport": ("AV15", "播放", "定位", "逐帧",),
+    "clip_inspector": ("AV20", "参数", "属性检查器", "混合值", "批量修改",),
+    "video_viewer": ("AV01", "AV02", "AV03", "AV04", "双帧对比", "划像", "构图", "裁切变换", "蒙版", "钢笔", "MaskEditor", "实时视频预览", "VideoPreview", "取点", "像素", "媒体组件"),
     **INSTRUMENT_ALIASES,
     "showcase_workbench": ("宣传片", "00:33", "组件预览", "Workspace", "ComponentWorkbench"),
     "medical_waveform": ("W01", "多通道", "生理波形", "滚动", "扫线"),
@@ -91,6 +91,10 @@ _ALIASES = {
     "i18n": ("翻译", "界面文字", "本地化", "internationalization", "localization"),
     "tooltip": ("Tooltip",),
 }
+
+
+_MEDIA_CODES = {"m" + term[2:]: term.casefold() for aliases in _ALIASES.values()
+                for term in aliases if term.startswith("AV") and term[2:].isdigit()}
 
 
 class _Entry(QAbstractButton):
@@ -399,9 +403,18 @@ class Sidebar(QFrame):
         if self._pending is not None and not self._pending.isHidden():
             self._scroll.ensureWidgetVisible(self._pending, 0, T("space.6"))
 
+    def _search_key(self, query):
+        value = normalized(query)
+        # 航行仪表沿用全局 M 编号。媒体页内兼容 M 简写，AV 在任意页面直达媒体。
+        current = self._items.get(self._current)
+        if (self._current == "group/advanced_media" or
+                current is not None and current.topic.group == "advanced_media"):
+            return _MEDIA_CODES.get(value, value)
+        return value
+
     def _filter(self, text, *, reset=True):
         query = text.strip().casefold()
-        value = normalized(query)
+        value = self._search_key(query)
         by_release = query in _NEW
         action = "全部收起" if self._expanded else "全部展开"
         self._fold_all.setText(action)
@@ -491,7 +504,7 @@ class Sidebar(QFrame):
                     self.navigate_requested.emit(key)
                     return
         if self._results:
-            exact = normalized(query)
+            exact = self._search_key(query)
             if hit := self._category_matches.get(exact):
                 self.navigate_requested.emit(hit[0])
                 return

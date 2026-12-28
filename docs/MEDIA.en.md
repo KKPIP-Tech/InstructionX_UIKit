@@ -19,7 +19,7 @@ The [workbench window](../demo/media_workbench.py) connects signals and renders 
 
 ## Choose a widget
 
-The 18 public widgets cover 24 areas of media work. Import widgets from `InstructionX_UIKit.components` and values such as frames, clips and requests from `InstructionX_UIKit.media`. Search the guide by class name to open an example and copy the complete script.
+The 18 public widgets cover 24 areas of media work. Import widgets from `InstructionX_UIKit.components` and values such as frames, clips and requests from `InstructionX_UIKit.media`. Search the guide by class name to open an example and copy the complete script. Use `AV01` through `AV24` to reach media topics from anywhere. Within the media section, `M01` through `M24` also work. Elsewhere, these short codes open marine instruments.
 
 | Task | Widgets | Supplied by the application |
 | --- | --- | --- |
