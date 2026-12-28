@@ -46,7 +46,8 @@ def _pixels(axis,start,end,span):
     else:
         if getattr(axis,"logarithmic",False) and span[1]<=0:
             return None
-        lo,hi = max(axis.vmin,span[0]),min(axis.vmax,span[1])
+        a,b = sorted((axis.vmin,axis.vmax))
+        lo,hi = max(a,span[0]),min(b,span[1])
         if lo>hi:
             return None
         a,b = sorted(axis.map(v,start,end) for v in (lo,hi))
@@ -207,7 +208,7 @@ def _implicit_line(r, rect):
         return None
     x, y, plot = coord.x_axis, coord.y_axis, coord.plot
     if (type(x) is not AxisModel or type(y) is not AxisModel or y.type == "category"
-            or x.vmax < x.vmin or plot.isEmpty()):
+            or plot.isEmpty()):
         return None
     start, stop = 0, len(data)
     if x.type == "category":
@@ -218,10 +219,12 @@ def _implicit_line(r, rect):
 
     # 用与实际绘制相同的像素判断左右边界，避免从小数反解下标时错过端点。
     rows = range(len(data))
+    direction = -1 if x.type!="category" and x.vmax<x.vmin else 1
     def pixel(i):
-        return x.map(i, plot.left(), plot.right())
-    first = bisect_left(rows, rect.left(), start, stop, key=pixel)
-    last = bisect_right(rows, rect.right(), first, stop, key=pixel)
+        return direction*x.map(i, plot.left(), plot.right())
+    left, right = (rect.left(), rect.right()) if direction>0 else (-rect.right(), -rect.left())
+    first = bisect_left(rows, left, start, stop, key=pixel)
+    last = bisect_right(rows, right, first, stop, key=pixel)
     if first == last:
         return []
     values = np.asarray(data.raw)[first:last].astype(np.float64, copy=False)

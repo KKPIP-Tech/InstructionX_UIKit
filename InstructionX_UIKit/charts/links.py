@@ -26,7 +26,8 @@ def _limits(coord):
             return 0, len(axis._all_categories) - 1
         start, end = coord._full_x_range
         return int(start), int(end) - 1
-    return coord._full_x_range
+    lo, hi = coord._full_x_range
+    return (lo, hi) if lo <= hi else (hi, lo)
 
 
 def _window(coord):
@@ -34,7 +35,7 @@ def _window(coord):
     if axis.type == "category":
         first = axis.window_offset()
         return first, first + axis._band_count() - 1
-    return axis.vmin, axis.vmax
+    return (axis.vmin, axis.vmax) if axis.vmin<=axis.vmax else (axis.vmax, axis.vmin)
 
 
 def describe(view, r, info):
@@ -140,6 +141,7 @@ class Links:
         lo, hi = _limits(coord)
         axis = coord.x_axis
         start, end = self.bounds
+        reverse = False
         if axis.type == "category":
             start, end = max(int(start), lo), min(int(end), hi)
             if end < start:
@@ -149,7 +151,9 @@ class Links:
             else:
                 axis.vmin, axis.vmax = start, end + 1
         else:
-            axis.vmin, axis.vmax = start, end
+            # 对外的数值区间始终从小到大，屏幕与滑块保留初始坐标的方向。
+            reverse = coord._full_x_range[0] > coord._full_x_range[1]
+            axis.vmin, axis.vmax = (end, start) if reverse else (start, end)
             _, _, axis._ticks = nice_ticks(start, end)
         if getattr(axis, "logarithmic", False):
             from math import log
@@ -160,8 +164,11 @@ class Links:
                 if getattr(comp, "option_key", "") == "dataZoom":
                     if hasattr(comp, "_targets") and not any(c.x_axis is axis for c in comp._targets()):
                         continue
-                    comp.start = 100 * (start - lo) / span
-                    comp.end = 100 * (end - lo + (axis.type == "category")) / span
+                    if reverse:
+                        comp.start, comp.end = 100*(hi-end)/span, 100*(hi-start)/span
+                    else:
+                        comp.start = 100 * (start - lo) / span
+                        comp.end = 100 * (end - lo + (axis.type == "category")) / span
 
     def notify(self, view, origin=None):
         coord = view.primary_coord()

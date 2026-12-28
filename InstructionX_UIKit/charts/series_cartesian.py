@@ -533,7 +533,7 @@ def _index_window(coord, n, xs):
         low = axis.window_offset()
         high = low + axis._band_count() - 1
     elif axis.type == "value":
-        low, high = axis.vmin, axis.vmax
+        low, high = sorted((axis.vmin, axis.vmax))
     else:
         return 0, n
     if not (math.isfinite(low) and math.isfinite(high) and low <= high):
@@ -562,7 +562,7 @@ class _XYSeriesRenderer(SeriesRenderer):
         if not n:
             return None
         axis = coord.x_axis
-        low, high = axis.vmin, axis.vmax
+        low, high = sorted((axis.vmin, axis.vmax))
         if isinstance(data, NumericBuffer) or getattr(data, "ndim", 0) == 1:
             first, end = _index_window(coord, n, None)
             if first >= end:
@@ -904,7 +904,7 @@ class LineSeriesRenderer(_XYSeriesRenderer):
             ymax = float(y_axis.vmax)
         except (TypeError, ValueError):
             return None
-        if not (ymax > ymin):
+        if ymax == ymin or not (math.isfinite(ymax) and math.isfinite(ymin)):
             return None
         left, right = plot.left(), plot.right()
         bottom, top = plot.bottom(), plot.top()
@@ -917,7 +917,7 @@ class LineSeriesRenderer(_XYSeriesRenderer):
                 return None
             px = (right - left) / bands * (indices + 0.5) + left
         else:
-            if not (vmax > vmin):
+            if vmax == vmin or not (math.isfinite(vmax) and math.isfinite(vmin)):
                 return None
             if getattr(x_axis, "logarithmic", False):
                 if _np.any(ax <= 0):
@@ -1032,7 +1032,8 @@ class LineSeriesRenderer(_XYSeriesRenderer):
         """面积填充基线（grid：0 值线收敛到 plot 内）。"""
         if isinstance(coord, GridCoord):
             ax = coord.y_axis
-            v = min(max(0.0, ax.vmin), ax.vmax) if ax.type == "value" else 0.0
+            lo, hi = sorted((ax.vmin, ax.vmax))
+            v = min(max(0.0, lo), hi) if ax.type == "value" else 0.0
             return ax.map(v, coord.plot.bottom(), coord.plot.top())
         return None
 
