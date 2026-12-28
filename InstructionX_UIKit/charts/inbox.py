@@ -82,6 +82,8 @@ class Inbox:
             first_sequence = ordinal(first_sequence, "first_sequence")
         with self._lock:
             pending, self._queue = self._queue, {}
+            self._counts["discarded"] += len(pending)
+            self._missing_ranges = ()
             self._size = 0
             self._next = first_sequence
             self._last = None
@@ -98,7 +100,8 @@ class Inbox:
         with self._lock:
             return dict(self._counts, pending=len(self._queue), bytes=self._size,
                         generation=self._generation, next=self._next, last=self._last,
-                        sample_ns=self._stamp, resync=self._blocked, closed=self._closed)
+                        sample_ns=self._stamp, resync=self._blocked, closed=self._closed,
+                        missing_ranges=self._missing_ranges)
 
     def _reject(self, reason):
         self._counts["rejected"] += 1
@@ -168,12 +171,22 @@ class Inbox:
                 self._last, self._stamp = packet.sequence, packet.stamp
                 self._next += 1
                 self._gap_start = None
+            self._counts["dequeued"] += len(ready)
             if self._queue:
                 if self._gap_start is None:
                     self._gap_start = min(p.received for p in self._queue.values())
                 if current - self._gap_start >= self._gap_ns:
                     self._blocked = True
-                    self._counts["missing"] += min(self._queue) - self._next
+                    # 只记录本次等待区间的缺口，左闭右开。区间数不会超过本路容量。
+                    gaps = []
+                    expected = self._next
+                    for seq in sorted(self._queue):
+                        if seq > expected:
+                            gaps.append((expected,seq))
+                        expected = seq+1
+                    self._missing_ranges = tuple(gaps)
+                    self._counts["missing"] += sum(b-a for a,b in gaps)
+                    self._counts["discarded"] += len(self._queue)
                     retired = list(self._queue.values())
                     self._queue.clear()
                     self._size = 0
@@ -185,5 +198,6 @@ class Inbox:
             self._blocked = True
             self._counts["invalid"] += 1
             retired, self._queue = self._queue, {}
+            self._counts["discarded"] += len(retired)
             self._size = 0
         self.release(retired.values())
