@@ -152,4 +152,7 @@ def chart_scene(key, profile):
     if key in ("H04","I01","I02","I03","I04","I05","I06"):
         from tests.perf.chart_field_inputs import PlanarField
         return FlatScene(key,profile,PlanarField(key))
+    if key=="L01":
+        from tests.perf.chart_laboratory import Laboratory
+        return Laboratory(profile)
     raise ValueError(f"未知二维负载 {key}")
