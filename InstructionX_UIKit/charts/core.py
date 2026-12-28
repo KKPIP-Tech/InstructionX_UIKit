@@ -1280,7 +1280,7 @@ class ChartWidget(QWidget):
         return None
 
     def item_at(self, pos):
-        """按绘制的反序命中，返回本次数据版本的独立快照。"""
+        """按屏幕距离和图元遮挡命中，返回本次数据版本的独立快照。"""
         self._layout_all()
         return links.pick(self, QPointF(pos))
 
@@ -2827,19 +2827,13 @@ class ChartWidget(QWidget):
             self._tooltip_item(pos)
 
     def _tooltip_item(self, pos: QPointF) -> None:
-        for r in reversed(self._series):
-            if not r.visible:
-                continue
-            hit = None
-            try:
-                hit = r.hit_test(pos)
-            except Exception:
-                hit = None
-            if hit:
-                from .readout import item_lines
-                self.tooltip.show_at(pos, item_lines(self, r, hit))
-                return
-        self.tooltip.hide()
+        from .readout import item_lines
+        match = links.target(self, pos, tolerant=True)
+        if not match:
+            self.tooltip.hide()
+            return
+        r, hit = match
+        self.tooltip.show_at(pos, item_lines(self, r, hit))
 
     def _tooltip_axis(self, pos: QPointF) -> None:
         from .panels import same_panel

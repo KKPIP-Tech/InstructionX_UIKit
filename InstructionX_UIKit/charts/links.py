@@ -72,21 +72,61 @@ def describe(view, r, info):
     return data
 
 
-def pick(view, pos):
+def point_distance(pos, hit):
+    pt = hit.get("pos")
+    if pt is None:
+        return float("inf")
+    return (pt.x() - pos.x())**2 + (pt.y() - pos.y())**2
+
+
+def measured_hit(view, r, pos):
+    from .series_cartesian import LineSeriesRenderer, ScatterSeriesRenderer
+    from .template_path import Profile
+    if type(r) in (LineSeriesRenderer, Profile):
+        return r._stroke_hit(pos, view.coord_for(r.opt))
+    hit = r.hit_test(pos)
+    if hit:
+        if isinstance(r, ScatterSeriesRenderer):
+            return point_distance(pos, hit), hit
+        return None, hit
+
+
+def target(view, pos, states=None, *, tolerant=False):
+    """图元遮挡按绘制顺序，同层的线和点按屏幕距离选择，等距才按绘制顺序。"""
     if view._option.get("chartStyle"):
         from .components import MarkPointComponent
         for component in reversed(view.components):
             if type(component) is MarkPointComponent and component._visible():
-                hit = component.hit_test(pos)
-                if hit:
-                    return describe(view, component._renderer(), hit)
+                r = component._renderer()
+                if states is None or r._series_index in states:
+                    hit = component.hit_test(pos)
+                    if hit:
+                        return r, hit
+    nearest = None
+    distance = float("inf")
     for renderer in reversed(view._series):
-        if not renderer.visible:
+        if not renderer.visible or states is not None and renderer._series_index not in states:
             continue
-        info = renderer.hit_test(pos)
-        if info:
-            return describe(view, renderer, info)
-    return None
+        try:
+            result = measured_hit(view, renderer, pos)
+        except Exception:
+            if tolerant:
+                continue
+            raise
+        if result:
+            key, info = result
+            if key is None:
+                return nearest or (renderer, info)
+            if key < distance:
+                nearest, distance = (renderer, info), key
+                if not key:
+                    break
+    return nearest
+
+
+def pick(view, pos):
+    match = target(view, pos)
+    return describe(view, *match) if match else None
 
 
 class Links:

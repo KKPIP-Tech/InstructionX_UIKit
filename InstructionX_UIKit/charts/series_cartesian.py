@@ -98,6 +98,14 @@ def _ramp_color(colors, t):
     )
 
 
+def _curve_controls(points, i, k, start, stop):
+    """绘制和命中统一使用同一段 Catmull-Rom 控制点。"""
+    p0 = points[max(i - 1, start)]
+    p1, p2 = points[i], points[i + 1]
+    p3 = points[min(i + 2, stop - 1)]
+    return (p1 + (p2 - p0) * (k / 6.), p2 - (p3 - p1) * (k / 6.))
+
+
 def _smooth_path(points, smooth=0.5):
     """Catmull-Rom → 三次贝塞尔平滑路径。points: [QPointF]（≥2）。"""
     path = QPainterPath()
@@ -109,15 +117,7 @@ def _smooth_path(points, smooth=0.5):
         return path
     k = max(0.0, min(1.0, float(smooth)))
     for i in range(n - 1):
-        p0 = points[max(i - 1, 0)]
-        p1 = points[i]
-        p2 = points[i + 1]
-        p3 = points[min(i + 2, n - 1)]
-        c1 = QPointF(p1.x() + (p2.x() - p0.x()) * k / 6.0,
-                     p1.y() + (p2.y() - p0.y()) * k / 6.0)
-        c2 = QPointF(p2.x() - (p3.x() - p1.x()) * k / 6.0,
-                     p2.y() - (p3.y() - p1.y()) * k / 6.0)
-        path.cubicTo(c1, c2, p2)
+        path.cubicTo(*_curve_controls(points, i, k, 0, n), points[i+1])
     return path
 
 
@@ -804,6 +804,7 @@ class LineSeriesRenderer(_XYSeriesRenderer):
 
     # -- 布局 -------------------------------------------------------------
     def layout(self, rect: QRectF) -> None:
+        self._pick_stroke = None
         gpu_layout = getattr(getattr(self.chart, "_viewport", None), "layout_line", None)
         if gpu_layout is not None and self.chart._option.get("chartStyle"):
             from .cartesian_style import enabled
@@ -1150,46 +1151,41 @@ class LineSeriesRenderer(_XYSeriesRenderer):
     # -- 交互 -------------------------------------------------------------
     def hit_test(self, pos: QPointF):
         coord = self.chart.coord_for(self.opt)
+        found = self._stroke_hit(pos, coord)
+        return found[1] if found else None
+
+    def _stroke_hit(self, pos, coord):
+        from .stroke import Stroke
         plot = coord.plot if isinstance(coord, GridCoord) else None
         if plot is not None and not plot.contains(pos):
             return None
         geometry = self._canvas_geometry()
+        source = geometry if geometry is not None else self._points
+        stroke = getattr(self, "_pick_stroke", None)
+        if stroke is None or stroke.source is not source:
+            step = self.opt.get("step")
+            stroke = self._pick_stroke = Stroke(
+                source, arrays=geometry is not None, smooth=self.opt.get("smooth", False),
+                step=step if step in ("start","middle","end") else None,
+                closed=getattr(coord, "kind", "") == "polar")
+        width = _to_float((self.opt.get("lineStyle") or {}).get("width"), 2.)
+        size = _to_float(self.opt.get("symbolSize"), 6.) if self.opt.get("showSymbol", True) else 0.
+        if width <= 0 and size <= 0:
+            return None
+        nearest = stroke.nearest(pos, plot, max(10., width*.5, size*.5), line=width>0)
+        if nearest is None:
+            return None
+        distance, best = nearest
         if geometry is not None:
-            # 直接 Canvas 更新时兼容点列可能仍属于上一帧，不要为悬停展开全部点。
-            px, py = geometry
-            if not len(px):
-                return None
-            distances = _np.hypot(px - pos.x(), py - pos.y())
-            if self._segmented_geometry is not None:
-                distances[~_np.isfinite(distances)] = _np.inf
-            if plot is not None:
-                # 为跨边界线段保留的相邻点本身不可见，不能遮住窗口内的命中。
-                outside = ((px < plot.left()) | (px > plot.right())
-                           | (py < plot.top()) | (py > plot.bottom()))
-                distances[outside] = _np.inf
-            # 与下方逐点比较的等距规则一致，后画的点优先。
-            best = len(px) - 1 - int(distances[::-1].argmin())
-            if distances[best] > 10.0:
-                return None
             indices, values = self._gpu_entries
             index = int(indices[best])
-            return {"name": self.name, "value": float(values[best]),
-                    "series": self.name, "dataIndex": index, "x": index}
-        best = None
-        best_d = 10.0  # 命中半径 px
-        for i, pt in enumerate(self._points):
-            if pt is None:
-                continue
-            d = math.hypot(pt.x() - pos.x(), pt.y() - pos.y())
-            if d <= best_d and (plot is None or plot.contains(pt)):
-                best_d = d
-                best = i
-        if best is None:
-            return None
-        x, y = self._entries[best]
-        index = best if self._data_indices is None else int(self._data_indices[best])
-        return {"name": self.name, "value": y, "series": self.name,
-                "dataIndex": index, "x": x}
+            x, y = index, float(values[best])
+        else:
+            x, y = self._entries[best]
+            index = best if self._data_indices is None else int(self._data_indices[best])
+        position = QPointF(float(stroke.x[best]), float(stroke.y[best]))
+        return distance, {"name": self.name, "value": y, "series": self.name,
+                          "dataIndex": index, "x": x, "pos": position}
 
     def value_at_index(self, index: int):
         data = self.data_view()
@@ -1420,7 +1416,8 @@ class ScatterSeriesRenderer(_XYSeriesRenderer):
         if best is None:
             return None
         return {"name": self.name, "value": best["value"],
-                "series": self.name, "dataIndex": best["index"], "x": best["x"]}
+                "series": self.name, "dataIndex": best["index"], "x": best["x"],
+                "pos": QPointF(best["pt"])}
 
     def value_at_index(self, index: int):
         coord = self.chart.coord_for(self.opt)

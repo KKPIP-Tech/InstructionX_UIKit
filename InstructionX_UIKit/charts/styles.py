@@ -272,12 +272,10 @@ class Interaction:
             return
         current = None
         if pos is not None:
-            for r in reversed(chart._series):
-                if not r.visible or r._series_index not in self.states:
-                    continue
-                if r.hit_test(pos):
-                    current = r._series_index
-                    break
+            from .links import target
+            match = target(chart, pos, self.states, tolerant=True)
+            if match:
+                current = match[0]._series_index
         if self.hovered!=current:
             self.hovered = current
             self._apply(chart)
