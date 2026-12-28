@@ -68,10 +68,14 @@ def line_paths(points) -> list[QCanvasPath]:
 
 def path_from_qpainter(path: QPainterPath, close=False) -> QCanvasPath:
     """保留 ``QPainterPath`` 的直线与三次贝塞尔命令及点序。"""
-    # 每个元素含一对坐标。三次曲线一次消费三个元素，控制点不再单独遍历。
-    # PySide6 的路径命令可直接接收 QPainterPath.Element。
     count = path.elementCount()
     result = QCanvasPath(count, count * 2)
+    if type(path) in (QPainterPath,_CanvasArrayPath):
+        result.addPath(path)
+        if close:
+            result.closePath()
+        return result
+    # 宿主派生类可覆盖元素访问。保持逐命令契约，三次曲线一次消费三个元素。
     index = 0
     while index < count:
         element = path.elementAt(index)
