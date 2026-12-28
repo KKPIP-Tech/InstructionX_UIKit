@@ -2878,8 +2878,12 @@ class ChartWidget(QWidget):
                     continue
                 info = None
                 try:
-                    lookup = getattr(r, "_nearest_value", None) if numeric else None
-                    info = lookup(own_coord, anchor) if lookup else r.value_at_index(idx)
+                    at_pixel = getattr(r, "_axis_value_at", None) if numeric else None
+                    if at_pixel:
+                        info = at_pixel(pos)
+                    else:
+                        lookup = getattr(r, "_nearest_value", None) if numeric else None
+                        info = lookup(own_coord, anchor) if lookup else r.value_at_index(idx)
                     if not horizontal and (info is None or numeric and info.get("x") != anchor):
                         info = missing_at(self, r, own_coord, anchor, idx) or info
                 except Exception:

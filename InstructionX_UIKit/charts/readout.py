@@ -104,6 +104,13 @@ def value_text(chart, renderer, info):
         return fmt.get("missingText","—")
     kind = renderer.opt.get("type")
     text = render(value, fmt, kind in ("rangeArea","rangeBar") or "low" in info and "high" in info)
+    if kind == "histogram" and direct(renderer) and "bounds" in info:
+        left, right = info["bounds"]
+        lo, hi = (render(x, {"_source": True}) for x in (left, right))
+        if lo == hi:
+            lo, hi = repr(left), repr(right)
+        end = "]" if info.get("rightClosed") else ")"
+        return f"[{lo}, {hi}{end}  {text}"
     if kind=="boxplot":
         if info.get("approximate"):
             text = renderer.opt.get("approximationLabel","≈ ")+text
@@ -139,7 +146,9 @@ def missing_at(chart, renderer, coord, anchor, local):
             return None
         _, x, y, _ = values[index]
     elif getattr(rows,"ndim",0)==2 and rows.dtype.kind in "iuf" and axis.type != "category":
-        index = renderer._nearest_row(rows,axis.vmin,axis.vmax,anchor) if hasattr(renderer,"_nearest_row") else index
+        if hasattr(renderer, "_nearest_row"):
+            low, high = sorted((axis.vmin, axis.vmax))
+            index = renderer._nearest_row(rows, low, high, anchor)
         if index is None or not 0 <= index < len(rows):
             return None
         x,y = parse_data_point(rows[index],index)

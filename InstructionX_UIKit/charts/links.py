@@ -47,10 +47,13 @@ def describe(view, r, info):
                 sourceGeneration=view._frames.source_generation(source),
                 revision=data.get("fieldRevision",view._frames.version(source, r._stream_revision)))
     if isinstance(row, Integral):
-        data.setdefault("sourceIndex", int(row) + view._frames.offset(source))
+        offset = view._frames.offset(source)
+        data.setdefault("sourceIndex", int(row) + offset)
+        if data["sourceIndex"] is None and "sourceIndices" in data:
+            data["sourceOffset"] = offset
         source = r.data_view()
-        if 0 <= row < len(source):
-            data.setdefault("rawValue", owned(source[row]))
+        if "rawValue" not in data and 0 <= row < len(source):
+            data["rawValue"] = owned(source[row])
     if view._option.get("chartStyle"):
         source = r.opt.get("sourceIndices")
         if (source is not None and "sourceIndex" not in info
