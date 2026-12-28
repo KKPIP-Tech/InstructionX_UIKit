@@ -141,7 +141,8 @@ class Chart3DWidget(QWidget):
                 if len(matches) != 1:
                     raise ValueError("fieldRef 目标不存在或重名")
                 source = matches[0]
-            obj = build_object(index, item, palette, source.get("data"))
+            previous = self._objects[index] if changes is not None and index < len(self._objects) else None
+            obj = build_object(index, item, palette, source.get("data"), previous=previous)
             obj.meta["generation"] = self._frames.generation
             objects.append(obj)
         return objects

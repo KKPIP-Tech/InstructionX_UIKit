@@ -7,6 +7,7 @@ from . import solids as _solids, surfaces as _surfaces
 from . import vectors as _vectors
 from . import flows as _flows
 from . import deformation as _deformation
+from . import ellipsoids as _ellipsoids
 from .navigator import ChartViewNavigator
 
 from .widget import Chart3DWidget
