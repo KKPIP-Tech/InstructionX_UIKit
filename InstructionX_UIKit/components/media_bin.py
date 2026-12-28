@@ -146,7 +146,7 @@ class _Shelf(Surface):
             else:
                 keys.append(key)
             v.set_selection(keys, primary=key if key in keys else None)
-            self.down = key, event.position()
+            self.down = (key, event.position()) if key in keys else None
             v.selection_changed.emit(v._selected, v._primary)
 
     def mouseReleaseEvent(self, event):
@@ -162,10 +162,10 @@ class _Shelf(Surface):
             key, start = self.down
             if (event.position()-start).manhattanLength() >= 8:
                 self.down = None
-                a = self.owner._assets.get(key)
-                if a and a.editable:
+                span = self.owner._confirm_range(key)
+                if span is not None:
                     drag = QDrag(self)
-                    drag.setMimeData(range_mime(self.owner.asset_range(key)))
+                    drag.setMimeData(range_mime(span))
                     drag.exec(Qt.CopyAction)
                     drag.deleteLater()
             return
@@ -302,6 +302,7 @@ class MediaBin(QWidget):
         body.addWidget(self._view, 1)
         col.addLayout(body, 1)
         row = self._foot = ToolRow(self)
+        self._field_key = None
         self._fields = []
         for key in ("firstFrame", "lastFrame"):
             edit = LineEdit(parent=self)
@@ -310,6 +311,7 @@ class MediaBin(QWidget):
             bind_text(edit, "media."+key, "toolTip")
             row.addWidget(edit, 1)
             edit.setAcceptDrops(False)
+            edit.textEdited.connect(self._refresh)
             self._fields.append(edit)
         self._buttons = {}
         for key, callback in (("insert", self._send), ("relink", self._relink),
@@ -449,6 +451,8 @@ class MediaBin(QWidget):
             return False
         r = asset.source_range(first, last+1)
         self._ranges[key] = r.start, r.end
+        if key == self._primary:
+            self._field_key = None
         self._refresh()
         return True
 
@@ -458,21 +462,39 @@ class MediaBin(QWidget):
     def put_thumbnail(self, request, image, *, actual_pts=None):
         return self._images.put(request, image, actual_pts=actual_pts)
 
+    def _draft_range(self, asset):
+        try:
+            first, last = (int(f.text()) for f in self._fields)
+            return asset.source_range(first, last+1)
+        except ValueError:
+            return None
+
     def _refresh(self):
         asset = self._assets.get(self._primary)
-        self._buttons["insert"].setEnabled(bool(asset and asset.editable))
+        span = self.asset_range(asset.id) if asset else None
+        # 重新点选、代理更新和翻译不应丢弃尚未插入的取段。源时间轴变化则重新填入。
+        key = (asset.id, asset.start, asset.end, asset.clock, asset.end_pts,
+               span.start, span.end) if asset else None
+        if key != self._field_key:
+            self._field_key = key
+            self._fields[0].setText(str(span.start) if span else "")
+            self._fields[1].setText(str(span.end-1) if span else "")
+        if asset and asset.editable:
+            span = self._draft_range(asset)
+        self._buttons["insert"].setEnabled(bool(asset and asset.editable and span))
         for k in ("relink", "remove"):
             self._buttons[k].setEnabled(bool(asset))
         desc = [tr(self, "media.sourceSummary", shown=len(self._shown), selected=len(self._selected))]
         for field in self._fields:
             field.setEnabled(bool(asset and asset.editable))
-            field.clear()
         if asset:
-            span = self.asset_range(asset.id)
-            self._fields[0].setText(str(span.start))
-            self._fields[1].setText(str(span.end-1))
             desc.append(asset.title)
-            desc.append(f"{float(asset.at(span.end)-asset.at(span.start)):.3f} s")
+            if span:
+                desc.append(f"{float(asset.at(span.end)-asset.at(span.start)):.3f} s")
+                desc.append(" + ".join(span.channels) or tr(self, "media.noAudio"))
+                desc.append(tr(self, "media.sourceHandles", head=span.start-asset.start, tail=asset.end-span.end))
+            else:
+                desc.append(tr(self, "media.invalidRange"))
             desc.append(tr(self, "media.references", count=asset.references))
             if not asset.editable:
                 desc.append(tr(self, "media.noMapping" if asset.proxy else "media.offline"))
@@ -492,12 +514,21 @@ class MediaBin(QWidget):
             self._import_hint = ""
             self._set_status(self._base_status)
 
+    def _confirm_range(self, key):
+        asset = self._assets.get(key)
+        if key != self._primary or not asset or not asset.editable:
+            return None
+        span = self._draft_range(asset)
+        if span is None:
+            self._refresh()
+            return None
+        self.set_asset_range(key, span.start, span.end-1)
+        return span
+
     def _send(self):
-        try:
-            if self.set_asset_range(self._primary, *(int(f.text()) for f in self._fields)):
-                self.insert_requested.emit(self.asset_range(self._primary))
-        except ValueError:
-            self._set_status(tr(self, "media.invalidRange"))
+        span = self._confirm_range(self._primary)
+        if span is not None:
+            self.insert_requested.emit(span)
 
     def _import(self):
         self.browse_requested.emit(self._folder)

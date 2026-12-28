@@ -496,6 +496,7 @@ MESSAGES = {
     "media.folder": ("分箱", "Bin"),
     "media.blockedDrop": ("无法插入到当前目标", "Cannot insert here"),
     "media.invalidRange": ("素材范围无效", "Invalid source range"),
+    "media.sourceHandles": ("前余量 {head} 帧 · 后余量 {tail} 帧", "Head {head} frames · Tail {tail} frames"),
     "media.sourceGroups": ("声道组", "Audio groups"),
     "media.filmstrip": ("胶片时间线", "Filmstrip"),
     "media.compact": ("紧凑", "Compact"),
