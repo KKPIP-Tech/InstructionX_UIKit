@@ -101,4 +101,12 @@ def pick(objects, projection, pos, revisions, *, tolerance=1.5):
             if hit is not None and (winner is None or hit["depth"] >= winner["depth"]):
                 winner = dict(hit, series=item.name, seriesIndex=item.index,
                               revision=revisions.get(item.meta.get("sourceIndex", item.index), 0))
+    # 没有贡献的空块不能挡住后面的对象，实体则限制体射线的有效距离。
+    limit = None if winner is None else winner["depth"]
+    for item in objects:
+        if "rays" in item.meta:
+            hit = item.meta["rays"].pick(projection, pos, limit)
+            if hit is not None and (winner is None or hit["depth"]>=winner["depth"]):
+                winner = dict(hit,series=item.name,seriesIndex=item.index,
+                              revision=revisions.get(item.meta.get("sourceIndex",item.index),0))
     return winner

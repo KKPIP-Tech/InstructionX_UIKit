@@ -10,6 +10,8 @@ from ..field_data import finite_array
 from ..frames import ordinal
 from ..intensity import Scale
 from .volume_data import CORNERS
+from .geometry import series_type
+from .slices import source_volume
 
 
 def _interval(start, direction, clip):
@@ -62,7 +64,10 @@ class Rays:
         if ceil(diameter/self.step)>self.max_steps:
             raise ValueError("给定步长超出 maxSteps，请显式调整采样预算")
         lo,hi = self.scale.domain
-        default = [[lo,0.],[hi,5./diameter]]
+        implicit_range = not any(k in self.scale.opt for k in ("min","max"))
+        constant = (implicit_range and volume.valid.any()
+                    and volume.values[volume.valid].max() == lo)
+        default = [[lo,2./diameter if constant else 0.],[hi,5./diameter]]
         self.transfer = finite_array(opt.get("transfer",default),"transfer",2).astype(float)
         if (not 2<=len(self.transfer)<=256 or self.transfer.shape[1]!=2
                 or (np.diff(self.transfer[:,0]) <= 0).any() or (self.transfer[:,1]<0).any()):
@@ -139,3 +144,49 @@ class Rays:
         if hit is not None:
             hit["depth"] = float(projection.project(hit["world"])[2])
         return hit
+
+
+def integrate(rays, origin, direction, limit):
+    """软件参考按行块执行，同步记录每条射线的最后一段实际物理长度。"""
+    start = rays.volume.index(origin)
+    vector = direction @ rays.volume.inverse.T
+    near, far = _interval(start,vector,rays.clip)
+    a = np.maximum(0.,near)
+    b = np.minimum(limit,far)
+    count = np.ceil(np.maximum(b-a,0.)/rays.step).astype(np.intp)
+    result = np.zeros((*count.shape,4))
+    rgb = result[...,:3]
+    alpha = result[...,3]
+    peak = np.full(a.shape,-np.inf)
+    for n in range(int(count.max(initial=0))):
+        mask = (count > n) & (alpha < rays.stop)
+        if not mask.any():
+            break
+        length = np.minimum(rays.step,(b[mask]-a[mask])-n*rays.step)
+        t = a[mask]+n*rays.step+.5*length
+        samples = start[mask]+vector[mask]*t[:,None]
+        values = rays.volume.sample(samples,method=rays.method)
+        valid = np.isfinite(values)
+        if rays.mode == "mip":
+            peak[mask] = np.maximum(peak[mask],np.where(valid,values,-np.inf))
+            continue
+        rgba = rays.scale.rgba(values,valid)/255.
+        rate = np.interp(np.where(valid,values,0.),*rays.transfer.T)
+        absorbed = 1.-np.exp(-rate*length*np.where(valid,rgba[:,3],0.))
+        weight = (1.-alpha[mask])*absorbed
+        rgb[mask] += rgba[:,:3]*weight[:,None]
+        alpha[mask] += weight
+    if rays.mode == "mip":
+        valid = np.isfinite(peak)
+        if valid.any():
+            result[valid] = rays.scale.rgba(peak[valid],np.ones(valid.sum(),bool))/255.
+            rgb *= alpha[...,None]
+    return result
+
+
+@series_type("volume3D")
+def volume_series(obj,opt,data,palette):
+    rays = Rays(source_volume(obj,data),opt,palette)
+    obj.scale = rays.scale
+    obj.meta.update(rays=rays,method=rays.method,legend=opt.get("legend",
+                    f"{rays.mode}   Δ = {rays.step:.4g}"))

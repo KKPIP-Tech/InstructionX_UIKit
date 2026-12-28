@@ -115,7 +115,8 @@ class Chart3DWidget(QWidget):
         result = dict(self._surface.stats) if self._surface else {}
         result.update(data=self.data_status(), camera=self.camera.snapshot(),
                       cameraRevision=self.camera.revision, geometryRevision=self._geometry_version,
-                      capabilities=self.capabilities())
+                      capabilities=self.capabilities(),
+                      volume=[o.meta["rays"].parameters() for o in self._visible() if "rays" in o.meta])
         return result
 
     def option(self):
@@ -368,13 +369,22 @@ class Chart3DWidget(QWidget):
         super().resizeEvent(event)
         self._layout_children()
 
+    def _reference(self,painter):
+        q = self.projection()
+        rays = [o.meta["rays"] for o in self._visible() if "rays" in o.meta]
+        if rays:
+            from .volume_reference import reference_volume
+            reference_volume(painter,q,self._draw_batches(),rays)
+        else:
+            reference(painter,q,self._draw_batches())
+
     def paintEvent(self, event):
         p = QPainter(self)
         try:
             p.fillRect(self.rect(), QColor(T("color.bg.base")))
             if self._surface is None:
                 p.setRenderHint(QPainter.Antialiasing)
-                reference(p, self.projection(), self._draw_batches())
+                self._reference(p)
         finally:
             p.end()
 
@@ -623,7 +633,7 @@ class Chart3DWidget(QWidget):
         try:
             p.setRenderHint(QPainter.Antialiasing)
             if backend == "software-reference":
-                reference(p, self.projection(), self._draw_batches())
+                self._reference(p)
             annotations(p, self)
             if include_navigator and not self.navigator.isHidden():
                 p.drawPixmap(self.navigator.pos(), self.navigator.grab())
@@ -633,6 +643,8 @@ class Chart3DWidget(QWidget):
         image.setText("camera", json.dumps(self.camera.snapshot()))
         image.setText("legend", json.dumps([o.meta["legend"] for o in self._visible() if "legend" in o.meta]))
         image.setText("cameraRevision", str(self.camera.revision))
+        image.setText("volume", json.dumps([o.meta["rays"].parameters()
+                                             for o in self._visible() if "rays" in o.meta]))
         image.setText("dataRevisions", json.dumps(self._frames.revisions))
         image.setText("unit", str(self._option.get("grid3D", {}).get("unit", "")))
         return image
