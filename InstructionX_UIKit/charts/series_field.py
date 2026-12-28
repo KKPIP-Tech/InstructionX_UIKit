@@ -196,11 +196,16 @@ class VectorField(FieldLayer):
     components = 2
 
     @staticmethod
-    def _values(data):
-        from .vector_layout import grid,components
+    def _values(data, scale=None):
+        from .vector_layout import grid, components
         field = grid(data)
         if field is not None:
-            return field.valid,np.hypot(*components(field,data.get("basis") if isinstance(data,dict) else None))
+            basis = data.get("basis") if isinstance(data, dict) else None
+            # 显式量程只需检查配置。整场模长、越界和颜色在构图时一起计算。
+            if (isinstance(scale, dict) and "min" in scale and "max" in scale
+                    and (basis is None or isinstance(basis, str))):
+                return field.valid, None
+            return field.valid, np.hypot(*components(field, basis))
         _,ids,entries = vector_entries(data)
         return np.ones(len(ids),bool),np.hypot(entries[:,2],entries[:,3])
 
@@ -211,10 +216,13 @@ class VectorField(FieldLayer):
             if "lic" in opt:
                 from .lic import validate
                 validate(source["data"], opt)
-            valid,values = cls._values(source["data"])
+            valid, values = cls._values(source["data"], opt.get("colorScale"))
             if np.any(valid):
                 from .core import default_palette
-                Scale(opt, values, valid, default_palette())
+                if values is None:
+                    Scale(opt, np.empty(0), np.empty(0, bool), default_palette())
+                else:
+                    Scale(opt, values, valid, default_palette())
         for name in ("density", "length", "width"):
             if name in opt and (not np.isfinite(opt[name]) or opt[name] <= 0):
                 raise ValueError(f"{name} 需要有限正数")
