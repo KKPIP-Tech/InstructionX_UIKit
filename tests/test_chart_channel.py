@@ -75,7 +75,11 @@ class Channels(unittest.TestCase):
         states = []
         q.stale_changed.connect(states.append)
         q.post([[1, 2]], sequence=1)
-        QTest.qWait(60)
+        # 并行运行时第一次调度可能晚于 60ms，等待断流信号本身。
+        from time import monotonic
+        deadline = monotonic() + 5
+        while True not in states and monotonic() < deadline:
+            QTest.qWait(10)
         self.assertIn(True, states)
         q.post([[2, 3]], sequence=2)
         APP.processEvents()
