@@ -48,9 +48,13 @@ class Gallery(QWidget):
         root = self.page.widget()
         header = root.layout().itemAt(0).widget()
         height = self.page.viewport().height()
-        top = header.sizeHint().height() + root.layout().spacing() + root.layout().contentsMargins().top()
-        self.setFixedHeight(max(T("breakpoint.sm")-2*T("space.16"), height-top-T("layout.page.pad")))
         width = self.page.viewport().width()
+        layout = root.layout()
+        margins = layout.contentsMargins()
+        available = width - margins.left() - margins.right()
+        head = header.heightForWidth(available) if header.hasHeightForWidth() else header.sizeHint().height()
+        top = head + layout.spacing() + margins.top()
+        self.setFixedHeight(max(T("breakpoint.sm")-2*T("space.16"), height-top-T("layout.page.pad")))
         self.directory.setFixedWidth(T("layout.sidebar.w")-(
             T("space.12") if width < T("breakpoint.lg") else T("space.6") if width < T("breakpoint.xl") else 0))
 

@@ -204,6 +204,10 @@ class AtlasWindow(Paper):
         self.turn.currentIndexChanged.connect(self._turn)
         self.nav = _button(self.preview,"隐藏导航",self._navigator)
         self.projection = _button(self.preview,"切换投影",self._project)
+        if self.embedded:
+            for control in (self.play,self.rate,self.step,self.patch,self.rejoin,self.reset,self.export,
+                            self.variant,self.preset,self.plane,self.turn,self.projection,self.nav):
+                control.set_size("sm")
         self._tool_groups = ((self.play,self.rate,self.step,self.patch,self.rejoin,self.reset),
                              (self.variant,self.preset,self.plane,self.turn,self.projection,self.nav,self.export))
         self._tool_rows = [controls]
@@ -222,7 +226,8 @@ class AtlasWindow(Paper):
         from .records import Records
         self.records = Records(self.pages)
         self.pages.addWidget(self.records)
-        body.addWidget(Rule(self.detail))
+        self.division = Rule(self.detail)
+        body.addWidget(self.division)
         self.shape = label(self.detail,"","md",role="secondary",wrap=True)
         self.style = label(self.detail,"","md",role="secondary",wrap=True)
         self.backend = label(self.detail,"","md","medium","secondary",wrap=True)
@@ -261,6 +266,8 @@ class AtlasWindow(Paper):
         """按有效宽度安排播放、数据、视角与导出。窄窗优先成组换行。"""
         width = max(self.detail.width(),T("breakpoint.sm")//2)
         self.identifier.setVisible(width>=T("breakpoint.sm"))
+        if self.embedded:
+            self._fit_notes()
         gap = self._tool_rows[0].spacing()
         groups = [tuple(b for b in group if not b.isHidden()) for group in self._tool_groups]
         groups = [group for group in groups if group]
@@ -308,6 +315,16 @@ class AtlasWindow(Paper):
                 layout.addWidget(b)
             if len(rows)>1:
                 layout.addStretch()
+
+    def _fit_notes(self):
+        """联动图至少容纳两个原生视口，避免在小窗口里裁掉下方坐标轴。"""
+        preview = self.tab.current() == 0
+        paired = self.player is not None and len(self.player.views) > 1
+        tight = preview and paired and self.detail.height() < T("breakpoint.sm")-T("space.16")
+        for note in (self.shape, self.style):
+            note.setVisible(not preview)
+        self.division.setVisible(not tight)
+        self.backend.setVisible(not tight)
 
     def eventFilter(self, watched, event):
         if watched is self.detail and event.type()==QEvent.Resize:
@@ -551,6 +568,8 @@ class AtlasWindow(Paper):
         p = self.player
         state = "播放中" if self.clock.isActive() else ("静态" if p.sequence==0 else "暂停")
         self.backend.setText(f"后端    {' / '.join(devices)}     ·     {state}     ·     数据源 {p.generation}     ·     帧 {p.sequence}")
+        if self.embedded:
+            self.heading.setToolTip(self.backend.text())
 
     def _sync(self):
         visible = (self.isVisible() and not self.window().isMinimized() and not self.detail.isHidden()
@@ -569,6 +588,8 @@ class AtlasWindow(Paper):
 
     def _page(self,index):
         self.pages.setCurrentIndex((0,1,1,2)[index])
+        if self.embedded:
+            self._fit_notes()
         if index==3 and self.player:
             self._sync()
             self.records.show_data(self.player)
