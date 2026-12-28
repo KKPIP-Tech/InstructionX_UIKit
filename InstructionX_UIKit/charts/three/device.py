@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QRhiWidget
 from shiboken6 import isValid
 
 from ...theme import T
+from ..composition import ChartActivity
 from .buffers import FORMATS, PROGRAMS, QUAD, dirty, pack, shader
 
 
@@ -155,6 +156,41 @@ class Surface(QRhiWidget):
                           lastOccupancyBytes=0, depthPassBytes=0)
         self.error = None
         self.renderFailed.connect(self._fail)
+        self._activity = ChartActivity(self)
+        self.frameSubmitted.connect(self._activity.submitted)
+        self.refresh_background()
+
+    def refresh_background(self):
+        color = QColor(T("color.bg.base"))
+        self.setAttribute(Qt.WA_OpaquePaintEvent, color.isValid() and color.alphaF()==1.)
+        self._activity.invalidate()
+
+    def refresh(self):
+        if self.isVisible() and not self.window().isMinimized():
+            self._activity.request(self)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._activity.attach():
+            self._restore()
+
+    def hideEvent(self, event):
+        activity = getattr(self,"_activity",None)
+        if activity is not None and isValid(activity):
+            activity.invalidate()
+            if not event.spontaneous():
+                activity.detach()
+        super().hideEvent(event)
+
+    def resizeEvent(self, event):
+        self._activity.invalidate()
+        super().resizeEvent(event)
+
+    def _suspend(self):
+        self._activity.invalidate()
+
+    def _restore(self):
+        self.update()
 
     def _fail(self, exc=None):
         if self.error is None:
@@ -162,6 +198,7 @@ class Surface(QRhiWidget):
             self.failure.emit(self.error)
 
     def releaseResources(self):
+        self._activity.invalidate()
         self._resources.clear()
         self.stats["bufferBytes"] = 0
 
@@ -346,5 +383,6 @@ class Surface(QRhiWidget):
                 finally:
                     cb.endPass()
             self.stats["frames"] += 1
+            self._activity.painted(self)
         except Exception as exc:
             self._fail(exc)

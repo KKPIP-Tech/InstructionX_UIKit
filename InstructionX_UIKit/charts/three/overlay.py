@@ -121,6 +121,24 @@ def annotations(p, owner):
     p.restore()
 
 
+def stable_annotations(owner, previous):
+    """数据帧只改几何时保留现有标注。量程、单位、图例与显示倍率必须逐一相符。"""
+    if len(previous)!=len(owner._objects):
+        return False
+    for a,b in zip(previous,owner._objects):
+        if not owner._option["series"][b.index].get("visible",True):
+            continue
+        if a.meta.get("labels") or b.meta.get("labels") or bool(a.batches)!=bool(b.batches):
+            return False
+        if any(a.meta.get(k)!=b.meta.get(k) for k in ("axisTransform","areaLegend","legend")):
+            return False
+        s,t = a.scale,b.scale
+        if s is not t and (s is None or t is None or s.mode!=t.mode or s.unit!=t.unit
+                           or tuple(s.domain)!=tuple(t.domain) or not np.array_equal(s.lut,t.lut)):
+            return False
+    return True
+
+
 class Overlay(QWidget):
     def __init__(self, owner):
         super().__init__(owner)

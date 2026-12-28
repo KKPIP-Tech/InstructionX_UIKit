@@ -19,7 +19,7 @@ from .camera import ChartCamera, Gesture, Pose, Projection
 from .geometry import REGISTRY, build_object, union
 from .grid import BoxGrid
 from .navigator import ChartViewNavigator, handle_key
-from .overlay import Overlay, annotations, reference
+from .overlay import Overlay, annotations, reference, stable_annotations
 from .picking import pick
 
 
@@ -316,17 +316,21 @@ class Chart3DWidget(QWidget):
     def _accept_batch(self, changes):
         self._option, objects = self._candidate
         self._candidate = None
-        self._install(objects,changed=changes)
+        self._install(objects,changed=changes,frame=True)
 
     def _theme(self, *_):
+        if self._surface is not None:
+            self._surface.refresh_background()
         self._grid = None
         self._install(self._build(self._option))
 
     def _visible(self):
         return [o for o in self._objects if self._option["series"][o.index].get("visible", True)]
 
-    def _install(self, objects, *, changed=()):
+    def _install(self, objects, *, changed=(), frame=False):
         previous = self._objects
+        can_reuse = (frame and not self._selected and not self._brush_points and self._marquee is None
+                     and self._surface is not None)
         self._brush_points = ()
         self._objects = objects
         if self._selected:
@@ -343,12 +347,12 @@ class Chart3DWidget(QWidget):
                 self._selected = (tracked_point(obj,self._selected)
                                   if previous[index].meta.get("stableIds") else None)
         grid = self._option.get("grid3D", {})
-        box = union(o.bounds() for o in self._visible())
-        if "bounds" in grid:
-            box = np.asarray(grid["bounds"], float)
+        box = (np.asarray(grid["bounds"],float) if "bounds" in grid else
+               union(o.bounds() for o in self._visible()))
         if box is None:
             box = np.array([[-1.]*3, [1.]*3])
         if not np.array_equal(box, self._bounds) or self._grid is None:
+            can_reuse = False
             self._bounds = np.array(box, dtype=float)
             self._grid = BoxGrid(self._bounds)
         self._geometry_version += 1
@@ -359,7 +363,7 @@ class Chart3DWidget(QWidget):
             self._selected.update(revision=self._frames.revisions.get(source,0),unit=grid.get("unit",""),
                                   geometryRevision=self._geometry_version)
             self._project_selection()
-        self._request()
+        self._request(geometry_only=can_reuse and stable_annotations(self,previous))
 
     def _has_scale(self):
         return (self._option.get("colorScale", {}).get("show", True)
@@ -379,10 +383,13 @@ class Chart3DWidget(QWidget):
             for i, batch in enumerate(obj.batches):
                 yield (obj.index, i), batch
 
-    def _request(self):
+    def _request(self, *, geometry_only=False):
         if not self._ui_active:
             return
         if self._surface is not None:
+            if geometry_only:
+                self._surface.refresh()
+                return
             self._surface.update()
         else:
             self.update()
