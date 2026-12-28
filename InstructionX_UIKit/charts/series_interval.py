@@ -58,7 +58,7 @@ def _paired(columns, indices, low, high):
 
 
 def _columns(opt):
-    """只对数值矩阵使用整列运算。字典、混合类型与类目仍走兼容路径。"""
+    """只对数值矩阵使用整列运算。字典、混合类型与文字类目仍走兼容路径。"""
     data = opt.get("data")
     if (not isinstance(data, np.ndarray) or data.ndim != 2
             or data.shape[1] != 3 or data.dtype.kind not in "iuf"):
@@ -101,6 +101,11 @@ class NumericBand:
         plot = coord.plot
 
         def mapped(data, axis, start, end):
+            if axis.type == "category":
+                # 与 AxisModel.local_index 一致，数字为全量位置，同名类目互不影响。
+                indices = np.trunc(data.astype(float,copy=False)) - axis.window_offset()
+                n = axis._band_count()
+                return start + (end-start)/n*(indices+.5) if n else start+indices
             span = axis.vmax-axis.vmin
             if span == 0:
                 return np.full(len(data),start,dtype=float)
@@ -213,7 +218,8 @@ class RangeArea(_Intervals):
         from .axes import AxisModel
         columns = _columns(self.opt)
         self._numeric = (columns is not None and
-                         all(type(axis).map is AxisModel.map and axis.type!="category"
+                         coord.y_axis.type != "category" and
+                         all(type(axis).map is AxisModel.map
                              for axis in (coord.x_axis,coord.y_axis)))
         if self._numeric:
             data = self._rows = NumericBand(columns,coord,self.chart.devicePixelRatioF())
