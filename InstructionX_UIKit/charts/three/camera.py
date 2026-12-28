@@ -151,6 +151,12 @@ class Projection:
         local = np.stack(((x-self.center[0])*q, (y-self.center[1])*q, d), axis=-1)
         return self.pivot + (local @ self.basis)/self.scale
 
+    def zoom_anchor(self, pos, zoom, depth=0.):
+        """变焦后把视线重新对到原来的平面交点。透视时平移距离随深度缩短。"""
+        local = (np.asarray((pos.x(),pos.y())) - self.center)
+        local *= (1.-self.p*depth)*(1.-self.pose.zoom/zoom)/self.factor
+        return np.asarray(self.pose.pivot) + (local @ self.basis[:2])/self.scale
+
     def ray(self, pos):
         front = min(self.span, .75 / self.p) if self.p else self.span
         return self.unproject(pos.x(), pos.y(), front), self.unproject(pos.x(), pos.y(), -self.span)

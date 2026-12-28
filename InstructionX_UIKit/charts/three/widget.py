@@ -633,11 +633,12 @@ class Chart3DWidget(QWidget):
             return
         q = self.projection()
         point = event.position()
-        world = q.unproject(point.x(), point.y(), 0.)
         pose = self.camera.pose
         zoom = max(.25, min(8., pose.zoom * 1.2**max(-3., min(3., steps))))
-        pivot = np.asarray(pose.pivot) + (world - q.pivot) * (1. - pose.zoom / zoom)
-        self.camera.set_camera({"zoom": zoom, "pivot": pivot})
+        if zoom != pose.zoom:
+            hit = self.item_at(point) if q.p else None
+            pivot = q.zoom_anchor(point, zoom, hit["depth"] if hit else 0.)
+            self.camera.set_camera({"zoom": zoom, "pivot": pivot})
         event.accept()
 
     def keyPressEvent(self, event):
