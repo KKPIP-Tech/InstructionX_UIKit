@@ -60,6 +60,7 @@ class ArrowPass(_Pass):
     premultiplied = True
     stride = 20
     program = "vector"
+    fragment = "vector"
 
     def __init__(self):
         super().__init__()
@@ -86,13 +87,15 @@ class ArrowPass(_Pass):
 
     def _stages(self,pipe):
         pipe.setShaderStages([Stage(Stage.Type.Vertex,_shader("vert",self.program)),
-                              Stage(Stage.Type.Fragment,_shader("frag","vector"))])
+                              Stage(Stage.Type.Fragment,_shader("frag",self.fragment))])
         layout = QRhiVertexInputLayout()
         layout.setBindings([Stream(8),Stream(self.stride,Stream.Classification.PerInstance)])
         attributes = [Attr(0,0,Attr.Format.Float2,0),Attr(1,1,Attr.Format.Float4,0),
                       Attr(1,2,Attr.Format.UNormByte4,16)]
         if self.stride>20:
             attributes.append(Attr(1,3,Attr.Format.Float2,20))
+        if self.stride==32:
+            attributes.append(Attr(1,4,Attr.Format.UNormByte4,28))
         layout.setAttributes(attributes)
         pipe.setVertexInputLayout(layout)
         blend = Pipeline.TargetBlend()

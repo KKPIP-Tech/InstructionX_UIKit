@@ -95,7 +95,15 @@ class Hexbin(Layer):
         self._domain = scale.domain
         style = self.opt.get("itemStyle") or {}
         stroke = ink(style.get("borderColor"), T("color.bg.elevated"))
-        cells.draw(geom,scale.rgba(totals,True),stroke,style.get("borderWidth",.8))
+        from . import tile_rhi
+        width = float(style.get("borderWidth",.8))
+        colors = scale.rgba(totals,True)
+        if tile_rhi.native(self,len(cells)):
+            tiles = tile_rhi.Tiles(cells.x,cells.y,size*math.sqrt(3)*.5,size,
+                                   colors,stroke.getRgb(),width,-1.)
+            tile_rhi.emit(self,geom,tiles)
+        else:
+            cells.draw(geom,colors,stroke,width)
         FieldLayer.color_bar(self, geom, scale)
 
     def hit_test(self,pos):
