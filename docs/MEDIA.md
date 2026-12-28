@@ -93,6 +93,8 @@ sys.exit(app.exec())
 
 示波器用 `set_target(key)` 标明当前画面和区域。响应 `analysis_requested` 时，已有桶数据的应用直接回填 `set_scope_frame`，有原始整数分量的应用调用 `set_planes`。后者在支持的设备上使用计算着色器。监听 `scope_frame_changed` 获取就绪的结果，通过 `analysis_stats()` 查看实际路径。颜色转换、量程和统计版本由应用指定。
 
+在「视频示波器」试用实拍照片、八色色条、十一阶灰阶或本地图片。全画面上下翻转时，每列的样本分布保持不变。波形设置可调节迹线亮度，也能在 RGB 并排和叠加间切换。调用 `set_mode("rgb_overlay")` 检查三路信号重合处，用 `set_trace_gain(2)` 将显示增益提高一倍。调整显示不改变源像素和计数。
+
 ### 蒙版与跟踪
 
 调用 `set_tool("mask")` 并以 `set_masks(paths, revision=7)` 传入有序图层。属性栏可编辑轮廓、羽化、反相和合成方式，也可以按编号选中重叠的点，输入源坐标与切线。提交单条路径时接收 `mask_edit_requested`。图层重排通过 `mask_stack_requested` 提交整组新顺序。
