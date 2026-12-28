@@ -327,6 +327,8 @@ def build_object(index, option, palette, data=None, *, previous=None, volume=Non
     if not empty(data):
         if volume is not None:
             obj.meta['volume'] = volume
+        if previous is not None and previous.kind == kind == "surface3D":
+            obj.meta["_gridLayout"] = previous.meta.get("_gridLayout")
         if previous is not None and previous.kind == kind == "mesh3D":
             obj.meta["_topology"] = previous.meta.get("_topology")
         if previous is not None and previous.kind == kind and kind == "tensor3D":

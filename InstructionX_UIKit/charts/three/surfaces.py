@@ -179,34 +179,68 @@ def _contours(obj, f, opt, factor, base):
                 obj.meta.setdefault("labels", []).append((path[len(path)//2], f"{level:g}"))
 
 
+class _GridLayout:
+    """每个系列仅随当前曲面持有一套投影前的平面坐标和拓扑。"""
+
+    def __init__(self, field, interval):
+        self.interval = interval
+        self.reverse = (field.reversed_x, field.reversed_y)
+        self.axes = tuple(a.copy() for a in self._arrays(field))
+        x, y = field.world(*np.meshgrid(field.x, field.y))
+        self.xy = np.column_stack((x.ravel(),y.ravel()))
+        shape = field.valid.shape
+        self.faces, self.rows = grid_indices(shape, field.valid)
+        row, col = np.divmod(self.rows, len(field.x)-1)
+        self.cells = np.column_stack((len(field.y)-2-row if field.reversed_y else row,
+                                      len(field.x)-2-col if field.reversed_x else col))
+        self.pairs = grid_edges(shape, field.valid, interval) if interval is not None else None
+        for a in (*self.axes,self.xy,self.faces,self.rows,self.cells,self.pairs):
+            if a is not None:
+                a.flags.writeable = False
+
+    @staticmethod
+    def _arrays(f):
+        return f.x, f.y, f.origin, f.direction, f.valid
+
+    def matches(self, field, interval):
+        return (self.interval == interval and self.reverse == (field.reversed_x,field.reversed_y)
+                and all(np.array_equal(a,b) for a,b in zip(self.axes, self._arrays(field))))
+
+
 @series_type("surface3D")
 def surface(obj, opt, data, palette):
     f = Field.read(data)
-    z = f.values.astype(float)
+    z = f.values.astype(float, copy=False)
     factor, base = float(opt.get("exaggeration", 1.)), float(opt.get("baseline", 0.))
     if not math.isfinite(factor) or not math.isfinite(base) or factor <= 0:
         raise ValueError("基准面必须有限，垂向倍率需为有限正数")
-    x, y = f.world(*np.meshgrid(f.x, f.y))
-    source = np.stack((x, y, z), axis=-1).reshape(-1, 3)
-    p = source.copy()
-    p[:, 2] = height(p[:, 2], factor, base)
+    interval = None
+    if opt.get("wireframe") or opt.get("showEdges", True):
+        interval = opt.get("interval", 1)
+        if not isinstance(interval, int) or interval < 1:
+            raise ValueError("interval 必须为正整数")
+    layout = obj.meta.get("_gridLayout")
+    if layout is None or not layout.matches(f, interval):
+        layout = obj.meta["_gridLayout"] = _GridLayout(f, interval)
+    source = np.empty((z.size,3), dtype=float)
+    source[:, :2] = layout.xy
+    source[:, 2] = z.ravel()
+    p = source
+    if factor != 1 or base != 0.:
+        p = source.copy()
+        p[:, 2] = height(source[:, 2], factor, base)
     if factor != 1:
         obj.meta["legend"] = f"Z × {factor:g}"
         obj.meta["axisTransform"] = {2: (base, factor)}
     if f.valid.any():
-        keep = p[f.valid.ravel()]
-        obj.meta["bounds"] = np.stack((keep.min(axis=0), keep.max(axis=0)))
+        keep = p if f.valid.all() else p[f.valid.ravel()]
+        obj.meta["bounds"] = np.array([[c.min() for c in keep.T],[c.max() for c in keep.T]])
         if opt.get("projectBase"):
             obj.meta["bounds"][0, 2] = min(obj.meta["bounds"][0, 2], base)
             obj.meta["bounds"][1, 2] = max(obj.meta["bounds"][1, 2], base)
-    faces_idx, rows = grid_indices(z.shape, f.valid)
-    row, col = np.divmod(rows, len(f.x)-1)
-    faces(obj, opt, palette, p, faces_idx, z.ravel(), f.valid.ravel(), rows,
-          original=source if factor != 1 else None,
-          attributes={"cell": np.column_stack((len(f.y)-2-row if f.reversed_y else row,
-                                                len(f.x)-2-col if f.reversed_x else col))})
-    if opt.get("wireframe") or opt.get("showEdges", True):
-        _edges(obj, p, grid_edges(z.shape, f.valid, opt.get("interval", 1)), opt,
-               pickable=bool(opt.get("wireframe")), values=z.ravel())
+    faces(obj, opt, palette, p, layout.faces, z.ravel(), f.valid.ravel(), layout.rows,
+          original=source if factor != 1 else None, attributes={"cell":layout.cells})
+    if layout.pairs is not None:
+        _edges(obj, p, layout.pairs, opt, pickable=bool(opt.get("wireframe")), values=z.ravel())
     obj.meta["field"] = f
     _contours(obj, f, opt, factor, base)
