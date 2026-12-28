@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT))
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit import charts as ch
 from InstructionX_UIKit.theme import ThemeManager
+from tests.perf.qt_workspace import dispose
 import numpy as np
 from InstructionX_UIKit.charts.field_data import Field
 from InstructionX_UIKit.charts import templates as t
@@ -24,7 +25,7 @@ ThemeManager.instance().apply(APP)
 class Cases(unittest.TestCase):
     def chart(self, kind, data, *, options=None, **style):
         v = ch.ChartWidget()
-        self.addCleanup(v.close)
+        self.addCleanup(dispose, v)
         v.resize(840, 460)
         v.set_option(dict(animation=False, series=[dict(type=kind, data=data, **style)], **(options or {})))
         v._layout_all()

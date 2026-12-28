@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT))
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit import charts as ch
 from InstructionX_UIKit.theme import ThemeManager
+from tests.perf.qt_workspace import dispose
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
@@ -24,7 +25,7 @@ ThemeManager.instance().apply(APP)
 class Styled(unittest.TestCase):
     def view(self,opt):
         w = ch.ChartWidget()
-        self.addCleanup(w.close)
+        self.addCleanup(dispose, w)
         w.setAttribute(Qt.WA_ShowWithoutActivating)
         w.resize(760,436)
         w.set_option(opt)

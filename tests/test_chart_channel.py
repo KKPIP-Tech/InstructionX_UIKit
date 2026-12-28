@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT))
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit import charts as ch
 from InstructionX_UIKit.theme import ThemeManager
+from tests.perf.qt_workspace import dispose
 from threading import Thread
 from PySide6.QtTest import QTest
 APP = QApplication.instance() or QApplication([])
@@ -20,7 +21,7 @@ ThemeManager.instance().apply(APP)
 class Channels(unittest.TestCase):
     def setUp(self):
         self.v = ch.ChartWidget()
-        self.addCleanup(self.v.close)
+        self.addCleanup(dispose, self.v)
         self.v.set_option({"animation": False, "series": [
             {"type": "line", "name": "a", "data": [[1, 2]]},
             {"type": "rangeArea", "name": "b", "data": [[1, 0, 3]]}]})

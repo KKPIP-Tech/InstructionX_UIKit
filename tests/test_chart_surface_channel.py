@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT))
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit import charts as ch
 from InstructionX_UIKit.theme import ThemeManager
+from tests.perf.qt_workspace import dispose
 import numpy as np
 from PySide6.QtCore import Qt, QPointF
 from InstructionX_UIKit.charts.three import Chart3DWidget
@@ -32,7 +33,7 @@ class Three(unittest.TestCase):
         w = Chart3DWidget()
         w.setAttribute(Qt.WA_ShowWithoutActivating)
         w.resize(820, 540)
-        self.addCleanup(lambda:w.close() if isValid(w) else None)
+        self.addCleanup(lambda: dispose(w) if isValid(w) else None)
         w.set_option(opt)
         return w
 
