@@ -10,7 +10,9 @@ def _space(option, scale=(1., 1., 1.), unit="", labels=("X", "Y", "Z"), zoom=1.2
     grid = {"scale": scale, "unit": unit, "labels": labels}
     if bounds is not None:
         grid["bounds"] = bounds
-    option.update(grid3D=grid, camera={"zoom": zoom})
+    labels = dict(orthographic="正交投影",perspective="透视投影",
+                  switchorthographic="切换到正交投影",switchperspective="切换到透视投影")
+    option.update(grid3D=grid, camera={"zoom": zoom},viewNavigator=dict(labels=labels))
     return option
 
 

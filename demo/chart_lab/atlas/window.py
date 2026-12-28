@@ -1,0 +1,535 @@
+# -*- coding: utf-8 -*-
+"""按需载入的交互图鉴。控件、代码与回放都使用同一条目。"""
+
+import json
+
+from PySide6.QtCore import QEvent, QSignalBlocker, Qt, QTimer
+from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtWidgets import (
+    QApplication, QFileDialog, QFrame, QHBoxLayout, QListWidget, QSizePolicy, QStackedWidget,
+    QVBoxLayout, QWidget,
+)
+
+from InstructionX_UIKit.components import Button, ComboBox, LineEdit, ListWidget, SegmentedControl
+from InstructionX_UIKit.theme import T, ThemeManager, set_property
+from ...manual.primitives import Paper, Rule, column, label
+from .catalog import ENTRIES, GROUPS, find, resolve
+from .player import Player
+from .sources import source
+
+
+_PRESETS = (None,"analysis","monitor","report")
+
+
+def _row():
+    layout = QHBoxLayout()
+    layout.setSpacing(T("layout.inline.gap"))
+    return layout
+
+
+def _button(parent, text, slot, *, primary=False):
+    result = Button(text,variant="primary" if primary else "default",parent=parent)
+    result.clicked.connect(slot)
+    return result
+
+
+def _abbreviate(value):
+    if isinstance(value,dict):
+        return "   ".join(f"{k}  {_abbreviate(v)}" for k,v in list(value.items())[:4])
+    if isinstance(value,(tuple,list)) or getattr(value,"ndim",0)>0:
+        return "  /  ".join(_abbreviate(v) for v in value[:4])
+    if isinstance(value,float):
+        return f"{value:.5g}"
+    return "—" if value is None else str(value)[:60]
+
+
+class AtlasWindow(Paper):
+    def __init__(self, entry="rangeArea", parent=None):
+        super().__init__(parent, Qt.Window)
+        self.setWindowTitle("图表图鉴 · InstructionX UIKit")
+        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.player = self.editor = None
+        self._playing = False
+        self._in_tick = False
+        self._code = ""
+        self._compact = None
+        self.clock = QTimer(self)
+        self.clock.setInterval(250)
+        self.clock.timeout.connect(self._tick)
+        self.refresh = QTimer(self)
+        self.refresh.setSingleShot(True)
+        self.refresh.setInterval(160)
+        self.refresh.timeout.connect(self._state)
+        self.resize(1280,800)
+        layout = _row()
+        self.setLayout(layout)
+        pad = T("layout.page.pad")
+        layout.setContentsMargins(pad,pad,pad,pad)
+        layout.setSpacing(pad)
+        self.sidebar = QWidget(self)
+        self.sidebar.setFixedWidth(T("layout.sidebar.w"))
+        self.divider = Rule(self,vertical=True)
+        self.detail = QWidget(self)
+        self.detail.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Expanding)
+        layout.addWidget(self.sidebar)
+        layout.addWidget(self.divider)
+        layout.addWidget(self.detail,1)
+        self._catalog()
+        self._article()
+        self._compact_layout()
+        self.select(entry)
+        ThemeManager.instance().theme_changed.connect(self._on_theme)
+
+    @property
+    def entry(self):
+        return self.player.entry if self.player else None
+
+    def _catalog(self):
+        side = column(self.sidebar)
+        bar = _row()
+        bar.addWidget(label(self.sidebar,"图表图鉴","title.lg","semibold"))
+        bar.addStretch()
+        self.count = label(self.sidebar,"","md",role="secondary")
+        bar.addWidget(self.count)
+        self.back = _button(self.sidebar,"返回",self._toggle_menu)
+        bar.addWidget(self.back)
+        side.addLayout(bar)
+        self.search = LineEdit(placeholder="搜索名称、编号或配置项",clearable=True,parent=self.sidebar)
+        self.search.setAccessibleName("搜索图表")
+        self.search.returnPressed.connect(self._choose_first)
+        self.filter = ComboBox(["所有分类",*GROUPS],parent=self.sidebar)
+        self.filter.setAccessibleName("按图表分类筛选")
+        self.listing = ListWidget(item_height=T("layout.control.h.lg"),parent=self.sidebar)
+        self.listing.setAccessibleName("图表目录")
+        self.listing.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.listing.setVerticalScrollMode(ListWidget.ScrollPerPixel)
+        for entry in ENTRIES:
+            row = self.listing.add_item(entry.label,data=entry.key)
+            row.setToolTip(f"{entry.title}  ·  {entry.key}")
+            row.setData(Qt.AccessibleTextRole,entry.label+" "+entry.key)
+        self.nothing = label(self.sidebar,"未找到匹配项。试试编号或英文标识。","md",role="secondary",wrap=True)
+        self.nothing.hide()
+        side.addWidget(self.search)
+        side.addWidget(self.filter)
+        side.addWidget(self.nothing)
+        side.addWidget(self.listing,1)
+        self.search.textChanged.connect(self._filter)
+        self.filter.currentIndexChanged.connect(self._filter)
+        self.listing.currentRowChanged.connect(self._row_changed)
+        self.listing.itemActivated.connect(self._activate)
+        self.listing.itemClicked.connect(self._activate)
+
+    def _article(self):
+        body = column(self.detail)
+        top = _row()
+        self.menu = _button(self.detail,"目录",self._toggle_menu)
+        self.menu.setSizePolicy(QSizePolicy.Fixed,QSizePolicy.Fixed)
+        top.addWidget(self.menu)
+        self.heading = label(self.detail,"","title.lg","semibold")
+        self.identifier = label(self.detail,"","lg","medium","secondary")
+        self.identifier.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
+        top.addWidget(self.heading)
+        top.addWidget(self.identifier,1)
+        self.tab = SegmentedControl(["预览","配置","脚本"],parent=self.detail)
+        self.tab.setAccessibleName("展示内容")
+        self.tab.currentChanged.connect(self._page)
+        top.addStretch(1)
+        top.addWidget(self.tab)
+        self.theme = _button(self.detail,"切换主题",self._theme)
+        top.addWidget(self.theme)
+        body.addLayout(top)
+        self.guide = label(self.detail,"","lg",wrap=True)
+        body.addWidget(self.guide)
+        self.pages = QStackedWidget(self.detail)
+        self.pages.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Expanding)
+        body.addWidget(self.pages,1)
+        self.preview = QWidget(self.pages)
+        self.pages.addWidget(self.preview)
+        preview = column(self.preview,"layout.card.gap")
+        self.surface = QFrame(self.preview)
+        set_property(self.surface,"role","card")
+        self.graph = QVBoxLayout(self.surface)
+        inset = T("layout.inset.pad_y")
+        self.graph.setContentsMargins(inset,inset,inset,inset)
+        self.graph.setSpacing(0)
+        preview.addWidget(self.surface,1)
+        self.result = label(self.preview,"","md",role="secondary")
+        self.result.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
+        self.result.setAccessibleName("当前图表读数")
+        preview.addWidget(self.result)
+        controls = _row()
+        self.play = _button(self.preview,"播放",self._play,primary=True)
+        self.step = _button(self.preview,"单步",self._step)
+        self.patch = _button(self.preview,"局部修订",self._patch)
+        self.rejoin = _button(self.preview,"重连",self._reconnect)
+        self.reset = _button(self.preview,"重置",self._reset)
+        self.export = _button(self.preview,"导出 PNG",self._export)
+        self.preset = ComboBox(["示例样式","分析","监控","报告"],parent=self.preview)
+        self.preset.setAccessibleName("图表样式预设")
+        self.preset.currentIndexChanged.connect(self._restyle)
+        self.nav = _button(self.preview,"隐藏导航",self._navigator)
+        self.projection = _button(self.preview,"切换投影",self._project)
+        for b in (self.play,self.step,self.patch,self.rejoin):
+            controls.addWidget(b)
+        controls.addStretch()
+        self.tools = _row()
+        for b in (self.preset,self.projection,self.nav,self.reset,self.export):
+            self.tools.addWidget(b)
+        self.transport = controls
+        self.preview_box = preview
+        preview.addLayout(controls)
+        controls.addLayout(self.tools)
+        self._stack_tools = False
+        self.code = QWidget(self.pages)
+        self.pages.addWidget(self.code)
+        self.code_box = column(self.code,"layout.card.gap")
+        code_top = _row()
+        self.explain = label(self.code,"","md",role="secondary",wrap=True)
+        code_top.addWidget(self.explain,1)
+        self.copy = _button(self.code,"复制",self._copy,primary=True)
+        code_top.addWidget(self.copy)
+        self.code_box.addLayout(code_top)
+        body.addWidget(Rule(self.detail))
+        self.shape = label(self.detail,"","md",role="secondary",wrap=True)
+        self.style = label(self.detail,"","md",role="secondary",wrap=True)
+        self.backend = label(self.detail,"","md","medium","secondary",wrap=True)
+        notes = QVBoxLayout()
+        notes.setSpacing(T("layout.card.title_gap"))
+        for line in (self.shape,self.style,self.backend):
+            notes.addWidget(line)
+        body.addLayout(notes)
+
+    def _toggle_menu(self):
+        if self._compact:
+            self.sidebar.setVisible(self.sidebar.isHidden())
+            self.detail.setVisible(self.sidebar.isHidden())
+            if not self.sidebar.isHidden():
+                self.listing.setFocus()
+            self._sync()
+
+    def _compact_layout(self):
+        compact = self.width()<T("breakpoint.lg")
+        if self._compact != compact:
+            self._compact = compact
+            self.menu.setVisible(compact)
+            self.sidebar.setVisible(not compact)
+            self.divider.setVisible(not compact)
+            self.detail.show()
+            self.back.setVisible(compact)
+            if compact:
+                self.sidebar.setMinimumWidth(0)
+                self.sidebar.setMaximumWidth(T("breakpoint.lg"))
+            else:
+                self.sidebar.setFixedWidth(T("layout.sidebar.w"))
+            self._sync()
+        stack = self.width()<T("breakpoint.md")
+        if stack != self._stack_tools:
+            self._stack_tools = stack
+            if stack:
+                self.transport.removeItem(self.tools)
+                self.preview_box.addLayout(self.tools)
+            else:
+                self.preview_box.removeItem(self.tools)
+                self.transport.addLayout(self.tools)
+        self.identifier.setVisible(self.width()>=T("breakpoint.md"))
+
+    def resizeEvent(self,event):
+        super().resizeEvent(event)
+        if hasattr(self,"menu"):
+            self._compact_layout()
+
+    def _filter(self,*_):
+        index = self.filter.currentIndex()
+        hits = find(self.search.text(),GROUPS[index-1] if index>0 else "")
+        keys = {e.number for e in hits}
+        self.count.setText(f"{len(hits)} / {len(ENTRIES)}")
+        self.nothing.setVisible(not hits)
+        with QSignalBlocker(self.listing):
+            for i in range(self.listing.count()):
+                self.listing.item(i).setHidden(i+1 not in keys)
+            if self.entry and self.entry.number in keys:
+                self.listing.setCurrentRow(self.entry.number-1)
+            else:
+                self.listing.setCurrentRow(-1)
+
+    def _choose_first(self):
+        for i in range(self.listing.count()):
+            if not self.listing.item(i).isHidden():
+                self._choose(i)
+                return
+
+    def select(self, key):
+        entry = resolve(key)
+        with QSignalBlocker(self.filter), QSignalBlocker(self.search):
+            self.filter.setCurrentIndex(0)
+            self.search.clear()
+        self._filter()
+        self._choose(entry.number-1)
+
+    def _activate(self,item):
+        self._choose(self.listing.row(item))
+
+    def _row_changed(self,row):
+        if not self._compact:
+            self._choose(row)
+
+    def _choose(self, row):
+        if not 0<=row<len(ENTRIES) or self.listing.item(row).isHidden():
+            return
+        with QSignalBlocker(self.listing):
+            self.listing.setCurrentRow(row)
+        if self._compact:
+            self.sidebar.hide()
+            self.detail.show()
+        entry = ENTRIES[row]
+        if self.entry != entry:
+            self._load(entry)
+        self.listing.scrollToItem(self.listing.item(row),QListWidget.EnsureVisible)
+        self._sync()
+
+    def _load(self,entry):
+        self.clock.stop()
+        old = self.player
+        self._playing = False
+        self.play.setText("播放")
+        with QSignalBlocker(self.preset):
+            self.preset.setCurrentIndex(0)
+        self.player = Player(entry,self.surface)
+        if old:
+            old.widget.on_ui_deactivated()
+            self.graph.removeWidget(old.widget)
+            old.widget.hide()
+            old.widget.deleteLater()
+        self.graph.addWidget(self.player.widget)
+        self.player.widget.show()
+        self.heading.setText(entry.title)
+        self.identifier.setText(f"{entry.number:03d}   /   {entry.key}")
+        self.guide.setText(entry.source.__doc__)
+        self.shape.setText("数据    "+entry.shape)
+        self.style.setText("样式    "+entry.styles)
+        self.nav.setVisible(entry.spatial)
+        self.projection.setVisible(entry.spatial)
+        self.nav.setText("隐藏导航")
+        self.preset.setVisible(entry.mode in ("linked","2d"))
+        self.player.widget.setAccessibleName(entry.title)
+        for view in self.player.views:
+            view.item_clicked.connect(self._read)
+            if not entry.spatial:
+                view.selection_changed.connect(self._read_selection)
+        if entry.mode=="section":
+            self.player.widget.probe_changed.connect(self._read_probe)
+        self._message("拖动旋转  ·  Shift 拖动平移  ·  滚轮缩放  ·  点击读值" if entry.spatial
+                      else "点选图中数据查看原始读数")
+        self._page(self.tab.current())
+        self.refresh.start()
+
+    def _message(self,text):
+        self.result.setText(text)
+        self.result.setToolTip(text)
+
+    def _read(self,info):
+        if not info:
+            return
+        name = info.get("series",self.entry.title)
+        raw = info.get("rawValue",info.get("value",info.get("position",info.get("world"))))
+        index = info.get("sourceIndex",info.get("dataIndex",info.get("id")))
+        fields = [str(name)]
+        if index is not None:
+            fields.append(f"样本  {index}")
+        if raw is not None:
+            fields.append(_abbreviate(raw))
+        if info.get("unit"):
+            fields.append(str(info["unit"]))
+        fields.append(f"版本  {info.get('revision',self.player.sequence)}")
+        self._message("    ·    ".join(fields))
+
+    def _read_selection(self,info):
+        if isinstance(info,dict):
+            values = info.get("indices",info.get("items",info.get("dataIndices",())))
+            if isinstance(values,(list,tuple)):
+                self._message(f"已选择  {len(values)}  项")
+
+    def _read_probe(self,info):
+        if info:
+            self._message("剖线    "+_abbreviate(info))
+
+    def _state(self):
+        if not self.player:
+            return
+        devices = []
+        for view in self.player.views:
+            cap = view.capabilities()
+            api = cap.get("graphicsApi")
+            names = {"_RasterViewport":"软件绘制","software-reference":"软件参考",
+                     "_RhiViewport":"RHI 快照","CanvasItemLineChartViewport":"Canvas"}
+            name = ("Canvas · "+str(api) if api else names.get(cap["backend"],cap["backend"]))
+            if cap.get("fallbackReason") and cap["fallbackReason"]!=cap["backend"]:
+                name += " · "+cap["fallbackReason"]
+            if name not in devices:
+                devices.append(name)
+        p = self.player
+        state = "播放中" if self.clock.isActive() else ("静态" if p.sequence==0 else "暂停")
+        self.backend.setText(f"后端    {' / '.join(devices)}     ·     {state}     ·     数据源 {p.generation}     ·     帧 {p.sequence}")
+
+    def _sync(self):
+        visible = (self.isVisible() and not self.isMinimized() and not self.detail.isHidden()
+                   and self.tab.current()==0)
+        if self.player:
+            if visible:
+                self.player.widget.on_ui_activated()
+            else:
+                self.player.widget.on_ui_deactivated()
+        if visible and self._playing:
+            if not self.clock.isActive():
+                self.clock.start()
+        else:
+            self.clock.stop()
+        self._state()
+
+    def _page(self,index):
+        self.pages.setCurrentIndex(0 if index==0 else 1)
+        if index and self.player:
+            if self.editor is None:
+                from InstructionX_UIKit.code_editor import CodeEditor
+                self.editor = CodeEditor(parent=self.code)
+                self.editor.set_readonly(True)
+                self.editor.set_minimap_visible(False)
+                self.editor.set_language("python")
+                self.code_box.addWidget(self.editor,1)
+            full = index==2
+            self._code = source(self.entry,runnable=full,preset=self.player.preset,
+                                dark=ThemeManager.instance().effective_mode=="dark")
+            self.editor.set_text(self._code)
+            self.copy.setText("复制脚本" if full else "复制配置")
+            self.explain.setText("保存为 Python 文件即可运行。脚本按固定节拍替换数据，隐藏时暂停。"
+                                 if full else "示例初始配置，需先创建 QApplication。数据由调用方生成。")
+        self._sync()
+
+    def _copy(self):
+        QApplication.clipboard().setText(self._code)
+        self.copy.setText("已复制")
+
+    def _theme(self):
+        ThemeManager.instance().toggle()
+
+    def _on_theme(self,*_):
+        if self.tab.current()==2:
+            self._page(2)
+        self.refresh.start()
+
+    def _play(self):
+        self._playing = not self._playing
+        self.play.setText("暂停" if self._playing else "播放")
+        self._sync()
+
+    def _change(self,*,local=False,reconnect=False):
+        if self._in_tick or not self.player:
+            return
+        self._in_tick = True
+        try:
+            ok = self.player.reconnect() if reconnect else self.player.advance(local=local,steps=6 if local else 1)
+            if not ok:
+                self._playing = False
+                self.play.setText("播放")
+                self._sync()
+                self._message("本次输入被拒绝，已保留上一帧")
+            elif local or reconnect:
+                self._message("已在新数据源接收完整帧" if reconnect else "已按基准版本修订数据")
+            self._state()
+        finally:
+            self._in_tick = False
+
+    def _tick(self):
+        if self.isVisible() and not self.isMinimized() and self._playing:
+            self._change()
+
+    def _step(self):
+        if self._playing:
+            self._play()
+        self._change()
+
+    def _patch(self):
+        if self._playing:
+            self._play()
+        self._change(local=True)
+
+    def _reconnect(self):
+        self._change(reconnect=True)
+
+    def _restyle(self,index):
+        if self.player and self.entry.mode in ("2d","linked"):
+            self.player.preset = _PRESETS[index]
+            for n,view in enumerate(self.player.views):
+                cfg = self.player.config[n] if self.entry.mode=="linked" else self.player.config
+                preset = self.player.preset or cfg["chartStyle"]["preset"]
+                view.update_option({"chartStyle":dict(preset=preset)})
+            self.refresh.start()
+
+    def _reset(self):
+        self._load(self.entry)
+
+    def _navigator(self):
+        widget = self.player.widget
+        show = widget.navigator.isHidden()
+        widget.update_option({"viewNavigator":{"show":show}})
+        self.nav.setText("隐藏导航" if show else "显示导航")
+
+    def _project(self):
+        self.player.widget.camera.switch_projection()
+
+    def snapshot(self):
+        """在文件选择框打开前冻结可见帧。双视口逐个使用公开抓取接口。"""
+        player = self.player
+        if self.entry.spatial:
+            image = player.widget.export_image(include_navigator=True)
+        elif len(player.views)==1:
+            image = player.widget.grab().toImage()
+        else:
+            widget = player.widget
+            ratio = widget.devicePixelRatioF()
+            image = QImage(widget.size()*ratio,QImage.Format_ARGB32_Premultiplied)
+            image.setDevicePixelRatio(ratio)
+            image.fill(QColor(T("color.bg.base")))
+            painter = QPainter(image)
+            try:
+                for view in player.views:
+                    painter.drawPixmap(view.pos(),view.grab())
+            finally:
+                painter.end()
+        image.setText("entry",self.entry.key)
+        image.setText("sourceGeneration",str(player.generation))
+        image.setText("frame",str(player.sequence))
+        image.setText("views",json.dumps([v.data_status() for v in player.views]))
+        return image
+
+    def _export(self):
+        image = self.snapshot()
+        path,_ = QFileDialog.getSaveFileName(self,"保存当前图表",self.entry.key+".png","PNG (*.png)")
+        if path:
+            self._message("已保存当前帧" if image.save(path,"PNG") else "图表保存失败")
+
+    def showEvent(self,event):
+        super().showEvent(event)
+        self._sync()
+        if self.entry:
+            self.listing.scrollToItem(self.listing.item(self.entry.number-1),QListWidget.PositionAtCenter)
+        self.refresh.start()
+
+    def hideEvent(self,event):
+        if self.player:
+            self.clock.stop()
+            self.player.widget.on_ui_deactivated()
+        super().hideEvent(event)
+
+    def changeEvent(self,event):
+        super().changeEvent(event)
+        if event.type()==QEvent.WindowStateChange and getattr(self,"player",None):
+            self._sync()
+
+    def closeEvent(self,event):
+        self._playing = False
+        self.clock.stop()
+        self.refresh.stop()
+        if self.player:
+            self.player.widget.on_ui_deactivated()
+        super().closeEvent(event)
