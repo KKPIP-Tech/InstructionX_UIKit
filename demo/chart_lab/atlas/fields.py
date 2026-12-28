@@ -1,0 +1,160 @@
+# -*- coding: utf-8 -*-
+"""二维场图 025 至 037。每一步同时计算采样位置上的标量与矢量。"""
+
+import numpy as np
+
+from InstructionX_UIKit.charts import templates as chart
+
+
+def _series(kind,name,data,**style):
+    return dict(animation=False,chartStyle=dict(preset="analysis"),tooltip={"show":True},
+                xAxis={"type":"value"},yAxis={"type":"value"},
+                series=[dict(type=kind,name=name,data=data,**style)])
+
+
+def _grid(frame,n=65):
+    a = np.linspace(-2.,2.,n)
+    b = np.linspace(-1.3,1.3,n*2//3+1)
+    x,y = np.meshgrid(a,b)
+    phase = frame*.14
+    u = -.95*y+.26*np.sin(2.*x+phase)
+    v = .68*x+.32*np.cos(3.*y-phase)
+    t = 16.+23.*np.exp(-1.45*((x-.8+.36*np.sin(phase))**2+(y-.18)**2))
+    t += 16.*np.exp(-2.1*((x+.95)**2+(y+.36*np.cos(phase))**2))
+    t -= 6.*np.exp(-4.*((x-.08)**2+(y+.61)**2))
+    return (dict(x=a,y=b,values=t,unit="°C"),
+            dict(x=a,y=b,values=np.stack([u,v],axis=2),unit="m/s"))
+
+
+def _scale():
+    return dict(min=10.,max=40.,unit="°C",show=True)
+
+
+def scalarField(frame):
+    """温度场右下角为缺测区。相邻有效像素仍可读取原值。"""
+    t,_ = _grid(frame)
+    x,y = np.meshgrid(t["x"],t["y"])
+    t["mask"] = (x-1.27)**2+(y+.72)**2<.044
+    return _series("scalarField","温度",t,colorScale=_scale(),interpolation="bilinear")
+
+
+def contour(frame):
+    """等温线。每隔两级加粗，标签读取指定等值级别。"""
+    t,_ = _grid(frame)
+    return _series("contour","等温线",t,levels=list(range(12,40,2)),majorEvery=2,
+                   label=dict(show=True),majorLineStyle=dict(width=2.4),colorScale=_scale())
+
+
+def filledContour(frame):
+    """八个温区共用有序边界，连续读数保留小数位。"""
+    t,_ = _grid(frame)
+    return chart.filled_contour(t,[10,14,18,22,26,30,34,38,42],name="温区",
+                                color_scale=dict(min=10,max=42,unit="°C",show=True),
+                                label=dict(show=True))
+
+
+def meshField(frame):
+    """模拟三角单元应力，几何使用同一组顶点，颜色对应节点属性。"""
+    rng = np.random.default_rng(7)
+    y,x = np.mgrid[-1.:1.:12j,-2.:2.:20j]
+    for a in (x,y):
+        a[1:-1,1:-1] += rng.uniform(-.05,.05,(10,18))
+    p = np.stack([x.ravel(),y.ravel()],axis=1)
+    k = np.arange(x.size).reshape(x.shape)[:-1,:-1].ravel()
+    faces = np.vstack([np.stack([k,k+1,k+20],1),np.stack([k+20,k+1,k+21],1)])
+    value = 45.+130.*np.exp(-2*((p[:,0]-.5*np.sin(frame*.21))**2+p[:,1]**2))
+    mask = (p[:,0]+1.)**2+(p[:,1]-.3)**2<.03
+    return _series("meshField","应力",dict(P=p,F=faces,values=value,mask=mask),
+                   unit="MPa",showEdges=True,lineStyle=dict(width=1.,opacity=.54),
+                   colorScale=dict(min=40.,max=180.,unit="MPa",show=True))
+
+
+def vectorField(frame):
+    """网格化速度分量，箭头长度、方向和颜色采用同一组向量。"""
+    _,v = _grid(frame,23)
+    return _series("vectorField","流速",v,density=24,length=26.,
+                   colorScale=dict(min=0,max=2.2,unit="m/s",show=True))
+
+
+def streamline(frame):
+    """瞬时流线。每条路径从一个种子出发，附逐点速度与明确方向。"""
+    paths = []
+    for i,r in enumerate(np.linspace(.12,1.15,12)):
+        phase = frame*.17
+        t = np.linspace(0.,2.*np.pi,96)+i*1.7
+        x = 1.44*r*np.cos(t)+.16*np.cos(phase)
+        y = r*np.sin(t)+.08*np.cos(phase+2.*t)
+        p = np.column_stack([x,y,r*(1.3+.4*np.sin(t+phase))])
+        paths.append(dict(id=i,seed=[x[0],y[0]],points=p))
+    return _series("streamline","瞬时路径",paths,unit="m/s",arrowInterval=108.,
+                   lineStyle=dict(width=2.),colorScale=dict(min=0,max=2.,show=True,unit="m/s"))
+
+
+def lic(frame):
+    """固定噪声种子，仅改变速度场。连续纹理表示走向，稀疏箭头区分正反方向。"""
+    _,v = _grid(frame,161)
+    return chart.lic(v,name="速度",seed=45,radius=7,contrast=2.85,length=22.,density=64.)
+
+
+def tensorField(frame):
+    """给定三个独立分量，分别观察主轴旋转和局部应力幅值。"""
+    y,x = np.mgrid[-1:1:9j,-1.7:1.7:16j]
+    theta = x*1.08+y+frame*.14
+    s,c = np.sin(theta),np.cos(theta)
+    data = np.stack([x,y,2*c*c-.52*s*s,2.52*c*s,2*s*s-.52*c*c],axis=-1)
+    return _series("tensorField","主应力",data.reshape(-1,5),size=33,unit="MPa")
+
+
+def windBarb(frame):
+    """模拟测站。输入为流向分量，风羽指向来向，保留一个静风站。"""
+    y,x = np.mgrid[-2:3,-4:5]
+    t = .5*x+.45*y+frame*.125
+    speed = np.hypot(x,y)*15.
+    data = np.stack([x,y,speed*np.cos(t),speed*np.sin(t)],axis=-1)
+    opt = _series("windBarb","风速",data.reshape(-1,4),unit="kt",length=36,width=2.)
+    opt.update(xAxis=dict(min=-4.6,max=4.6),yAxis=dict(min=-2.6,max=2.6))
+    return opt
+
+
+def particleTrace(frame):
+    """标识不变的粒子沿涡旋运动，尾迹按采样时间先后排列。"""
+    rows = []
+    time = np.arange(21)*.046+frame*.08
+    for i in range(52):
+        radius = .15+.85*((i*17)%53)/53.
+        angle = 2.4*i+time*(1.8-radius*.8)
+        for t,a in zip(time,angle):
+            rows.append([i,t,1.55*radius*np.cos(a),radius*np.sin(a)])
+    opt = _series("particleTrace","粒子",rows,lifetime=1.,tailLength=21,headSize=6.,maxGap=.1)
+    opt.update(xAxis=dict(min=-1.65,max=1.65),yAxis=dict(min=-1.1,max=1.1))
+    return opt
+
+
+def fieldSlice(frame):
+    """上下两幅图由同一份测量场驱动。拖动端点移动剖线。"""
+    t,_ = _grid(frame)
+    return dict(data=t,name="温度",path=[[-1.85,-.35],[1.85,.32]],step=.02,
+                distance_unit="m",color_scale=_scale())
+
+
+def slopeField(frame):
+    """方向场和四个初值对应的解析解，方程为 y′ = a cos(x) − 0.5 y。"""
+    y,x = np.mgrid[-2:2:15j,0:7:29j]
+    a = 1.+.4*np.sin(frame*.14)
+    data = np.stack([x,y,a*np.cos(x)-.5*y],axis=-1).reshape(-1,3)
+    t = np.linspace(0.,7.,128)
+    start = [-1.7,-.6,.6,1.7]
+    y0 = a*(.5*np.cos(t)+np.sin(t))/1.25
+    solutions = [np.column_stack([t,y0+(v-y0[0])*np.exp(-.5*t)]) for v in start]
+    opt = chart.slope_field(data,solutions,initial=[[0.,v] for v in start],name="斜率",
+                            names=[f"初值 {v:g}" for v in start])
+    opt["series"][-1]["name"] = "起点"
+    opt.update(xAxis=dict(type="value",min=0,max=7),yAxis=dict(min=-2.2,max=2.2))
+    return opt
+
+
+def fieldOverlay(frame):
+    """温度、等温线与流速采用同一坐标和时间。等温线直接引用温度数据。"""
+    t,v = _grid(frame)
+    return chart.field_overlay(t,v,[14.,20.,26.,32.,38.],names=["温度","等温线","流向"],
+            scalar_style=dict(colorScale=_scale()),vector_style=dict(length=24.,density=43.))
