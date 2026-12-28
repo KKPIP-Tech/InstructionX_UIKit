@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """宿主积分的流线及平行移动截面的流管。不跨路径边界、无效点和零长段。"""
 
-from math import isfinite
+from math import isfinite, sqrt
 from numbers import Integral
 
 import numpy as np
@@ -17,15 +17,16 @@ def _runs(vertices, valid, offsets):
     if any(not isinstance(i, Integral) or not 0<=i<=n for i in offsets) or any(
             a>=b for a,b in zip(offsets,offsets[1:])):
         raise ValueError("offsets 必须在范围内严格递增")
-    start,end = 0,n
-    breaks = set(offsets)
-    for i in range(n):
-        if not valid[i] or i in breaks or (i>start and np.array_equal(vertices[i],vertices[i-1])):
-            if i-start>=2:
-                yield np.arange(start,i)
-            start = i if valid[i] else i+1
-    if end-start>=2:
-        yield np.arange(start,end)
+    if n<2:
+        return
+    # 相邻点均有效、不同，且下一点没有开启新路径时，才允许连成一段。
+    connected = valid[:-1] & valid[1:] & np.any(vertices[1:]!=vertices[:-1],axis=1)
+    if offsets:
+        split = np.asarray(offsets,dtype=np.intp)
+        connected[split[(split>0)&(split<n)]-1] = False
+    edges = np.flatnonzero(np.diff(np.r_[False,connected,False]))
+    for start,stop in edges.reshape(-1,2):
+        yield np.arange(start,stop+1)
 
 
 def transport(points):
@@ -36,15 +37,24 @@ def transport(points):
     tangent[singular] = np.vstack((steps,steps[-1]))[singular]
     normal = np.zeros_like(tangent)
     normal[0] = unit(np.cross(tangent[0],np.eye(3)[np.argmin(abs(tangent[0]))]))
-    for i in range(1,len(points)):
-        u,v = tangent[i-1],tangent[i]
-        cross = np.cross(u,v)
-        cosine = np.clip(u@v,-1.,1.)
-        p = normal[i-1]
+    # 轴角只依赖相邻切向，批量求出后才按路径顺序推进法向。保留折返和投影校正。
+    axes = np.cross(tangent[:-1],tangent[1:])
+    cosines = np.clip(np.einsum("ij,ij->i",tangent[:-1],tangent[1:]),-1.,1.)
+    x,y,z = normal[0].tolist()
+    for i, ((a,b,c),(u,v,w),cosine) in enumerate(zip(
+            axes.tolist(),tangent[1:].tolist(),cosines.tolist()),1):
         if cosine>-1+1.e-10:
-            delta = np.cross(cross,p)
-            p = p+delta+np.cross(cross,delta)/(1+cosine)
-        normal[i] = unit(p-v*(p@v))
+            p,q,r = b*z-c*y,c*x-a*z,a*y-b*x
+            scale = 1./(1.+cosine)
+            x += p+(b*r-c*q)*scale
+            y += q+(c*p-a*r)*scale
+            z += r+(a*q-b*p)*scale
+        along = x*u+y*v+z*w
+        x,y,z = x-along*u,y-along*v,z-along*w
+        length = sqrt(x*x+y*y+z*z)
+        if length:
+            x,y,z = x/length,y/length,z/length
+        normal[i] = x,y,z
     return tangent,normal,np.cross(tangent,normal)
 
 
