@@ -96,7 +96,9 @@ class Field:
             raise ValueError("location 需要 node 或 cell")
         center = location != "node"
         x, y = _axis(data, "x", nx, 0, center), _axis(data, "y", ny, 1, center)
-        valid = np.isfinite(a) if count == 1 else np.isfinite(a).all(axis=-1)
+        valid = np.isfinite(a if count == 1 else a[...,0])
+        for component in range(1,count):
+            valid &= np.isfinite(a[...,component])
         if data.get("missing") is not None:
             miss = a == data["missing"]
             valid &= ~(miss if count == 1 else miss.any(axis=-1))
