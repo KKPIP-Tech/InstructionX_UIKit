@@ -50,7 +50,7 @@ class Finance(Session):
 
     def sample(self):
         labels = [f"D{i+1}" for i in range(self.count)]
-        self.bars, self.amount = market(self.sequence, self.count)
+        self.bars, self.amount = market(self.phase, self.count)
         mean, limits = [], []
         for i, row in enumerate(self.bars):
             if row is None:

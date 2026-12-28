@@ -27,13 +27,13 @@ class Engineering(Session):
 
     def sample(self):
         n = self.count
-        t = np.arange(n)+self.sequence
+        t = np.arange(n)+self.phase
         samples = np.arange(128)/128
         f = (10+6*np.sin(t/10)).round()
         a = np.sin(2*np.pi*(samples[None, :]*f[:, None]+t[:, None]/25))
         b = .6*np.cos(2*np.pi*(samples[None, :]*4-t[:, None]/9))
         intensity = 2*np.abs(np.fft.rfft(a+b, axis=1)[:, 1:self.bins+1])/128
-        invalid = t % 53 == 16
+        invalid = np.floor(t).astype(int) % 53 == 16
         intensity[invalid] = np.nan
         self.intensity = intensity
         cells = [[int(x), int(y), float(intensity[x, y])]

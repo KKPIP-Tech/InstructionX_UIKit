@@ -27,19 +27,23 @@ def create_session(key, parent):
     return getattr(import_module("." + key, __package__), key.title())(parent)
 
 
-def script(key):
+def script(key, rate=60):
     """合并当前场景的独立类与基础宿主，复制结果仅依赖已安装的 UIKit。"""
     if key not in SCENES:
         raise KeyError(key)
-    from . import sessions
+    from . import sessions, cadence
+    if rate not in (30, 60):
+        raise ValueError("更新频率应为 30 或 60 Hz")
+    base = "\n".join(s for s in getsource(sessions).splitlines() if not s.startswith("from .cadence "))
     scene = getsource(import_module("." + key, __package__))
     scene = "\n".join(line for line in scene.splitlines() if not line.startswith("from .sessions "))
-    return getsource(sessions).rstrip()+"\n\n"+scene+"\n\n"+f"""if __name__ == "__main__":
+    return getsource(cadence).rstrip()+"\n\n"+base.rstrip()+"\n\n"+scene+"\n\n"+f"""if __name__ == "__main__":
     from PySide6.QtWidgets import QApplication
     from InstructionX_UIKit.theme import ThemeManager
     app = QApplication([])
     ThemeManager.instance().apply(app)
     view = {key.title()}()
+    view.rate.setCurrentIndex({int(rate==30)})
     view.resize(1200, 740)
     view.show()
     app.exec()
@@ -89,6 +93,7 @@ class LabWindow(Paper):
         view = create_session(key, self)
         if self.current is not None:
             old = self.current
+            view.rate.setCurrentIndex(old.rate.currentIndex())
             self.body.removeWidget(old)
             old.hide()
             old.deleteLater()
@@ -100,7 +105,7 @@ class LabWindow(Paper):
         view.show()
 
     def _copy(self):
-        QApplication.clipboard().setText(script(self.key))
+        QApplication.clipboard().setText(script(self.key, self.current.clock.rate))
         self.copy.setText("已复制脚本")
 
     def _toggle_theme(self):

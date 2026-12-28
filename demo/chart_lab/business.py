@@ -25,7 +25,7 @@ class Business(Session):
         self.grid.setRowStretch(1, 4)
 
     def sample(self):
-        amount = round(2*sin((self.sequence-1)*.2), 2)
+        amount = 2*sin((self.phase-1)*.2)
         self.update_data("budget", chart_options(
             dict(type="waterfall", name="利润", data=[dict(kind="start", value=108),
             *[dict(kind="delta", value=v) for v in (-16, 12, -24, 8, -18+amount)], dict(kind="total")]),
@@ -37,7 +37,7 @@ class Business(Session):
             pv.append(dict(id=f"P{i+1}", value=[i, a, b]))
             start, end = a+i%2, b+(i-2)*.5+amount*.5
             av.append(dict(id=f"A{i+1}", value=[i, start, end]))
-            completed.append(min(100, max(0, round(100*(18+amount-start)/(end-start)))))
+            completed.append(min(100, max(0, 100*(18+amount-start)/(end-start))))
         self.update_data("goal", chart_options(
             dict(name="达成率", type="bar", data=completed,
                  markLine={"data": [{"yAxis": 80, "name": "目标"}]}),
@@ -50,7 +50,7 @@ class Business(Session):
 
     def choose(self, item):
         self.status.setText(f"{item['id']}   ·   {item['series']}   ·   "
-                            f"第 {item['low']:g} 至 {item['high']:g} 天   ·   共 {item['duration']:g} 天")
+                            f"第 {item['low']:g} 至 {item['high']:.2f} 天   ·   共 {item['duration']:.2f} 天")
 
     def narrow(self):
         self.tasks.set_view_range(8, 21)
