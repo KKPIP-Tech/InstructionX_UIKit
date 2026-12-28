@@ -111,9 +111,14 @@ class _Rows(QAbstractTableModel):
             groups.append((item, settings(chart, r, {})))
             count = matrix.valid.size if matrix is not None else (1 if data is None else len(data))
             ends.append((ends[-1] if ends else 0) + count)
+        self.replace(groups, ends, (snap["generation"], snap["lastFrame"]))
+
+    def replace(self, groups, ends, snapshot):
+        if ends and ends[-1] > 2**31 - 1:
+            raise ValueError("数据量超出 Qt 行数上限，请按系列分表")
         self.beginResetModel()
         self.groups, self.ends = groups, ends
-        self.snapshot = (snap["generation"], snap["lastFrame"])
+        self.snapshot = snapshot
         self.endResetModel()
 
     def rowCount(self, parent=QModelIndex()):
@@ -129,8 +134,13 @@ class _Rows(QAbstractTableModel):
         item, config = self.groups[group]
         row = index.row() - (self.ends[group-1] if group else 0)
         if index.column() == 0:
-            return item["name"]
-        return _entry(item, row, config)[index.column()-1]
+            return self._series_label(item)
+        return self._entry(item, row, config)[index.column()-1]
+
+    _entry = staticmethod(_entry)
+
+    def _series_label(self, item):
+        return item["name"]
 
     def headerData(self, section, orientation, role=Qt.DisplayRole):
         if orientation == Qt.Horizontal and role in (Qt.DisplayRole, Qt.AccessibleTextRole):
@@ -150,9 +160,9 @@ class DataTable(QTableView):
         self._chart = ref(chart)
         self._scope, self._series = scope, series
         self._titles = tuple(headers) if headers else ()
-        self._name = chart.title.text
+        self._name = self._caption(chart)
         self.headers = ()
-        self.setModel(_Rows(self))
+        self.setModel(self._model_type(self))
         self.setEditTriggers(QTableView.NoEditTriggers)
         self.setSelectionBehavior(QTableView.SelectRows)
         self.setTextElideMode(Qt.ElideRight)
@@ -161,6 +171,12 @@ class DataTable(QTableView):
         self._retranslate()
         watch(self)
         self.refresh()
+
+    _model_type = _Rows
+
+    @staticmethod
+    def _caption(chart):
+        return chart.title.text
 
     def _retranslate(self):
         self.headers = self._titles or (tr(self,"chart.table_series"), tr(self,"chart.table_index"),
@@ -173,6 +189,6 @@ class DataTable(QTableView):
         if chart is None or not isValid(chart):
             return False
         self.model().load(chart, self._scope, self._series)
-        self._name = chart.title.text
+        self._name = self._caption(chart)
         self.setAccessibleName(self._name or tr(self, "chart.table"))
         return True
