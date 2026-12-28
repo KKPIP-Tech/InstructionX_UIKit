@@ -49,14 +49,15 @@ def task_graph(opt):
     return tasks, forward
 
 
-def _route(x, y, xx, yy, h):
+def _route(x, y, xx, yy, h, direction=1):
     """逆向边借道任务行间隙，避免与自身条带重叠。"""
-    if xx-x >= 16:
+    if (xx-x)*direction >= 16:
         mid = (x+xx)/2
         return [QPointF(x, y), QPointF(mid, y), QPointF(mid, yy), QPointF(xx, yy)]
     gutter = y + (h if yy > y else -h)
-    return [QPointF(x, y), QPointF(x+6, y), QPointF(x+6, gutter),
-            QPointF(xx-8, gutter), QPointF(xx-8, yy), QPointF(xx, yy)]
+    exit_x, entry_x = x+6*direction, xx-8*direction
+    return [QPointF(x, y), QPointF(exit_x, y), QPointF(exit_x, gutter),
+            QPointF(entry_x, gutter), QPointF(entry_x, yy), QPointF(xx, yy)]
 
 
 @builtin("gantt")
@@ -111,6 +112,7 @@ class Gantt(Layer):
         size = min(band*.36, self.opt.get("milestoneSize", h)*.5)
         now = self.opt.get("now")
         x = lambda value: coord.x_axis.map(value, p.left(), p.right())
+        direction = -1 if coord.x_axis.vmax < coord.x_axis.vmin else 1
         loc = {key: (x(row["start"]), x(row["end"]), coord.y_axis.map(i, p.top(), p.bottom()))
                for i, (key, row) in enumerate(tasks.items())}
         old = getattr(self, "routes", {})
@@ -120,14 +122,15 @@ class Gantt(Layer):
             for prev in task.get("dependencies", []):
                 _, end, yy = loc[prev]
                 emph = active in (key, prev)
-                token = (prev, key, end, yy, start, y, band)
-                points = self.routes[token] = old.get(token) or _route(end, yy, start, y, band*.5)
+                token = (prev, key, end, yy, start, y, band, direction)
+                points = self.routes[token] = old.get(token) or _route(end, yy, start, y, band*.5, direction)
                 color = ink(self.opt.get("dependencyColor"), self.color() if emph else T("color.text.secondary"),
                             1. if active is None or emph else .22)
                 geom.line(points, color, self.opt.get("dependencyWidth", 1.2))
                 r = min(4., h*.35)
-                geom.shape(path_of([QPointF(start-1, y), QPointF(start-1-r, y-r),
-                                    QPointF(start-1-r, y+r)], True), color)
+                tip = start-direction
+                geom.shape(path_of([QPointF(tip, y), QPointF(tip-r*direction, y-r),
+                                    QPointF(tip-r*direction, y+r)], True), color)
         if now is not None:
             geom.polyline([QPointF(x(now), p.top()), QPointF(x(now), p.bottom())],
                           {"type": "dashed"}, ink(T("color.warning")))
@@ -148,11 +151,13 @@ class Gantt(Layer):
                                 QPointF(a+size,y), QPointF(a,y+size)], True)
                 geom.shape(area, color, ink(T("color.text.primary")) if active == key else None)
             else:
-                box = QRectF(a, y-h*.5, max(1, b-a), h)
+                width = max(1., abs(b-a))
+                box = QRectF(a if direction > 0 else a-width, y-h*.5, width, h)
                 area = rectangle(box, min(3, h*.2))
                 geom.shape(area, ink(color, opacity=.22), color, 2. if key == active else 1.)
                 if k:
-                    geom.box(QRectF(a, box.top(), box.width()*k, h),
+                    progress = width*k
+                    geom.box(QRectF(a if direction > 0 else a-progress, box.top(), progress, h),
                              ink(self.opt.get("progressColor"), color), radius=min(3, h*.2))
             self.hit(area, index, [row["start"], row["end"], k], area.boundingRect().center(),
                      taskId=key, taskName=row.get("name", str(key)), milestone=milestone,
