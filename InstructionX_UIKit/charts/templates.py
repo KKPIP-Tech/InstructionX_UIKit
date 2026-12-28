@@ -345,3 +345,61 @@ def ecdf(samples, *, name="", guides=(), line_style=None, error=None):
     layer = dict(type="line",chartMode="profile",name=name,step="end",cumulative=True,
                  data=dots,sourceIndices=indices,lineStyle=line_style or {},markLine={"data":marks})
     return _option([layer],yAxis={"min":0.,"max":1.},tooltip={"trigger":"item"})
+
+
+def depth_book(bids, asks, *, names, colors=(None,None), opacity=.25, spread=True):
+    """从最优报价向外累计，再转为横轴正序。零删除，重复价采用最后一条。"""
+    from .quotes import levels
+    series, best = [],[]
+    if len(names)!=2 or len(colors)!=2:
+        raise ValueError("买卖两侧各需要一个名称和颜色")
+    for i, source in enumerate((bids,asks)):
+        ordered = sorted(levels(source).items(),reverse=not i)
+        best.append(ordered[0][0] if ordered else None)
+        total, data, ids = 0.,[],[]
+        for price,(index,quantity) in ordered:
+            total += quantity
+            ids.append(index)
+            data.append(dict(value=[price,total],rawValue=[price,quantity],
+                             details=dict(quantity=quantity,side=i,total=total)))
+        if not i:
+            data.reverse()
+            ids.reverse()
+        series.append(dict(type="line",chartMode="profile",data=data,name=names[i],sourceIndices=ids,
+                           lineStyle={"type":"solid"},step="end" if i else "start",
+                           areaStyle={"opacity":opacity},baseline=0.,frameGroup="book",color=colors[i]))
+    delta = best[1]-best[0] if None not in best else None
+    if delta is not None and spread:
+        series[0]["markLine"]={"data":[{"xAxis":(best[1]+best[0])/2,"name":f"Δ {delta:g}"}]}
+    return _option(series,preset="monitor",spread=delta,tooltip={"trigger":"item"})
+
+
+def ohlc_bar(categories, candles, *, name="", tick_length=9., wick_width=1.5, color_up=None,
+             color_down=None, **style):
+    """每行按开、收、低、高排序。空档不改变之后的数据下标。"""
+    if len(categories)!=len(candles):
+        raise ValueError("四价和日期行数不相等")
+    layer = dict(type="candlestick",chartMode="ohlc",data=candles,name=name,tickLength=tick_length,
+                 wickWidth=wick_width,colorUp=color_up,colorDown=color_down,**style)
+    return _option([layer],categories,preset="monitor")
+
+
+def price_volume(categories, candles, volume, *, names, color_up=None, color_down=None,
+                 hollow=False, body_width=20.):
+    """生成上下两份配置。使用 LinkedCharts 可同步可视窗口和游标。"""
+    from .quotes import ohlc
+    if len(candles)!=len(volume) or len(names)!=2:
+        raise ValueError("需要两份等长量价记录与两个名称")
+    top = ohlc_bar(categories,candles,name=names[0],color_up=color_up,color_down=color_down,
+                   ticks=False,hollow=hollow,bodyWidth=body_width)
+    price = {i:b>=a for i,a,b,low,high in ohlc(candles)}
+    bars = []
+    for i,v in enumerate(volume):
+        if (v is None) != (i not in price) or v is not None and (not isfinite(v) or v<0):
+            raise ValueError(f"第 {i} 行成交量与价格未对齐")
+        bars.append(None if v is None else dict(value=v,up=price[i]))
+    bottom = _option([dict(type="bar",chartMode="volume",data=bars,name=names[1],
+                           colorUp=color_up,colorDown=color_down)],categories,preset="monitor")
+    for cfg in (top,bottom):
+        cfg.update(grid={"left":76,"right":24}, legend={"show":False})
+    return top,bottom
