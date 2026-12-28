@@ -86,6 +86,9 @@ def preview(option, patch):
 
 def validate(option):
     """检查已安装的新系列，旧类型与宿主扩展的未知字段继续透传。"""
+    if "dataset" in option:
+        from .dataset import bind
+        option, _ = bind(option)
     series = option.get("series")
     if not isinstance(series, (list, tuple)):
         return

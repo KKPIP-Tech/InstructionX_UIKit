@@ -110,7 +110,7 @@ class ChartOptionModel(QObject):
         from shiboken6 import isValid
         for view in tuple(self._views):
             if isValid(view):
-                series_change(view._option, index, patch)
+                series_change(view._input_option(), index, patch)
         self._replace(updated, (index, copy.deepcopy(dict(patch))))
 
     def _replace(self, option: dict[str, Any], context=None) -> None:
