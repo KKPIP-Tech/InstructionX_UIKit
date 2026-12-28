@@ -22,6 +22,12 @@ def enabled(r):
         return False
     item = r.chart._option["series"][r._series_index]
     opts = [item] + [item[key] for key in ("select","blur","emphasis") if isinstance(item.get(key),dict)]
+    if kind=="line":
+        return any("symbol" in opt or "endLabel" in opt or "itemStyle" in opt or
+                   any(k in (opt.get("lineStyle") or {}) for k in ("thresholds","opacity","cap","join"))
+                   or (opt.get("lineStyle") or {}).get("width")==0
+                   or isinstance(opt.get("areaStyle"),dict) and "gradient" in opt["areaStyle"]
+                   for opt in opts)
     if kind in ("scatter","effectScatter"):
         return any(any(k in opt for k in ("symbol","itemStyle","colorScale")) for opt in opts) or \
             "indices" in (item.get("rippleEffect") or {})
@@ -38,6 +44,8 @@ def geometry(r,progress):
         _bars(g,r,c,progress)
     elif kind in ("scatter","effectScatter"):
         _scatter(g,r,c,progress)
+    elif kind=="line":
+        _line(g,r,c,progress)
     return g
 
 
@@ -271,3 +279,116 @@ class DotIndex:
         rows = sorted((d for d in self.query(rect) if rect.contains(d["pt"])),key=lambda d:d["index"])
         return [dict(series=r.name,dataIndex=d["index"],value=d["value"],x=d["x"],
                      pos=QPointF(d["pt"])) for d in rows]
+
+
+def _pieces(points, boundaries):
+    """按已经投影的阈值切开路径，交点只计算一次，跨段端点复用。"""
+    if not boundaries:
+        yield points,None
+        return
+    from bisect import bisect_right
+    cuts,colors = zip(*boundaries)
+    group = []
+    slot = -1
+    for a,b in zip(points,points[1:]):
+        first,last = -a.y(),-b.y()
+        start = a
+        cross = [(y-first)/(last-first) for y in cuts if min(first,last)<y<max(first,last)]
+        for fraction in [*sorted(cross),1.]:
+            end = b if fraction==1 else a+(b-a)*fraction
+            index = bisect_right(cuts,-(start.y()+end.y())*.5)
+            if index!=slot:
+                if group:
+                    yield group,colors[slot-1] if slot else None
+                group = [start]
+                slot = index
+            group.append(end)
+            start = end
+    if group:
+        yield group,colors[slot-1] if slot else None
+
+
+def _end_label(g,r,point,value,color):
+    from .readout import value_text
+    style = r.opt.get("endLabel") or {}
+    if not style.get("show") or not g.plot.contains(point):
+        return
+    label = value_text(r.chart,r,dict(value=value))
+    if style.get("showName"):
+        label = f"{r.name}  {label}"
+    fm = QFontMetricsF(chart_font(T("font.xs")))
+    pad = 4.
+    width = fm.horizontalAdvance(label)+2*pad
+    height = fm.height()+pad
+    limits = g.plot.adjusted(2,2,-2,-2)
+    if width>limits.width() or height>limits.height():
+        return
+    x = min(limits.right()-width,max(limits.left(),point.x()-width-pad))
+    y = point.y()-height-pad
+    if y<limits.top():
+        y = min(point.y()+pad,limits.bottom()-height)
+    rect = QRectF(x,y,width,height)
+    g.box(rect,ink(style.get("background"),T("color.bg.elevated"),.94),radius=3.)
+    g.label(rect,label,ink(style.get("color"),color))
+
+
+def _line(g,r,c,t):
+    from math import isfinite
+    points = r._animated_points(t)
+    line = dict(r.opt.get("lineStyle") or {})
+    line.setdefault("width",2.)
+    color = ink(line.get("color"),r.color())
+    symbol = r.opt.get("symbol","circle")
+    size = float(r.opt.get("symbolSize",6.))
+    items = r.opt.get("itemStyle") or {}
+    area = r.opt.get("areaStyle")
+    dot = r.opt.get("showSymbol",True)
+    runs,run = [],[]
+    last = None
+    for i,p in enumerate(points):
+        if p is None or not isfinite(p.x()) or not isfinite(p.y()):
+            if run:
+                runs.append(run)
+                run = []
+            continue
+        run.append(p)
+        if c.plot.contains(p):
+            last = (i,p)
+    if run:
+        runs.append(run)
+    show = sum(map(len,runs))<=512 if dot=="auto" else dot
+    boundaries = [(-c.y_axis.map(val,c.plot.bottom(),c.plot.top()),col)
+                  for val,col in line.get("thresholds",())]
+    settings = dict(line)
+    settings.pop("color",None)
+    for group in runs:
+        if len(group)>1:
+            path,poly = r._line_path(group)
+            if area or isinstance(area,dict):
+                baseline = r._baseline_y(c)
+                fill = QPainterPath(path)
+                fill.lineTo(group[-1].x(),baseline)
+                fill.lineTo(group[0].x(),baseline)
+                fill.closeSubpath()
+                g.shape(fill,paint_fill(area if isinstance(area,dict) else {},color,.22))
+            dashed = line.get("type") in ("dashed","dotted","dash","dot")
+            if not boundaries and not dashed:
+                g.shape(path,stroke=ink(color,opacity=line.get("opacity",1.)),
+                        width=line["width"],cap=line.get("cap","round"),join=line.get("join","round"))
+            else:
+                if r.opt.get("smooth") and not r.opt.get("step"):
+                    poly = list(path.toSubpathPolygons()[0]) if not path.isEmpty() else group
+                settings["type"] = {"dash":"dashed","dot":"dotted"}.get(line.get("type"),line.get("type"))
+                for piece,shade in _pieces(poly,boundaries):
+                    g.polyline(piece,settings,shade or color)
+        if show and size>0:
+            for p in group:
+                shade = next((col for limit,col in reversed(boundaries) if -p.y()>=limit),color)
+                alpha = items.get("opacity",1.)
+                g.shape(symbol_path(symbol,p,size*max(.2,t)*.5),
+                        ink(items.get("color"),T("color.bg.elevated"),alpha),
+                        ink(items.get("borderColor"),shade,alpha),items.get("borderWidth",1.5))
+    if last is not None and (r.opt.get("endLabel") or {}).get("show"):
+        i,pt = last
+        shade = next((col for limit,col in reversed(boundaries) if -pt.y()>=limit),color)
+        _end_label(g,r,pt,r._entries[i][1],shade)
