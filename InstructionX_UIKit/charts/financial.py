@@ -288,9 +288,11 @@ def quote_layer(r,g,*,quantity):
     build_rows(r,g,r._quote_groups,r._hits,quantity)
 
 
-def build_rows(r,g,groups,hits,quantity):
+def build_rows(r,g,groups,hits,quantity,starts=None):
     c = r._coord
     for part in groups:
+        if starts is not None:
+            starts.append(len(g.items))
         x,band = part["cx"],part["band"]
         if quantity:
             y = c.y_axis.map(part["value"],g.plot.bottom(),g.plot.top())
