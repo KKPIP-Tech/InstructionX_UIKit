@@ -152,7 +152,7 @@ def _native(r, i):
                     color=row["color"],dataIndex=row["index"])
     if kind=="gauge":
         return dict(pos=r._pt(r._value_angle(r._value),r._radius*.85),name=r._entries[0][0],
-                    value=r._value,dataIndex=r._source_index)
+                    value=r._value,dataIndex=r._gauge_row)
     if kind in ("sankey","graph"):
         row = r._nodes[i]
         pos = row["pos"] if kind=="graph" else row["rect"].center()
