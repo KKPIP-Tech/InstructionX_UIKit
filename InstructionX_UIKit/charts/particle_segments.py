@@ -3,6 +3,7 @@
 
 import numpy as np
 from PySide6.QtCore import QPointF
+from PySide6.QtGui import QColor
 
 from ..theme import T
 from .primitives import ink
@@ -10,7 +11,8 @@ from .trail_rhi import Segments, emit, project, records
 
 
 class ParticleHits(Segments):
-    def __init__(self,a,b,radius,source,identities,name,now):
+    def __init__(self,a,b,radius,source,identities,name,now,colors):
+        self.colors = colors
         super().__init__(a,b,8.,radius)
         self.source,self.identities,self.name,self.now = source,identities,name,now
 
@@ -18,7 +20,7 @@ class ParticleHits(Segments):
         identity,head = self.identities[i]
         index,t,x,y,epoch,*_ = self.source[i]
         return dict(series=self.name,dataIndex=index,index=index,value=[x,y],pos=QPointF(*self.b[i]),
-                    particleId=identity,generation=epoch,time=t,age=self.now-t,head=head,
+                    color=QColor(*self.colors[i].tolist()),particleId=identity,generation=epoch,time=t,age=self.now-t,head=head,
                     rawValue=[identity,t,x,y])
 
 
@@ -49,7 +51,6 @@ def draw(layer,geom):
     b = project(layer._coord,data[:,1:])
     a = np.roll(b,1,axis=0)
     a[starts] = b[starts]
-    layer._hits = ParticleHits(a,b,max(4.,radius),source,identities,layer.name,now)
     group = np.asarray(groups)
     base = np.asarray(colors)
     age = np.clip((now-data[:,0])/np.asarray(spans)[group],0.,1.)
@@ -66,6 +67,9 @@ def draw(layer,geom):
         line[singles,5] = radius*1.4
         valid[singles] = True
     head = np.asarray(heads)
+    colors_at_hit = rgba.copy()
+    colors_at_hit[head] = np.rint(base*255.).astype(np.uint8)
+    layer._hits = ParticleHits(a,b,max(4.,radius),source,identities,layer.name,now,colors_at_hit)
     offsets = np.cumsum(valid)[head]
     centers = b[head]
     dots = records(centers,centers,np.rint(base*255.).astype(np.uint8),radius*2.)

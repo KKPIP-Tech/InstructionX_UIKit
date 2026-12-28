@@ -11,14 +11,15 @@ from .trail_rhi import Segments, emit, project, records
 
 
 class FlowHits(Segments):
-    def __init__(self,a,b,width,source,paths,name,unit):
+    def __init__(self,a,b,width,source,paths,name,unit,colors):
+        self.colors = colors
         super().__init__(a,b,max(8.,width))
         self.source,self.paths,self.name,self.unit = source,paths,name,unit
 
     def info(self,i):
         k,j = self.source[i]
         index,identity,seed,xy,speed = self.paths[int(k)]
-        return dict(series=self.name,dataIndex=index,index=index,value=float(speed[j]),
+        return dict(series=self.name,dataIndex=index,index=index,value=float(speed[j]),color=QColor(*self.colors[i].tolist()),
                     pos=QPointF(*((self.a[i]+self.b[i])*.5)),segment=int(j),id=identity,seed=seed,
                     point=xy[j].tolist(),unit=self.unit)
 
@@ -57,7 +58,7 @@ def draw(layer,geom,scale):
     opacity = min(1.,max(0.,float(style.get("opacity",1.))))
     fixed = QColor(style["color"]) if style.get("color") is not None else QColor()
     plot = geom.plot
-    blocks,starts,ends,sources = [],[],[],[]
+    blocks,starts,ends,sources,colors = [],[],[],[],[]
     for k,(_,_,seed,xy,speed) in enumerate(paths):
         valid = np.isfinite(xy).all(axis=1) & np.isfinite(speed)
         steps = np.flatnonzero(np.diff(valid,prepend=False,append=False))
@@ -80,6 +81,7 @@ def draw(layer,geom,scale):
                 rgba[:] = fixed.getRgb()
             if opacity!=1.:
                 rgba[:,3] = np.rint(rgba[:,3]*opacity)
+            colors.append(rgba)
             run = records(a,b,rgba,width)
             if opt.get("showDirection",True):
                 lengths = length[keep]
@@ -103,6 +105,6 @@ def draw(layer,geom,scale):
             blocks.append(records(center,center,ink(T("color.bg.elevated")).getRgb(),7.,-2.5))
     if sources:
         layer._hits = FlowHits(np.concatenate(starts),np.concatenate(ends),width,
-                               np.concatenate(sources),paths,layer.name,opt.get("unit",""))
+                               np.concatenate(sources),paths,layer.name,opt.get("unit",""),np.concatenate(colors))
     if blocks:
         emit(layer,geom,np.concatenate(blocks))

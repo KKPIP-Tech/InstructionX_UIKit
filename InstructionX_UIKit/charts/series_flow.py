@@ -177,7 +177,7 @@ class Streamline(Layer):
                             interval += max(2., spacing)
                     distance += length
                     self.hit(stroker.createStroke(path_of([a, b])), i, float(speed[j]), (a+b)*.5,
-                             segment=int(j), id=identity, seed=seed, point=xy[j].tolist(),
+                             segment=int(j), id=identity, color=color, seed=seed, point=xy[j].tolist(),
                              unit=self.opt.get("unit", ""))
             if seed is not None and self.opt.get("showSeed", True):
                 geom.dot(self._coord.map_point(*seed), 3, self.color(), ink(T("color.bg.elevated")))
@@ -283,6 +283,6 @@ class WindBarb(Layer):
                 hit = hit.united(stroker.createStroke(path_of([point, end])))
             if stale:
                 geom.line([point-QPointF(4, 4), point+QPointF(4, 4)], color, width)
-            self.hit(hit, int(i), [float(u), float(v)], point, speedKnots=speed,
+            self.hit(hit, int(i), [float(u), float(v)], point, speedKnots=speed, color=color,
                      code=(flags, full, half), direction=None if calm else math.degrees(angle) % 360.,
                      calm=calm, stale=stale, id=meta.get("id", int(i)), time=stamp, unit=unit)

@@ -96,6 +96,18 @@ def render(value, config, interval=False):
 def swatch(renderer, info):
     """优先采用命中图元实际使用的颜色。留给调用方的颜色副本不共享画刷状态。"""
     color = info.get("color")
+    kind = renderer.opt.get("type","line")
+    scale = getattr(renderer, "_readout_scale", None)
+    if scale is not None and color is None and info.get("value") is not None:
+        value = info["value"]
+        if kind == "vectorField":
+            value = (float(np.linalg.norm(value)) if renderer.opt.get("colorBy","magnitude")=="magnitude"
+                     else None)
+        if kind == "contour" and not renderer.opt.get("filled"):
+            value = info.get("level",value)
+            color = (renderer.opt.get("lineStyle") or {}).get("color")
+        if isinstance(value, Real) and isfinite(value) and color is None:
+            color = scale.color(value)
     if color is None and renderer.opt.get("type","line") in ("line","lines"):
         color = (renderer.opt.get("lineStyle") or {}).get("color")
     from .primitives import Ramp

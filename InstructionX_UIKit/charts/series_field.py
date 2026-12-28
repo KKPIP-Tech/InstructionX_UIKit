@@ -111,6 +111,7 @@ class FieldLayer(Layer):
         return None
 
     def color_bar(self, geom, scale):
+        self._readout_scale = scale
         if getattr(self, "_scale_band", None) is not None:
             from .intensity import draw_scale
             draw_scale(geom, self._scale_band, scale)
