@@ -13,8 +13,8 @@ from shiboken6 import isValid
 
 from ...theme import T
 from ..composition import ChartActivity
-from .buffers import FORMATS, PROGRAMS, QUAD, dirty, pack, pack_indexed, shader
-from .geometry import IndexedFaces
+from .buffers import FORMATS, PROGRAMS, QUAD, dirty, pack, pack_grid, pack_indexed, shader
+from .geometry import GridEdges, IndexedFaces
 
 
 def _release(resource):
@@ -107,7 +107,10 @@ class _GpuBatch:
         elif not indexed and len(self.buffers) == 3:
             _release(self.buffers.pop())
             self.previous.pop()
-        arrays = pack_indexed(batch, origin) if indexed else pack(batch, origin)
+        if isinstance(batch, GridEdges):
+            arrays = pack_grid(batch, origin, self.key, self.previous[1])
+        else:
+            arrays = pack_indexed(batch, origin) if indexed else pack(batch, origin)
         for i, array in enumerate(arrays):
             buffer = self.buffers[i]
             if buffer is None or buffer.size() < array.nbytes:
@@ -123,8 +126,11 @@ class _GpuBatch:
                     stats["lastIndexBytes"] += stop-start
                 stats["regions"] += 1
             self.previous[i] = array
-        colors = batch.rgba if indexed else batch.colors
-        self.transparent = bool((colors[..., 3] < .9999).any())
+        if isinstance(batch, GridEdges):
+            self.transparent = batch.rgba[3] < .9999
+        else:
+            colors = batch.rgba if indexed else batch.colors
+            self.transparent = bool((colors[..., 3] < .9999).any())
         self.key = batch
 
 

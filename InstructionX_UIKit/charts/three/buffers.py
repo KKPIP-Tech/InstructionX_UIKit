@@ -42,6 +42,20 @@ def pack(batch, origin):
     return vertices, style
 
 
+def pack_grid(batch, origin, previous=None, style=None):
+    """先在共享顶点上减原点，缩小坐标后再按线段的两个端点读取。"""
+    points = np.asarray(batch.points-origin,np.float32)
+    vertices = np.take(points,batch.pairs.ravel(),axis=0).reshape(-1,6)
+    pattern = batch.meta["pattern"]
+    if (style is None or type(previous) is not type(batch)
+            or len(previous.pairs)!=len(batch.pairs) or previous.rgba!=batch.rgba
+            or previous.width!=batch.width or previous.meta["pattern"]!=pattern):
+        dash = {"dashed":4., "dotted":1.}.get(pattern,0.)
+        style = np.empty((len(batch.ids),10),np.float32)
+        style[...] = (*batch.rgba,*batch.rgba,batch.width,dash)
+    return vertices,style
+
+
 def pack_indexed(batch, origin):
     """先减去世界原点再转单精度。索引独立驻留，不受改色或移动顶点影响。"""
     positions = np.ascontiguousarray(batch.points - origin, np.float32)
@@ -51,6 +65,8 @@ def pack_indexed(batch, origin):
 
 def dirty(old, new):
     """无变化不写入，只返回变化行的半开字节区间。"""
+    if old is new:
+        return []
     if old is None or new.shape != old.shape:
         return [(0, new.nbytes)]
     changed = np.any(old != new, axis=1)
