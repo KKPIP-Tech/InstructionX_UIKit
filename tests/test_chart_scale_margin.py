@@ -56,8 +56,7 @@ class ScaleMargin(unittest.TestCase):
     def test_hex_resize(self):
         for fixed in (False,True):
             opt=hexbin(1)
-            if fixed:
-                opt["series"][0]["colorScale"]=dict(min=0,max=35)
+            opt["series"][0]["colorScale"]=dict(min=0,max=35) if fixed else {}
             w=self.view(opt)
             for width in (240,1030):
                 w.resize(width,412)
