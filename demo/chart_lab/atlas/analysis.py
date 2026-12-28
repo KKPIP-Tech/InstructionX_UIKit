@@ -183,7 +183,7 @@ def chord(frame):
     links = []
     for i,k in enumerate(labels):
         for j in (1,2,4):
-            links.append(dict(source=k,target=labels[(i+j)%5],
+            links.append(dict(id=3*i+(1,2,4).index(j),source=k,target=labels[(i+j)%5],
                               value=round(27.+21.*np.sin(frame*.19+1.5*i+j))))
     return _one("chord","跨区货运",dict(nodes=labels,links=links),gap=5.,ringWidth=20.)
 

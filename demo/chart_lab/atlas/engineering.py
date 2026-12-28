@@ -74,7 +74,10 @@ def stem(frame):
 def ecdf(frame):
     """对同一时延值的请求计数，累计比例在该处一次跳升。"""
     u = np.random.default_rng(14).lognormal(4.+.22*np.sin(.16*frame),.47,420)
-    opt = templates.ecdf(np.round(u).tolist(),name="累计比例",guides=(40.,80.,120.))
+    # 固定观测值分辨率。每个可选时延至少有一次观测，持续修订不改变横轴取值域。
+    ticks = np.arange(10.,241.,5.)
+    samples = np.concatenate([ticks,np.clip(np.round(u/5.)*5.,10.,240.)])
+    opt = templates.ecdf(samples.tolist(),name="累计比例",guides=(40.,80.,120.))
     opt["xAxis"] = dict(type="value",name="ms",min=0,max=260)
     return opt
 
@@ -86,8 +89,10 @@ def blandAltman(frame):
     error = rng.normal(0.,3.,len(rpm))+1.2*np.sin(rpm*.007+frame*.2)
     error[[6,49]] = [11.,-10.]
     error += 1.4-error.mean()
-    return templates.bland_altman(np.column_stack((rpm+error,rpm)),center=1.4,limits=(-6.,8.8),
-                                   labels=("下界","均差","上界"),name="转速差")
+    opt = templates.bland_altman(np.column_stack((rpm+error,rpm)),center=1.4,limits=(-6.,8.8),
+                                  labels=("下界","均差","上界"),name="转速差")
+    opt["yAxis"] = dict(min=-14,max=16,name="r/min")
+    return opt
 
 
 def raincloud(frame):
