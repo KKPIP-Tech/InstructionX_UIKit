@@ -24,7 +24,7 @@ from InstructionX_UIKit.media import (
     ExportCapability, ExportJob, ExportPreset, ExportVideo, MediaFrame, MediaTrack,
     SignalRange,
 )
-from demo.manual.examples.media import _media_still
+from demo.manual.examples.media import _fit_coast, _media_still
 from demo.media_project import _LIGHTHOUSE, _Project, _Shot
 
 
@@ -33,7 +33,7 @@ def _coast(size, frame, key):
     image = _media_still(size, frame, int(key[1:]))
     p = QPainter(image)
     p.setRenderHint(QPainter.Antialiasing)
-    p.scale(size[0]/320, size[1]/180)
+    _fit_coast(p, size)
     navy, mist, amber = (QColor(LIGHT["color."+k]) for k in ("primary", "bg.base", "warning"))
     deep = navy.darker(244)
     p.setPen(Qt.NoPen)

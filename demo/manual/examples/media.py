@@ -848,6 +848,15 @@ def audio_waveform():
     return Scope()
 
 
+def _fit_coast(painter, size):
+    """等比铺满缩略图，底景和前景共用同一取景框。"""
+    w, h = size
+    scale = max(w/320, h/180)
+    # 横向卡片为上方光源保留 10 个设计单位的安全区。
+    painter.translate((w-320*scale)/2, max(-10*scale, (h-180*scale)/2))
+    painter.scale(scale, scale)
+
+
 def _media_still(size, frame, seed=0):
     """为复制示例生成随帧变化的海岸插画，无外部文件依赖。"""
     from math import cos, sin
@@ -860,7 +869,7 @@ def _media_still(size, frame, seed=0):
     p = QPainter(image)
     p.setRenderHint(QPainter.Antialiasing)
     p.setPen(Qt.NoPen)
-    p.scale(w/320, h/180)
+    _fit_coast(p, size)
     sky = QLinearGradient(0, 0, 0, 180)
     blue = QColor(LIGHT["color.primary"])
     gold = QColor(LIGHT["color.warning"])
