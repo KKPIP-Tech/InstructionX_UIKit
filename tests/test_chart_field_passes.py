@@ -107,6 +107,47 @@ class Styled(unittest.TestCase):
         if p:
             self.assertFalse(p.layers)
 
+    def test_peers(self):
+        from PySide6.QtWidgets import QWidget
+        tm = ThemeManager.instance()
+        self.addCleanup(tm.set_mode,tm.mode)
+        hosts = [QWidget() for _ in range(2)]
+        for host in hosts:
+            self.addCleanup(host.close)
+            host.setAttribute(Qt.WA_ShowWithoutActivating)
+            host.resize(1030,420)
+        a,b = [self.view(self.config(self.sample(n))) for n in (128,192)]
+        for i,view in enumerate([a,b]):
+            view.setParent(hosts[0])
+            view.setGeometry(510*i,0,504,388)
+        hosts[0].show()
+        self.verify(a)
+        self.verify(b)
+        first = getattr(a._viewport,"field_passes",None)
+        second = getattr(b._viewport,"field_passes",None)
+        if first:
+            self.assertIsNone(first.error)
+            self.assertIsNone(second.error)
+            self.assertIsNot(first.layers[0].output,second.layers[0].output)
+        tm.toggle()
+        for view in [a,b]:
+            self.verify(view)
+        a.setParent(hosts[1])
+        a.show()
+        hosts[1].show()
+        QTest.qWait(290)
+        self.verify(a)
+        self.verify(b)
+        if first:
+            self.assertIsNone(first.error)
+            self.assertIsNone(second.error)
+        a.set_option(dict(series=[],animation=False))
+        QTest.qWait(80)
+        if first:
+            self.assertFalse(first.layers)
+            self.assertTrue(second.layers)
+        self.verify(b)
+
     def test_reverse_and_transfer(self):
         data = self.sample()
         reverse = {k:(v[::-1,::-1] if v.ndim==2 else v[::-1]) for k,v in data.items()}
