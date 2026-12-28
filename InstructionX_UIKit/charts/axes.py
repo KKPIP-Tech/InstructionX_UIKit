@@ -612,8 +612,11 @@ class GridCoord(Coord):
                        if isinstance(s, dict)
                        and s.get("coordinateSystem") in (None, "cartesian2d",
                                                         "grid")]
+        from .extensions import adapter, extent_series
         self._horizontal_bars = self.y_axis.type == "category" and any(
-            s.get("type") in ("bar", "pictorialBar") for s in grid_series)
+            s.get("type") in ("bar", "pictorialBar")
+            or getattr(adapter(s), "horizontal", False) for s in grid_series)
+        grid_series = extent_series(grid_series)
         value_axis = self.x_axis if self._horizontal_bars else self.y_axis
         if value_axis.type == "value":
             if value_axis._fixed_range():

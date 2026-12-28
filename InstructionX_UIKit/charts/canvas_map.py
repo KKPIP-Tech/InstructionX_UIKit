@@ -13,8 +13,22 @@ from .canvas_network import CanvasNetworkChartViewport
 from .canvas_paths import line_path
 from .canvas_static import _text
 from .components import MapSeriesRenderer
+from .extensions import direct
 
 __all__ = ["CanvasMapView", "CanvasComponentsChartViewport"]
+
+
+class _CanvasLayer(_CanvasHierarchyView):
+    """使用已裁剪的扩展几何，渲染线程不读取可变的宿主记录。"""
+
+    def _sync_key(self, renderer):
+        return (renderer._geometry_version, renderer._stream_revision,
+                renderer.chart.anim.t, renderer.chart._opt_version)
+
+    def set_geometry(self, renderer, anim_t):
+        self._reset(renderer, anim_t)
+        self._scene = renderer.geometry(anim_t).canvas()
+        self._signature = self._sync_key(renderer)
 
 
 class CanvasMapView(_CanvasHierarchyView):
@@ -73,11 +87,13 @@ class CanvasComponentsChartViewport(CanvasNetworkChartViewport):
     @staticmethod
     def _line_models(renderers):
         existing = [renderer for renderer in renderers
-                    if type(renderer) is not MapSeriesRenderer]
+                    if type(renderer) is not MapSeriesRenderer and not direct(renderer)]
         CanvasNetworkChartViewport._line_models(existing)
         return list(renderers)
 
     def _model_for(self, renderer, coord):
+        if direct(renderer):
+            return _CanvasLayer(renderer, coord)
         if type(renderer) is MapSeriesRenderer:
             return CanvasMapView(renderer, coord)
         return super()._model_for(renderer, coord)

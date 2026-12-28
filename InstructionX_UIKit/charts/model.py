@@ -83,6 +83,8 @@ class ChartOptionModel(QObject):
         self._replace({})
 
     def _replace(self, option: dict[str, Any]) -> None:
+        from .extensions import validate
+        validate(option)
         self._option = option
         self._revision += 1
         self.option_changed.emit(self.option())
