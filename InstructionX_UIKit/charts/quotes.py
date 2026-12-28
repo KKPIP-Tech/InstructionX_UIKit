@@ -105,8 +105,16 @@ def aggregate(price,volume,groups):
     return candles, volumes
 
 
+class _PriceLayer(Layer):
+    def hit_test(self,pos):
+        from .quote_batches import _HitRows
+        if isinstance(self._hits,_HitRows):
+            return self._hits.at(pos)
+        return super().hit_test(pos)
+
+
 @mode("candlestick","ohlc")
-class OHLC(Layer):
+class OHLC(_PriceLayer):
     @staticmethod
     def validate(opt,option):
         data = opt.get("data",[])
@@ -136,7 +144,7 @@ class OHLC(Layer):
 
 
 @mode("bar","volume")
-class Volume(Layer):
+class Volume(_PriceLayer):
     _quote_volume = True
 
     @staticmethod

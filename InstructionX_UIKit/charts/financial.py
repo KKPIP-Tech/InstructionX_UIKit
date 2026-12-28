@@ -306,4 +306,4 @@ def build_rows(r,g,groups,hits,quantity,starts=None):
         else:
             part["w"] = min(r.opt.get("bodyWidth",20.),band*.65)
             rect = candle(g,c,part,r.opt,1.,ticks=r.opt.get("ticks",True))
-        hits.append((rectangle(rect),make_info(r,c,part)))
+        hits.append(rect if starts is not None else (rectangle(rect),make_info(r,c,part)))
