@@ -3,6 +3,7 @@
 
 import os
 from pathlib import Path
+from hashlib import sha256
 from struct import pack
 import sys
 from tempfile import TemporaryDirectory
@@ -204,7 +205,11 @@ with TemporaryDirectory() as directory:
             continue
         path=encode(Path(directory),name)
         if path:
-            drive(path)
+            # 用刚刚合成的色块视频替换此测试实例的示例元数据，仍须经过同一校验路径。
+            sample = applet.samples[0]
+            data = path.read_bytes()
+            with patch.dict(sample, {"original_size": len(data), "original_sha": sha256(data).hexdigest()}):
+                drive(path)
             done+=1
             break
     if folder:=os.getenv("UIKIT_VIDEO_REFERENCES"):

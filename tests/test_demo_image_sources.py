@@ -44,7 +44,7 @@ class Examples(unittest.TestCase):
         ns = copied("medical_segmentation")
         with TemporaryDirectory() as folder:
             self.assertFalse(ns["_denpar"](folder)["path"].exists())
-        info = ns["_denpar"](os.getenv("UIKIT_MEDICAL_ROOT", ROOT))
+        info = ns["_denpar"](os.getenv("UIKIT_MEDICAL_SAMPLE_ROOT", ROOT))
         if info["path"].is_file():
             token = CancelToken(30000)
             source = info["load"](token)
@@ -60,6 +60,41 @@ class Examples(unittest.TestCase):
                                                 side_effect=AssertionError("不应读取贴图")):
                 mesh, = copied(page)["_scan_files"](src, SourceToken("manual", 3), CancelToken())
                 self.assertEqual(len(mesh.faces), 1)
+
+    def test_dicom_camera_and_secondary_capture(self):
+        from unittest.mock import Mock
+        token = SourceToken("manual", 1)
+        doc = Mock()
+        for page in ("medical_image", "medical_series", "medical_mpr", "medical_annotations", "medical_report"):
+            scan = copied(page)["_scan_only"]
+            for modality, storage in (("XC", "77.1.4"), ("ES", "77.1.1"), ("CT", "77.1.4"), ("CT", "7"),
+                                      ("CT", "7.3"), ("SM", "77.1.6"), ("OT", "2")):
+                attrs = {0x00080060: modality, 0x00080016: "1.2.840.10008.5.1.4.1.1."+storage}
+                doc.value.side_effect = attrs.get
+                with self.subTest(page=page, modality=modality, storage=storage), self.assertRaises(ValueError):
+                    scan(doc, token)
+            for modality, storage in (("MR", "4"), ("CT", "2"), ("US", "3.1")):
+                doc.value.side_effect = {0x00080060: modality, 0x00080016: "1.2.840.10008.5.1.4.1.1."+storage}.get
+                scan(doc, token)
+
+    def test_unverified_movie_is_never_decoded(self):
+        ns = copied("medical_frame_navigator")
+        with TemporaryDirectory() as folder, \
+                patch.dict(ns, {"_file_example": lambda _, build, load, apply, **kw: (load, kw["sample"][0])}):
+            load, movie = ns["medical_frame_navigator"](root=folder)
+            data = b"\x00\x00\x00\x00ftyp" + bytes(128)
+            source = SourceSet({"example.mp4": data})
+            with patch("InstructionX_UIKit.medical.open_video", side_effect=AssertionError("未验证视频进入解码")):
+                for size in (movie["original_size"], len(data)):
+                    movie["original_size"] = size
+                    with self.assertRaises(ValueError):
+                        load(source, SourceToken("manual", 1), CancelToken())
+            with patch("InstructionX_UIKit.medical.is_dicom", return_value=True), \
+                    patch("InstructionX_UIKit.medical.read_dicom") as parser, \
+                    patch("InstructionX_UIKit.medical.open_dicom_video", side_effect=AssertionError("光学视频进入解码")):
+                parser.return_value.value.return_value = "ES"
+                with self.assertRaises(ValueError):
+                    load(source, SourceToken("manual", 2), CancelToken())
 
 
 if __name__ == "__main__":
