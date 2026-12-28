@@ -177,8 +177,10 @@ class Geometry:
         from .field_plane import FieldPlane
 
         commands = [("clip_rect", QRectF(self.plot))]
+        planes = []
         for item in self.items:
             if isinstance(item,FieldPlane):
+                planes.append(item)
                 commands.append(("field_plane",item))
                 continue
             if isinstance(item, Texture):
@@ -203,7 +205,10 @@ class Geometry:
         if self.margin is not None:
             # 两个独立裁剪域。恢复图层裁剪后再画色标，避免把数据带到轴外。
             commands = [("save",), *commands, ("restore",), *self.margin.canvas().commands]
-        return CanvasStaticScene(commands, None)
+        scene = CanvasStaticScene(commands,None)
+        if planes:
+            scene.field_planes = tuple(planes)
+        return scene
 
 
 def _dash_path(points, plot, width, kind):
