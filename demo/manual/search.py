@@ -43,14 +43,19 @@ def _symbols():
         if key=="charts":
             from ..chart_lab.atlas.catalog import ENTRIES
             from ..chart_lab.atlas.browse import TOPICS, aliases
+            # 标识与标题优先。例如 scatter 是二维系列，也是 scatter3D 的检索词。
             for item in ENTRIES:
                 names = tuple(normalized(s) for s in (item.key,item.title,"charts."+item.key,
-                              "图鉴"+item.key,"图鉴"+item.title,"图鉴"+f"{item.number:03d}",
-                              *aliases(item), *("图鉴"+word for word in aliases(item))))
+                              "图鉴"+item.key,"图鉴"+item.title,"图鉴"+f"{item.number:03d}"))
                 records.append((names,"atlas/"+item.key,"图鉴 · "+item.title))
             for section in TOPICS:
                 names = (normalized(section.title), normalized("图鉴" + section.title))
                 records.append((names, "category/" + section.key, "图表分类 · " + section.title))
+            for item in ENTRIES:
+                words = aliases(item)
+                if words:
+                    names = tuple(normalized(s) for word in words for s in (word, "图鉴"+word))
+                    records.append((names, "atlas/"+item.key, "图鉴 · "+item.title))
         for member in reference(key):
             name = member.name
             caption = f"{member.kind} · {name}"
