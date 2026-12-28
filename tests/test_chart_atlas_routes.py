@@ -27,7 +27,7 @@ class Routes(unittest.TestCase):
             hit=find_symbols(normalized("charts."+entry.name))["charts"]
             self.assertEqual(hit.location,"example/"+entry.name)
         for e in ENTRIES:
-            for name in (e.key, f"{e.number:03d}"):
+            for name in (e.key, e.title, f"{e.number:03d}"):
                 hit=find_symbols(normalized("图鉴"+name))["charts"]
                 self.assertEqual(hit.location,"atlas/"+e.key)
 
