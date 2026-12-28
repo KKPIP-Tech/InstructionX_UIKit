@@ -296,7 +296,7 @@ def _contour_path(coord, path, geom, style, base):
     px = p.left()+(p.right()-p.left())*((path[:,0]-x.vmin)/(x.vmax-x.vmin))
     py = p.bottom()+(p.top()-p.bottom())*((path[:,1]-y.vmin)/(y.vmax-y.vmin))
     stroke = array_painter_path(px,py)
-    width = float(style.get("width",1.))
+    width = float(style.get("width",1.5))
     if width>0:
         color = ink(style.get("color"),base,style.get("opacity",1.))
         geom.shape(stroke,stroke=color,width=width,cap=style.get("cap","round"),
