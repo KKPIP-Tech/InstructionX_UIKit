@@ -1335,6 +1335,7 @@ class ScatterSeriesRenderer(_XYSeriesRenderer):
                 self._dots = dots
                 self._index_dots(coord)
                 return
+        self._single_offset = _to_float(self.opt.get("offset"), 0.) if single else 0.
         thirds = [self._third_dim(it) for it in self.data_view()]
         known = [t for t in thirds if t is not None]
         zmin = min(known) if known else 0.0
@@ -1347,6 +1348,8 @@ class ScatterSeriesRenderer(_XYSeriesRenderer):
                 pt = coord.map_point(y) if single else coord.map_point(x, y)
             except Exception:
                 continue
+            if single:
+                pt.setY(pt.y()+self._single_offset)
             r = self._symbol_radius(fixed, thirds[i], zmin, zmax)
             self._dots.append({"pt": pt, "r": r, "value": y,
                                "index": i, "x": x})
@@ -1355,7 +1358,7 @@ class ScatterSeriesRenderer(_XYSeriesRenderer):
             radius = max((d["r"] for d in self._dots), default=0.0)
             if isinstance(self, EffectScatterSeriesRenderer) and radius:
                 radius = max(3.0, radius) * self._scale
-            coord._reserve_symbol_radius(radius)
+            coord._reserve_symbol_radius(radius + abs(self._single_offset))
 
     def _index_dots(self,coord):
         from .styles import preset
