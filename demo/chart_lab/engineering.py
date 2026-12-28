@@ -10,6 +10,7 @@ class Engineering(Session):
     cadence = 380
     count = 48
     bins = 24
+    amplitude_limit = 1.6  # 两路同频同相时的幅度上界。
 
     def build(self):
         self.wave = self.panel("channels", "多通道波形   /   V", 0, 0)
@@ -44,7 +45,7 @@ class Engineering(Session):
         self.update_data("map", chart_options(
             dict(type="heatmap", name="幅值", data=cells), categories=self.time,
             yAxis={"type": "category", "data": [str(y) if y % 40 == 0 else "" for y in self.freq]},
-            visualMap={"min": 0., "max": 1., "show": False}, tooltip={"trigger": "item"}))
+            visualMap={"min": 0., "max": self.amplitude_limit, "show": True}, tooltip={"trigger": "item"}))
         self.readout(self.at)
 
     def readout(self, x):
@@ -54,7 +55,7 @@ class Engineering(Session):
         data = [[float(f), None if not np.isfinite(v) else float(v)] for f, v in zip(self.freq, values)]
         if self._submitting:
             self.update_data("spectrum", chart_options(dict(type="line", data=data, name="频率响应",
-                        showSymbol=True, symbolSize=5), yAxis={"min": 0, "max": 1.2}))
+                        showSymbol=True, symbolSize=5), yAxis={"min": 0, "max": self.amplitude_limit}))
         else:
             self.slice.set_series_data(0, data)
         if not np.isfinite(values).any():
