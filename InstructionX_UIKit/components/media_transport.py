@@ -74,7 +74,7 @@ class MediaTransport(QWidget):
         self._confirmed_frame = self._confirmed_play = self._confirmed_status = 0
         self._clock = FrameClock(1)
         self._frame = self._length = 0
-        self._pts = self._preview = None
+        self._pts = self._preview = self._target = None
         self._playing = self._live = self._active = False
         self._mode, self._loop = "once", None
         self._status = self._reason = ""
@@ -186,12 +186,17 @@ class MediaTransport(QWidget):
         self._reload_icons()
         self._refresh()
 
+    def _play_action(self):
+        pending = self._queue.pending.get("transport")
+        playing = pending.kind == "play" if pending else self._playing
+        return "pause" if playing else "play"
+
     def _reload_icons(self):
         for key, button in self._icons.items():
             action = key
             icon = {"previous": "skip-prev", "next": "skip-next",
                     "fullscreen": "expand", "stop": "square"}.get(key, key)
-            if key == "play" and self._playing:
+            if key == "play" and self._play_action() == "pause":
                 action = icon = "pause"
             if key == "mute":
                 icon = "sound-high" if self._volume else "sound-off"
@@ -209,6 +214,7 @@ class MediaTransport(QWidget):
             if command.kind not in self._capabilities:
                 del self._queue.pending[domain]
         self._reason = str(reason)
+        self._reload_icons()
         self._arrange()
         self._refresh()
 
@@ -246,7 +252,7 @@ class MediaTransport(QWidget):
             return False
         self._queue.reset(epoch, playback_id)
         cancelled = self._seek.cancel_drag()
-        self._preview = None
+        self._preview = self._target = None
         with QSignalBlocker(self._seek):
             self._seek.setRange(0, max(0, min((length or 0) - 1, 2**30)))
         self._clock, self._length, self._frame = clock, length, position
@@ -332,6 +338,10 @@ class MediaTransport(QWidget):
         elif kind == "speed" and value not in self._speeds:
             return None
         cmd = self._queue.request(kind, value, domain=domain)
+        if domain == "position":
+            self._target = value if kind == "seek" else self._frame + value
+        if domain == "transport":
+            self._reload_icons()
         self._refresh()
         self.command_requested.emit(cmd)
         if kind in ("play", "pause", "seek", "step"):
@@ -361,6 +371,7 @@ class MediaTransport(QWidget):
                 update_frame = located and serial > self._confirmed_frame
                 update_play = playing is not None and serial > self._confirmed_play
                 if (located or playing is not None) and not (update_frame or update_play):
+                    self._reload_icons()
                     self._refresh()
                     return False
                 if update_frame:
@@ -378,15 +389,13 @@ class MediaTransport(QWidget):
         self._reload_icons()
         self._refresh()
         if error:
-            self._note.setText(str(error))
+            self._set_note(str(error))
         return True
 
     def _clicked(self):
         key = next(k for k, btn in self._icons.items() if btn == self.sender())
         if key == "play":
-            pending = self._queue.pending.get("transport")
-            playing = (pending.kind == "play") if pending else self._playing
-            self.request("pause" if playing else "play")
+            self.request(self._play_action())
         elif key in ("next", "previous"):
             self.request("step", 1 if key == "next" else -1)
         elif key == "repeat":
@@ -421,12 +430,16 @@ class MediaTransport(QWidget):
     def _scrub(self, value):
         frame = self._preview = self._frame_for_slider(value)
         time = self._clock.timecode(frame)
-        self._note.setText(tr(self, "media.previewAt", time=time))
+        self._set_note(tr(self, "media.previewAt", time=time))
         if self._inline:
             self._time.setText(time)
-            self._seek.setAccessibleDescription(self._note.text())
-            self._seek.setToolTip(self._note.text())
         self.scrubbed.emit(frame)
+
+    def _set_note(self, text):
+        self._note.setText(text)
+        if self._inline:
+            self._seek.setAccessibleDescription(text)
+            self._seek.setToolTip(text)
 
     def _released(self):
         preview, self._preview = self._preview, None
@@ -460,9 +473,12 @@ class MediaTransport(QWidget):
             self._duration.setText(live if self._inline else "")
         self._first.setText(self._clock.timecode(0) if known else "")
         self._seek.setEnabled(known and "seek" in caps)
+        if "position" not in pending:
+            self._target = None
         if not self._seek.isSliderDown() and known:
+            cursor = self._frame if self._target is None else self._target
             with QSignalBlocker(self._seek):
-                self._seek.setValue(round(self._frame * self._seek.maximum()/max(1, self._length-1)))
+                self._seek.setValue(round(cursor * self._seek.maximum()/max(1, self._length-1)))
         if not self._volume_view.isSliderDown():
             with QSignalBlocker(self._volume_view):
                 self._volume_view.setValue(round(100*self._volume))
@@ -474,23 +490,27 @@ class MediaTransport(QWidget):
             "next": known and "step" in caps and self._frame+1 < self._length,
             "repeat": known and "mode" in caps, "stop": "stop" in caps,
             "mute": "volume" in caps, "fullscreen": "fullscreen" in caps,
-            "play": ("pause" if self._playing else "play") in caps,
+            "play": self._play_action() in caps,
         }.items():
             self._icons[key].setEnabled(valid and enabled)
         state = self._status or ("playing" if self._playing else "paused")
         if not valid:
             state = "noMedia"
         elif pending:
-            state = "seeking" if "position" in pending else "clockWait"
-        notes = [tr(self, "media."+state)]
+            state = "clockWait"
+        notes = []
+        if self._target is not None:
+            notes.append(tr(self, "media.clockTarget", time=self._clock.timecode(self._target)))
+        if "transport" in pending:
+            action = tr(self, "media."+pending["transport"].kind)
+            notes.append(tr(self, "media.clockAction", action=action))
+        if not notes:
+            notes.append(tr(self, "media."+state))
         if valid and (not known or "seek" not in caps):
             notes.append(self._reason or tr(self, "media.noSeek"))
         if not self._seek.isSliderDown():
-            self._note.setText("  ·  ".join(notes))
+            self._set_note("  ·  ".join(notes))
         self._fps.setText(tr(self, "media.fps", rate=str(self._clock.rate)) if valid else "")
-        if self._inline:
-            self._seek.setAccessibleDescription(self._note.text())
-            self._seek.setToolTip(self._note.text())
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
