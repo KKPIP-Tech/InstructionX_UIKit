@@ -161,3 +161,139 @@ class ScalarField(FieldLayer):
                                    renormalize=self.opt.get("renormalize", False))
             rgba[j:j+len(y)] = scale.rgba(z, valid)
         geom.texture(rect, image_of(rgba))
+
+
+def vector_entries(data):
+    """返回原始站点 ID、坐标和分量。离散站点没有隐式空间插值。"""
+    if isinstance(data, dict) and "stations" in data:
+        data = data["stations"]
+    if isinstance(data, dict) or isinstance(data, np.ndarray) and data.ndim == 3:
+        f = Field.read(data, 2)
+        j, i = np.nonzero(f.valid)
+        x, y = f.world(f.x[i], f.y[j])
+        u, v = f.values[j, i].T
+        if isinstance(data, dict) and data.get("basis", "world") == "grid":
+            u, v = f.direction @ np.vstack((u, v))
+        a, b = f.source(i, j)
+        return f, np.asarray(b * len(f.x) + a), np.stack((x, y, u, v), axis=1)
+    entries = []
+    for idx, row in enumerate(data):
+        if isinstance(row, dict):
+            row = row.get("value", [row.get(k) for k in ("x", "y", "u", "v")])
+        if not isinstance(row, (list, tuple, np.ndarray)) or len(row) != 4:
+            raise ValueError(f"data[{idx}] 需要 [x, y, u, v]")
+        entries.append(row)
+    values = np.asarray(entries, dtype=float).reshape(-1, 4)
+    valid = np.all(np.isfinite(values), axis=1)
+    return None, np.flatnonzero(valid), values[valid]
+
+
+def arrow(geom, base, tip, color, width=1.5, head=5.0):
+    from .primitives import path_of
+    delta = tip - base
+    length = np.hypot(delta.x(), delta.y())
+    if length < 1.e-6:
+        return
+    direction = delta / length
+    head = min(head, length * .48)
+    normal = QPointF(-direction.y(), direction.x()) * head * .5
+    neck = tip - direction * head
+    geom.line([base, neck], color, width)
+    geom.shape(path_of([neck + normal, tip, neck - normal], True), color)
+
+
+@builtin("vectorField")
+class VectorField(FieldLayer):
+    """按屏幕格保留最大模长，方向使用横纵坐标导数，箭头保持物理方向。"""
+
+    components = 2
+
+    @classmethod
+    def validate(cls, opt, option):
+        source = _source(opt, option["series"])
+        if not _empty(source.get("data")):
+            f, ids, data = vector_entries(source["data"])
+            if len(data):
+                from .core import default_palette
+                Scale(opt, np.hypot(data[:, 2], data[:, 3]), np.ones(len(ids), bool), default_palette())
+        for name in ("density", "length", "width"):
+            if name in opt and (not np.isfinite(opt[name]) or opt[name] <= 0):
+                raise ValueError(f"{name} 需要有限正数")
+
+    @classmethod
+    def bounds(cls, opt):
+        if _empty(opt.get("data")):
+            return []
+        field, _, data = vector_entries(opt["data"])
+        if field is not None:
+            return field.bounds()
+        return [data[:, :2].min(axis=0).tolist(), data[:, :2].max(axis=0).tolist()] if len(data) else []
+
+    def build(self, geom):
+        source = _source(self.opt, self.chart._option["series"])
+        self._field = None
+        self._entries = []
+        self._arrows = []
+        if _empty(source.get("data")):
+            return
+        self._source_index = self._series_index
+        if "fieldRef" in self.opt:
+            self._source_index = next(i for i, s in enumerate(self.chart._option["series"]) if s is source)
+        self._field, ids, values = vector_entries(source["data"])
+        self._basis = source["data"].get("basis") if isinstance(source["data"], dict) else None
+        if not len(values):
+            return
+        p = geom.plot
+        x, y, u, v = values.T
+        speed = np.hypot(u, v)
+        xp, yp = self._coord.x_axis, self._coord.y_axis
+        sx = p.width() / (xp.vmax - xp.vmin or 1.)
+        sy = -p.height() / (yp.vmax - yp.vmin or 1.)
+        px, py = p.left() + (x-xp.vmin)*sx, p.bottom() + (y-yp.vmin)*sy
+        on = (px >= p.left()) & (px <= p.right()) & (py >= p.top()) & (py <= p.bottom())
+        density = float(self.opt.get("density", 30))
+        length = float(self.opt.get("length", .8*density))
+        if self._field is None and len(ids) <= p.width()*p.height()/density**2:
+            chosen = np.flatnonzero(on)
+        else:
+            cells = np.floor((px-p.left()) / density) + (int(p.width()/density)+1)*np.floor(
+                (py-p.top())/density)
+            candidates = np.flatnonzero(on)
+            order = candidates[np.lexsort((ids[candidates], -speed[candidates], cells[candidates]))]
+            chosen = order[np.r_[True, np.diff(cells[order]) != 0]] if len(order) else []
+        self._entries = ids, values, px, py
+        scale = Scale(self.opt, speed, np.ones(len(speed), bool), self.chart.palette(),
+                      getattr(self, "_domain", None))
+        self._domain = scale.domain
+        for idx in chosen:
+            center = QPointF(float(px[idx]), float(py[idx]))
+            color = scale.color(speed[idx]) if self.opt.get("colorBy", "magnitude") == "magnitude" else self.color()
+            dx, dy = sx*u[idx], sy*v[idx]
+            step = np.hypot(dx, dy)
+            if step <= np.finfo(float).eps:
+                if self.opt.get("showZero", True):
+                    geom.dot(center, 2., color)
+                continue
+            fraction = 1. if self.opt.get("equalLength", False) else min(
+                1., speed[idx]/max(np.finfo(float).eps, scale.domain[1]))
+            delta = QPointF(dx, dy) * (fraction*length / step)
+            self._arrows.append((int(ids[idx]), center, delta))
+            arrow(geom, center - delta*.5, center + delta*.5, color, self.opt.get("width", 1.5))
+        self.color_bar(geom, scale)
+
+    def probe(self, x, y):
+        if self._field is not None:
+            info = super().probe(x, y)
+            if info and self._basis == "grid":
+                info["value"] = (self._field.direction @ info["value"]).tolist()
+            return info
+        if not self._entries:
+            return None
+        ids, values, px, py = self._entries
+        point = self._coord.map_point(x, y)
+        d = np.hypot(px - point.x(), py - point.y())
+        i = d.argmin()
+        if d[i] > float(self.opt.get("hitRadius", self.opt.get("length", 16))):
+            return None
+        return dict(dataIndex=int(ids[i]), series=self.name, x=values[i, 0], y=values[i, 1],
+                    value=values[i, 2:].tolist(), pos=QPointF(px[i], py[i]), unit=self.opt.get("unit", ""))
