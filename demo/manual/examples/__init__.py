@@ -59,8 +59,9 @@ class Lesson:
     def source(self, *, runnable: bool = False, **options) -> str:
         """展示核心逻辑，或在复制完整脚本时补上主题和窗口入口。"""
         source = dedent(getsource(self.build))
-        if self.build is media.media_workbench and runnable:
-            source = source.replace("    from demo.media_workbench import MediaWorkbench\n", "")
+        if self.build is media.media_workbench:
+            # 独立脚本在工厂后附上工作台类和工程模型，代码片段无需导入 Demo。
+            source = source.replace("    from demo.media_workbench import MediaWorkbench\n\n", "")
         if self.build is desktop.showcase_workbench:
             # 可复制脚本在下方附带整个窗口的定义，核心代码与实际构造参数一致。
             source = source.replace("    from demo.workbench.window import ComponentWorkbench\n\n", "")

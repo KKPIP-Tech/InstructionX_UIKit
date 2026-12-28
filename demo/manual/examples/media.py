@@ -1915,5 +1915,5 @@ def media_workbench():
     """
     from demo.media_workbench import MediaWorkbench
 
-    window = MediaWorkbench()
+    window = MediaWorkbench()  # 示例窗口，复制完整代码时会一并附上窗口和工程模型。
     return window
