@@ -383,6 +383,21 @@ class AtlasWindow(Paper):
             raw = info.get("value")
             if info.get("missing"):
                 fields.append("未上报")
+        if self.entry.key in ("sankey","graph"):
+            fields = [str(name),str(info.get("name",""))]
+            if info.get("kind")=="link":
+                if self.entry.key=="sankey":
+                    fields.append(f"流量 {info['weight']:g}")
+                    for key,side in (("sourceShare","流出"),("targetShare","流入")):
+                        share = info[key]
+                        fields.append(f"占{side} {share:.1%}" if share is not None else f"{side} —")
+            elif info.get("kind")=="node":
+                if self.entry.key=="sankey":
+                    fields.extend([f"流入 {info['incoming']:g}",f"流出 {info['outgoing']:g}",
+                                   f"差额 {info['balance']:g}"])
+                else:
+                    fields.extend([f"上游 {len(info['upstream'])} 项",f"下游 {len(info['downstream'])} 项"])
+            raw = None
         if self.entry.key in ("tree","treemap","sunburst") and info.get("breadcrumb"):
             fields[-1] = " / ".join(info["breadcrumb"])
         if self.entry.key=="radar" and "comparisons" in info:
@@ -409,6 +424,11 @@ class AtlasWindow(Paper):
 
     def _read_selection(self,info):
         if isinstance(info,dict):
+            if info.get("kind")=="fixed":
+                self._message(f"节点 {info['nodeId']} 已固定    ·    重置可恢复布局")
+                return
+            if info.get("kind")=="network":
+                return
             if info.get("kind")=="branch":
                 self._message("当前位置    "+(" / ".join(map(str,info["path"])) or "全部"))
                 return
