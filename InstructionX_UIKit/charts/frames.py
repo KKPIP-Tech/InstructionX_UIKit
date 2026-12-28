@@ -56,7 +56,7 @@ def _width(row):
     return len(row) if isinstance(row, (tuple, list, np.ndarray)) else None
 
 
-def append_window(current, batch, capacity):
+def append_window(current, batch, capacity, *, quote=False):
     old, batch = rows(current), rows(batch)
     capacity = ordinal(capacity, "capacity", 1)
     if len(batch) == 0:
@@ -77,7 +77,7 @@ def append_window(current, batch, capacity):
         new = np.concatenate((base[max(0, len(base) - retained):], values[-capacity:]), axis=0)
         new.setflags(write=False)
         return new
-    if any(_width(row) != _width(first) for row in batch):
+    if not quote and any(_width(row) != _width(first) for row in batch):
         raise ValueError("追加数据列数不匹配")
     start = max(0, len(old) + len(batch) - capacity)
     return list(old[start:]) + owned(batch[-capacity:])
@@ -125,7 +125,7 @@ def _blocks(data, changes):
     return result if mapped else result["values"]
 
 
-def revise(data, patch):
+def revise(data, patch, *, quote=False):
     """按行区间、稳定对象 ID 或数组块修订。原始可见快照始终只读。"""
     if not isinstance(patch, Mapping):
         raise TypeError("patch 必须是映射")
@@ -158,7 +158,7 @@ def revise(data, patch):
             raise ValueError("修订数据列数不符")
         return _blocks(current, [{"start": (start,) + (0,) * (current.ndim - 1),
                                    "values": np.asarray(changes)}])
-    if any(_width(row) != _width(current[start + j]) for j, row in enumerate(changes)):
+    if not quote and any(_width(row) != _width(current[start + j]) for j, row in enumerate(changes)):
         raise ValueError("修订数据列数不符")
     result = list(current)
     result[start:end] = owned(list(changes))
@@ -285,7 +285,8 @@ def append(owner, series, batch, sequence, capacity):
     if cap is None:
         return state.reject("capacity-required")
     current = [] if index in state.fresh_windows else option.get("data", [])
-    candidate = append_window(current, batch, cap)
+    from .quote_columns import structured
+    candidate = append_window(current, batch, cap, quote=structured(option))
     dropped = len(current) + len(batch) - len(candidate)
     return state.apply(owner, {index: (candidate, state.revisions.get(index, 0) + 1)},
                        append=(index, seq, dropped),
@@ -362,7 +363,8 @@ def _revised(option, patch):
         for key, items in patch.items():
             data[key] = revise(original.get(key,[]),{"items":items})
     else:
-        data = revise(original, patch)
+        from .quote_columns import structured
+        data = revise(original, patch, quote=structured(option))
         if (isinstance(data,list) and len(data) >= 512 and "start" in patch
                 and option.get("chartMode") in ("ohlc","volume")):
             from .quotes import OHLC, Volume
