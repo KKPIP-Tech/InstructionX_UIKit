@@ -3,6 +3,7 @@
 
 import numpy as np
 from PySide6.QtCore import QPointF
+from PySide6.QtGui import QTransform
 
 from .extensions import Layer, builtin
 from .field_data import Field
@@ -71,7 +72,13 @@ class TensorField(Layer):
         maximum = self.opt.get("scaleMax", np.abs(self.axes.values).max()) or 1.
         radius, width = self.opt.get("size", 28)/2, self.opt.get("lineWidth", 1.5)
         angle = np.arange(36)*np.pi/18
-        circle = np.vstack((np.cos(angle), np.sin(angle)))
+        circle = path_of([QPointF(x,y) for x,y in zip(np.cos(angle),np.sin(angle))],True)
+        lengths = np.clip(np.abs(self.axes.values)/maximum,0.,1.)*radius
+        vectors = self.axes.directions*lengths[:,None,:]
+        vectors[:,1] *= -1
+        defined = self.axes.defined.all(axis=1)
+        fills = [ink(c,opacity=.2) for c in colors]
+        degenerate = [ink(c,opacity=.18) for c in colors]
         c = self._coord
         for k, idx in enumerate(ids):
             x,y = xy[k]
@@ -79,26 +86,25 @@ class TensorField(Layer):
             if not geom.plot.contains(point):
                 continue
             vals = self.axes.values[k]
-            lengths = np.clip(np.abs(vals)/maximum, 0., 1.)*radius
-            primary = colors[int(vals[0] < 0)]
+            sign = int(vals[0]<0)
+            primary = colors[sign]
             axes = self.axes.directions[k]
-            defined = self.axes.defined[k].all()
-            size = max(1., lengths[0])
-            if not defined:
-                geom.dot(point, size, ink(primary, opacity=.18), primary, width)
+            size = max(1., lengths[k,0])
+            if not defined[k]:
+                geom.dot(point,size,degenerate[sign],primary,width)
             else:
                 # 图符使用等比例屏幕单位，以免非正方形视口扭曲特征值之比。
-                vec = axes * lengths
-                vec[1] *= -1
+                vec = vectors[k]
                 if self.opt.get("glyph", "ellipse") == "ellipse":
-                    curve = [point+QPointF(dx, dy) for dx,dy in (vec @ circle).T]
-                    geom.shape(path_of(curve, True), ink(primary, opacity=.2), primary, width)
+                    transform = QTransform(vec[0,0],vec[1,0],vec[0,1],vec[1,1],point.x(),point.y())
+                    geom.shape(transform.map(circle),fills[sign],primary,width)
                 for value, (dx,dy) in zip(vals, vec.T):
-                    geom.line([point-QPointF(dx,dy),point+QPointF(dx,dy)], colors[int(value<0)], width)
-            raw = [float(x), float(y), *m[k][np.triu_indices(2)].tolist()]
+                    half = QPointF(dx,dy)
+                    geom.line([point-half,point+half],colors[int(value<0)],width)
+            raw = [float(x),float(y),float(m[k,0,0]),float(m[k,0,1]),float(m[k,1,1])]
             self.hit(ellipse(point, max(4., size)), int(idx), vals.tolist(), point, rawValue=raw,
-                     eigenvalues=vals.tolist(), axes=axes.T.tolist() if defined else None, x=x, y=y,
-                     degenerate=not defined, unit=self.opt.get("unit", self._field.unit if self._field else ""))
+                     eigenvalues=vals.tolist(), axes=axes.T.tolist() if defined[k] else None, x=x, y=y,
+                     degenerate=not defined[k], unit=self.opt.get("unit", self._field.unit if self._field else ""))
 
     def probe(self, x, y):
         if self._field is None:
