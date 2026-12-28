@@ -47,8 +47,8 @@ def _text(g,rect,label,size=None,color=None):
 
 
 def _contrast(fill):
-    colors = [ink(T("color.text.primary")),ink(T("color.bg.base"))]
-    return max(colors,key=lambda c:abs(c.lightnessF()-fill.lightnessF()))
+    from .cartesian_style import _contrast as contrast
+    return contrast(fill)
 
 
 def _pct(value):
