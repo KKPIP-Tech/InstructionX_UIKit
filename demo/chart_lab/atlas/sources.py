@@ -50,7 +50,8 @@ def _dependencies(function):
     return imports, definitions
 
 
-def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, camera=None, choice=0):
+def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, camera=None, choice=0,
+           show_navigation=None):
     """最小版生成示例输入和创建语句。独立版另带应用、主题、更新与生命周期。"""
     entry = resolve(entry)
     if not isinstance(frame,int) or frame<0:
@@ -90,7 +91,11 @@ def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, 
         from InstructionX_UIKit.charts.three.camera import Pose
         from dataclasses import asdict
         state = asdict(Pose().changed(camera))
+        if "sensitivity" in camera:
+            state["sensitivity"] = float(camera["sensitivity"])
         initial += f'option.setdefault("camera", {{}}).update({state!r})\n'
+    if entry.spatial and show_navigation is not None:
+        initial += f'option.setdefault("viewNavigator", {{}})["show"] = {bool(show_navigation)!r}\n'
     if preset and entry.mode=="2d":
         initial += f'option["chartStyle"] = dict(preset={preset!r})\n'
     elif preset and entry.mode=="linked":

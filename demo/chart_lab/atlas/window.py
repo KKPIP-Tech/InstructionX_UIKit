@@ -22,6 +22,7 @@ from .sources import source
 from .variants import VARIANTS, variant
 
 
+_TURN_RATES = (.2,.4,.6,.8)
 _PRESETS = (None,"analysis","monitor","report")
 _FACES = (None,"+Z","-Z","-Y","+Y","+X","-X")
 _FACE_NAMES = ("自由视角","XY  ·  +Z","XY  ·  −Z","XZ  ·  −Y","XZ  ·  +Y","YZ  ·  +X","YZ  ·  −X")
@@ -195,19 +196,20 @@ class AtlasWindow(Paper):
         self.plane.setToolTip("从标注的轴端看向原点。选择自由视角恢复斜视，保持缩放和投影。")
         self.plane.setSizePolicy(QSizePolicy.Fixed,QSizePolicy.Fixed)
         self.plane.currentIndexChanged.connect(self._align)
+        self.turn = ComboBox([f"旋转 {s:g}°" for s in _TURN_RATES],parent=self.preview)
+        self.turn.setSizePolicy(QSizePolicy.Fixed,QSizePolicy.Fixed)
+        self.turn.setAccessibleName("每个逻辑像素的旋转角度")
+        self.turn.setToolTip("主图和导航器拖动一个逻辑像素时转过的角度。默认 0.4°。")
+        self.turn.setCurrentIndex(1)
+        self.turn.currentIndexChanged.connect(self._turn)
         self.nav = _button(self.preview,"隐藏导航",self._navigator)
         self.projection = _button(self.preview,"切换投影",self._project)
-        for b in (self.play,self.rate,self.step,self.patch,self.rejoin):
-            controls.addWidget(b)
-        controls.addStretch()
-        self.tools = _row()
-        for b in (self.variant,self.preset,self.plane,self.projection,self.nav,self.reset,self.export):
-            self.tools.addWidget(b)
-        self.transport = controls
+        self._tool_groups = ((self.play,self.rate,self.step,self.patch,self.rejoin,self.reset),
+                             (self.variant,self.preset,self.plane,self.turn,self.projection,self.nav,self.export))
+        self._tool_rows = [controls]
+        self._tool_sizes = None
         self.preview_box = preview
         preview.addLayout(controls)
-        controls.addLayout(self.tools)
-        self._stack_tools = False
         self.code = QWidget(self.pages)
         self.pages.addWidget(self.code)
         self.code_box = column(self.code,"layout.card.gap")
@@ -256,19 +258,56 @@ class AtlasWindow(Paper):
         self._fit_tools()
 
     def _fit_tools(self):
-        required = self.transport.minimumSize().width()
-        if self._stack_tools:
-            required+=self.tools.minimumSize().width()+self.transport.spacing()
-        stack = self.detail.width()<max(T("breakpoint.md")+T("space.12"),required+T("space.4"))
-        if stack != self._stack_tools:
-            self._stack_tools = stack
-            if stack:
-                self.transport.removeItem(self.tools)
-                self.preview_box.addLayout(self.tools)
+        """按有效宽度安排播放、数据、视角与导出。窄窗优先成组换行。"""
+        width = max(self.detail.width(),T("breakpoint.sm")//2)
+        self.identifier.setVisible(width>=T("breakpoint.sm"))
+        gap = self._tool_rows[0].spacing()
+        groups = [tuple(b for b in group if not b.isHidden()) for group in self._tool_groups]
+        groups = [group for group in groups if group]
+        def need(group):
+            return sum(max(b.minimumSizeHint().width(),b.minimumWidth()) for b in group)+gap*(len(group)-1)
+        rows = []
+        if not groups:
+            return
+        if all(need(g)<=width for g in groups):
+            flat = sum(groups,())
+            if need(flat)+T("space.4") <= width:
+                rows = [flat]
             else:
-                self.preview_box.removeItem(self.tools)
-                self.transport.addLayout(self.tools)
-        self.identifier.setVisible(self.detail.width()>=T("breakpoint.sm"))
+                rows = groups
+        else:
+            row = ()
+            for group in groups:
+                for button in group:
+                    if row and need(row+(button,))>width:
+                        rows.append(row)
+                        row = ()
+                    row += (button,)
+            if row:
+                rows.append(row)
+        if rows==self._tool_sizes:
+            return
+        self._tool_sizes = rows
+        while len(self._tool_rows)>len(rows):
+            layout = self._tool_rows.pop()
+            while layout.count():
+                layout.takeAt(0)
+            self.preview_box.removeItem(layout)
+            layout.deleteLater()
+        for layout in self._tool_rows:
+            while layout.count():
+                layout.takeAt(0)
+        for index,row in enumerate(rows):
+            if index==len(self._tool_rows):
+                self._tool_rows.append(_row())
+                self.preview_box.addLayout(self._tool_rows[-1])
+            layout = self._tool_rows[index]
+            for b in row:
+                if len(rows)==1 and b is groups[-1][0]:
+                    layout.addStretch()
+                layout.addWidget(b)
+            if len(rows)>1:
+                layout.addStretch()
 
     def eventFilter(self, watched, event):
         if watched is self.detail and event.type()==QEvent.Resize:
@@ -360,7 +399,10 @@ class AtlasWindow(Paper):
             self.variant.set_items([label for label,_ in choices])
         self.variant.setVisible(bool(choices))
         self.plane.setVisible(entry.spatial)
+        self.turn.setVisible(entry.spatial)
         if entry.spatial:
+            with QSignalBlocker(self.turn):
+                self.turn.setCurrentIndex(_TURN_RATES.index(self.player.widget.camera.sensitivity))
             self.player.widget.camera_changed.connect(self._camera_state)
             self._camera_state()
         self.nav.setVisible(entry.spatial)
@@ -375,7 +417,7 @@ class AtlasWindow(Paper):
                 view.selection_changed.connect(self._read_selection)
         if entry.mode=="section":
             self.player.widget.probe_changed.connect(self._read_probe)
-        self._message("拖动旋转  ·  Shift 拖动平移  ·  滚轮缩放  ·  点击读值" if entry.spatial
+        self._message("点选后拖动旋转  ·  双击居中  ·  Shift 平移  ·  滚轮缩放" if entry.spatial
                       else "点选查看读数  ·  方向键换点和系列  ·  Enter 固定  ·  Esc 清除")
         if self.tab.current()==3:
             # 在数据页切换到另一张图时，先为尚未显示过的视图分配预览尺寸。
@@ -526,9 +568,14 @@ class AtlasWindow(Paper):
                 self.editor.set_language("python")
                 self.code_box.addWidget(self.editor,1)
             full = index==2
-            camera = self.player.widget.camera.snapshot() if self.entry.spatial else None
+            camera,show_navigation = None,None
+            if self.entry.spatial:
+                view = self.player.widget
+                camera = dict(view.camera.snapshot(),sensitivity=view.camera.sensitivity)
+                show_navigation = not view.navigator.isHidden()
             self._code = source(self.entry,runnable=full,preset=self.player.preset,rate=self.clock.rate,
-                                camera=camera,choice=max(0,self.variant.currentIndex()),
+                                camera=camera,show_navigation=show_navigation,
+                                choice=max(0,self.variant.currentIndex()),
                                 dark=ThemeManager.instance().effective_mode=="dark")
             self.editor.set_text(self._code)
             self.copy.setText("复制脚本" if full else "复制配置")
@@ -641,6 +688,10 @@ class AtlasWindow(Paper):
             defaults = Pose()
             initial = self.player.config.get("camera",{})
             camera.set_camera(dict(yaw=initial.get("yaw",defaults.yaw),tilt=initial.get("tilt",defaults.tilt)))
+
+    def _turn(self,index):
+        if self.player and self.entry.spatial and index>=0:
+            self.player.widget.update_option({"camera":{"sensitivity":_TURN_RATES[index]}})
 
     def _navigator(self):
         widget = self.player.widget
