@@ -114,8 +114,12 @@ class ChartOptionModel(QObject):
         self._replace(updated, (index, copy.deepcopy(dict(patch))))
 
     def _replace(self, option: dict[str, Any], context=None) -> None:
-        from .extensions import validate
-        validate(option)
+        # 独立模型仍可传递尚未注册或尚未填充的数据。绑定视图时才检查渲染契约。
+        if self._views:
+            from shiboken6 import isValid
+            if any(isValid(view) for view in self._views):
+                from .extensions import validate
+                validate(option)
         self._option = option
         self._revision += 1
         previous = self._patch_context
