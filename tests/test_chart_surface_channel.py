@@ -19,8 +19,7 @@ from InstructionX_UIKit.charts.three import templates as t
 from threading import Event, get_ident
 from time import monotonic
 from unittest.mock import patch
-from PySide6.QtCore import QCoreApplication, QEvent
-from PySide6.QtTest import QTest
+from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QTimer
 from InstructionX_UIKit.charts.three import isosurfaces as iso
 from shiboken6 import isValid
 
@@ -40,8 +39,13 @@ class Three(unittest.TestCase):
 
     def wait(self,predicate):
         deadline = monotonic()+6
+        loop = QEventLoop()
+        tick = QTimer(loop)
+        tick.setSingleShot(True)
+        tick.timeout.connect(loop.quit)
         while not predicate() and monotonic()<deadline:
-            QTest.qWait(5)
+            tick.start(5)
+            loop.exec()
         self.assertTrue(predicate())
 
     def sphere(self):
