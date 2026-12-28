@@ -119,6 +119,11 @@ class Gallery(QWidget):
         self.count = label(self,"","lg","medium","secondary")
         top.addWidget(self.caption)
         top.addWidget(self.count)
+        self.expand = Link("独立窗口",parent=self,after="nav-arrow-right",scale="md")
+        self.expand.setToolTip("在独立窗口打开图表图鉴")
+        self.expand.setAccessibleName("在独立窗口打开图表图鉴")
+        self.expand.clicked.connect(self._expand)
+        top.addWidget(self.expand)
         top.addStretch(1)
         self.previous = Link("",parent=self,symbol="nav-arrow-left",pad="space.1")
         self.next = Link("",parent=self,symbol="nav-arrow-right",pad="space.1")
@@ -196,6 +201,12 @@ class Gallery(QWidget):
         self.scenes.clicked.connect(self._jump)
         self.parameters.clicked.connect(self._jump)
 
+    def _expand(self):
+        from ..window import Launchers
+        # 保留当前分类、页码和筛选结果，从本页首项开始。空结果也可打开完整目录。
+        first = self.tiles[0].entry
+        self._applications.findChild(Launchers).show_entry(first.key if first else None)
+
     def _open(self, key):
         if self.navigator:
             self.navigator.request(key)
@@ -247,7 +258,7 @@ class Gallery(QWidget):
 
     def _show_arrows(self):
         for control in (self.previous,self.turn,self.next):
-            control.setVisible(self.pages.page_count()>1 and self.width()>=T("breakpoint.sm"))
+            control.setVisible(self.pages.page_count()>1 and self.width()>=T("breakpoint.md"))
 
     def _turn(self, *_):
         self._fill()

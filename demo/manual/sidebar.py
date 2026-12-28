@@ -86,7 +86,7 @@ _ALIASES = {
     "attachment_composer": ("010", "附件输入", "附件编辑器"),
     "dot_flow": ("006", "点阵进度", "步骤流"),
     "line_primitive": ("QRhi 折线图元", "图表与图元", "折线原型"),
-    "charts": ("图表与图元",),
+    "charts": ("图表与图元", "图表图鉴", "图鉴", "Chart Atlas",),
     "blueprint": ("蓝图", "蓝图编辑器", "节点编辑器"),
     "i18n": ("翻译", "界面文字", "本地化", "internationalization", "localization"),
     "tooltip": ("Tooltip",),
