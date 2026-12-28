@@ -192,6 +192,15 @@ class VectorField(FieldLayer):
 
     components = 2
 
+    @staticmethod
+    def _values(data):
+        from .vector_layout import grid,components
+        field = grid(data)
+        if field is not None:
+            return field.valid,np.hypot(*components(field,data.get("basis") if isinstance(data,dict) else None))
+        _,ids,entries = vector_entries(data)
+        return np.ones(len(ids),bool),np.hypot(entries[:,2],entries[:,3])
+
     @classmethod
     def validate(cls, opt, option):
         source = _source(opt, option["series"])
@@ -199,24 +208,27 @@ class VectorField(FieldLayer):
             if "lic" in opt:
                 from .lic import validate
                 validate(source["data"], opt)
-            f, ids, data = vector_entries(source["data"])
-            if len(data):
+            valid,values = cls._values(source["data"])
+            if np.any(valid):
                 from .core import default_palette
-                Scale(opt, np.hypot(data[:, 2], data[:, 3]), np.ones(len(ids), bool), default_palette())
+                Scale(opt, values, valid, default_palette())
         for name in ("density", "length", "width"):
             if name in opt and (not np.isfinite(opt[name]) or opt[name] <= 0):
                 raise ValueError(f"{name} 需要有限正数")
 
     @classmethod
     def bounds(cls, opt):
+        from .vector_layout import grid
         if _empty(opt.get("data")):
             return []
-        field, _, data = vector_entries(opt["data"])
+        field = grid(opt["data"])
         if field is not None:
             return field.bounds()
+        _, _, data = vector_entries(opt["data"])
         return [data[:, :2].min(axis=0).tolist(), data[:, :2].max(axis=0).tolist()] if len(data) else []
 
     def build(self, geom):
+        from .vector_layout import Vectors, Arrows
         source = _source(self.opt, self.chart._option["series"])
         self._field = None
         self._entries = []
@@ -226,54 +238,24 @@ class VectorField(FieldLayer):
         self._source_index = self._series_index
         if "fieldRef" in self.opt:
             self._source_index = next(i for i, s in enumerate(self.chart._option["series"]) if s is source)
-        self._field, ids, values = vector_entries(source["data"])
         self._basis = source["data"].get("basis") if isinstance(source["data"], dict) else None
-        if not len(values):
-            return
-        p = geom.plot
-        x, y, u, v = values.T
-        speed = np.hypot(u, v)
-        xp, yp = self._coord.x_axis, self._coord.y_axis
-        sx = p.width() / (xp.vmax - xp.vmin or 1.)
-        sy = -p.height() / (yp.vmax - yp.vmin or 1.)
-        px, py = p.left() + (x-xp.vmin)*sx, p.bottom() + (y-yp.vmin)*sy
-        on = (px >= p.left()) & (px <= p.right()) & (py >= p.top()) & (py <= p.bottom())
         density = float(self.opt.get("density", 30))
         length = float(self.opt.get("length", .8*density))
-        if self._field is None and len(ids) <= p.width()*p.height()/density**2:
-            chosen = np.flatnonzero(on)
-        else:
-            cells = np.floor((px-p.left()) / density) + (int(p.width()/density)+1)*np.floor(
-                (py-p.top())/density)
-            candidates = np.flatnonzero(on)
-            order = candidates[np.lexsort((ids[candidates], -speed[candidates], cells[candidates]))]
-            chosen = order[np.r_[True, np.diff(cells[order]) != 0]] if len(order) else []
-        self._entries = ids, values, px, py
-        scale = Scale(self.opt, speed, np.ones(len(speed), bool), self.chart.palette(),
+        selection = Vectors(self,source["data"],density)
+        self._field = selection.field
+        if not selection.valid.any():
+            return
+        scale = Scale(self.opt, selection.speed, selection.valid, self.chart.palette(),
                       getattr(self, "_domain", None))
         self._domain = scale.domain
         if "lic" in self.opt:
             from .lic import paint
             paint(self, geom, source["data"], scale)
             if not self.opt["lic"].get("arrows", True):
-                chosen = []
-        for idx in chosen:
-            center = QPointF(float(px[idx]), float(py[idx]))
-            color = scale.color(speed[idx]) if self.opt.get("colorBy", "magnitude") == "magnitude" else self.color()
-            dx, dy = sx*u[idx], sy*v[idx]
-            step = np.hypot(dx, dy)
-            if step <= np.finfo(float).eps:
-                if self.opt.get("showZero", True):
-                    geom.dot(center, 2., color)
-                continue
-            fraction = 1. if self.opt.get("equalLength", False) else min(
-                1., speed[idx]/max(np.finfo(float).eps, scale.domain[1]))
-            delta = QPointF(dx, dy) * (fraction*length / step)
-            self._arrows.append((int(ids[idx]), center, delta))
-            if self.opt.get("showHead", True):
-                arrow(geom, center - delta*.5, center + delta*.5, color, self.opt.get("width", 1.5))
-            else:
-                geom.line([center-delta*.5, center+delta*.5], color, self.opt.get("width", 1.5))
+                self.color_bar(geom,scale)
+                return
+        self._arrows = Arrows(selection,self.opt,scale,length,self.color())
+        self._arrows.draw(geom)
         self.color_bar(geom, scale)
 
     def probe(self, x, y):

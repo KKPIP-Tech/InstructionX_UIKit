@@ -1,0 +1,138 @@
+# -*- coding: utf-8 -*-
+"""矢量场按当前物理比例布局。箭头的站点编号和分量始终来自同一个样点。"""
+
+import numpy as np
+from PySide6.QtCore import QPointF
+from PySide6.QtGui import QColor
+
+from .field_data import Field
+
+
+def grid(data):
+    if ((isinstance(data,dict) and "stations" not in data)
+            or isinstance(data,np.ndarray) and data.ndim == 3):
+        return Field.read(data,2)
+    return None
+
+
+def components(field,basis):
+    u,v = (field.values[...,i].astype(float,copy=False) for i in (0,1))
+    if basis=="grid":
+        m = field.direction
+        return u*m[0,0]+v*m[0,1],u*m[1,0]+v*m[1,1]
+    return u,v
+
+
+def strongest(cells,speed,indices,original=None):
+    """用有界的屏幕列归并。极稀的格子或非常小的格宽避免按屏幕面积分配。"""
+    if not len(indices):
+        return indices
+    values = speed[indices]
+    maximum = float(cells.max())
+    if maximum>min(1000000,4*len(indices)) or not np.all(np.isfinite(values)):
+        labels = original[indices] if original is not None else indices
+        order = np.lexsort((labels,-values,cells))
+        return indices[order[np.r_[True,np.diff(cells[order])!=0]]]
+    buckets = cells.astype(np.intp,copy=False)
+    size = int(maximum)+1
+    peak = np.full(size,-np.inf)
+    np.maximum.at(peak,buckets,values)
+    matches = values == peak[buckets]
+    winners = indices[matches]
+    keys = buckets[matches]
+    # 倒序网格和相同强度需要回到数据原始顺序打破平局。
+    if original is not None:
+        order = np.lexsort((original[winners],keys))
+        return winners[order[np.r_[True,np.diff(keys[order])!=0]]]
+    first = np.full(size,len(speed),dtype=np.intp)
+    np.minimum.at(first,keys,winners)
+    return first[first!=len(speed)]
+
+
+class Vectors:
+    """屏幕坐标、笛卡尔分量和强度按行对齐。规则网格不复制每个点的横纵坐标。"""
+
+    def __init__(self,layer,source,density):
+        from .series_field import vector_entries
+        field = grid(source)
+        self.field = field
+        c = layer._coord
+        xp,yp,p = c.x_axis,c.y_axis,c.plot
+        self.sx = p.width()/(xp.vmax-xp.vmin or 1.)
+        self.sy = -p.height()/(yp.vmax-yp.vmin or 1.)
+        w = int(p.width()/density)+1
+        if field is None:
+            _,ids,values = vector_entries(source)
+            x,y,u,v = values.T
+            valid = np.ones(len(x),bool)
+        else:
+            ids = None
+            x,y = field.world(field.x,field.y[:,None])
+            u,v = components(field,layer._basis)
+            valid = field.valid
+        px = p.left()+(x-xp.vmin)*self.sx
+        py = p.bottom()+(y-yp.vmin)*self.sy
+        if field is None and len(ids):
+            layer._entries = ids,values,px,py
+        on = valid & (px>=p.left()) & (px<=p.right()) & (py>=p.top()) & (py<=p.bottom())
+        self.speed = speed = np.hypot(u,v)
+        self.valid = valid
+        chosen = np.flatnonzero(on)
+        if len(chosen) and (field is not None or len(ids)>p.width()*p.height()/density**2):
+            columns = np.floor((px.ravel()[chosen]-p.left())/density)
+            cells = columns+w*np.floor((py.ravel()[chosen]-p.top())/density)
+            if field is not None and (field.reversed_x or field.reversed_y):
+                j,i = np.divmod(np.arange(valid.size),len(field.x))
+                a,b = field.source(i,j)
+                ids = b*len(field.x)+a
+            chosen = strongest(cells,speed.ravel(),chosen,ids)
+        self.ids = ids[chosen] if ids is not None else chosen
+        self.center = np.column_stack((px.ravel()[chosen],py.ravel()[chosen]))
+        self.velocity = np.column_stack((u.ravel()[chosen]*self.sx,v.ravel()[chosen]*self.sy))
+        self.amplitude = speed.ravel()[chosen]
+
+
+class Arrows:
+    """将选中的向量整列转为画面长度和颜色。按需读取 QPointF。"""
+
+    def __init__(self,selection,opt,scale,length,color):
+        magnitude = selection.amplitude
+        if opt.get("colorBy","magnitude")=="magnitude":
+            self.rgba = scale.rgba(magnitude,np.ones(magnitude.size,bool))
+        else:
+            self.rgba = np.broadcast_to(np.asarray(color.getRgb(),np.uint8),(len(magnitude),4))
+        step = np.hypot(*selection.velocity.T)
+        eps = np.finfo(float).eps
+        self.indices = np.flatnonzero(step>eps)
+        self.ids,self.centers = selection.ids,selection.center
+        fraction = 1. if opt.get("equalLength",False) else np.minimum(1.,magnitude/max(eps,scale.domain[1]))
+        size = np.divide(fraction*length,step,out=np.zeros_like(step),where=step>eps)
+        self.delta = selection.velocity*size[:,None]
+        self.zero = step<=eps
+        self.width = float(opt.get("width",1.5))
+        self.head = bool(opt.get("showHead",True))
+        self.show_zero = bool(opt.get("showZero",True))
+
+    def __len__(self):
+        return len(self.indices)
+
+    def __getitem__(self,idx):
+        if isinstance(idx,slice):
+            return [self[i] for i in range(*idx.indices(len(self)))]
+        k = self.indices[idx]
+        return int(self.ids[k]),QPointF(*self.centers[k]),QPointF(*self.delta[k])
+
+    def draw(self,geom):
+        from .series_field import arrow
+        for i,(xy,d,rgba) in enumerate(zip(self.centers.tolist(),self.delta.tolist(),self.rgba.tolist())):
+            point = QPointF(*xy)
+            color = QColor(*rgba)
+            if self.zero[i]:
+                if self.show_zero:
+                    geom.dot(point,2.,color)
+                continue
+            delta = QPointF(*d)*.5
+            if self.head:
+                arrow(geom,point-delta,point+delta,color,self.width)
+            else:
+                geom.line([point-delta,point+delta],color,self.width)
