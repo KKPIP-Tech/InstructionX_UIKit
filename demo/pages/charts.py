@@ -134,7 +134,7 @@ class MultiChartWallDemo(QFrame):
     """Demo 提供的 16 图同屏样例。
 
     图表数量、标题和序列均由 Demo 提供。组件库只负责每个
-    ``ChartWidget`` 的渲染和生命周期，首次点击按钮时才创建 16 个视图，
+    ``ChartWidget`` 的渲染和生命周期，首次选择同屏演示时才创建 16 个视图，
     避免普通图表浏览页承担额外初始化成本。
     """
 
@@ -144,53 +144,47 @@ class MultiChartWallDemo(QFrame):
         self.charts: list[ChartWidget] = []
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 8, 10, 10)
-        layout.setSpacing(6)
-        title = QLabel("16 图同屏基准")
-        set_font(title, "font.md", "semibold")
-        layout.addWidget(title)
-        layout.addWidget(hint_label(
-            "点击后由 Demo 创建 4×4 个小型图表，用于观察同屏组合和切页生命周期。"
-            "该入口是功能示例，真实长稳和 4K 性能仍需按验收脚本测量。",
-            role="tertiary"))
-
-        actions = QGridLayout()
-        actions.setContentsMargins(0, 0, 0, 0)
-        actions.setHorizontalSpacing(6)
-        self.load_button = Button("加载 16 图", size="sm")
-        self.clear_button = Button("清空", size="sm")
-        self.status_label = QLabel("尚未加载")
+        x, y = T("space.3"), T("space.2")
+        layout.setContentsMargins(x, y, x, y)
+        layout.setSpacing(T("space.2"))
+        actions = QHBoxLayout()
+        actions.setSpacing(T("layout.inline.gap"))
+        title = QLabel("16 图同屏", self)
+        set_font(title, "title.sm", "semibold")
+        self.load_button = Button("加载 16 图", size="sm", parent=self)
+        self.clear_button = Button("清空", size="sm", parent=self)
+        self.status_label = QLabel("尚未加载", self)
         set_property(self.status_label, "role", "secondary")
         self.load_button.clicked.connect(self.load_charts)
         self.clear_button.clicked.connect(self.clear_charts)
-        actions.addWidget(self.load_button, 0, 0)
-        actions.addWidget(self.clear_button, 0, 1)
-        actions.addWidget(self.status_label, 0, 2, 1, 1)
-        actions.setColumnStretch(2, 1)
+        actions.addWidget(title)
+        actions.addWidget(self.status_label)
+        actions.addStretch(1)
+        actions.addWidget(self.load_button)
+        actions.addWidget(self.clear_button)
         layout.addLayout(actions)
-
         self.host = QWidget(self)
         self.grid = QGridLayout(self.host)
         self.grid.setContentsMargins(0, 0, 0, 0)
-        self.grid.setSpacing(6)
-        layout.addWidget(self.host)
+        self.grid.setSpacing(T("space.1"))
+        layout.addWidget(self.host, 1)
 
     @staticmethod
     def _option(index: int) -> dict:
         """生成确定性的 Demo 序列，不把示例数据带入 Kit。"""
+        from math import sin
+
+        from InstructionX_UIKit.charts.templates import sparkline
         values = [
-            round(40 + index * 2 + ((step * (index + 3)) % 17), 1)
+            round(40 + index*2 + 6*sin(step*.28 + index) + 4*sin(step*.61 + index*2)
+                  + (step*(index+3) % 17)/3, 1)
             for step in range(48)
         ]
-        return {
-            "title": {"text": f"监控 {index + 1:02d}"},
-            "legend": {"show": False},
-            "grid": {"left": 28, "right": 8, "top": 24, "bottom": 20},
-            "xAxis": {"type": "category", "data": list(range(len(values)))},
-            "yAxis": {"type": "value", "show": False},
-            "series": [{"type": "line", "name": f"监控 {index + 1:02d}", "data": values,
-                        "showSymbol": False, "smooth": True}],
-        }
+        name = f"监控 {index+1:02d}"
+        option = sparkline(values, name=name, endpoint=False)
+        option["title"] = {"text": name}
+        option["series"][0].update(smooth=True, areaStyle={"opacity": .12})
+        return option
 
     def load_charts(self) -> None:
         """惰性创建 4×4 图表，重复点击只刷新既有视图。"""
@@ -201,13 +195,14 @@ class MultiChartWallDemo(QFrame):
             return
         for index in range(16):
             chart = ChartWidget(self.host)
-            chart.setMinimumSize(180, 120)
+            chart.setMinimumSize(T("space.16")+T("space.10"), T("space.16")+T("space.4"))
             chart.set_option(self._option(index))
             self.grid.addWidget(chart, index // 4, index % 4)
             self.charts.append(chart)
         for column in range(4):
             self.grid.setColumnStretch(column, 1)
         self.status_label.setText("已加载 16 图")
+        self.load_button.setText("刷新")
 
     def clear_charts(self) -> None:
         """释放同屏图表，保持重复加载可用。"""
@@ -218,6 +213,7 @@ class MultiChartWallDemo(QFrame):
                 widget.hide()
                 widget.deleteLater()
         self.charts.clear()
+        self.load_button.setText("加载 16 图")
         self.status_label.setText("已清空")
 
 
