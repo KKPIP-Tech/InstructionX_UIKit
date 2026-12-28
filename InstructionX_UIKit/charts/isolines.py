@@ -4,12 +4,36 @@
 import numpy as np
 
 
+def _tile_bound(values, levels, step=32):
+    """每格最多四个端点。相邻四块的合并值域包含对应块内所有单元的四个顶点。"""
+    h, w = values.shape
+    y, x = np.arange(0, h, step), np.arange(0, w, step)
+
+    def limits(op):
+        a = op.reduceat(op.reduceat(values, x, axis=1), y, axis=0)
+        a[:-1] = op(a[:-1], a[1:])
+        a[:, :-1] = op(a[:, :-1], a[:, 1:])
+        return a
+
+    # 掩码外样本也计入上界。非有限值可能遮住真正的极值，交给精确路径处理。
+    low, high = limits(np.minimum), limits(np.maximum)
+    if not np.isfinite(low).all() or not np.isfinite(high).all():
+        return None
+    bottom, top = np.searchsorted(levels, (low, high), side="right")
+    return int((top - bottom).sum(dtype=np.int64)) * step * step * 4
+
+
 def check_size(field, levels):
     """只在最坏情况可能超额时分行核对交点数。无交线的大网格不受源行数限制。"""
     from .core import _MAX_GEOMETRY_POINTS
     h,w = field.values.shape
     if (h-1)*(w-1)*len(levels)*4 <= _MAX_GEOMETRY_POINTS:
         return
+    if (32 <= min(h, w) and h*w <= 4_194_304 and len(levels) >= 4
+            and field.values.dtype.itemsize <= 8):
+        limit = _tile_bound(field.values, levels)
+        if limit is not None and limit <= _MAX_GEOMETRY_POINTS:
+            return
     # 每个单元有零、二或四个交点。一条线段两个端点，鞍点有两条。
     total = 0
     rows = max(1,262144//w)
