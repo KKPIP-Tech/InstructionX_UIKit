@@ -8,7 +8,7 @@ from ...theme import T
 from ..field_data import Field, finite_array
 from ..intensity import Scale
 from ..primitives import ink
-from ..triangles import Triangles
+from ..triangles import Triangles, area_vectors
 from .geometry import Batch, series_type
 
 
@@ -17,13 +17,16 @@ def unit(a):
     return np.divide(a, length, out=np.zeros_like(a, dtype=float), where=length > 0)
 
 
-def normals(vertices, faces):
-    p = vertices[faces]
-    raw = np.cross(p[:, 1]-p[:, 0], p[:, 2]-p[:, 0])
-    result = np.zeros_like(vertices, dtype=float)
-    for j in range(3):
-        np.add.at(result, faces[:, j], raw)
-    return unit(result), unit(raw)
+def normals(vertices, faces, *, vectors=None, flat=True):
+    raw = area_vectors(vertices, faces) if vectors is None else vectors
+    # 分别累加三个角的面积权重，避免循环散写。没有相邻面的顶点法向为零。
+    corners = np.ascontiguousarray(faces.T, np.intp)
+    count = len(vertices)
+    result = np.zeros((3, count), dtype=float)
+    for index in corners:
+        for channel, weights in zip(result, raw.T):
+            channel += np.bincount(index, weights, minlength=count)
+    return unit(result.T), unit(raw) if flat else None
 
 
 def _edges(obj, points, pairs, opt, *, pickable=False, values=None):
@@ -38,11 +41,11 @@ def _edges(obj, points, pairs, opt, *, pickable=False, values=None):
 
 
 def faces(obj, opt, palette, vertices, indices, values, valid, rows, *, cells=False,
-          original=None, normal=None, ids=None, attributes=None):
+          original=None, normal=None, ids=None, attributes=None, vectors=None):
     """默认双面着色。法向在物理坐标中计算，不受屏幕宽高影响。"""
     if not len(indices):
         return
-    vertex_n, face_n = normals(vertices, indices)
+    vertex_n, face_n = normals(vertices, indices, vectors=vectors, flat=opt.get("flatShading"))
     if normal is not None:
         supplied = finite_array(normal, "normals", 2)
         if supplied.shape != vertex_n.shape or not np.all(np.linalg.norm(supplied, axis=1) > 0):
@@ -124,7 +127,8 @@ def mesh(obj, opt, data, palette):
         if ids.shape != (count,) or len(set(ids.tolist())) != count:
             raise ValueError("面 ID 必须唯一且与拓扑一致")
     faces(obj, opt, palette, m.points, indices, m.values, m.valid, rows,
-          cells=m.cells, normal=data.get("normals"), ids=None if ids is None else ids[rows])
+          cells=m.cells, normal=data.get("normals"), ids=None if ids is None else ids[rows],
+          vectors=m.vectors if indices is m.faces else m.vectors[rows])
     if opt.get("showEdges") or opt.get("wireframe"):
         if "edges" in data:
             pairs = np.asarray(data["edges"])
