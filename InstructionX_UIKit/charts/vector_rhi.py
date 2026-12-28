@@ -159,7 +159,13 @@ def ranges(before,after):
     if before is None or len(after)>len(before):
         yield 0,len(after)
         return
-    dirty = np.any(after.view(np.uint32)!=before[:len(after)].view(np.uint32),axis=1)
+    changed = after.view(np.uint32) != before[:len(after)].view(np.uint32)
+    # 区间带、蜡烛和状态条各占八个字。逐位压成一字节后仍能精确定位
+    # 任意属性的变化，包括打包颜色、浮点负零与不同的 NaN 位模式。
+    if changed.shape[1] == 8:
+        dirty = np.packbits(changed) != 0
+    else:
+        dirty = np.any(changed, axis=1)
     run = np.flatnonzero(np.diff(dirty,prepend=False,append=False)).reshape(-1,2)
     if len(run)>32:
         yield int(run[0,0]),int(run[-1,1])
