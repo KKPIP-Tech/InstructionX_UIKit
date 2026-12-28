@@ -74,7 +74,12 @@ def annotation(chart, pos):
                     active = len(rows)
                 rows.append((swatch(r, actual), r.name, value_text(chart, r, actual)))
         config = settings(chart, r, hit) if horizontal else {}
-        rows.append((hit["color"], hit["label"], render(hit["value"], config)))
+        if not horizontal and isinstance(component._coord(), GridCoord):
+            config = {"unit": component._coord().x_axis.opt.get("unit") or ""}
+        axis = "y" if horizontal else "x"
+        # 未命名的零轴和截止频率也要区分于同色的系列数值。
+        label = hit["label"] or axis
+        rows.append((hit["color"], label, render(hit["value"], config)))
         if actual and isinstance(actual.get("value"), Real) and isinstance(hit["value"], Real):
             diff = float(actual["value"])-float(hit["value"])
             rows.append((None, "Δ", ("+" if diff > 0 else "") + render(diff, config)))

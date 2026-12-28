@@ -182,7 +182,8 @@ class Profile(Layer):
         x = render(hit["x"], {"_source":True, "_significant":6})
         text = render(hit["value"], {"unit":self.opt.get("unit") or "", "_source":True, "_significant":6})
         if self._coord.x_axis.type != "category" and not (
-                self.chart.tooltip.trigger == "axis" and hasattr(self._coord.x_axis, "label")):
+                self.chart.tooltip.trigger == "axis" and (
+                    self._coord.x_axis.opt.get("unit") or hasattr(self._coord.x_axis, "label"))):
             text = f"{x}   {text}"
         if "threshold" in hit:
             text = f"≤ {hit['threshold']:.5g}   {hit['value']:.2%}"
