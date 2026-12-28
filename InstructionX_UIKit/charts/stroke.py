@@ -74,7 +74,7 @@ class Stroke:
         else:
             self.px, self.py = self.x, self.y
 
-    def nearest(self, pos, plot, radius, *, line=True):
+    def nearest(self, pos, plot, radius, *, line=True, with_anchor=False):
         """计算点在线段上的投影。NaN 隔开各段，裁剪区外的预留样本不能冒充命中。"""
         x, y = pos.x(), pos.y()
         if not len(self.x) or plot is not None and not plot.contains(pos):
@@ -87,6 +87,7 @@ class Stroke:
         distances[~visible] = inf
         best = len(distances)-1-int(distances[::-1].argmin())
         d = distances[best]
+        anchor = None
         if line and d > 0 and len(self.px)>1:
             reach = min(radius, float(d)**.5)
             ax, ay = self.px[:-1], self.py[:-1]
@@ -106,8 +107,8 @@ class Stroke:
                 else:
                     a, b = self.left[ids], self.right[ids]
                 ends = np.where(distances[a] <= distances[b], a, b)
-                delta[~visible[ends]] = inf
-                # 保护边界，屏幕外的线段不能跨过裁剪框吸住鼠标。
+                # 仅接受可见投影。两端都在窗口外也可能有一段穿过视口，
+                # 此时保留原始行，提示锚点落在可见笔画上，不构造插值样本。
                 if plot is not None:
                     sx, sy = ax[ids]+t*dx, ay[ids]+t*dy
                     delta[(sx < plot.left()) | (sx > plot.right())
@@ -115,6 +116,14 @@ class Stroke:
                 k = int(delta.argmin())
                 if delta[k]<d:
                     d, best = delta[k], int(ends[k])
+                    if plot is not None and not visible[best]:
+                        first, last = int(a[k]), int(b[k])
+                        def gap(i):
+                            return (self.x[i]-x)**2 + (self.y[i]-y)**2
+                        best = first if gap(first) <= gap(last) else last
+                        anchor = QPointF(float(sx[k]), float(sy[k]))
         if isfinite(d) and d <= radius**2:
+            if with_anchor:
+                return float(d), best, anchor
             return float(d), best
         return None
