@@ -46,6 +46,17 @@ def describe(view, r, info):
         source = r.data_view()
         if 0 <= row < len(source):
             data["rawValue"] = owned(source[row])
+    if view._option.get("chartStyle"):
+        source = r.opt.get("sourceIndices")
+        if source is not None and isinstance(row, Integral) and row < len(source):
+            data["sourceIndex"] = source[row]
+        if isinstance(r.opt.get("progress"), dict):
+            data.update(owned(r.opt["progress"]))
+        if isinstance(data.get("rawValue"), dict):
+            item = data["rawValue"]
+            for key in ("percent", "rawValue", "difference", "denominator", "category"):
+                if key in item:
+                    data[key] = item[key]
     data.setdefault("rawValue", owned(data.get("value")))
     return data
 

@@ -268,6 +268,9 @@ class BarSeriesRenderer(SeriesRenderer):
             if y is None:
                 continue
             v0 = (pos_bases if y >= 0 else neg_bases).get(i, 0.0)
+            if self.opt.get("centerGap") and self.chart._option.get("chartStyle"):
+                gap = self.opt["centerGap"] * .5
+                v0, y = (gap, y-gap) if y >= 0 else (-gap, y+gap)
             v1 = v0 + y
             center = cat_axis.map(x, c0, c1)
             slot_center = center - group_w / 2 + slot_w * (slot_idx + 0.5)

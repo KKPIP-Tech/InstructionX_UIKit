@@ -200,7 +200,9 @@ class PieSeriesRenderer(SeriesRenderer):
                 scale = _clamp(math.sqrt(_clamp(v / vmax, 0.0, 1.0)), 0.05, 1.0)
             self._sectors.append({
                 "name": name, "value": v,
-                "color": _series_palette_color(self.chart, i),
+                "color": ((self.color() if i == 0 else QColor(T("color.border")))
+                          if "progress" in self.opt and self.chart._option.get("chartStyle")
+                          else _series_palette_color(self.chart, i)),
                 "a0": acc, "a1": acc + span,
                 "r0": r_in, "r1": r_in + (r_out - r_in) * scale,
             })
@@ -364,6 +366,8 @@ class PieSeriesRenderer(SeriesRenderer):
             a0 = sec["a0"] % 360.0
             a1 = sec["a1"] % 360.0
             in_angle = (a0 <= a < a1) if a0 <= a1 else (a >= a0 or a < a1)
+            if "progress" in self.opt and sec["a1"] - sec["a0"] >= 360:
+                in_angle = True
             if in_angle and sec["r0"] - 1 <= r <= sec["r1"] + 1:
                 pct = sec["value"] / (self._total or 1.0) * 100
                 return {"name": sec["name"], "value": sec["value"],
