@@ -1498,6 +1498,11 @@ class CandlestickSeriesRenderer(SeriesRenderer):
         if band <= 0:
             band = coord.plot.width() / max(1, len(self.data()))
         w = _to_float(self.opt.get("barWidth"), None)
+        from .cartesian_style import enabled
+        if enabled(self):
+            from .financial import layout_candles
+            layout_candles(self,coord)
+            return
         w = max(3.0, min(w, band * 0.9)) if w else min(band * 0.6, 24.0)
         prev = self.prev_data if isinstance(self.prev_data, list) else None
         for i, item in enumerate(self.data()):
@@ -1531,6 +1536,8 @@ class CandlestickSeriesRenderer(SeriesRenderer):
             return
         coord = self.chart.coord_for(self.opt)
         if not isinstance(coord, GridCoord):
+            return
+        if self._paint_styled(p,anim_t):
             return
         ax = coord.y_axis
         up, down = self._up_color(), self._down_color()
@@ -1573,6 +1580,9 @@ class CandlestickSeriesRenderer(SeriesRenderer):
         coord = self.chart.coord_for(self.opt)
         if not isinstance(coord, GridCoord):
             return None
+        if hasattr(self,"_quote_groups"):
+            from .financial import hit_candle
+            return hit_candle(self,coord,pos)
         ax = coord.y_axis
         for it in self._items:
             yl = ax.map(it["low"], coord.plot.bottom(), coord.plot.top())
@@ -1585,6 +1595,9 @@ class CandlestickSeriesRenderer(SeriesRenderer):
         return None
 
     def value_at_index(self, index: int):
+        if hasattr(self,"_quote_groups"):
+            from .financial import lookup
+            return lookup(self,index)
         coord = self.chart.coord_for(self.opt)
         idx = self._full_index(index)  # dataZoom 窗口偏移换算
         for it in self._items:

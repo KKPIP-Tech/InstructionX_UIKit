@@ -85,7 +85,17 @@ class LinkedCharts(QWidget):
         if dom[0]=="category":
             if len(top)!=len(dom[1]):
                 raise ValueError("量价长度与横轴不匹配")
-            if any((a is None)!=(b is None) for a,b in zip(top,bottom)):
+            if (self.top.series_renderers[0].opt.get("chartMode")=="ohlc"
+                    and self.bottom.series_renderers[0].opt.get("chartMode")=="volume"):
+                from .financial import _valid, _prices
+                entries = next(iter(changes[1].values()))[0]
+                for i,(price,volume) in enumerate(zip(top,entries)):
+                    if _valid(price,False)!=(volume is not None):
+                        raise ValueError("停牌缺口未对齐")
+                    if volume is not None:
+                        a,b = _prices(price)[:2]
+                        volume.update(open=a,close=b,up=b>=a)
+            elif any((a is None)!=(b is None) for a,b in zip(top,bottom)):
                 raise ValueError("停牌缺口未对齐")
         else:
             from .core import parse_data_point

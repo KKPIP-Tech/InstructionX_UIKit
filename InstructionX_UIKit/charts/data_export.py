@@ -137,6 +137,13 @@ def _subset(r, data):
 
 
 def _summary(r):
+    if hasattr(r,"_quote_groups"):
+        from .financial import make_info
+        c = r.chart.coord_for(r.opt)
+        groups = [make_info(r,c,part) for part in r._quote_groups]
+        for entry in groups:
+            entry.pop("pos")
+        return dict(selection="buckets",count=len(groups),data=_copy(groups))
     if direct(r) and r.opt.get("type") in {
             "hexbin", "histogram", "eventRaster", "footprint", "volumeProfile", "marimekko",
             "upset", "beeswarm", "renko"}:
