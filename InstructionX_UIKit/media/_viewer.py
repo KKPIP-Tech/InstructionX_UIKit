@@ -124,6 +124,7 @@ class Picture(QWidget):
                 self.surface = RasterFrame(self)
         else:
             self.surface = RasterFrame(self)
+        self._screen_ratio = self.devicePixelRatioF()
         self.overlay = Interaction(self)
         self.activity = ViewportActivity(self)
         self.setMinimumSize(T("layout.control.h.md")*3, T("layout.control.h.md")*3)
@@ -183,6 +184,8 @@ class Picture(QWidget):
 
     def showEvent(self, event):
         super().showEvent(event)
+        if self._sync_density(self.devicePixelRatioF()):
+            self.owner._resize_view()
         if self.activity.attach():
             self._restore()
 
@@ -199,8 +202,28 @@ class Picture(QWidget):
         self.overlay.setGeometry(self.rect())
         self.owner._resize_view()
 
+    def _sync_density(self, ratio):
+        """原大模式只有物理平移量不变时，视口中心才继续对应同一处素材。"""
+        before, self._screen_ratio = self._screen_ratio, ratio
+        if before == ratio:
+            return False
+
+        def convert(view):
+            if view.fit != "native" or not any(view.pan):
+                return view
+            return replace(view, pan=tuple(value*before/ratio for value in view.pan))
+
+        owner = self.owner
+        owner._view = convert(owner.view)
+        pair = owner._compare
+        if pair and pair.enabled:
+            pair.drag = None
+            pair.views = tuple(convert(view) for view in pair.views)
+        return True
+
     def event(self, event):
         if event.type() == QEvent.DevicePixelRatioChange and hasattr(self, "overlay"):
+            self._sync_density(self.devicePixelRatioF())
             self.owner._resize_view()
         return super().event(event)
 
