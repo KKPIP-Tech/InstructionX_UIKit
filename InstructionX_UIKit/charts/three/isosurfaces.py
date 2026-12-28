@@ -95,7 +95,7 @@ def _clip(tri, values):
     return parts
 
 
-def _tile(volume, start, end, level, sign, caps, cuts, limit):
+def _tile(volume, start, end, level, sign, caps, cuts, limit, remaining):
     slices = tuple(slice(a,b+1) for a,b in zip(start[::-1],end[::-1]))
     raw = volume.values[slices]
     valid = volume.valid[slices]
@@ -137,12 +137,16 @@ def _tile(volume, start, end, level, sign, caps, cuts, limit):
     parts, roles = [], []
 
     def collect(poly, role, skip=None):
+        nonlocal remaining
         groups = _clip(poly,sign*(poly[:,:,3]-level)) if role else [poly]
         for k, (normal, offset) in enumerate(cuts):
             if skip != k:
                 groups = [part for group in groups
                           for part in _clip(group,group[:,:,:3]@normal+offset)]
         for group in groups:
+            remaining -= (group.shape[1]-2)*len(group)
+            if remaining < 0:
+                raise ValueError("提取结果超过 maxTriangles 预算")
             for j in range(1,group.shape[1]-1):
                 parts.append(group[:,[0,j,j+1]])
                 roles.append(np.full(len(group),role,np.int8))
@@ -209,24 +213,36 @@ def _geometry(volume, opt, levels, previous, *, shared=True):
     else:
         # 复制索引保留完整重建时的确定顺序，包括最后一块不足 tile 的边界。
         tiles = cache.copy()
-        starts = ((x*tile, y*tile, z*tile) for z, y, x in sorted(dirty))
+        starts = [(x*tile, y*tile, z*tile) for z, y, x in sorted(dirty)]
+        # 未触及的块仍占用预算。先扣除它们，再分配需要替换的块，避免重复计数。
+        changed = set(starts)
+        total = sum(len(tri) for key, entries in tiles.items() if key not in changed
+                    for tri, _ in entries)
+        if total > limit:
+            raise ValueError("提取结果超过 maxTriangles 预算")
     for start in starts:
         end = np.minimum(np.add(start,tile),volume.maximum)
         if start in cache:
             span = tuple(slice(a,b+1) for a,b in zip(start[::-1],end[::-1]))
-            if (np.array_equal(volume.values[span],old.values[span],equal_nan=True) and
-                    (volume.full and old.full or np.array_equal(volume.valid[span],old.valid[span]))):
+            full = volume.full and old.full
+            if (np.array_equal(volume.values[span],old.values[span],equal_nan=not full) and
+                    (full or np.array_equal(volume.valid[span],old.valid[span]))):
                 tiles[start] = cache[start]
+                total += sum(len(tri) for tri, _ in tiles[start])
+                if total > limit:
+                    raise ValueError("提取结果超过 maxTriangles 预算")
                 continue
-        tiles[start] = ([iso_edges.cells(volume,start,end,levels[0],sign,limit)] if shared else
-                        [_tile(volume,start,end,v,sign,caps,cuts,limit) for v in levels])
+        entries = []
+        for level in levels:
+            result = (iso_edges.cells(volume,start,end,level,sign,limit-total) if shared else
+                      _tile(volume,start,end,level,sign,caps,cuts,limit,limit-total))
+            total += len(result[0])
+            entries.append(result)
+        tiles[start] = entries
         rebuilt += 1
     for entries in tiles.values():
         for i, (tri, role) in enumerate(entries):
             if len(tri):
-                total += len(tri)
-                if total > limit:
-                    raise ValueError("提取结果超过 maxTriangles 预算")
                 meshes.append(tri)
                 if not shared:
                     roles.append(role)
