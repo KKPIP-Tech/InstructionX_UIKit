@@ -36,11 +36,11 @@ def _edges(obj, points, pairs, opt, *, pickable=False, values=None):
     c = ink(style.get("color"), T("color.text.primary"), style.get("opacity", .46))
     width = style.get("width", 1.)
     if values is not None and np.isscalar(width) and obj.meta.get("_gridLayout") is not None:
-        valid = obj.meta["_gridLayout"].axes[-1].ravel()
-        if not np.isfinite(points).all() and not np.isfinite(points[valid]).all():
+        used = obj.meta["_gridLayout"].edge_vertices
+        if not np.isfinite(points).all() and (used is None or not np.isfinite(points[used]).all()):
             raise ValueError("三维图元含无效坐标")
         meta = {"pattern":style.get("type","solid"), "pickable":pickable}
-        obj.batches.append(GridEdges(points,pairs,c.getRgbF(),width,values,meta))
+        obj.batches.append(GridEdges(points,pairs,c.getRgbF(),width,values,meta,used))
         return
     obj.batches.append(Batch("line", points[pairs], np.tile(c.getRgbF(), (len(pairs), 1)),
                              np.arange(len(pairs)), style.get("width", 1.),
@@ -240,7 +240,13 @@ class _GridLayout:
         self.cells = np.column_stack((len(field.y)-2-row if field.reversed_y else row,
                                       len(field.x)-2-col if field.reversed_x else col))
         self.pairs = grid_edges(shape, field.valid, interval) if interval is not None else None
-        for a in (*self.axes,self.xy,self.faces,self.rows,self.cells,self.pairs):
+        self.edge_vertices = None
+        if self.pairs is not None:
+            used = np.zeros(field.valid.size, bool)
+            used[self.pairs] = True
+            if not used.all():
+                self.edge_vertices = np.flatnonzero(used)
+        for a in (*self.axes,self.xy,self.faces,self.rows,self.cells,self.pairs,self.edge_vertices):
             if a is not None:
                 a.flags.writeable = False
 
