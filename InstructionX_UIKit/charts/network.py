@@ -142,12 +142,12 @@ class Network(Layer):
         c.setAlphaF(alpha)
         return c,style.get("width",1.5)
 
-    def _identify(self,j,shape,pos):
+    def _identify(self,j,shape,pos,color):
         item = self.links[j]
         a,b = item["source"],item["target"]
         value = item["value"]
         source,dest = self.nodes[a]["name"],self.nodes[b]["name"]
-        self.hit(shape,j,value,pos,kind="link",id=("link",self._edges[j]),edgeId=self._edges[j],
+        self.hit(shape,j,value,pos,kind="link",color=color,id=("link",self._edges[j]),edgeId=self._edges[j],
                  source=self._keys[a],target=self._keys[b],sourceName=source,targetName=dest,
                  name=source+" → "+dest,rawValue=value,weight=value,
                  sourceShare=value/self.outcome[a] if self.outcome[a] else None,

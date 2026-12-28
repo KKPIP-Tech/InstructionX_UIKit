@@ -89,7 +89,9 @@ class _Proportions(Layer):
         return ink(row["color"] or style.get("color"),palette[i%len(palette)],style.get("opacity",1.))
 
     def tooltip_value(self,hit):
-        return f'{format_value(hit["value"])}   ·   {_pct(hit["percent"])}'
+        from .readout import render, settings
+        value = render(hit["value"], settings(self.chart, self, hit))
+        return f'{value}   ·   {_pct(hit["percent"])}'
 
 
 def _radii(opt):
