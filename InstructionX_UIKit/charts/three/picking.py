@@ -76,6 +76,8 @@ def pick_batch(batch, projection, pos, tolerance=0.):
         result[field] = np.asarray(values[i]).tolist()
     if batch.meta.get("constant"):
         result["interpolated"] = False
+    for field, values in batch.meta.get("interpolate",{}).items():
+        result[field] = np.asarray(np.tensordot(factors,values[i],axes=1)).tolist()
     if "source" in batch.meta:
         raw = batch.meta["source"][i]
         result["original"] = (np.asarray(raw) * factors[:, None]).sum(axis=0).tolist()
