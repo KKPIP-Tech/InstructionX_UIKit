@@ -275,38 +275,30 @@ def _join(meshes, roles, level_ids):
     return ijk,inverse.reshape(-1,3),coords[:,:,3].ravel()[index],source,ids
 
 
-@series_type("isosurface3D")
-def isosurface(obj, opt, data, palette):
-    volume = source_volume(obj,data)
+def _prepare(volume, opt, previous):
+    """数值准备只接触自有输入和不可变的上轮块，不访问控件、主题或设备。"""
+    from .surfaces import normals
     levels = ordered(opt.get("levels",[opt.get("threshold")]),"levels")
     if not 1 <= len(levels) <= 64:
         raise ValueError("需要一至六十四个阈值")
-    previous = obj.meta.pop("_previous",{})
     state,result = _geometry(volume,opt,levels,previous)
-    obj.meta.update(state,levels=levels,
-                    legend=opt.get("legend",", ".join(f"{v:.5g}" for v in levels)+" "+volume.unit))
+    state.update(levels=levels,volume=volume)
+    data = volume.source
     secondary = data.get("attribute") if isinstance(data,dict) else None
     if secondary is not None:
         secondary = finite_array(secondary,"attribute",3)
         if secondary.shape != volume.values.shape:
             raise ValueError("第二属性需要与标量体同形")
     if result is None:
-        return
+        return state,None
     ijk,tri,level_values,source,ids = result
     xyz = volume.world(ijk)
     if volume.handedness < 0:
         tri = tri[:,::-1]
     values = level_values
-    style = dict(opt)
     if secondary is not None:
         from .volume_data import Volume
         values = Volume({"values":secondary}).sample(ijk)
-        style.setdefault("unit",data.get("attributeUnit",""))
-    else:
-        style.setdefault("unit",volume.unit)
-    style.pop("levels",None)
-    if "color" not in style:
-        style.setdefault("colorScale",{})
     # 三个顶点的重心决定所在原始单元。分列索引可避免物化 [面,3,3] 和多份逐角属性。
     raw = np.empty((3,len(tri)),np.intp)
     a,b,c = tri.T
@@ -316,11 +308,36 @@ def isosurface(obj, opt, data, palette):
     rows = np.ravel_multi_index(tuple(raw[::-1]),tuple(volume.maximum[::-1]))
     threshold = levels[ids]
     attrs = {"threshold":threshold,"cap":source,"cell":raw.T}
-    faces(obj,style,palette,xyz,tri,values,np.ones(len(ijk),bool),rows,attributes=attrs)
+    state.update(vertices=xyz,ijk=ijk,triangleLevels=threshold,cap=source,
+                 scalar=level_values,attribute=values)
+    shading = normals(xyz,tri,flat=opt.get("flatShading"))
+    return state,(tri,rows,attrs,shading)
+
+
+@series_type("isosurface3D")
+def isosurface(obj, opt, data, palette):
+    volume = source_volume(obj,data)
+    previous = obj.meta.pop("_previous",{})
+    prepared = obj.meta.pop("_prepared",None)
+    state,result = _prepare(volume,opt,previous) if prepared is None else prepared
+    levels = state["levels"]
+    obj.meta.update(state,legend=opt.get("legend",", ".join(f"{v:.5g}" for v in levels)+" "+volume.unit))
+    if result is None:
+        return
+    tri,rows,attrs,shading = result
+    xyz,values = state["vertices"],state["attribute"]
+    style = dict(opt)
+    if isinstance(data,dict) and data.get("attribute") is not None:
+        style.setdefault("unit",data.get("attributeUnit",""))
+    else:
+        style.setdefault("unit",volume.unit)
+    style.pop("levels",None)
+    if "color" not in style:
+        style.setdefault("colorScale",{})
+    faces(obj,style,palette,xyz,tri,values,np.ones(len(xyz),bool),rows,
+          attributes=attrs,prepared_normals=shading)
     if obj.batches:
-        obj.batches[-1].meta["vertexFields"] = {"ijk":ijk,"scalar":level_values}
-    obj.meta.update(vertices=xyz, ijk=ijk, triangleLevels=threshold, cap=source,
-                    scalar=level_values, attribute=values)
+        obj.batches[-1].meta["vertexFields"] = {"ijk":state["ijk"],"scalar":state["scalar"]}
     if style.get("showEdges") or style.get("wireframe"):
         pairs = np.stack([tri.ravel(),np.roll(tri,-1,axis=1).ravel()],axis=1)
         _edges(obj,xyz,np.unique(np.sort(pairs,axis=1),axis=0),style)
