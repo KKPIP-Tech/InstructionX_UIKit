@@ -50,6 +50,7 @@ class Density(Layer):
     def build(self, geom):
         entries = list(_groups(self.opt))
         self._shapes = []
+        self._group_colors = {}
         p = geom.plot
         axis = self._coord.y_axis if self.horizontal else self._coord.x_axis
         length = p.height() if self.horizontal else p.width()
@@ -110,6 +111,7 @@ class Density(Layer):
                 start, stop = point(x, y, 1), point(x, y, -1)
                 geom.polyline([start, stop], {"width": 2. if not j else 1.,
                               **(self.opt.get("medianStyle") or {})}, ink(T("color.text.primary")))
+            self._group_colors[i] = paint_fill(self.opt.get("areaStyle") or {}, color)
             self._shapes.append((path, i, row, v, d))
 
     def probe(self, x, y):
@@ -127,7 +129,7 @@ class Density(Layer):
                 density = float(np.interp(value, v, d))
                 peers = [{"index": j, "name": str(r.get("name", j)), "density": float(np.interp(value, a, b))}
                          for _, j, r, a, b in self._shapes if a[0] <= value <= a[-1]]
-                return dict(series=self.name, dataIndex=i, value=value, density=density, pos=pos,
+                return dict(series=self.name, dataIndex=i, value=value, density=density, pos=pos, color=self._group_colors[i],
                             id=row.get("id", i), group=row.get("name", ""), median=row.get("median"), peers=peers,
                             unit=self.opt.get("unit", ""))
         return None

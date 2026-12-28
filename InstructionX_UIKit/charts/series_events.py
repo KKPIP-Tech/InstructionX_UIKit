@@ -153,6 +153,7 @@ class StatusTimeline(Lanes):
         style = self.opt.get("itemStyle") or {}
         fills = {s:ink(colors.get(s),palette[i%len(palette)],style.get("opacity",.84))
                  for i,s in enumerate(states)}
+        self._state_colors = fills
         border = ink(style.get("borderColor"),T("color.bg.elevated"))
         hatch = ink(T("color.bg.elevated"),opacity=.62)
         regions = projection.rectangles(self.merged,0)
@@ -174,7 +175,9 @@ class StatusTimeline(Lanes):
 
     def hit_test(self,pos):
         if self._hits and self._geometry.plot.contains(pos):
-            return self._hits.at(pos)
+            hit = self._hits.at(pos)
+            if hit:
+                return dict(hit, color=self._state_colors[hit["state"]])
 
     def selected_in(self,rect):
         return self._hits.selected(rect) if self._hits else []
@@ -211,7 +214,7 @@ class EventRaster(Lanes):
             geom.line([p-QPointF(0, height*.5), p+QPointF(0, height*.5)], c, width)
             r = max(width*.5, self.opt.get("hitRadius", 3.))
             self.hit(rectangle(QRectF(p.x()-r, p.y()-height*.5, 2*r, height)), i, t, p,
-                     x=t, count=count, lane=row, id=identity, ids=[a[2] for a in bucket],
+                     x=t, count=count, color=c, lane=row, id=identity, ids=[a[2] for a in bucket],
                      times=[a[1] for a in bucket], sourceIndices=[a[0] for a in bucket])
 
     def hit_test(self, pos):

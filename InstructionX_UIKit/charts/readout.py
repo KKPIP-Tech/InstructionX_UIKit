@@ -97,6 +97,9 @@ def swatch(renderer, info):
     color = info.get("color")
     if color is None and renderer.opt.get("type","line") in ("line","lines"):
         color = (renderer.opt.get("lineStyle") or {}).get("color")
+    from .primitives import Ramp
+    if isinstance(color, Ramp) and color.stops:
+        color = color.stops[0][1]
     if isinstance(color, (QColor, str)):
         resolved = QColor(color)
         if resolved.isValid():

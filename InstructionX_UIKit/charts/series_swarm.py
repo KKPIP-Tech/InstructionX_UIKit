@@ -100,7 +100,7 @@ class Beeswarm(Layer):
                     if d >= 14:
                         geom.label(QRectF(center.x()-d*.5, y-d*.5, d, d), str(len(group)))
                 i, v, identity = group[0]
-                self.hit(ellipse(center, d*.5), i, v, center, group=key, id=identity, count=len(group),
+                self.hit(ellipse(center, d*.5), i, v, center, group=key, color=color, id=identity, count=len(group),
                          sourceIndices=[r[0] for r in group], values=[r[1] for r in group])
                 for index, value, uid in group:
                     self._points.append(dict(series=self.name, group=key, dataIndex=index, value=value,
