@@ -120,7 +120,8 @@ class ChartProbe:
         counts = Counter()
         for item in chart._visible():
             for i,batch in enumerate(item.batches):
-                count = len(batch.vertices)
+                # 读取图元数时不得触发离屏用的完整索引展开。
+                count = len(batch.ids)
                 if count:
                     gpu = batches.get((item.index,i))
                     stale |= gpu is None or gpu.key is not batch
