@@ -470,10 +470,12 @@ class AtlasWindow(Paper):
                 target.set_series_selected(i)
         self._brush_domain = other._brush_domain
         self._restore_brush()
+        self._range = other._range
+        self._restore_range()
         self._sync()
 
     def _load(self,entry, *, frame=0):
-        self._brush_domain = None
+        self._brush_domain = self._range = None
         self.clock.stop()
         self.records.release()
         self._close_pair()
@@ -526,6 +528,8 @@ class AtlasWindow(Paper):
                 view.item_clicked.connect(self._picked)
             if not entry.spatial or entry.key in ("scatter3D","bubble3D"):
                 view.selection_changed.connect(self._read_selection)
+        if entry.key in ("dataZoom", "toolbox"):
+            self.player.widget.view_range_changed.connect(self._view_range)
         if entry.mode=="section":
             self.player.widget.probe_changed.connect(self._read_probe)
         if entry.key in ("scatter3D","bubble3D"):
@@ -815,7 +819,7 @@ class AtlasWindow(Paper):
                 coord = self.player.widget.primary_coord()
                 category_brush = any(axis.type == "category" for axis in (coord.x_axis, coord.y_axis))
             self._code = source(self.entry,runnable=full,preset=self.player.preset,rate=self.clock.rate,
-                                brush=self._brush_domain, category_brush=category_brush,
+                                brush=self._brush_domain, category_brush=category_brush, view_range=self._range,
                                 frame=self.player.number, period=period,
                                 camera=camera,show_navigation=show_navigation,
                                 display=self.display.patch(),
@@ -901,6 +905,14 @@ class AtlasWindow(Paper):
     def _reconnect(self):
         self._change(reconnect=True)
 
+    def _view_range(self, event):
+        if self.player and self.sender() is self.player.widget:
+            self._range = (event["start"], event["end"])
+
+    def _restore_range(self):
+        if self._range is not None:
+            self.player.widget.set_view_range(*self._range)
+
     def _restore_brush(self):
         if self._brush_domain is None:
             return
@@ -917,11 +929,15 @@ class AtlasWindow(Paper):
                 or (domain and any(k.startswith("@") and previous.get(k) != edits.get(k)
                                    for k in previous.keys() | edits.keys()))):
             domain = None
+        if self._range and any(previous.get(k) != edits.get(k) for k in (
+                "@start", "@end", "dataZoom.0.start", "dataZoom.0.end")):
+            self._range = None
         self._applying_brush = True
         try:
             self.player.configure(edits, self.display.patch())
         finally:
             self._applying_brush = False
+        self._restore_range()
         if domain is not None:
             self._brush_domain = domain
             self._restore_brush()
@@ -952,6 +968,7 @@ class AtlasWindow(Paper):
         for view in self.player.views:
             view.update_option(patch)
         self._restore_brush()
+        self._restore_range()
         self.refresh.start()
 
     def _restyle(self,index):
@@ -961,6 +978,7 @@ class AtlasWindow(Paper):
                 preset = self.player.preset or self.player.presets[n]
                 view.update_option({"chartStyle":dict(preset=preset)})
             self._restore_brush()
+            self._restore_range()
             self.refresh.start()
 
     def _reset(self):
