@@ -145,6 +145,7 @@ class MultiChartWallDemo(QFrame):
         self.charts: list[ChartWidget] = []
         self._phase = 0.
         self._playing = False
+        self._compose_after_show = False
         self.clock = PlaybackClock(self)
         self.clock.tick.connect(self._tick)
 
@@ -222,6 +223,7 @@ class MultiChartWallDemo(QFrame):
             self._tick(.5)
             self.status_label.setText("已刷新 16 图")
             return
+        self._compose_after_show = True
         for index in range(16):
             chart = ChartWidget(self.host)
             chart.setMinimumSize(T("space.16")+T("space.10"), T("space.16")+T("space.4"))
@@ -267,9 +269,18 @@ class MultiChartWallDemo(QFrame):
         return super().eventFilter(obj, event)
 
     def showEvent(self, event):
+        self._compose_after_show = True
         super().showEvent(event)
         self.window().installEventFilter(self)
         self._sync()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self._compose_after_show and self.charts:
+            # 从另一组 RHI 视口切页时，第一轮合成可能早于 16 个子纹理就绪。
+            # 仅补一次宿主合成。此时从 showEvent 排队的刷新已可能被首帧合并。
+            self._compose_after_show = False
+            self.update()
 
     def hideEvent(self, event):
         self.clock.stop()
@@ -279,6 +290,7 @@ class MultiChartWallDemo(QFrame):
 
     def clear_charts(self) -> None:
         """释放同屏图表，保持重复加载可用。"""
+        self._compose_after_show = False
         self.clock.stop()
         self._phase = 0.
         self._playing = False
