@@ -165,7 +165,7 @@ class AtlasHover(unittest.TestCase):
         frame = client(window)
         self.assertFalse(frame.isNull())
         suffix = f"-{row['panel']}" if row["panel"] else ""
-        name = f"{row['number']:03d}-{row['key']}-{row['mode']}{suffix}.png"
+        name = f"hover-{row['number']:03d}-{row['key']}-{row['mode']}{suffix}.png"
         self.assertTrue(frame.save(str(out/name)))
         # 读取实际客户区，独立检查浮层的色标和每一行的文字墨迹。
         origin = view.mapTo(window.player.widget,QPointF())

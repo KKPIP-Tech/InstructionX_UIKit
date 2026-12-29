@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit import charts as ch
 from InstructionX_UIKit.theme import ThemeManager
 from datetime import datetime
+import json
 import os
 import numpy as np
 from PySide6.QtCore import Qt,QEvent,QPoint
@@ -55,7 +56,7 @@ class Gallery(unittest.TestCase):
         w.resize(1360,864)
         w.show()
         self.addCleanup(dispose, w)
-        with checked_callbacks():
+        with checked_callbacks(), (out / "gallery.jsonl").open("w", encoding="utf8") as log:
             w.navigate("charts")
             wait_for_scene(lambda:w.windowHandle().isExposed(),"手册首次显示")
             page=w._stack._current
@@ -113,8 +114,11 @@ class Gallery(unittest.TestCase):
                             else:
                                 self.assertGreater(ink,4)
                             self.assertGreater(image.std(),3)
+                            print(json.dumps(dict(mode=mode, key=key, panel=n, ink=ink, size=current.size().toTuple(),
+                                                  device=cap.get("graphicsApi") or cap["backend"])),
+                                  file=log, flush=True)
                         if key in ("surface3D","priceVolume","volume3D","rangeArea"):
-                            read_window_client(w).save(str(out/(key+"-"+mode+".png")))
+                            self.assertTrue(read_window_client(w).save(str(out/(key+"-"+mode+".png"))))
                         APP.sendPostedEvents(None,QEvent.DeferredDelete)
                         APP.processEvents()
                         self.assertTrue(g.isVisible())
