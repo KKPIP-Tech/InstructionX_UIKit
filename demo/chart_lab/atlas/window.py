@@ -810,7 +810,7 @@ class AtlasWindow(Paper):
     def _on_theme(self,*_):
         if self.player and self.player.edits and (
                 self.player.entry.key in {"correlation", "visualMap", "graphic", "calendar", "voxel3D"}
-                or "@gradient" in self.player.edits or "@levels" in self.player.edits):
+                or {"@gradient", "@levels", "@cold", "@warm", "@hot"}.intersection(self.player.edits)):
             self._configure(self.player.edits)
         if self.tab.current() in (1,2):
             self._page(self.tab.current())
