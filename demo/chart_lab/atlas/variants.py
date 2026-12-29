@@ -11,7 +11,8 @@ VARIANTS = {
     "scatter": (("菱形",{"symbol":"diamond"}),("三角形",{"symbol":"triangle"}),("矩形",{"symbol":"rect"})),
     "effectScatter": (("动态涟漪",{"rippleEffect":{"static":False}}),
                       ("静态告警",{"rippleEffect":{"static":True}})),
-    "candlestick": (("上涨空心",{"hollow":"up"}),("实体",{"hollow":False}),("全部空心",{"hollow":True})),
+    "candlestick": (("上涨空心",{"hollow":"up"}),("实体",{"hollow":False}),("全部空心",{"hollow":"both"}),
+                    ("下跌空心",{"hollow":"down"})),
     "boxplot": (("菱形异常点",{"outlierStyle":{"symbol":"diamond"}}),
                 ("圆形异常点",{"outlierStyle":{"symbol":"circle"}})),
     "heatmap": (("显示数值",{"label":{"show":True}}),("仅看色块",{"label":{"show":False}})),
@@ -64,8 +65,6 @@ def feature_values(key, index, fields):
             path = path.replace(f".{target}.", ".*.", 1)
         field = fields[path]
         if field.choices:
-            if path.endswith(".hollow") and value is True:
-                value = "both"
             value = next(i for i, (_, item) in enumerate(field.choices) if item == value)
         result[path] = value
     return result
