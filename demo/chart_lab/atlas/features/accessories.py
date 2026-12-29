@@ -185,7 +185,13 @@ def legend():
         ("图例", choice("方向", "legend.orient", ("横向", "horizontal"), ("纵向", "vertical")),
          choice("布局", "$layout", ("堆叠", {}), ("分组", {ALL+"stack": "", "yAxis.max": 260})),
          number("柱宽", ALL+"barWidth", .75, .1, 1., .05)),
+        ("图例排版", choice("团队", "$teams", ("四组", {}),
+                         ("十组换行", {"@extra": True, "legend.overflow": "wrap"}),
+                         hint="切到十组，缩窄窗口。横排图例按可用宽度换行，每个团队都可单独点击。")),
         ("系列显隐", *(flag(name, "!visible."+name, True) for name in ("设计", "开发", "验证", "交付"))),
+        ("更多团队", *(flag(name, "!visible."+name, True, when=(("$teams", 1),))
+                   for name in ("用户研究与访谈", "图形与交互设计", "前端工程与集成",
+                                "基础设施与运维", "质量保证与评审", "客户服务与支持"))),
         ("配色", *(color(name, f"series.{i}.color", token) for i,(name,token) in
                  enumerate(zip(("设计", "开发", "验证", "交付"), ("primary", "success", "warning", "danger"))))),
     )
