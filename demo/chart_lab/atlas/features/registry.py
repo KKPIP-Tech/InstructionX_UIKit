@@ -34,4 +34,7 @@ def options(entry):
     if 55 <= entry.number <= 61:
         from . import special
         return getattr(special, entry.key)()
+    if 1 <= entry.number <= 12:
+        from . import space
+        return getattr(space, entry.key)() | space.navigation()
     return {}

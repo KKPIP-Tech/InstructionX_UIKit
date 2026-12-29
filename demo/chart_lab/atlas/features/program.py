@@ -18,7 +18,7 @@ def ratio(entry, edits):
 
 
 def _option(path):
-    return not path.startswith(("@", "!")) and path != "ratio"
+    return not path.startswith(("@", "!", "~")) and path != "ratio"
 
 
 def commands(edits, previous=None):
@@ -48,11 +48,19 @@ def _assign(target, keys, value):
         _assign(target[key], rest, value)
 
 
+def _factors(edits):
+    return tuple(edits.get(f"~grid3D.scale.{i}", 1.) for i in range(3))
+
+
 def apply(config, edits):
     """只修改刚由 Demo 构造的帧，禁止改写持久的选项声明或真实图表的内部状态。"""
     for path, value in edits.items():
         if _option(path):
             _assign(config, _parts(path), value)
+    factors = _factors(edits)
+    if factors != (1., 1., 1.):
+        grid = config["grid3D"]
+        grid["scale"] = tuple(a*b for a, b in zip(grid["scale"], factors))
     return config
 
 
@@ -71,8 +79,13 @@ def _line(name, keys, value, prefix=""):
 
 
 def assignments(edits):
-    return "".join(_line("option", _parts(path), value) for path, value in edits.items()
-                   if _option(path))
+    lines = "".join(_line("option", _parts(path), value) for path, value in edits.items()
+                    if _option(path))
+    factors = _factors(edits)
+    if factors != (1., 1., 1.):
+        lines += ('grid = option["grid3D"]\n'
+                  f'grid["scale"] = tuple(a*b for a, b in zip(grid["scale"], {factors!r}))\n')
+    return lines
 
 
 def call(entry, frame, edits):

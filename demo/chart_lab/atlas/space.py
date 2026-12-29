@@ -28,11 +28,12 @@ def _mesh(steps, frame):
     return dict(x=u,y=u,values=_hills(x,y,frame*.17))
 
 
-def surface3D(frame):
+def surface3D(frame, *, factor=1.):
     """双峰响应面。第 j 行第 i 列对应第 j 个 y 和第 i 个 x。"""
     return _space(space.single("surface3D",_mesh(49,frame),"响应",interval=4,
+                  **({"exaggeration":factor} if factor != 1. else {}),
                   lineStyle={"opacity":.18},colorScale={"min":-.3,"max":1.1}),
-                  (1.,1.,1.36),labels=("x","y","响应"),bounds=[[-1.4,-1.4,-.3],[1.4,1.4,1.2]])
+                  (1.,1.,1.36),labels=("x","y","响应"),bounds=[[-1.4,-1.4,-.3*factor],[1.4,1.4,1.2*factor]])
 
 
 def scatter3D(frame):
@@ -48,12 +49,14 @@ def scatter3D(frame):
     return _space(dict(series=series,brush3D=dict(enabled=True)),bounds=[[-2.4,-1.5,-1.8],[2.4,1.5,2.1]])
 
 
-def line3D(frame):
+def line3D(frame, *, pause=False):
     """带时间戳的螺旋轨迹。最后一个采样点使用同一时刻的探针标记。"""
     time = np.linspace(0.,10.,280)+frame*.064
     angle = 2.25*time
     x,y = np.cos(angle),np.sin(angle)
     z = 1.8*(time-time[0])/10.
+    if pause:
+        time[120:] += .5
     path = np.column_stack((time,x,y,z))
     opt = space.single("line3D",path,"轨迹",width=3.,colorScale={"unit":"s"},
                        showSymbol=True,symbolInterval=20,symbolSize=6.,
@@ -109,15 +112,16 @@ def wireframe3D(frame):
                   bounds=[[-1.,-1.,-.75],[1.,1.,.75]])
 
 
-def parametric3D(frame):
+def parametric3D(frame, *, closed_u=True, closed_v=True, interval=3, cap=False, reverse=False):
     """闭合环面的两条周期边均不重复提交首点。色带由截面角决定。"""
     u,v = np.meshgrid(np.arange(60)*np.pi/30.,np.arange(24)*np.pi/12.)
     twist = 3.*u+frame*.16
     radius = .39+.1*np.cos(v*3+twist)
     rho = 1.+radius*np.cos(v)
     p = np.stack([rho*np.cos(u),rho*np.sin(u),radius*np.sin(v)+.21*np.cos(twist)],axis=-1)
-    return _space(space.parametric(p,name="环面",closed_u=True,closed_v=True,
-                  values=np.sin(v+twist),showEdges=True,interval=3,lineStyle={"opacity":.25},
+    return _space(space.parametric(p,name="环面",closed_u=closed_u,closed_v=closed_v,
+                  cap_ends=cap,reverse=reverse,
+                  values=np.sin(v+twist),showEdges=True,interval=interval,lineStyle={"opacity":.25},
                   colorScale=dict(min=-1,max=1)),(1.,1.,1.35),bounds=[[-1.5,-1.5,-.75],[1.5,1.5,.75]])
 
 
@@ -128,36 +132,38 @@ def contour3D(frame):
     return _space(opt,(1.,1.,1.24),bounds=[[-1.4,-1.4,-.7],[1.4,1.4,1.1]])
 
 
-def terrain3D(frame):
+def terrain3D(frame, *, factor=2.4, base=0.):
     """合成高程。垂向增强只改变显示高度，测量回查增强前的物理值。"""
     u = np.linspace(-300.,300.,57)
     x,y = np.meshgrid(u/220.,u/220.)
     z = 24.+88.*_hills(x,y,frame*.12)+6.*np.cos(x*12.-y*9.)*np.sin(y*14.)
-    return _space(space.terrain(dict(x=u,y=u,values=z),name="高程",exaggeration=2.4,
+    return _space(space.terrain(dict(x=u,y=u,values=z),name="高程",exaggeration=factor,baseline=base,
                        levels=[20,40,60,80,100],showLabels=False,
                        colorScale=dict(min=-10,max=125,unit="m")),unit="m",
-                  bounds=[[-300.,-300.,0.],[300.,300.,120.*2.4]])
+                  bounds=[[-300.,-300.,min(0.,base,base-base*factor)],
+                          [300.,300.,max(120.*factor,base+(120.-base)*factor)]])
 
 
-def waterfall3D(frame):
+def waterfall3D(frame, *, spacing=1., selected=None):
     """等间距时刻的频谱记录。峰值标记和曲线共享同一批振幅。"""
     f = np.linspace(0.,120.,151)
     time = (np.arange(18)-17)*.15
     x,y = np.meshgrid(f,time+frame*.06)
     a = np.exp(-((x-35.-11.*np.sin(2*y))/6.)**2)
     a += .7*np.exp(-((x-85.-12.*np.cos(2*y))/8.)**2)+.025*np.cos(x*.75+y*4.)
-    return _space(space.waterfall(f,time,a,name="幅值",showPeaks=True,
+    return _space(space.waterfall(f,time,a,name="幅值",showPeaks=True,spacing=spacing,
+                        **({"selectedTime":float(time[selected])} if selected is not None else {}),
                         colorScale=dict(min=-.03,max=1.05)),(1.,37.,62.),labels=("Hz","相对时间 / s","幅值"),
-                  bounds=[[0.,-2.55,-.05],[120.,0.,1.15]])
+                  bounds=[[0.,-2.55,-.05],[120.,2.55*(spacing-1.),1.15]])
 
 
-def ribbon3D(frame):
+def ribbon3D(frame, *, span=1.):
     """左右边界同步采样，形成一条带有宽度变化的空间轨迹。"""
     t = np.linspace(0.,4.*np.pi,168)
     radius = .65+.27*np.sin(t*.42)
     path = np.column_stack([radius*np.cos(t),radius*np.sin(t),t*.13])
     a = t*1.5+frame*.19
     offset = np.column_stack([np.cos(t)*np.cos(a),np.sin(t)*np.cos(a),np.sin(a)])
-    offset *= (.16+.06*np.cos(t+frame*.2))[:,None]
+    offset *= span*(.16+.06*np.cos(t+frame*.2))[:,None]
     return _space(space.ribbon(path-offset,path+offset,name="带宽",colorScale=dict(min=.19,max=.45)),
                   bounds=[[-1.2,-1.2,-.25],[1.2,1.2,1.85]])
