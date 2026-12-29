@@ -44,11 +44,67 @@ def grab_native_window(window):
     return result.copy()
 
 
+def _read_xcb_client(window):
+    """直接读本进程的 X11 窗口。根窗口不含合成后的客户区时，grabWindow 可能只返回纯黑。"""
+    from PySide6.QtGui import QGuiApplication
+
+    handle = window.windowHandle()
+    if handle is None or not handle.isExposed():
+        raise RuntimeError("X11 测试窗口尚未显示")
+    width, height = (window.size() * window.devicePixelRatioF()).toTuple()
+    if not (0 < width <= 65535 and 0 < height <= 65535):
+        raise ValueError(f"窗口物理尺寸无效 {width}×{height}")
+    connection = QGuiApplication.instance().nativeInterface().connection()
+    if not connection:
+        raise RuntimeError("当前 Qt 会话没有 X11 连接")
+    # 仅借用 Qt 已连接的 XCB 会话。取回已绘制的像素，不调用 QWidget.grab 触发重绘。
+    xcb = ctypes.CDLL("libxcb.so.1")
+    pointer = ctypes.c_void_p
+    word = ctypes.c_uint32
+
+    class Cookie(ctypes.Structure):
+        _fields_ = [("sequence", ctypes.c_uint)]
+
+    def bind(name, result, *args):
+        func = getattr(xcb, name)
+        func.argtypes, func.restype = args, result
+        return func
+
+    request = bind("xcb_get_image", Cookie, pointer, ctypes.c_uint8, word, ctypes.c_int16,
+                   ctypes.c_int16, ctypes.c_uint16, ctypes.c_uint16, word)
+    reply = bind("xcb_get_image_reply", pointer, pointer, Cookie, ctypes.POINTER(pointer))
+    length = bind("xcb_get_image_data_length", ctypes.c_int, pointer)
+    data = bind("xcb_get_image_data", pointer, pointer)
+    free = ctypes.CDLL(None).free
+    free.argtypes, free.restype = [pointer], None
+    error = pointer()
+    # ZPixmap 带全部颜色平面。当前测试仅支持每像素四字节的本机真彩色画面。
+    cookie = request(connection, 2, int(window.winId()), 0, 0, width, height, 0xffffffff)
+    response = reply(connection, cookie, ctypes.byref(error))
+    try:
+        if error or not response:
+            raise RuntimeError("X11 无法读取测试窗口客户区")
+        depth = ctypes.string_at(response, 2)[1]
+        size = length(response)
+        if depth not in (24, 32) or size != width * height * 4 or not data(response):
+            raise RuntimeError(f"不支持的 X11 客户区格式 {width}×{height}，深度 {depth}，字节 {size}")
+        pixels = ctypes.string_at(data(response), size)
+        fmt = QImage.Format_RGB32 if depth == 24 else QImage.Format_ARGB32_Premultiplied
+        return QImage(pixels, width, height, fmt).convertToFormat(QImage.Format_RGBA8888)
+    finally:
+        free(response)
+        free(error)
+
+
 def read_window_client(window):
     """读取指定测试窗口的客户区，不要求窗口置前，也不调用图表的重绘接口。
 
     Windows 的 PrintWindow 只用于检查窗口内容，不代替桌面实际呈现验证。
     """
+    if sys.platform.startswith("linux"):
+        from PySide6.QtGui import QGuiApplication
+        if QGuiApplication.platformName() == "xcb":
+            return _read_xcb_client(window)
     if sys.platform != "win32":
         return grab_native_window(window)
     user = ctypes.WinDLL("user32", use_last_error=True)
