@@ -7,7 +7,8 @@ from PySide6.QtWidgets import QHBoxLayout, QListWidget, QListWidgetItem, QWidget
 from InstructionX_UIKit.components import CheckBox, LineEdit, Popover
 from InstructionX_UIKit.theme import T, set_font
 from ....manual.primitives import Link, column, label
-from .fields import paths
+from ..browse import _normalize
+from .fields import paths, terms
 
 
 class FeatureIndex(Popover):
@@ -33,6 +34,8 @@ class FeatureIndex(Popover):
         body.addWidget(self.items)
         self.details = label(content, "", "sm", role="secondary")
         body.addWidget(self.details)
+        self.tip = label(content, "", "sm", role="secondary")
+        body.addWidget(self.tip)
         self.clear = Link("恢复此项", parent=content, scale="md", height="space.6")
         self.reset_all = Link("恢复全部", parent=content, scale="md", height="space.6")
         self.jump = Link("调节此项", parent=content, scale="md", height="space.6", after="nav-arrow-right")
@@ -66,7 +69,7 @@ class FeatureIndex(Popover):
         self.search.setFocus(Qt.PopupFocusReason)
 
     def _filter(self, *_):
-        query = self.search.text().strip().casefold().split()
+        query = tuple(map(_normalize, self.search.text().split()))
         selected = self.items.currentItem()
         keep = selected.data(Qt.UserRole) if selected else None
         self.items.clear()
@@ -74,13 +77,13 @@ class FeatureIndex(Popover):
         row = 0
         for group, keys in self._groups.items():
             for key in keys:
-                if self.modified.isChecked() and key not in self._values:
-                    continue
                 field = self._fields[key]
                 targets = " ".join(paths(field))
-                options = " ".join(name for name, _ in field.choices)
-                keywords = f"{group} {field.title} {field.hint} {targets} {options}".casefold()
-                if any(term not in keywords for term in query):
+                if query:
+                    words = tuple(map(_normalize, terms(group, field)))
+                    if any(not any(term in word for word in words) for term in query):
+                        continue
+                if self.modified.isChecked() and key not in self._values:
                     continue
                 value = field.describe(self._values.get(key,field.initial()))
                 title = f"{group}  /  {field.title}    {value}"
@@ -90,7 +93,7 @@ class FeatureIndex(Popover):
                     row = self.items.count()
                 entry = QListWidgetItem(title, self.items)
                 entry.setData(Qt.UserRole, key)
-                entry.setToolTip(title+"\n"+targets)
+                entry.setToolTip("\n".join(filter(None, (title, field.hint, targets))))
                 entry.setSizeHint(QSize(0, T("layout.nav.row_h")))
         self.items.setCurrentRow(row)
         self._describe(self.items.currentItem())
@@ -100,11 +103,27 @@ class FeatureIndex(Popover):
         self.clear.setEnabled(key in self._values)
         self.jump.setEnabled(current is not None)
         if current:
-            info = "、".join(paths(self._fields[key]))
+            field = self._fields[key]
+            info = "、".join(paths(field))
+            note = field.hint
+            if not note and field.choices:
+                note = "、".join(name for name, _ in field.choices)
+            if not note and field.bounds:
+                low, high, step = field.bounds
+                note = f"可选范围  {low:g} – {high:g}    步长  {step:g}"
+            if not note and field.token:
+                note = "可指定颜色，恢复此项后跟随主题。"
+            if not note and field.limit:
+                note = f"最多输入 {field.limit} 个字符。"
+            note = note or "可开启或关闭此项。"
         else:
             info = "没有匹配的选项" if self.search.text() else "还没有修改选项"
+            note = "可以按名称、取值或配置字段搜索。"
         self.details.setText(self.details.fontMetrics().elidedText(info, Qt.ElideMiddle, self.items.width()))
         self.details.setToolTip(info)
+        self.tip.setText(self.tip.fontMetrics().elidedText(note, Qt.ElideRight, self.items.width()))
+        self.tip.setToolTip(note)
+        self.tip.setAccessibleDescription(note)
 
     def eventFilter(self, watched, event):
         if watched is self.search and event.type() == QEvent.KeyPress:

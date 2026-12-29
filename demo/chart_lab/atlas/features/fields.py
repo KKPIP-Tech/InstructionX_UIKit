@@ -125,6 +125,11 @@ def paths(field):
     return (field.path.removeprefix("@"),)
 
 
+def terms(group, field):
+    """目录与图下特性索引复用组名、样式名、配置字段和取值。"""
+    return (group, field.title, field.hint, *paths(field), *(name for name, _ in field.choices))
+
+
 def changes(fields, values):
     """只输出偏离初值且依赖条件满足的选项。未启用的值仍可在控件中恢复。"""
     for key in values:

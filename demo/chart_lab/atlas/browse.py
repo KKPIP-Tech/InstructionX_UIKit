@@ -92,12 +92,9 @@ def _tokens(entry):
 def _features(entry):
     """只缓存检索词。搜索时不实例化其它图表、示例数据和控件。"""
     from .features.registry import options
-    from .features.fields import paths
-    result = []
-    for key, (group, field) in options(entry).items():
-        terms = (group, field.title, field.hint, *paths(field), *(name for name, _ in field.choices))
-        result.append((key, tuple(_normalize(v) for v in terms)))
-    return tuple(result)
+    from .features.fields import terms
+    return tuple((key, tuple(map(_normalize, terms(group, field))))
+                 for key, (group, field) in options(entry).items())
 
 
 def matching_field(entry, query):
