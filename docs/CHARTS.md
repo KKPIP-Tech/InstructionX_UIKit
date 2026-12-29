@@ -19,9 +19,22 @@ uv run --no-sync python -m demo.chart_lab atlas --entry surface3D --dark
 uv run --no-sync python -m demo.chart_lab science
 ```
 
-主窗口进入「高级组件 → ChartWidget」。用分类缩小范围，输入编号、标题或英文标识。点卡片进入预览，选择 30 Hz 或 60 Hz 播放，也可单步、局部修订、模拟重连。切到「配置」看输入，「脚本」复制可运行程序，「数据」核对读数。频率指 Demo 的目标换数节拍。旧页的 27 个示例仍可从「参数演示」进入。
+打开 **高级组件 → ChartWidget**。左侧按用途列出 12 个分类和 120 个条目，点图名即可在右侧操作大图。也可以按编号、中文名、英文标识或选项搜索。输入 `折线图 端点` 后按回车，特性栏会定位到标记选项。
 
-打开「工作台」可查看多图交互。命令行中把最后一条命令的 `science` 替换成下列任一标识即可。
+### 从一条折线开始
+
+1. 选 **062 折线图**。默认蓝色虚线是计划，绿色实线是实测。上图另外打开了首尾标记、平滑曲线、浅色渐变和阈值分色。图下有两行工具。第一行按组调节当前图，第二行控制播放、示例样式和导出。
+2. 在「实测线」组把「标记」改为「仅首尾」。起点和终点对应原始数据的第 0、96 行。换成「全部测点」再调形状和点径，或只在曲线末端显示读数。想一次对比几种效果，可直接用播放行里的「折线」下拉菜单切换首尾标记、平滑曲线或中阶梯。
+3. 点「特性」搜索 `showSymbol`、`线宽` 或 `高峰区间`。用「调节此项」跳到该组。需要先开启的选项会联动，例如选择渐变后会同时开启面积填充。勾选「只看已修改」可逐项恢复，也可恢复整张图的特性。
+4. 试着点击图例隐藏计划线，或在「刷选」组选择「淡化框外」后拖出一段范围。切到「配置」查看创建语句，「脚本」复制能独立运行的程序，「数据」核对原始输入。脚本会带上当前样式、演示时刻和选区。刚做过局部修订时，示例按当前时刻重建完整数据，不回放之前的补丁。
+5. 「显示选项」会按图表类型提供悬停提示、同轴对比、图例、坐标轴与网格等开关。三维图可分别切换坐标框与刻度。
+6. 需要更大的画布时选「独立窗口」。它会带上当前设置，之后可以与手册里的原图分别调整。30 Hz 和 60 Hz 是目标数据更新频率。用「单步」「局部修订」「重连」观察不同更新方式。
+
+### 比较数据与性能
+
+- 在饼图上移动鼠标，对照扇区颜色、车间名称和用量。在相关矩阵、热力图、三维曲面、三维柱状图或三维瀑布图中点选数据，可打开相应的散点、同期对比、剖面、俯视热图或单条频谱。
+- 「参数示例」保留原有 27 个示例，可切换到相应图表继续调节。左侧「性能演示」可直接打开「巨量数据与实时流」或「16 图同屏」。选择 500 万点后把视窗改为 128 点，再将测点设为「自动」，即可对比全局趋势和局部采样。缩小视窗会保留整条原始序列。
+- 「工作台」包含以下五个多图场景。命令行中可把最后一条命令的 `science` 替换成表里的任一标识。
 
 | 工作台 | 可以尝试的操作 |
 | --- | --- |
@@ -255,183 +268,185 @@ assert space.save_png("surface.png", include_navigator=True)
 
 12 类共 120 项，涵盖 53 种二维系列（含原有 21 种）、14 种三维基础系列、37 种组合模式及 16 项配套。点击名称查看 Demo 的输入和配置。第二列用于搜索，第三列列出实际系列或选项。多个系列以 `+` 分隔，表示同一示例使用多个图层或视图。
 
+最后一列的数字链接到该图的特性定义，旁边列出常用字段。数量按图下「特性」栏中的控件统计，包括用于改变示例数据的控件。可在[共用选项](../demo/chart_lab/atlas/features/common.py)中查看适用的读数、交互和配色设置，在[三维导航](../demo/chart_lab/atlas/features/space.py)中查看方位和比例设置。
+
 
 ### 趋势与对比
 
 | 图鉴和示例源码 | 搜索标识 | 系列或配置项 | 输入 | 可调参数 |
 | --- | --- | --- | --- | --- |
-| [062 折线图](../demo/chart_lab/atlas/classic.py#L9) | `line` | `line` | [x, y] 实测与计划 | `lineStyle`、`showSymbol` |
-| [063 柱状图](../demo/chart_lab/atlas/classic.py#L22) | `bar` | `bar` | 类目与多列数值 | `barWidth`、`stack` |
-| [038 区间带](../demo/chart_lab/atlas/analysis.py#L24) | `rangeArea` | `rangeArea + line` | [x, 下界, 上界] 与 [x, 测量值] | `areaStyle`、`lineStyle` |
-| [094 填充面积图](../demo/chart_lab/atlas/combos.py#L123) | `filledArea` | `line` | 类目与各月蓄水量 | `baseline`、`area_style`、`line_style` |
-| [039 区间柱](../demo/chart_lab/atlas/analysis.py#L38) | `rangeBar` | `rangeBar` | [类目, 起点, 终点] | `itemStyle`、`barWidth` |
-| [064 象形柱图](../demo/chart_lab/atlas/classic.py#L31) | `pictorialBar` | `pictorialBar` | 各区用量和容量 | `capacity · symbol`、`symbolUnit`、`symbolMargin`、`emptyColor` |
-| [054 分带趋势图](../demo/chart_lab/atlas/analysis.py#L205) | `horizon` | `horizon` | [时间, 信号] | `baseline`、`bandWidth`、`bands` |
-| [083 迷你趋势图](../demo/chart_lab/atlas/combos.py#L13) | `sparkline` | `line + scatter` | 各服务的时间序列 | `limits`、`endpoint`、`color` |
-| [086 人口塔](../demo/chart_lab/atlas/combos.py#L46) | `population` | `bar` | [年龄层, 第一组人数, 第二组人数] | `gap`、`width` |
-| [073 雷达图](../demo/chart_lab/atlas/classic.py#L148) | `radar` | `radar` | 维度上限与各组向量 | `compare · indicator.reference`、`shape`、`symbol`、`areaStyle` |
-| [070 平行坐标图](../demo/chart_lab/atlas/classic.py#L118) | `parallel` | `parallel` | 维度配置与多列测量值 | `parallelAxis`、`axisOrder`、`axisFilters` |
-| [071 主题河流图](../demo/chart_lab/atlas/classic.py#L128) | `themeRiver` | `themeRiver` | [周期, 数量, 主题] | `seriesOrder`、`smooth`、`gap`、`categoryColors` |
+| [062 折线图](../demo/chart_lab/atlas/classic.py#L9) | `line` | `line` | [x, y] 实测与计划 | [45 项](../demo/chart_lab/atlas/features/lines.py#L32) · `lineStyle`、`showSymbol`、`markPoint`、`smooth`、`step` |
+| [063 柱状图](../demo/chart_lab/atlas/classic.py#L30) | `bar` | `bar` | 类目与多列数值 | [26 项](../demo/chart_lab/atlas/features/cartesian.py#L36) · `barWidth`、`stack`、`itemStyle.radius` |
+| [038 区间带](../demo/chart_lab/atlas/analysis.py#L38) | `rangeArea` | `rangeArea + line` | [x, 下界, 上界] 与 [x, 测量值] | [29 项](../demo/chart_lab/atlas/features/analysis.py#L11) · `areaStyle`、`lineStyle` |
+| [094 填充面积图](../demo/chart_lab/atlas/combos.py#L175) | `filledArea` | `line` | 类目与各月蓄水量 | [11 项](../demo/chart_lab/atlas/features/combos.py#L144) · `baseline`、`area_style`、`line_style` |
+| [039 区间柱](../demo/chart_lab/atlas/analysis.py#L56) | `rangeBar` | `rangeBar` | [类目, 起点, 终点] | [21 项](../demo/chart_lab/atlas/features/analysis.py#L28) · `itemStyle`、`groupGap` |
+| [064 象形柱图](../demo/chart_lab/atlas/classic.py#L59) | `pictorialBar` | `pictorialBar` | 各区用量和容量 | [13 项](../demo/chart_lab/atlas/features/cartesian.py#L59) · `capacity · symbol`、`symbolUnit`、`symbolMargin`、`emptyColor` |
+| [054 分带趋势图](../demo/chart_lab/atlas/analysis.py#L278) | `horizon` | `horizon` | [时间, 信号] | [6 项](../demo/chart_lab/atlas/features/analysis.py#L218) · `baseline`、`bandWidth`、`bands` |
+| [083 迷你趋势图](../demo/chart_lab/atlas/combos.py#L15) | `sparkline` | `line + scatter` | 各服务的时间序列 | [11 项](../demo/chart_lab/atlas/features/combos.py#L10) · `limits`、`endpoint`、`color` |
+| [086 人口塔](../demo/chart_lab/atlas/combos.py#L66) | `population` | `bar` | [年龄层, 第一组人数, 第二组人数] | [8 项](../demo/chart_lab/atlas/features/combos.py#L51) · `gap`、`width` |
+| [073 雷达图](../demo/chart_lab/atlas/classic.py#L182) | `radar` | `radar` | 维度上限与各组向量 | [14 项](../demo/chart_lab/atlas/features/shares.py#L44) · `compare · indicator.reference`、`shape`、`symbol`、`areaStyle` |
+| [070 平行坐标图](../demo/chart_lab/atlas/classic.py#L146) | `parallel` | `parallel` | 维度配置与多列测量值 | [10 项](../demo/chart_lab/atlas/features/cartesian.py#L172) · `parallelAxis`、`axisOrder`、`axisFilters` |
+| [071 主题河流图](../demo/chart_lab/atlas/classic.py#L156) | `themeRiver` | `themeRiver` | [周期, 数量, 主题] | [13 项](../demo/chart_lab/atlas/features/cartesian.py#L188) · `seriesOrder`、`smooth`、`gap`、`categoryColors` |
 
 ### 占比与目标
 
 | 图鉴和示例源码 | 搜索标识 | 系列或配置项 | 输入 | 可调参数 |
 | --- | --- | --- | --- | --- |
-| [072 环形图（饼图）](../demo/chart_lab/atlas/classic.py#L141) | `pie` | `pie` | 扇区名称和数值 | `sectors · radius`、`padAngle`、`totalLabel`、`minPercent` |
-| [075 漏斗图](../demo/chart_lab/atlas/classic.py#L171) | `funnel` | `funnel` | 按步骤排列的名称和数量 | `conversion · denominator`、`gap`、`label.position` |
-| [084 百分比堆叠图](../demo/chart_lab/atlas/combos.py#L29) | `percentBar` | `bar` | 各渠道在每个地区的原值 | `order`、`label_min` |
-| [041 瀑布图](../demo/chart_lab/atlas/analysis.py#L56) | `waterfall` | `waterfall` | 起始值、增量与合计标识 | `itemStyle`、`label` |
-| [085 帕累托图](../demo/chart_lab/atlas/combos.py#L37) | `pareto` | `bar + line` | 类别与缺陷数量 | `target`、`dual_axis`、`line_style` |
-| [047 子弹图](../demo/chart_lab/atlas/analysis.py#L131) | `bullet` | `bullet` | 当前值、目标值与参考区间 | `chartStyle.preset`、`grid` |
-| [087 多重目标环](../demo/chart_lab/atlas/combos.py#L58) | `progressRing` | `pie` | 名称、实绩与目标 | `width`、`gap`、`start_angle` |
-| [074 仪表盘](../demo/chart_lab/atlas/classic.py#L158) | `gauge` | `gauge` | 名称、测量值及上下限 | `thresholds · axisLine`、`pointer`、`target`、`peak` |
-| [057 变宽堆叠图](../demo/chart_lab/atlas/special.py#L30) | `marimekko` | `marimekko` | [地区, 版本, 数量] | `gap`、`color` |
+| [072 环形图（饼图）](../demo/chart_lab/atlas/classic.py#L169) | `pie` | `pie` | 扇区名称和数值 | [24 项](../demo/chart_lab/atlas/features/shares.py#L13) · `sectors · radius`、`padAngle`、`totalLabel`、`minPercent` |
+| [075 漏斗图](../demo/chart_lab/atlas/classic.py#L222) | `funnel` | `funnel` | 按步骤排列的名称和数量 | [15 项](../demo/chart_lab/atlas/features/shares.py#L101) · `conversion · denominator`、`gap`、`label.position` |
+| [084 百分比堆叠图](../demo/chart_lab/atlas/combos.py#L41) | `percentBar` | `bar` | 各渠道在每个地区的原值 | [11 项](../demo/chart_lab/atlas/features/combos.py#L22) · `order`、`label_min` |
+| [041 瀑布图](../demo/chart_lab/atlas/analysis.py#L87) | `waterfall` | `waterfall` | 起始值、增量与合计标识 | [19 项](../demo/chart_lab/atlas/features/analysis.py#L54) · `itemStyle`、`label` |
+| [085 帕累托图](../demo/chart_lab/atlas/combos.py#L49) | `pareto` | `bar + line` | 类别与缺陷数量 | [11 项](../demo/chart_lab/atlas/features/combos.py#L35) · `target`、`dual_axis`、`line_style` |
+| [047 子弹图](../demo/chart_lab/atlas/analysis.py#L190) | `bullet` | `bullet` | 当前值、目标值与参考区间 | [11 项](../demo/chart_lab/atlas/features/analysis.py#L151) · `rangeRatio`、`barRatio`、`targetStyle` |
+| [087 多重目标环](../demo/chart_lab/atlas/combos.py#L78) | `progressRing` | `pie` | 名称、实绩与目标 | [10 项](../demo/chart_lab/atlas/features/combos.py#L61) · `width`、`gap`、`start_angle`、`target_scale` |
+| [074 仪表盘](../demo/chart_lab/atlas/classic.py#L193) | `gauge` | `gauge` | 名称、测量值及上下限 | [37 项](../demo/chart_lab/atlas/features/shares.py#L59) · `thresholds · axisLine`、`pointer`、`target`、`peak` |
+| [057 变宽堆叠图](../demo/chart_lab/atlas/special.py#L30) | `marimekko` | `marimekko` | [地区, 版本, 数量] | [13 项](../demo/chart_lab/atlas/features/special.py#L29) · `gap`、`colors`、`minLabelWidth` |
 
 ### 分布与关联
 
 | 图鉴和示例源码 | 搜索标识 | 系列或配置项 | 输入 | 可调参数 |
 | --- | --- | --- | --- | --- |
-| [065 散点图](../demo/chart_lab/atlas/classic.py#L39) | `scatter` | `scatter` | [x, y, 点径] | `symbol`、`symbolSize` |
-| [040 直方图](../demo/chart_lab/atlas/analysis.py#L48) | `histogram` | `histogram` | [箱左界, 箱右界, 频数] | `binMode`、`itemStyle` |
-| [068 箱线图](../demo/chart_lab/atlas/classic.py#L82) | `boxplot` | `boxplot` | 五数概括、样本量和异常点 | `barWidth`、`medianLineStyle`、`outlierStyle` |
-| [043 小提琴图](../demo/chart_lab/atlas/analysis.py#L81) | `violin` | `violin` | 分组名称、密度点列与分位数 | `maxWidth`、`areaStyle` |
-| [069 热力图](../demo/chart_lab/atlas/classic.py#L99) | `heatmap` | `heatmap` | [列, 行, 值]，缺报使用 None | `gap`、`colorScale`、`label` |
-| [042 误差棒](../demo/chart_lab/atlas/analysis.py#L65) | `errorBar` | `errorBar` | [x, 中心, 下界, 上界] | `capWidth`、`symbolSize` |
-| [048 六边形密度图](../demo/chart_lab/atlas/analysis.py#L139) | `hexbin` | `hexbin` | [x, y] 或 [x, y, 权重] | `radius`、`colorScale` |
-| [055 蜂群图](../demo/chart_lab/atlas/special.py#L9) | `beeswarm` | `beeswarm` | 带标识的分组测量值 | `symbolSize`、`groupWidth` |
-| [050 山脊图](../demo/chart_lab/atlas/analysis.py#L161) | `ridgeline` | `ridgeline` | 分组名称与密度点列 | `overlap`、`areaStyle` |
-| [103 雨云图](../demo/chart_lab/atlas/engineering.py#L98) | `raincloud` | `violin + boxplot + scatter` | 分组样本、密度与五数概括 | `jitter`、`max_width`、`box_width` |
-| [101 经验累积分布图](../demo/chart_lab/atlas/engineering.py#L74) | `ecdf` | `line` | 一维时延样本 | `guides`、`line_style` |
-| [089 Q–Q 分位数图](../demo/chart_lab/atlas/combos.py#L76) | `qqPlot` | `line + scatter` | [理论分位数, 样本分位数] | `reference`、`tails`、`tail_symbol` |
-| [090 相关矩阵](../demo/chart_lab/atlas/combos.py#L84) | `correlation` | `heatmap` | 变量名与 [列, 行, 相关系数] | `precision`、`colors` |
-| [102 均差图](../demo/chart_lab/atlas/engineering.py#L85) | `blandAltman` | `scatter` | 成对的读数与一致性界限 | `labels`、`outlier_symbol` |
-| [066 涟漪散点图](../demo/chart_lab/atlas/classic.py#L52) | `effectScatter` | `effectScatter` | 测点位置、标识和涟漪相位 | `rippleEffect.clock`、`indices`、`symbolSize` |
-| [056 集合交集图](../demo/chart_lab/atlas/special.py#L21) | `upset` | `upset` | 互斥集合列表与计数 | `sort`、`sets` |
+| [065 散点图](../demo/chart_lab/atlas/classic.py#L67) | `scatter` | `scatter` | [x, y, 点径] | [20 项](../demo/chart_lab/atlas/features/cartesian.py#L77) · `symbol`、`symbolSize` |
+| [040 直方图](../demo/chart_lab/atlas/analysis.py#L68) | `histogram` | `histogram` | [箱左界, 箱右界, 频数] | [13 项](../demo/chart_lab/atlas/features/analysis.py#L42) · `binMode`、`itemStyle` |
+| [068 箱线图](../demo/chart_lab/atlas/classic.py#L110) | `boxplot` | `boxplot` | 五数概括、样本量和异常点 | [24 项](../demo/chart_lab/atlas/features/cartesian.py#L132) · `barWidth`、`medianLineStyle`、`outlierStyle` |
+| [043 小提琴图](../demo/chart_lab/atlas/analysis.py#L121) | `violin` | `violin` | 分组名称、密度点列与分位数 | [17 项](../demo/chart_lab/atlas/features/analysis.py#L102) · `maxWidth`、`areaStyle` |
+| [069 热力图](../demo/chart_lab/atlas/classic.py#L127) | `heatmap` | `heatmap` | [列, 行, 值]，缺报使用 None | [15 项](../demo/chart_lab/atlas/features/cartesian.py#L159) · `gap`、`colorScale`、`label` |
+| [042 误差棒](../demo/chart_lab/atlas/analysis.py#L105) | `errorBar` | `errorBar` | [x, 中心, 下界, 上界] | [9 项](../demo/chart_lab/atlas/features/analysis.py#L71) · `capWidth`、`symbolSize` |
+| [048 六边形密度图](../demo/chart_lab/atlas/analysis.py#L208) | `hexbin` | `hexbin` | [x, y] 或 [x, y, 权重] | [11 项](../demo/chart_lab/atlas/features/analysis.py#L166) · `radius`、`colorScale` |
+| [055 蜂群图](../demo/chart_lab/atlas/special.py#L9) | `beeswarm` | `beeswarm` | 带标识的分组测量值 | [8 项](../demo/chart_lab/atlas/features/special.py#L8) · `symbolSize`、`groupWidth` |
+| [050 山脊图](../demo/chart_lab/atlas/analysis.py#L231) | `ridgeline` | `ridgeline` | 分组名称与密度点列 | [13 项](../demo/chart_lab/atlas/features/analysis.py#L106) · `overlap`、`areaStyle` |
+| [103 雨云图](../demo/chart_lab/atlas/engineering.py#L122) | `raincloud` | `violin + boxplot + scatter` | 分组样本、密度与五数概括 | [24 项](../demo/chart_lab/atlas/features/engineering.py#L135) · `jitter`、`max_width`、`box_width` |
+| [101 经验累积分布图](../demo/chart_lab/atlas/engineering.py#L95) | `ecdf` | `line` | 一维时延样本 | [10 项](../demo/chart_lab/atlas/features/engineering.py#L108) · `guides`、`resolution`、`lineStyle`、`areaStyle` |
+| [089 Q–Q 分位数图](../demo/chart_lab/atlas/combos.py#L98) | `qqPlot` | `line + scatter` | [理论分位数, 样本分位数] | [16 项](../demo/chart_lab/atlas/features/combos.py#L86) · `reference`、`tails`、`tail_symbol` |
+| [090 相关矩阵](../demo/chart_lab/atlas/combos.py#L123) | `correlation` | `heatmap` | 变量名与 [列, 行, 相关系数] | [10 项](../demo/chart_lab/atlas/features/combos.py#L100) · `precision`、`colors` |
+| [102 均差图](../demo/chart_lab/atlas/engineering.py#L106) | `blandAltman` | `scatter` | 成对的读数与一致性界限 | [11 项](../demo/chart_lab/atlas/features/engineering.py#L122) · `labels`、`outlier_symbol` |
+| [066 涟漪散点图](../demo/chart_lab/atlas/classic.py#L80) | `effectScatter` | `effectScatter` | 测点位置、标识和涟漪相位 | [19 项](../demo/chart_lab/atlas/features/cartesian.py#L99) · `rippleEffect`、`symbolSize`、`colorScale` |
+| [056 集合交集图](../demo/chart_lab/atlas/special.py#L21) | `upset` | `upset` | 互斥集合列表与计数 | [6 项](../demo/chart_lab/atlas/features/special.py#L16) · `sort`、`sets` |
 
 ### 层级与流向
 
 | 图鉴和示例源码 | 搜索标识 | 系列或配置项 | 输入 | 可调参数 |
 | --- | --- | --- | --- | --- |
-| [077 矩形树图](../demo/chart_lab/atlas/classic.py#L192) | `treemap` | `treemap` | 目录树与叶节点数值 | `branches · gap`、`minLabelArea`、`breadcrumb` |
-| [076 旭日图](../demo/chart_lab/atlas/classic.py#L182) | `sunburst` | `sunburst` | 带权重的多层树 | `branches · innerRadius`、`minAngle`、`ringWidth` |
-| [078 树图](../demo/chart_lab/atlas/classic.py#L202) | `tree` | `tree` | 根节点与递归子节点 | `branches · orient`、`edge`、`collapsedPaths` |
-| [053 冰柱图](../demo/chart_lab/atlas/analysis.py#L195) | `icicle` | `icicle` | 带名称和权重的嵌套子项 | `chartStyle.preset`、`grid` |
-| [061 聚类树](../demo/chart_lab/atlas/special.py#L72) | `dendrogram` | `dendrogram` | [左子树, 右子树, 距离] | `threshold`、`lineWidth`、`labels` |
-| [079 桑基图](../demo/chart_lab/atlas/classic.py#L218) | `sankey` | `sankey` | 节点与带流量的连接 | `network · nodeWidth`、`nodeGap`、`curveness`、`lineStyle` |
-| [080 关系图](../demo/chart_lab/atlas/classic.py#L232) | `graph` | `graph` | 节点和连接的完整快照 | `network · layout`、`force`、`draggable`、`fixedPositions` |
-| [052 弦图](../demo/chart_lab/atlas/analysis.py#L184) | `chord` | `chord` | 节点与带权重的连接 | `gap`、`ringWidth` |
-| [081 路径线图](../demo/chart_lab/atlas/classic.py#L244) | `lines` | `lines` | 站点、路线坐标和亮点相位 | `lineStyle`、`symbol`、`trailEffect.clock` |
-| [082 分区地图](../demo/chart_lab/atlas/classic.py#L255) | `map` | `map` | 分区轮廓与按名称匹配的数值 | `geo.regions`、`colorScale`、`itemStyle` |
+| [077 矩形树图](../demo/chart_lab/atlas/classic.py#L247) | `treemap` | `treemap` | 目录树与叶节点数值 | [11 项](../demo/chart_lab/atlas/features/networks.py#L32) · `branches · gap`、`minLabelArea`、`breadcrumb` |
+| [076 旭日图](../demo/chart_lab/atlas/classic.py#L237) | `sunburst` | `sunburst` | 带权重的多层树 | [13 项](../demo/chart_lab/atlas/features/networks.py#L19) · `branches · innerRadius`、`minAngle`、`ringWidth` |
+| [078 树图](../demo/chart_lab/atlas/classic.py#L257) | `tree` | `tree` | 根节点与递归子节点 | [16 项](../demo/chart_lab/atlas/features/networks.py#L43) · `branches · orient`、`edge`、`collapsedPaths` |
+| [053 冰柱图](../demo/chart_lab/atlas/analysis.py#L268) | `icicle` | `icicle` | 带名称和权重的嵌套子项 | [7 项](../demo/chart_lab/atlas/features/analysis.py#L207) · `orient`、`levelHeight`、`drillDown` |
+| [061 聚类树](../demo/chart_lab/atlas/special.py#L81) | `dendrogram` | `dendrogram` | [左子树, 右子树, 距离] | [13 项](../demo/chart_lab/atlas/features/special.py#L78) · `threshold`、`lineWidth`、`labels` |
+| [079 桑基图](../demo/chart_lab/atlas/classic.py#L273) | `sankey` | `sankey` | 节点与带流量的连接 | [11 项](../demo/chart_lab/atlas/features/networks.py#L68) · `network · nodeWidth`、`nodeGap`、`curveness`、`lineStyle` |
+| [080 关系图](../demo/chart_lab/atlas/classic.py#L287) | `graph` | `graph` | 节点和连接的完整快照 | [17 项](../demo/chart_lab/atlas/features/networks.py#L78) · `network · layout`、`force`、`draggable`、`fixedPositions` |
+| [052 弦图](../demo/chart_lab/atlas/analysis.py#L257) | `chord` | `chord` | 节点与带权重的连接 | [9 项](../demo/chart_lab/atlas/features/analysis.py#L197) · `gap`、`ringWidth` |
+| [081 路径线图](../demo/chart_lab/atlas/classic.py#L302) | `lines` | `lines` | 站点、路线坐标和亮点相位 | [16 项](../demo/chart_lab/atlas/features/networks.py#L95) · `lineStyle`、`symbol`、`trailEffect.clock` |
+| [082 分区地图](../demo/chart_lab/atlas/classic.py#L313) | `map` | `map` | 分区轮廓与按名称匹配的数值 | [13 项](../demo/chart_lab/atlas/features/networks.py#L113) · `geo.regions`、`colorScale`、`itemStyle` |
 
 ### 监控与排程
 
 | 图鉴和示例源码 | 搜索标识 | 系列或配置项 | 输入 | 可调参数 |
 | --- | --- | --- | --- | --- |
-| [045 状态时间图](../demo/chart_lab/atlas/analysis.py#L106) | `statusTimeline` | `statusTimeline` | [行, 开始, 结束, 状态] | `hatchedStates`、`rowHeight` |
-| [059 甘特图](../demo/chart_lab/atlas/special.py#L49) | `gantt` | `gantt` | 任务标识、起止、进度与依赖 | `chartStyle.preset`、`grid` |
-| [049 事件栅格图](../demo/chart_lab/atlas/analysis.py#L149) | `eventRaster` | `eventRaster` | [通道, 时间, 事件标识] | `rowHeight`、`lineWidth` |
-| [060 火焰图](../demo/chart_lab/atlas/special.py#L62) | `flame` | `flame` | [函数路径, 采样数] | `chartStyle.preset`、`grid` |
-| [088 控制图](../demo/chart_lab/atlas/combos.py#L65) | `controlChart` | `line + scatter` | 测量序列、中心线和上下限 | `line_style`、`symbol_size` |
+| [045 状态时间图](../demo/chart_lab/atlas/analysis.py#L154) | `statusTimeline` | `statusTimeline` | [行, 开始, 结束, 状态] | [14 项](../demo/chart_lab/atlas/features/analysis.py#L122) · `hatchedStates`、`rowHeight`、`merge` |
+| [059 甘特图](../demo/chart_lab/atlas/special.py#L51) | `gantt` | `gantt` | 任务标识、起止、进度与依赖 | [12 项](../demo/chart_lab/atlas/features/special.py#L50) · `rowHeight`、`dependencyWidth`、`milestoneSize` |
+| [049 事件栅格图](../demo/chart_lab/atlas/analysis.py#L219) | `eventRaster` | `eventRaster` | [通道, 时间, 事件标识] | [9 项](../demo/chart_lab/atlas/features/analysis.py#L178) · `rowHeight`、`lineWidth` |
+| [060 火焰图](../demo/chart_lab/atlas/special.py#L69) | `flame` | `flame` | [函数路径, 采样数] | [10 项](../demo/chart_lab/atlas/features/special.py#L65) · `sort`、`orient`、`drillDown`、`levelHeight` |
+| [088 控制图](../demo/chart_lab/atlas/combos.py#L86) | `controlChart` | `line + scatter` | 测量序列、中心线和上下限 | [14 项](../demo/chart_lab/atlas/features/combos.py#L73) · `line_style`、`symbol_size` |
 
 ### 金融行情
 
 | 图鉴和示例源码 | 搜索标识 | 系列或配置项 | 输入 | 可调参数 |
 | --- | --- | --- | --- | --- |
-| [067 K 线图](../demo/chart_lab/atlas/classic.py#L73) | `candlestick` | `candlestick` | [开盘, 收盘, 最低, 最高] | `hollow`、`upperWickWidth`、`lowerWickWidth` |
-| [104 量价联动图](../demo/chart_lab/atlas/engineering.py#L114) | `priceVolume` | `candlestick + bar` | 日期、开收低高价、成交量 | `hollow`、`body_width`、`ratio` |
-| [092 OHLC 短划线图](../demo/chart_lab/atlas/combos.py#L103) | `ohlcBar` | `candlestick` | 各交易日的开收低高价 | `tick_length`、`wick_width` |
-| [091 订单簿深度图](../demo/chart_lab/atlas/combos.py#L95) | `depthBook` | `line` | 买卖两侧的 [价位, 该档数量] | `opacity`、`spread`、`colors` |
-| [046 价格成交量分布](../demo/chart_lab/atlas/analysis.py#L120) | `volumeProfile` | `volumeProfile` | [价格下界, 价格上界, 买量, 卖量] | `chartStyle.preset`、`grid` |
-| [051 价量足迹图](../demo/chart_lab/atlas/analysis.py#L171) | `footprint` | `footprint` | [时间, 价位, 买量, 卖量] | `chartStyle.preset`、`grid` |
-| [058 砖形图](../demo/chart_lab/atlas/special.py#L41) | `renko` | `renko` | [交易日, 收盘价] | `brickSize`、`reversal`、`includePartial` |
+| [067 K 线图](../demo/chart_lab/atlas/classic.py#L101) | `candlestick` | `candlestick` | [开盘, 收盘, 最低, 最高] | [15 项](../demo/chart_lab/atlas/features/cartesian.py#L119) · `hollow`、`upperWickWidth`、`lowerWickWidth` |
+| [104 量价联动图](../demo/chart_lab/atlas/engineering.py#L138) | `priceVolume` | `candlestick + bar` | 日期、开收低高价、成交量 | [11 项](../demo/chart_lab/atlas/features/engineering.py#L154) · `hollow`、`body_width`、`ratio` |
+| [092 OHLC 短划线图](../demo/chart_lab/atlas/combos.py#L144) | `ohlcBar` | `candlestick` | 各交易日的开收低高价 | [6 项](../demo/chart_lab/atlas/features/combos.py#L124) · `tick_length`、`wick_width` |
+| [091 订单簿深度图](../demo/chart_lab/atlas/combos.py#L136) | `depthBook` | `line` | 买卖两侧的 [价位, 该档数量] | [10 项](../demo/chart_lab/atlas/features/combos.py#L113) · `opacity`、`spread`、`colors` |
+| [046 价格成交量分布](../demo/chart_lab/atlas/analysis.py#L178) | `volumeProfile` | `volumeProfile` | [价格下界, 价格上界, 买量, 卖量] | [6 项](../demo/chart_lab/atlas/features/analysis.py#L143) · `gap`、`peakColor`、`buyColor`、`sellColor` |
+| [051 价量足迹图](../demo/chart_lab/atlas/analysis.py#L244) | `footprint` | `footprint` | [时间, 价位, 买量, 卖量] | [8 项](../demo/chart_lab/atlas/features/analysis.py#L187) · `imbalance`、`timeStep`、`priceStep` |
+| [058 砖形图](../demo/chart_lab/atlas/special.py#L43) | `renko` | `renko` | [交易日, 收盘价] | [9 项](../demo/chart_lab/atlas/features/special.py#L40) · `brickSize`、`reversal`、`includePartial` |
 
 ### 信号与工程
 
 | 图鉴和示例源码 | 搜索标识 | 系列或配置项 | 输入 | 可调参数 |
 | --- | --- | --- | --- | --- |
-| [044 时频谱图](../demo/chart_lab/atlas/analysis.py#L92) | `spectrogram` | `spectrogram` | 时间、频率与时频矩阵 | `colorScale`、`unit` |
-| [100 离散信号图](../demo/chart_lab/atlas/engineering.py#L63) | `stem` | `lines + scatter` | [序号, 测量值] | `symbol`、`width`、`baseline` |
-| [097 波特图](../demo/chart_lab/atlas/engineering.py#L29) | `bode` | `line` | [频率, 幅值, 相位] | `unwrap`、`cutoff`、`limits` |
-| [098 奈奎斯特曲线](../demo/chart_lab/atlas/engineering.py#L39) | `nyquist` | `line + scatter` | [频率, 实部, 虚部] | `critical`、`conjugate`、`arrow_interval` |
-| [096 史密斯圆图](../demo/chart_lab/atlas/engineering.py#L19) | `smith` | `line` | [频率, 电阻, 电抗] | `reference`、`highlight`、`frequency_unit` |
-| [099 相平面轨迹](../demo/chart_lab/atlas/engineering.py#L50) | `phasePortrait` | `line` | [时间, 位移, 速度] | `tail`、`until`、`origin` |
-| [095 三元相图](../demo/chart_lab/atlas/engineering.py#L11) | `ternary` | `scatter` | [组分甲, 组分乙, 组分丙] | `vertices`、`divisions`、`highlight` |
-| [093 风玫瑰图](../demo/chart_lab/atlas/combos.py#L111) | `windRose` | `bar` | 方位与各风速档频率 | `gap`、`maximum`、`colors` |
+| [044 时频谱图](../demo/chart_lab/atlas/analysis.py#L137) | `spectrogram` | `spectrogram` | 时间、频率与时频矩阵 | [14 项](../demo/chart_lab/atlas/features/analysis.py#L110) · `colorScale`、`frequencyUnit` |
+| [100 离散信号图](../demo/chart_lab/atlas/engineering.py#L82) | `stem` | `lines + scatter` | [序号, 测量值] | [15 项](../demo/chart_lab/atlas/features/engineering.py#L96) · `symbol`、`width`、`baseline` |
+| [097 波特图](../demo/chart_lab/atlas/engineering.py#L30) | `bode` | `line` | [频率, 幅值, 相位] | [18 项](../demo/chart_lab/atlas/features/engineering.py#L44) · `unwrap`、`cutoff`、`limits` |
+| [098 奈奎斯特曲线](../demo/chart_lab/atlas/engineering.py#L41) | `nyquist` | `line + scatter` | [频率, 实部, 虚部] | [18 项](../demo/chart_lab/atlas/features/engineering.py#L65) · `critical`、`conjugate`、`arrow_interval` |
+| [096 史密斯圆图](../demo/chart_lab/atlas/engineering.py#L20) | `smith` | `line` | [频率, 电阻, 电抗] | [14 项](../demo/chart_lab/atlas/features/engineering.py#L22) · `reference`、`highlight`、`frequency_unit` |
+| [099 相平面轨迹](../demo/chart_lab/atlas/engineering.py#L69) | `phasePortrait` | `line` | [时间, 位移, 速度] | [10 项](../demo/chart_lab/atlas/features/engineering.py#L84) · `tail`、`until`、`origin` |
+| [095 三元相图](../demo/chart_lab/atlas/engineering.py#L11) | `ternary` | `scatter` | [组分甲, 组分乙, 组分丙] | [12 项](../demo/chart_lab/atlas/features/engineering.py#L9) · `vertices`、`divisions`、`highlight` |
+| [093 风玫瑰图](../demo/chart_lab/atlas/combos.py#L152) | `windRose` | `bar` | 方位与各风速档频率 | [10 项](../demo/chart_lab/atlas/features/combos.py#L132) · `gap`、`maximum`、`colors` |
 
 ### 二维场
 
 | 图鉴和示例源码 | 搜索标识 | 系列或配置项 | 输入 | 可调参数 |
 | --- | --- | --- | --- | --- |
-| [025 连续标量场](../demo/chart_lab/atlas/fields.py#L33) | `scalarField` | `scalarField` | x、y、数值矩阵与掩码 | `interpolation`、`colorScale` |
-| [026 二维等值线](../demo/chart_lab/atlas/fields.py#L41) | `contour` | `contour` | 标量网格与等值级 | `majorEvery`、`majorLineStyle`、`label` |
-| [027 填色等值区](../demo/chart_lab/atlas/fields.py#L48) | `filledContour` | `contour` | 标量网格与分级阈值 | `levels`、`colorScale` |
-| [029 二维矢量场](../demo/chart_lab/atlas/fields.py#L72) | `vectorField` | `vectorField` | 规则网格与 values[行, 列, 2] | `density`、`length`、`colorScale` |
-| [030 二维流线图](../demo/chart_lab/atlas/fields.py#L79) | `streamline` | `streamline` | 带标识的种子与积分点列 | `arrowInterval`、`lineStyle` |
-| [035 场剖面联动](../demo/chart_lab/atlas/fields.py#L133) | `fieldSlice` | `templates.field_slice()` | 标量网格与剖线端点 | `step`、`line_style`、`color_scale` |
-| [028 非结构网格场](../demo/chart_lab/atlas/fields.py#L56) | `meshField` | `meshField` | 节点 P、三角形 F 与节点值 | `showEdges`、`lineStyle` |
-| [031 线积分卷积图](../demo/chart_lab/atlas/fields.py#L93) | `lic` | `vectorField` | 规则矢量网格与噪声种子 | `lic.radius`、`lic.contrast`、`density` |
-| [032 二维张量场](../demo/chart_lab/atlas/fields.py#L99) | `tensorField` | `tensorField` | [x, y, Txx, Txy, Tyy] | `size`、`unit` |
-| [033 风羽图](../demo/chart_lab/atlas/fields.py#L108) | `windBarb` | `windBarb` | [x, y, 东向量, 北向量] | `length`、`width` |
-| [034 粒子迹线图](../demo/chart_lab/atlas/fields.py#L119) | `particleTrace` | `particleTrace` | [粒子标识, 时间, x, y] | `lifetime`、`tailLength`、`headSize` |
-| [036 微分方程方向场](../demo/chart_lab/atlas/fields.py#L140) | `slopeField` | `vectorField + line + scatter` | [x, y, 斜率]、初值与解曲线 | `length`、`density`、`lineStyle` |
-| [037 标量与矢量叠加](../demo/chart_lab/atlas/fields.py#L156) | `fieldOverlay` | `scalarField + contour + vectorField` | 同域标量、矢量与等值级 | `colorScale`、`levels`、`density` |
+| [025 连续标量场](../demo/chart_lab/atlas/fields.py#L53) | `scalarField` | `scalarField` | x、y、数值矩阵与掩码 | [17 项](../demo/chart_lab/atlas/features/fields2d.py#L36) · `interpolation`、`colorScale` |
+| [026 二维等值线](../demo/chart_lab/atlas/fields.py#L59) | `contour` | `contour` | 标量网格与等值级 | [27 项](../demo/chart_lab/atlas/features/fields2d.py#L80) · `majorEvery`、`majorLineStyle`、`label` |
+| [027 填色等值区](../demo/chart_lab/atlas/fields.py#L66) | `filledContour` | `contour` | 标量网格与分级阈值 | [27 项](../demo/chart_lab/atlas/features/fields2d.py#L84) · `levels`、`colorScale` |
+| [029 二维矢量场](../demo/chart_lab/atlas/fields.py#L90) | `vectorField` | `vectorField` | 规则网格与 values[行, 列, 2] | [18 项](../demo/chart_lab/atlas/features/fields2d.py#L109) · `density`、`length`、`colorScale` |
+| [030 二维流线图](../demo/chart_lab/atlas/fields.py#L105) | `streamline` | `streamline` | 带标识的种子与积分点列 | [16 项](../demo/chart_lab/atlas/features/fields2d.py#L126) · `arrowInterval`、`lineStyle` |
+| [035 场剖面联动](../demo/chart_lab/atlas/fields.py#L190) | `fieldSlice` | `templates.field_slice()` | 标量网格与剖线端点 | [8 项](../demo/chart_lab/atlas/features/fields2d.py#L200) · `step`、`line_style`、`color_scale` |
+| [028 非结构网格场](../demo/chart_lab/atlas/fields.py#L74) | `meshField` | `meshField` | 节点 P、三角形 F 与节点值 | [11 项](../demo/chart_lab/atlas/features/fields2d.py#L88) · `showEdges`、`lineStyle` |
+| [031 线积分卷积图](../demo/chart_lab/atlas/fields.py#L130) | `lic` | `vectorField` | 规则矢量网格与噪声种子 | [13 项](../demo/chart_lab/atlas/features/fields2d.py#L144) · `lic.radius`、`lic.contrast`、`density` |
+| [032 二维张量场](../demo/chart_lab/atlas/fields.py#L136) | `tensorField` | `tensorField` | [x, y, Txx, Txy, Tyy] | [13 项](../demo/chart_lab/atlas/features/fields2d.py#L158) · `size`、`unit` |
+| [033 风羽图](../demo/chart_lab/atlas/fields.py#L155) | `windBarb` | `windBarb` | [x, y, 东向量, 北向量] | [9 项](../demo/chart_lab/atlas/features/fields2d.py#L172) · `length`、`width` |
+| [034 粒子迹线图](../demo/chart_lab/atlas/fields.py#L172) | `particleTrace` | `particleTrace` | [粒子标识, 时间, x, y] | [16 项](../demo/chart_lab/atlas/features/fields2d.py#L183) · `lifetime`、`tailLength`、`headSize` |
+| [036 微分方程方向场](../demo/chart_lab/atlas/fields.py#L197) | `slopeField` | `vectorField + line + scatter` | [x, y, 斜率]、初值与解曲线 | [14 项](../demo/chart_lab/atlas/features/fields2d.py#L211) · `length`、`density`、`lineStyle` |
+| [037 标量与矢量叠加](../demo/chart_lab/atlas/fields.py#L220) | `fieldOverlay` | `scalarField + contour + vectorField` | 同域标量、矢量与等值级 | [30 项](../demo/chart_lab/atlas/features/fields2d.py#L225) · `colorScale`、`levels`、`density` |
 
 ### 三维几何
 
 | 图鉴和示例源码 | 搜索标识 | 系列或配置项 | 输入 | 可调参数 |
 | --- | --- | --- | --- | --- |
-| [001 三维曲面图](../demo/chart_lab/atlas/space.py#L31) | `surface3D` | `surface3D` | x、y 与 values[行, 列] | `interval`、`lineStyle`、`colorScale` |
-| [002 三维散点图](../demo/chart_lab/atlas/space.py#L38) | `scatter3D` | `scatter3D` | ids 与 vertices[N, 3] | `symbolSize`、`brush3D`、`grid3D.bounds` |
-| [003 三维轨迹图](../demo/chart_lab/atlas/space.py#L51) | `line3D` | `line3D` | [时间, x, y, z] | `timeCursor`、`maxTimeGap`、`symbolInterval` |
-| [004 三维柱状图](../demo/chart_lab/atlas/space.py#L64) | `bar3D` | `bar3D` | [x, y, 起点, 终点] | `barWidth`、`zeroPlane` |
-| [005 三维气泡图](../demo/chart_lab/atlas/space.py#L74) | `bubble3D` | `scatter3D` | [id, x, y, z, 权重] | `sizeRange`、`minSize`、`maxSize`、`brush3D` |
-| [006 非规则三角曲面](../demo/chart_lab/atlas/space.py#L86) | `mesh3D` | `mesh3D` | vertices、faces 与顶点值 | `showEdges`、`lineStyle` |
-| [007 三维线框图](../demo/chart_lab/atlas/space.py#L102) | `wireframe3D` | `surface3D` | x、y 与高度矩阵 | `interval`、`hiddenLine` |
-| [008 参数曲面图](../demo/chart_lab/atlas/space.py#L112) | `parametric3D` | `mesh3D` | 参数曲面 P[v, u, 3] | `interval`、`showEdges` |
-| [009 三维等值线](../demo/chart_lab/atlas/space.py#L124) | `contour3D` | `surface3D` | 高度矩阵与等值级 | `baseline`、`projectBase`、`contourStyle` |
-| [010 地形高程图](../demo/chart_lab/atlas/space.py#L131) | `terrain3D` | `surface3D` | 水平坐标与高程矩阵 | `exaggeration`、`levels`、`baseline` |
-| [011 三维瀑布频谱](../demo/chart_lab/atlas/space.py#L142) | `waterfall3D` | `line3D` | 时间、频率与幅值矩阵 | `spacing`、`showPeaks` |
-| [012 三维带状图](../demo/chart_lab/atlas/space.py#L154) | `ribbon3D` | `line3D` | 左右边界各为 [N, 3] | `colorScale`、`grid3D.scale` |
-| [023 三维关系网络](../demo/chart_lab/atlas/volume.py#L148) | `network3D` | `network3D` | 带标识的节点与有向边 | `bundle`、`edgeWidth`、`edgeOpacity` |
+| [001 三维曲面图](../demo/chart_lab/atlas/space.py#L37) | `surface3D` | `surface3D` | x、y 与 values[行, 列] | [28 项](../demo/chart_lab/atlas/features/space.py#L60) · `interval`、`lineStyle`、`colorScale` |
+| [002 三维散点图](../demo/chart_lab/atlas/space.py#L45) | `scatter3D` | `scatter3D` | ids 与 vertices[N, 3] | [26 项](../demo/chart_lab/atlas/features/space.py#L85) · `symbolSize`、`brush3D`、`grid3D.bounds` |
+| [003 三维轨迹图](../demo/chart_lab/atlas/space.py#L58) | `line3D` | `line3D` | [时间, x, y, z] | [26 项](../demo/chart_lab/atlas/features/space.py#L106) · `timeCursor`、`maxTimeGap`、`symbolInterval` |
+| [004 三维柱状图](../demo/chart_lab/atlas/space.py#L73) | `bar3D` | `bar3D` | [x, y, 起点, 终点] | [23 项](../demo/chart_lab/atlas/features/space.py#L122) · `barWidth`、`zeroPlane` |
+| [005 三维气泡图](../demo/chart_lab/atlas/space.py#L83) | `bubble3D` | `scatter3D` | [id, x, y, z, 权重] | [24 项](../demo/chart_lab/atlas/features/space.py#L97) · `sizeRange`、`minSize`、`maxSize`、`brush3D` |
+| [006 非规则三角曲面](../demo/chart_lab/atlas/space.py#L95) | `mesh3D` | `mesh3D` | vertices、faces 与顶点值 | [29 项](../demo/chart_lab/atlas/features/space.py#L134) · `showEdges`、`lineStyle` |
+| [007 三维线框图](../demo/chart_lab/atlas/space.py#L116) | `wireframe3D` | `surface3D` | x、y 与高度矩阵 | [19 项](../demo/chart_lab/atlas/features/space.py#L144) · `interval`、`hiddenLine` |
+| [008 参数曲面图](../demo/chart_lab/atlas/space.py#L126) | `parametric3D` | `mesh3D` | 参数曲面 P[v, u, 3] | [30 项](../demo/chart_lab/atlas/features/space.py#L153) · `interval`、`showEdges` |
+| [009 三维等值线](../demo/chart_lab/atlas/space.py#L139) | `contour3D` | `surface3D` | 高度矩阵与等值级 | [34 项](../demo/chart_lab/atlas/features/space.py#L176) · `baseline`、`projectBase`、`contourStyle` |
+| [010 地形高程图](../demo/chart_lab/atlas/space.py#L146) | `terrain3D` | `surface3D` | 水平坐标与高程矩阵 | [35 项](../demo/chart_lab/atlas/features/space.py#L185) · `exaggeration`、`levels`、`baseline` |
+| [011 三维瀑布频谱](../demo/chart_lab/atlas/space.py#L158) | `waterfall3D` | `line3D` | 时间、频率与幅值矩阵 | [21 项](../demo/chart_lab/atlas/features/space.py#L195) · `spacing`、`showPeaks` |
+| [012 三维带状图](../demo/chart_lab/atlas/space.py#L171) | `ribbon3D` | `line3D` | 左右边界各为 [N, 3] | [26 项](../demo/chart_lab/atlas/features/space.py#L205) · `colorScale`、`grid3D.scale` |
+| [023 三维关系网络](../demo/chart_lab/atlas/volume.py#L170) | `network3D` | `network3D` | 带标识的节点与有向边 | [29 项](../demo/chart_lab/atlas/features/volume.py#L200) · `bundle`、`edgeWidth`、`edgeOpacity` |
 
 ### 三维场与体数据
 
 | 图鉴和示例源码 | 搜索标识 | 系列或配置项 | 输入 | 可调参数 |
 | --- | --- | --- | --- | --- |
-| [013 三维矢量场](../demo/chart_lab/atlas/volume.py#L11) | `vectorField3D` | `vectorField3D` | 位置 P 与矢量 U 各为 [N, 3] | `length`、`equalLength`、`anchor` |
-| [014 三维流线图](../demo/chart_lab/atlas/volume.py#L34) | `streamline3D` | `streamline3D` | 路径顶点、分段偏移与速度 | `showSeed`、`arrowInterval`、`width` |
-| [015 三维流管图](../demo/chart_lab/atlas/volume.py#L43) | `streamtube3D` | `streamline3D` | 折线、分段偏移与半径 | `sides`、`caps` |
-| [016 正交切片图](../demo/chart_lab/atlas/volume.py#L59) | `slice3D` | `slice3D` | values[z, y, x]、原点与间距 | `cursor`、`crosshair`、`crosshairStyle` |
-| [017 三维等值面](../demo/chart_lab/atlas/volume.py#L66) | `isosurface3D` | `isosurface3D` | 体数据、阈值与第二属性 | `threshold`、`inside`、`colorScale` |
-| [018 体绘制](../demo/chart_lab/atlas/volume.py#L78) | `volume3D` | `volume3D` | 体数据与颜色、透明度映射 | `step`、`transfer` |
-| [019 体素图](../demo/chart_lab/atlas/volume.py#L86) | `voxel3D` | `voxel3D` | 稀疏 [i, j, k, 值] 与间距 | `excludeBoxes`、`showEdges` |
-| [020 有限元变形图](../demo/chart_lab/atlas/volume.py#L99) | `deformation3D` | `deformation3D` | 节点、单元、位移与节点值 | `factor`、`showOriginal`、`showEdges` |
-| [021 三维张量椭球](../demo/chart_lab/atlas/volume.py#L117) | `tensor3D` | `tensor3D` | 位置与六个对称张量分量 | `axisWidth`、`detail` |
-| [022 不确定性椭球](../demo/chart_lab/atlas/volume.py#L132) | `uncertainty3D` | `tensor3D` | 均值、协方差与观测点 | `factor`、`pointSize`、`opacity` |
-| [024 三维方向图](../demo/chart_lab/atlas/volume.py#L162) | `radiation3D` | `mesh3D` | 方位、仰角与增益矩阵 | `mapping`、`azimuthCut`、`referenceSphere` |
+| [013 三维矢量场](../demo/chart_lab/atlas/volume.py#L11) | `vectorField3D` | `vectorField3D` | 位置 P 与矢量 U 各为 [N, 3] | [28 项](../demo/chart_lab/atlas/features/volume.py#L10) · `length`、`equalLength`、`anchor` |
+| [014 三维流线图](../demo/chart_lab/atlas/volume.py#L36) | `streamline3D` | `streamline3D` | 路径顶点、分段偏移与速度 | [24 项](../demo/chart_lab/atlas/features/volume.py#L43) · `showSeed`、`arrowInterval`、`width` |
+| [015 三维流管图](../demo/chart_lab/atlas/volume.py#L45) | `streamtube3D` | `streamline3D` | 折线、分段偏移与半径 | [27 项](../demo/chart_lab/atlas/features/volume.py#L50) · `sides`、`caps` |
+| [016 正交切片图](../demo/chart_lab/atlas/volume.py#L61) | `slice3D` | `slice3D` | values[z, y, x]、原点与间距 | [25 项](../demo/chart_lab/atlas/features/volume.py#L63) · `cursor`、`crosshair`、`crosshairStyle` |
+| [017 三维等值面](../demo/chart_lab/atlas/volume.py#L68) | `isosurface3D` | `isosurface3D` | 体数据、阈值与第二属性 | [32 项](../demo/chart_lab/atlas/features/volume.py#L78) · `threshold`、`inside`、`colorScale` |
+| [018 体绘制](../demo/chart_lab/atlas/volume.py#L80) | `volume3D` | `volume3D` | 体数据与颜色、透明度映射 | [26 项](../demo/chart_lab/atlas/features/volume.py#L94) · `step`、`transfer` |
+| [019 体素图](../demo/chart_lab/atlas/volume.py#L90) | `voxel3D` | `voxel3D` | 稀疏 [i, j, k, 值] 与间距 | [31 项](../demo/chart_lab/atlas/features/volume.py#L117) · `excludeBoxes`、`showEdges` |
+| [020 有限元变形图](../demo/chart_lab/atlas/volume.py#L110) | `deformation3D` | `deformation3D` | 节点、单元、位移与节点值 | [35 项](../demo/chart_lab/atlas/features/volume.py#L142) · `factor`、`showOriginal`、`showEdges` |
+| [021 三维张量椭球](../demo/chart_lab/atlas/volume.py#L130) | `tensor3D` | `tensor3D` | 位置与六个对称张量分量 | [30 项](../demo/chart_lab/atlas/features/volume.py#L180) · `axisWidth`、`detail` |
+| [022 不确定性椭球](../demo/chart_lab/atlas/volume.py#L150) | `uncertainty3D` | `tensor3D` | 均值、协方差与观测点 | [30 项](../demo/chart_lab/atlas/features/volume.py#L190) · `factor`、`pointSize`、`opacity` |
+| [024 三维方向图](../demo/chart_lab/atlas/volume.py#L194) | `radiation3D` | `mesh3D` | 方位、仰角与增益矩阵 | [31 项](../demo/chart_lab/atlas/features/volume.py#L219) · `mapping`、`azimuthCut`、`referenceSphere` |
 
 ### 坐标与标注
 
 | 图鉴和示例源码 | 搜索标识 | 系列或配置项 | 输入 | 可调参数 |
 | --- | --- | --- | --- | --- |
-| [105 直角坐标系](../demo/chart_lab/atlas/accessories.py#L16) | `grid` | `grid` | 类目、交付数与计划数 | `grid.left`、`grid.right`、`grid.top` |
-| [106 极坐标系](../demo/chart_lab/atlas/accessories.py#L26) | `polar` | `polar` | [方向, 频率] | `polar.shape`、`radiusAxis` |
-| [107 单轴坐标系](../demo/chart_lab/atlas/accessories.py#L39) | `singleAxis` | `singleAxis` | 两组成绩序列 | `singleAxis`、`symbolSize` |
-| [108 日历坐标系](../demo/chart_lab/atlas/accessories.py#L50) | `calendar` | `calendar` | [自然日, 提交数] | `calendar.range`、`cellSize`、`wrap` |
-| [109 区间标注](../demo/chart_lab/atlas/accessories.py#L64) | `markArea` | `markArea` | 折线与两个区间端点 | `markArea.data` |
-| [110 极值标注](../demo/chart_lab/atlas/accessories.py#L72) | `markPoint` | `markPoint` | 时序值与极值类型 | `markPoint.data` |
-| [111 参考线](../demo/chart_lab/atlas/accessories.py#L79) | `markLine` | `markLine` | 产量与目标值 | `markLine.data`、`lineStyle` |
-| [112 图形叠加](../demo/chart_lab/atlas/accessories.py#L86) | `graphic` | `graphic` | 任务计数与装饰图元 | `graphic.shape`、`graphic.style` |
+| [105 直角坐标系](../demo/chart_lab/atlas/accessories.py#L25) | `grid` | `grid` | 类目、交付数与计划数 | [15 项](../demo/chart_lab/atlas/features/accessories.py#L26) · `grid.left`、`grid.right`、`grid.top` |
+| [106 极坐标系](../demo/chart_lab/atlas/accessories.py#L35) | `polar` | `polar` | [方向, 频率] | [15 项](../demo/chart_lab/atlas/features/accessories.py#L36) · `polar.shape`、`radiusAxis` |
+| [107 单轴坐标系](../demo/chart_lab/atlas/accessories.py#L52) | `singleAxis` | `singleAxis` | 两组成绩序列 | [16 项](../demo/chart_lab/atlas/features/accessories.py#L48) · `singleAxis`、`symbolSize` |
+| [108 日历坐标系](../demo/chart_lab/atlas/accessories.py#L63) | `calendar` | `calendar` | [自然日, 提交数] | [9 项](../demo/chart_lab/atlas/features/accessories.py#L61) · `calendar.range`、`cellSize`、`wrap` |
+| [109 区间标注](../demo/chart_lab/atlas/accessories.py#L77) | `markArea` | `markArea` | 折线与两个区间端点 | [6 项](../demo/chart_lab/atlas/features/accessories.py#L72) · `markArea.data` |
+| [110 极值标注](../demo/chart_lab/atlas/accessories.py#L85) | `markPoint` | `markPoint` | 时序值与极值类型 | [6 项](../demo/chart_lab/atlas/features/accessories.py#L83) · `markPoint.data` |
+| [111 参考线](../demo/chart_lab/atlas/accessories.py#L92) | `markLine` | `markLine` | 产量与目标值 | [7 项](../demo/chart_lab/atlas/features/accessories.py#L93) · `markLine.data`、`barWidth`、`label.show` |
+| [112 图形叠加](../demo/chart_lab/atlas/accessories.py#L99) | `graphic` | `graphic` | 任务计数与装饰图元 | [14 项](../demo/chart_lab/atlas/features/accessories.py#L106) · `graphic.shape`、`graphic.style` |
 
 ### 交互与配套
 
 | 图鉴和示例源码 | 搜索标识 | 系列或配置项 | 输入 | 可调参数 |
 | --- | --- | --- | --- | --- |
-| [113 数据缩放](../demo/chart_lab/atlas/accessories.py#L97) | `dataZoom` | `dataZoom` | 时刻与用电功率 | `dataZoom.start`、`dataZoom.end` |
-| [114 矩形刷选](../demo/chart_lab/atlas/accessories.py#L107) | `brush` | `brush` | [语文, 数学] | `brush.outOfBrush.opacity` |
-| [115 数值颜色映射](../demo/chart_lab/atlas/accessories.py#L117) | `visualMap` | `visualMap` | [时段, 星期, 客流量] | `visualMap.min`、`max`、`orient` |
-| [116 时间轴](../demo/chart_lab/atlas/accessories.py#L127) | `timeline` | `timeline` | 季度与每季完整系列 | `timeline.playInterval`、`autoPlay` |
-| [117 工具栏](../demo/chart_lab/atlas/accessories.py#L138) | `toolbox` | `toolbox` | 交易日与收盘价 | `toolbox.feature` |
-| [118 标题与副标题](../demo/chart_lab/atlas/accessories.py#L146) | `title` | `title` | 车间名称与产量 | `title.text`、`subtext`、`left` |
-| [119 图例](../demo/chart_lab/atlas/accessories.py#L154) | `legend` | `legend` | 月份与各团队工时 | `legend.show`、`series.stack` |
-| [120 悬浮提示框](../demo/chart_lab/atlas/accessories.py#L163) | `tooltip` | `tooltip` | 月份与两区订单量 | `tooltip.trigger`、`series.smooth` |
+| [113 数据缩放](../demo/chart_lab/atlas/accessories.py#L112) | `dataZoom` | `dataZoom` | 时刻与用电功率 | [9 项](../demo/chart_lab/atlas/features/accessories.py#L121) · `dataZoom.start`、`dataZoom.end`、`mode` |
+| [114 矩形刷选](../demo/chart_lab/atlas/accessories.py#L127) | `brush` | `brush` | [语文, 数学] | [8 项](../demo/chart_lab/atlas/features/accessories.py#L132) · `brush.outOfBrush.opacity` |
+| [115 数值颜色映射](../demo/chart_lab/atlas/accessories.py#L137) | `visualMap` | `visualMap` | [时段, 星期, 客流量] | [7 项](../demo/chart_lab/atlas/features/accessories.py#L143) · `visualMap.min`、`max`、`orient` |
+| [116 时间轴](../demo/chart_lab/atlas/accessories.py#L147) | `timeline` | `timeline` | 季度与每季完整系列 | [8 项](../demo/chart_lab/atlas/features/accessories.py#L150) · `timeline.playInterval`、`autoPlay` |
+| [117 工具栏](../demo/chart_lab/atlas/accessories.py#L168) | `toolbox` | `toolbox` | 交易日与收盘价 | [6 项](../demo/chart_lab/atlas/features/accessories.py#L162) · `toolbox.feature` |
+| [118 标题与副标题](../demo/chart_lab/atlas/accessories.py#L176) | `title` | `title` | 车间名称与产量 | [7 项](../demo/chart_lab/atlas/features/accessories.py#L173) · `title.text`、`subtext`、`left` |
+| [119 图例](../demo/chart_lab/atlas/accessories.py#L184) | `legend` | `legend` | 月份与各团队工时 | [20 项](../demo/chart_lab/atlas/features/accessories.py#L183) · `legend.show`、`legend.overflow`、`series.stack` |
+| [120 悬浮提示框](../demo/chart_lab/atlas/accessories.py#L197) | `tooltip` | `tooltip` | 月份与两区订单量 | [12 项](../demo/chart_lab/atlas/features/accessories.py#L200) · `tooltip.trigger`、`series.smooth` |
