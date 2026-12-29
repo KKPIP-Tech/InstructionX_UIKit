@@ -15,6 +15,8 @@ from InstructionX_UIKit.components import Button, ComboBox, LineEdit, ListWidget
 from InstructionX_UIKit.theme import T, ThemeManager, set_property
 from ...manual.primitives import Link, Paper, Rule, column, label
 from .catalog import ENTRIES, resolve
+from .features.panel import FeatureBar
+from .features.registry import options
 from .browse import OWNER, TOPICS, search
 from ..cadence import PlaybackClock
 from .player import Player
@@ -184,6 +186,9 @@ class AtlasWindow(Paper):
         self.result.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
         self.result.setAccessibleName("当前图表读数")
         preview.addWidget(self.result)
+        self.features = FeatureBar(self.preview)
+        self.features.changed.connect(self._features)
+        preview.addWidget(self.features)
         controls = _row()
         self.play = _button(self.preview,"播放",self._play,primary=True)
         self.step = _button(self.preview,"单步",self._step)
@@ -430,7 +435,8 @@ class AtlasWindow(Paper):
         choices = VARIANTS.get(entry.key,())
         with QSignalBlocker(self.variant):
             self.variant.set_items([label for label,_ in choices])
-        self.variant.setVisible(bool(choices))
+        self.features.bind(options(entry))
+        self.variant.setVisible(bool(choices) and (not self.embedded or not self.features.fields))
         self.plane.setVisible(entry.spatial)
         self.turn.setVisible(entry.spatial)
         if entry.spatial:
@@ -628,6 +634,7 @@ class AtlasWindow(Paper):
             self._code = source(self.entry,runnable=full,preset=self.player.preset,rate=self.clock.rate,
                                 camera=camera,show_navigation=show_navigation,
                                 display=self.display.patch() if self.embedded else None,
+                                edits=self.player.edits,
                                 choice=max(0,self.variant.currentIndex()),
                                 dark=ThemeManager.instance().effective_mode=="dark")
             self.editor.set_text(self._code)
@@ -700,6 +707,13 @@ class AtlasWindow(Paper):
     def _reconnect(self):
         self._change(reconnect=True)
 
+    def _features(self, edits):
+        display = self.display.patch() if self.embedded else None
+        self.player.configure(edits, display)
+        if self.variant.currentIndex() > 0:
+            self._variant(self.variant.currentIndex())
+        self.refresh.start()
+
     def _toggle_display(self, expanded):
         self.adjust.after = "nav-arrow-up" if expanded else "nav-arrow-down"
         self.adjust.update()
@@ -715,8 +729,7 @@ class AtlasWindow(Paper):
         if self.player and self.entry.mode in ("2d","linked"):
             self.player.preset = _PRESETS[index]
             for n,view in enumerate(self.player.views):
-                cfg = self.player.config[n] if self.entry.mode=="linked" else self.player.config
-                preset = self.player.preset or cfg["chartStyle"]["preset"]
+                preset = self.player.preset or self.player.presets[n]
                 view.update_option({"chartStyle":dict(preset=preset)})
             self.refresh.start()
 

@@ -29,10 +29,14 @@ class Player:
         self.preset = preset
         self.edits = {}
         self._inputs = {}
+        self.presets = ()
         self.config = self.source(0)
         if preset and self.entry.mode in ("2d","linked"):
             for config in self.config if isinstance(self.config,tuple) else [self.config]:
                 config["chartStyle"] = dict(preset=preset)
+        if self.entry.mode in ("2d", "linked"):
+            configs = self.config if self.entry.mode == "linked" else (self.config,)
+            self.presets = tuple(opt["chartStyle"]["preset"] for opt in configs)
         settings = access(self.entry)
         if self.entry.mode=="2d":
             self.config.update(settings[0])
