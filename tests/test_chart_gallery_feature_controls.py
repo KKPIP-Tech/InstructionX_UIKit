@@ -10,7 +10,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from PySide6.QtCore import Qt, QEvent
+from PySide6.QtCore import Qt, QEvent, QPointF
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from shiboken6 import delete, isValid
@@ -243,6 +243,108 @@ class FeatureControls(unittest.TestCase):
                     self.assertNotIn(key, a.features.values)
                     count += 1
         self.assertGreaterEqual(count, 22)
+
+    def test_zoom_and_reset(self):
+        def viewport(widget):
+            widget._layout_all()
+            c = next(c for c in widget.components if c.option_key == "dataZoom")
+            return c.start, c.end
+
+        a, b = self.a, self.preview()
+        for key in ("dataZoom", "toolbox"):
+            with self.subTest(chart=key):
+                a.select(key)
+                b.select(key)
+                flush()
+                v = a.player.widget
+                self.assertTrue(v.set_view_range(4, 12))
+                seen = viewport(v)
+                self.control("series.0.lineStyle.width").setValue(4.)
+                a.preset.setCurrentIndex(2)
+                a.display.boxes[0].click()
+                flush()
+                self.assertEqual(viewport(v), seen)
+                b.copy_preview(a)
+                self.assertEqual(viewport(b.player.widget), seen)
+                a.tab.set_current(2, False)
+                ns = {"__name__": "example"}
+                exec(a._code, ns)
+                try:
+                    self.assertEqual(viewport(ns["chart"]), seen)
+                finally:
+                    close(ns["chart"])
+                a.tab.set_current(0, False)
+                if key == "dataZoom":
+                    self.control("@start").setValue(20)
+                    self.assertEqual(viewport(v)[0], 20.)
+                else:
+                    self.control("$zoom").setCurrentIndex(2)
+                    self.assertEqual(viewport(v)[0], 50.)
+
+    def test_axis_gestures(self):
+        a, b = self.a, self.preview()
+        a.select("parallel")
+        b.select("parallel")
+        flush()
+        v = a.player.widget
+        v._layout_all()
+        layer = v.series_renderers[0]
+
+        def drag(src, dest):
+            QTest.mousePress(v._viewport, Qt.LeftButton, pos=src.toPoint())
+            QTest.mouseMove(v._viewport, dest.toPoint())
+            QTest.mouseRelease(v._viewport, Qt.LeftButton, pos=dest.toPoint())
+            flush()
+            v._layout_all()
+
+        heads = [d["head"].center() for d in layer._axes]
+        drag(heads[0], heads[3])
+        for i in range(3):
+            x = layer._axes[0]["x"]
+            drag(QPointF(x, layer._area.top()+16*(i+1)), QPointF(x, layer._area.bottom()-14))
+        state = v.parallel_axes()
+        self.assertEqual(state["order"], (1, 2, 3, 0, 4))
+        self.assertEqual(list(state["filters"]), [1])
+        self.assertEqual(self.control("series.0.axisFilters").count(), 5)
+        self.assertEqual(self.control("series.0.axisOrder").currentText(), "手动")
+        self.control("series.0.inactiveOpacity").setValue(.27)
+        self.assertEqual(v.parallel_axes(), state)
+        b.copy_preview(a)
+        self.assertEqual(b.player.widget.parallel_axes(), state)
+        a.tab.set_current(1, False)
+        ns = {}
+        exec(a._code, ns)
+        try:
+            self.assertEqual(ns["chart"].parallel_axes(), state)
+        finally:
+            close(ns["chart"])
+        a.tab.set_current(0, False)
+        a.features.restore_all()
+        self.assertFalse(v.parallel_axes()["filters"])
+        self.assertEqual(v.parallel_axes()["order"], tuple(range(5)))
+
+
+    def test_zero_goal_and_resolution(self):
+        a = self.a
+        a.select("progressRing")
+        self.control("@no_target").click()
+        view = a.player.widget
+        view._layout_all()
+        pos, info = next((pt, hit) for pt, hit in candidates(view)
+                         if hit.get("target") == 0 and view.item_at(pt.toPoint()).get("target") == 0)
+        self.assertIsNone(info["percent"])
+        QTest.mouseClick(view._viewport, Qt.LeftButton, pos=pos.toPoint())
+        flush()
+        self.assertIn("完成率未定义", a.result.text())
+        a.select("ecdf")
+        for i in range(4):
+            self.control("@resolution").setCurrentIndex(i)
+            for _ in range(3):
+                a.step.click()
+                a.patch.click()
+                values = a.player.widget.series_renderers[0].opt["data"]
+                self.assertEqual(values[-1]["details"]["cumulativeCount"], 467)
+                self.assertEqual(sum(v["details"]["count"] for v in values[1:]), 467)
 
     def test_copy_shortcuts(self):
         a, b = self.a, self.preview()

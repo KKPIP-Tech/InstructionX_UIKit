@@ -145,7 +145,10 @@ class FeatureContracts(unittest.TestCase):
         for query, name, path in (("折线图 端点", "line", "$points"), ("showSymbol", "line", "$points"),
                                   ("3D symbolSize 2", "scatter3D", "series.*.symbolSize"),
                                   ("line 仅首尾", "line", "$points"),
-                                  ("pie labelLine.length", "pie", "series.0.labelLine.length")):
+                                  ("pie labelLine.length", "pie", "series.0.labelLine.length"),
+                                  ("bar stack", "bar", "@layout"), ("terrain3D exaggeration", "terrain3D", "@factor"),
+                                  ("smith frequencyUnit", "smith", "@unit"), ("nyquist arrowInterval", "nyquist", "@interval"),
+                                  ("histogram binMode", "histogram", "@mode"), ("line show_symbol", "line", "$points")):
             result = search(query)
             self.assertEqual(result[0].key, name)
             self.assertEqual(matching_field(result[0], query), path)
