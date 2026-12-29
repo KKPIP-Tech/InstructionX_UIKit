@@ -14,7 +14,7 @@ _DISTINCT = _SEMANTIC | frozenset("""
 """.split())
 _LEGENDS = frozenset("rangeArea rangeBar line bar scatter grid polar singleAxis tooltip".split())
 # 这些示例已有系列级精度，或读数是原始位置、名称或比例。
-_OWN_FORMAT = frozenset("scatter3D candlestick boxplot lines progressRing tooltip".split())
+_OWN_FORMAT = frozenset("scatter3D candlestick boxplot lines progressRing tooltip statusTimeline".split())
 _BRUSHES = frozenset("""
     scalarField meshField rangeArea rangeBar histogram violin spectrogram eventRaster beeswarm line
     bar effectScatter candlestick boxplot qqPlot raincloud hexbin
