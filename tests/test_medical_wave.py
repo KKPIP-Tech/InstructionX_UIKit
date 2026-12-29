@@ -43,7 +43,7 @@ def dispose(w):
     settle()
 
 import numpy as np
-from threading import Thread
+from tests._worker import in_worker
 
 from InstructionX_UIKit.medical import WaveformView, SignalBlock, SourceToken, Channel, ClockMap
 from InstructionX_UIKit.i18n import set_language
@@ -99,9 +99,8 @@ w.set_channels()
 w.set_window(1.)
 now[0] = 999_000_000
 push = w.bind_source(token, clock_map=ClockMap(0, 0, 1), capacity=2)
-t = Thread(target=push, args=(get(0),))
-t.start()
-t.join()
+first_result = in_worker(push, get(0))
+assert first_result
 settle()
 assert w.input_state == "live"
 assert w.visible_range == (0, 10**9)

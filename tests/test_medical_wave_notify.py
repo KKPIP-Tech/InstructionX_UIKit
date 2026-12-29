@@ -43,7 +43,8 @@ def dispose(w):
     settle()
 
 
-from threading import Thread, get_ident
+from threading import get_ident
+from tests._worker import in_worker
 import numpy as np
 from InstructionX_UIKit.medical import Channel, SignalBlock, SourceToken, WaveformView
 
@@ -69,10 +70,10 @@ def block(i, token=token):
 
 
 def produce(start, stop):
-    results = []
-    worker = Thread(target=lambda: results.extend(send(block(i)) for i in range(start, stop)))
-    worker.start()
-    worker.join(2)
+    def publish():
+        return [send(block(i)) for i in range(start, stop)]
+
+    results = in_worker(publish, timeout=2)
     assert len(results) == stop-start and all(results)
 
 

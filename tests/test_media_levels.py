@@ -18,7 +18,7 @@ from InstructionX_UIKit import ThemeManager, set_language, set_translations
 APP = QApplication.instance() or QApplication([])
 ThemeManager.instance().apply(APP)
 
-from threading import Thread
+from tests._worker import in_worker
 from math import isinf
 from InstructionX_UIKit.components import AudioLevelMeter
 from InstructionX_UIKit.media import Channel, ChannelLayout, MeterBlock
@@ -112,10 +112,9 @@ class LevelTests(unittest.TestCase):
         slots = set(map(id, (inbox._pending, inbox._out)))
         def collect():
             for i in range(2048):
-                inbox.push(MeterBlock(4, i, 1, (.2, .5), (.04, .25), (i == 1, False)), 0.)
-        t = Thread(target=collect)
-        t.start()
-        t.join()
+                block = MeterBlock(4, i, 1, (.2, .5), (.04, .25), (i == 1, False))
+                self.assertTrue(inbox.push(block, 0.))
+        in_worker(collect)
         m.refresh()
         self.assertEqual(m.reading(7).last_clip, 1)
         self.assertEqual(m.reading(9).last_sample, 2047)

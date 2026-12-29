@@ -10,7 +10,7 @@ if sys.platform == "win32":
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from threading import Thread
+from tests._worker import in_worker
 from unittest import TestCase
 
 from PySide6.QtCore import QCoreApplication, QEvent, Qt
@@ -142,9 +142,7 @@ def main():
             meter.set_data(None)
         except RuntimeError:
             issues.append(True)
-    thread = Thread(target=worker)
-    thread.start()
-    thread.join()
+    in_worker(worker)
     assert issues == [True]
     QTest.keyClick(meter, Qt.Key_Return)
     assert meter._details and not meter.grab().isNull()

@@ -11,7 +11,7 @@ if sys.platform == "win32":
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from dataclasses import replace
-from threading import Thread
+from tests._worker import in_worker
 
 import numpy as np
 from PySide6.QtTest import QTest
@@ -76,9 +76,7 @@ def main():
         results.append(inbox.publish(follow, delta=second))
         results.append(inbox.publish(latest))
 
-    thread = Thread(target=worker)
-    thread.start()
-    thread.join()
+    in_worker(worker)
     assert results == [True, True, True] and inbox.status()["superseded"] == 2
     QTest.qWait(20)
     assert revisions == [1, 2] and view.frame is latest and view.scene.revision == 2

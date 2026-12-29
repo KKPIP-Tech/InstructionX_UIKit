@@ -18,7 +18,7 @@ import numpy as np
 from InstructionX_UIKit.components import SpatialView
 
 from dataclasses import replace
-from threading import Thread
+from tests._worker import in_worker
 from time import monotonic_ns
 from InstructionX_UIKit.spatial import CloudBlock, FrameMeta, Pose, RuntimePolicy, SpatialFrame, SpatialScene
 
@@ -41,10 +41,8 @@ def main():
         for i in range(1, 257):
             accepted.append(inbox.publish(replace(frame, stamp_ns=i)))
 
-    t = Thread(target=burst)
-    t.start()
-    t.join()
-    assert all(accepted) and view.frame is None
+    in_worker(burst)
+    assert accepted == [True]*256 and view.frame is None
     QTest.qWait(35)
     assert view.frame.stamp_ns == 256 and signal == [1]
     assert inbox.status()["superseded"] == 255 and not view._timer.isActive()

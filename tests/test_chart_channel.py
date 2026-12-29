@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit import charts as ch
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_workspace import dispose
-from threading import Thread
+from tests._worker import in_worker
 from PySide6.QtTest import QTest
 APP = QApplication.instance() or QApplication([])
 ThemeManager.instance().apply(APP)
@@ -31,10 +31,8 @@ class Channels(unittest.TestCase):
         self.v.on_ui_deactivated()
         def producer():
             for i in range(60):
-                q.post({"a": [[i, i]], "b": [[i, i-2, i+5]]}, sequence=i)
-        worker = Thread(target=producer)
-        worker.start()
-        worker.join()
+                self.assertTrue(q.post({"a": [[i, i]], "b": [[i, i-2, i+5]]}, sequence=i))
+        in_worker(producer)
         APP.processEvents()
         self.assertEqual(q.status()["commits"], 0)
         self.assertEqual(q.status()["merged"], 59)

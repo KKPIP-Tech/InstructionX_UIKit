@@ -20,7 +20,7 @@ ThemeManager.instance().apply(APP)
 
 
 from math import log10, sqrt
-from threading import Thread
+from tests._worker import in_worker
 from InstructionX_UIKit.components import AudioLevelMeter
 from InstructionX_UIKit.media import Channel, ChannelLayout, MeterBlock
 
@@ -49,9 +49,7 @@ class HostClock(unittest.TestCase):
             for n in range(3, 51):
                 block = MeterBlock(3, n, 1, (.5,), (.25,), (n == 12,))
                 result.append(self.inbox.push(block, n*.001))
-        t = Thread(target=producer)
-        t.start()
-        t.join()
+        in_worker(producer)
         self.assertEqual(result, [True]*48)
         self.assertFalse(self.inbox.seal())
         self.t = .05

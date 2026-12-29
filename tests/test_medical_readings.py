@@ -43,7 +43,7 @@ def dispose(w):
     settle()
 
 
-from threading import Thread
+from tests._worker import in_worker
 from InstructionX_UIKit.medical import DocumentRef, SourceToken, DisplayEvent, MedicalError
 from InstructionX_UIKit.medical._readings import Readings
 
@@ -97,10 +97,17 @@ rejects(lambda:r.update_events([DisplayEvent(DocumentRef(token,"0",9),{"value":0
 r.set_active(False)
 assert not r.timer.isActive()
 old=r.receive
-worker=Thread(target=lambda:[old(event(i,j)) for i in keys for j in range(10,40)])
-worker.start()
-worker.join(3)
-assert not worker.is_alive() and len(r._box.pending)==128
+
+
+def deliver():
+    for key in keys:
+        for revision in range(10, 40):
+            accepted = old(event(key, revision))
+            assert accepted, (key, revision)
+
+
+in_worker(deliver, timeout=3)
+assert len(r._box.pending)==128
 assert r.status("1")["skipped"]==128*29
 settle()
 assert not r._box.pending and all(r.latest[k].ref.revision==39 for k in keys)

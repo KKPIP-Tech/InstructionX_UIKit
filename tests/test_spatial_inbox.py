@@ -11,7 +11,7 @@ if sys.platform == "win32":
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from dataclasses import replace
-from threading import Thread
+from tests._worker import in_worker
 import numpy as np
 
 from InstructionX_UIKit.spatial import (
@@ -30,11 +30,10 @@ def main():
 
     def publish():
         for stamp in range(1000):
-            q.publish(replace(start, stamp_ns=stamp))
+            accepted = q.publish(replace(start, stamp_ns=stamp))
+            assert accepted, stamp
 
-    worker = Thread(target=publish)
-    worker.start()
-    worker.join()
+    in_worker(publish)
     assert q.status()["superseded"] == 999
     assert q.publish(replace(e, sequence=5))
     assert not q.publish(replace(e, sequence=6))

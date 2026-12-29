@@ -44,7 +44,7 @@ def dispose(w):
 
 
 from math import sin, cos, pi
-from threading import Thread
+from tests._worker import in_worker
 from InstructionX_UIKit.medical import ElectrodeMap, Electrode, SourceToken, DocumentRef, DisplayEvent, MedicalError
 
 def rejects(fn, code):
@@ -121,9 +121,7 @@ def work():
             assert send(event(e.key, i, value=i, contact="good"))
 
 
-thread = Thread(target=work)
-thread.start()
-thread.join()
+in_worker(work)
 settle()
 assert len(w._centers) == 128 and all(w.status(e.key)["value"] == 31 for e in items)
 assert w.status()["skipped"] == 128*31
