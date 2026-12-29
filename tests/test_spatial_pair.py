@@ -12,9 +12,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from dataclasses import replace
 from tests._worker import in_worker
+from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
+from tests.perf.qt_workspace import dispose, passive
 
 import numpy as np
-from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from InstructionX_UIKit.components import SpatialView
@@ -63,8 +64,9 @@ def main():
 
     view = SpatialView()
     view.set_scene(SpatialScene(meta))
+    passive(view)
     view.show()
-    QTest.qWait(10)
+    wait_for_scene(lambda: view._active, "空间视图激活")
     inbox = view.open_inbox()
     revisions = []
     view.scene_changed.connect(revisions.append)
@@ -78,14 +80,15 @@ def main():
 
     in_worker(worker)
     assert results == [True, True, True] and inbox.status()["superseded"] == 2
-    QTest.qWait(20)
+    wait_for_scene(lambda: view.frame is not None, "成对入队后展示首帧")
+    app.processEvents()
     assert revisions == [1, 2] and view.frame is latest and view.scene.revision == 2
     assert view.pose is latest.pose and view.source_states()["scan"].current
-    view.close()
-    view.deleteLater()
-    QTest.qWait(10)
+    dispose(view)
+    assert inbox.status()["closed"]
     print("[通过] 成对入队、错位拒收、背压、可靠事件、合并通知与同修订首帧")
 
 
 if __name__ == "__main__":
-    main()
+    with checked_callbacks():
+        main()
