@@ -30,10 +30,14 @@ def _scale():
     return dict(min=10.,max=40.,unit="°C",show=True)
 
 
-def scalarField(frame):
+def scalarField(frame, *, excursions=False):
     """温度场右下角为缺测区。相邻有效像素仍可读取原值。"""
     t,_ = _grid(frame)
     x,y = np.meshgrid(t["x"],t["y"])
+    if excursions:
+        # 在原场上叠加两个局部极值，便于观察色标范围外的颜色。
+        t["values"] -= 24.*np.exp(-15.*((x+1.45)**2+(y-.8)**2))
+        t["values"] += 34.*np.exp(-12.*((x-.82)**2+(y-.18)**2))
     t["mask"] = (x-1.27)**2+(y+.72)**2<.044
     return _series("scalarField","温度",t,colorScale=_scale(),interpolation="bilinear")
 
