@@ -150,5 +150,12 @@ if os.environ.get("UIKIT_WST_REFERENCES"):
         print("核对完成",n,kind,len(row["checks"]))
     required=set(range(1,12))
     assert {n for n,k in covered if k=="appendix"}==required
-    if os.environ.get("UIKIT_WST_REQUIRE_LOCAL")=="1":
-        assert {n for n,k in covered if k=="local"}==required
+    local = {n for n, kind in covered if kind == "local"}
+    if os.environ.get("UIKIT_WST_REQUIRE_LOCAL") == "1":
+        assert local == required, ("缺少本地变体的分册", sorted(required-local))
+    elif local != required:
+        print("[跳过] 机构本地变体未覆盖的分册", sorted(required-local))
+elif os.environ.get("UIKIT_WST_REQUIRE_LOCAL") == "1":
+    raise AssertionError("要求本地变体时须配置 UIKIT_WST_REFERENCES")
+else:
+    print("[跳过] 未配置 UIKIT_WST_REFERENCES，未核对外部附录与机构变体")

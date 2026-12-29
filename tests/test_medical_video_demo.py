@@ -212,8 +212,10 @@ with TemporaryDirectory() as directory:
         path=Path(directory)/"local.dcm"
         path.write_bytes(doc.source.read())
         drive(path)
+    else:
+        print("[跳过] 未配置 UIKIT_VIDEO_REFERENCES，未核对独立影片的 DICOM 入口")
     if not done:
-        print("本平台未提供自编码样本")
+        print("[跳过] 本平台未提供自编码样本")
         assert not os.getenv("UIKIT_VIDEO_REQUIRED")
     dispose(applet)
 base = sample_root()
@@ -239,4 +241,4 @@ if complete(movie["movie"]):
         dispose(w)
         print("无缓存直接读取原始高清轴位视频通过")
 else:
-    print("未提供轴位视频。导航、换帧与时基由独立生成的测试帧覆盖。")
+    print("[跳过] 未提供轴位视频，未核对原片分辨率与第 586 帧")

@@ -125,11 +125,11 @@ with TemporaryDirectory() as folder:
         codec = getattr(QMediaFormat.VideoCodec,key)
         if not all(codec in QMediaFormat().supportedVideoCodecs(mode)
                    for mode in (QMediaFormat.Decode,QMediaFormat.Encode)):
-            print("平台缺少编码或解码能力，未核验",key)
+            print("[跳过] 平台缺少编码或解码能力", key)
             continue
         path = encode(Path(folder),key)
         if path is None:
-            print("平台未能生成当前编码样本",key)
+            print("[跳过] 平台未能生成当前编码样本", key)
             continue
         original = path.read_bytes()
         tagged = original.replace(b"VideoHandler",b"PRIVATE_USER").replace(b"Lavf61",b"HIDDEN")

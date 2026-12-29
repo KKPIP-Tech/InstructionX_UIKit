@@ -154,4 +154,4 @@ if "UIKIT_ECG_REFERENCES" in os.environ:
                 0,5_000_000_000,9_998_000_000]
     print("外部参考已核验，12 导联 60000 个 SCP、DICOM 和 XML 样本全等")
 else:
-    print("未配置外部授权对照组，仅验证内存结构，三种原件待核对")
+    print("[跳过] 未配置 UIKIT_ECG_REFERENCES，三种外部原件待核对")
