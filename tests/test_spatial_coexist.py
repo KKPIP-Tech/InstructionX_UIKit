@@ -120,3 +120,5 @@ def main():
 if __name__ == "__main__":
     with checked_callbacks():
         main()
+    if "--desktop" not in sys.argv:
+        print("[跳过] 使用实际图形设备核对空间视图需要 --desktop")

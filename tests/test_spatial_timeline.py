@@ -195,3 +195,5 @@ def main():
 if __name__ == "__main__":
     with checked_callbacks():
         main()
+    if "--desktop" not in sys.argv:
+        print("[跳过] 逐屏核对游标局部重绘的客户区像素需要 --desktop")
