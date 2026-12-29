@@ -7,7 +7,7 @@ from .analysis import _one, _option, _ramp
 
 
 def line(frame, *, missing=False, gradient=None, levels=False, low=25, high=45,
-         low_color=None, high_color=None):
+         low_color=None, high_color=None, plan_step=1):
     """同时比较园区负荷计划与实测，时间单位为小时。"""
     x = np.linspace(0,24,97)
     plan = 32.+15.*np.sin((x-7.)*.26)+8.*np.cos((x-9.)*.52)
@@ -18,7 +18,8 @@ def line(frame, *, missing=False, gradient=None, levels=False, low=25, high=45,
     if levels:
         from InstructionX_UIKit.theme import T
         style["thresholds"] = [(low, low_color or T("color.warning")), (high, high_color or T("color.danger"))]
-    return _option(dict(type="line",name="计划",data=np.column_stack((x,plan)),showSymbol=False,
+    return _option(dict(type="line",name="计划",data=np.column_stack((x[::plan_step],plan[::plan_step])),
+                        showSymbol=False,
                         lineStyle=dict(type="dashed",width=2.)),
                    dict(type="line",name="实测",data=np.column_stack((x,actual)),showSymbol=False,
                         lineStyle=style,**({"areaStyle":_ramp(gradient)} if gradient else {})),
