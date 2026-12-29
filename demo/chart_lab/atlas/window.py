@@ -423,7 +423,7 @@ class AtlasWindow(Paper):
     def copy_preview(self, other):
         """复制当前演示时刻和设置，独立窗口使用自己的时钟、数据源与摄像机。"""
         self.tab.set_current(0, False)
-        if self.player.number != other.player.number or self.player.sequence or self._playing:
+        if self.entry != other.entry or self.player.number != other.player.number or self.player.sequence or self._playing:
             self._load(other.entry, frame=other.player.number)
         self.rate.setCurrentIndex(other.rate.currentIndex())
         self.preset.setCurrentIndex(other.preset.currentIndex())
@@ -734,6 +734,14 @@ class AtlasWindow(Paper):
                 self._message("当前位置    "+(" / ".join(map(str,info["path"])) or "全部"))
                 return
             if info.get("kind")=="parallel":
+                if self.entry.key != "parallel" or self.sender() is not self.player.widget:
+                    return
+                self.player.edits = self.features.reflect_choices({
+                    "series.0.axisOrder": list(info["order"]),
+                    "series.0.axisFilters": {i: list(span) for i, span in info["filters"].items()},
+                })
+                with QSignalBlocker(self.variant):
+                    self.variant.setCurrentIndex(-1 if self.features.values else 0)
                 filters = len(info["filters"])
                 count = len(info["sourceIndices"])
                 self._message(f"已筛选 {filters} 个维度    ·    符合条件 {count} 项")
