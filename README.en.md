@@ -129,8 +129,8 @@ See the [live instrument overview](docs/screenshots/flight_dark.png) and [multip
 | Customize a hold action | Tune a checkmark animation |
 | --- | --- |
 | [![HoldToButton configured for publishing and deleting](docs/screenshots/hold_to_button_light.png)](docs/screenshots/hold_to_button_light.png) | [![CheckDraw preview, duration slider and generated code](docs/screenshots/anim_painted_light.png)](docs/screenshots/anim_painted_light.png) |
-| **Browse charts by use case** | **Rotate a surface and switch projections** |
-| [![Chart atlas with filters and previews](docs/screenshots/chart_atlas_light.png)](docs/screenshots/chart_atlas_light.png) | [![Surface in dark mode with a view navigator and playback controls](docs/screenshots/chart_surface_dark.png)](docs/screenshots/chart_surface_dark.png) |
+| **Try endpoints, smoothing, and threshold colors** | **Rotate a surface and switch projections** |
+| [![Line chart with endpoint labels, threshold colors, and interactive controls](docs/screenshots/chart_atlas_light.png)](docs/screenshots/chart_atlas_light.png) | [![Surface in dark mode with a view navigator and playback controls](docs/screenshots/chart_surface_dark.png)](docs/screenshots/chart_surface_dark.png) |
 | **Connect nodes and pins** | **Edit code and inspect diagnostics** |
 | [![Blueprint canvas, connections and property panel](docs/screenshots/blueprint_light.png)](docs/screenshots/blueprint_light.png) | [![Code editor with line numbers, syntax highlighting and a minimap](docs/screenshots/code_editor_light.png)](docs/screenshots/code_editor_light.png) |
 
@@ -150,7 +150,7 @@ The [API guide](docs/USAGE.md) and design documents are in Chinese. The links be
 ### Data and editors
 
 - **[Tables and tasks](docs/USAGE.md#4-组件用法)** · Connect a model to `DataGrid`, append spans with `TraceWaterfall.append_spans` or update a step with `DotFlow.set_progress`.
-- **[Charts](docs/CHARTS.en.md)** · Browse 120 examples in 12 categories. Each has playback, data inspection, and a runnable Python script. Try linked price and volume, a spectrum cursor, or a surface profile in five workbenches. The original 27 examples remain under 参数演示. [Quick start](docs/USAGE.md#71-快速上手) · [Live data](docs/USAGE.md#83-实时数据接入) · [中文](docs/CHARTS.md)
+- **[Charts](docs/CHARTS.en.md)** · Pick from 120 examples in 12 categories, adjust the controls below the chart, inspect the data, and copy a runnable Python script with your settings. Try endpoint labels, a five-million-point series, or 16 live charts side by side. The left pane also includes the original 27 examples under 参数示例 and five workbenches under 工作台. [Quick start](docs/USAGE.md#71-快速上手) · [Live data](docs/USAGE.md#83-实时数据接入) · [中文](docs/CHARTS.md)
 - **[Node graphs](docs/USAGE.md#91-核心概念)** · Connect typed pins on a `BlueprintCanvas` and [serialize the graph](docs/USAGE.md#98-序列化).
 - **[Code editing](docs/USAGE.md#104-查找替换)** · Add search and replace, display [diagnostics](docs/USAGE.md#105-诊断断点与折叠) or give a Markdown editor a [live preview](docs/USAGE.md#1010-markdowneditor-源码与预览).
 
