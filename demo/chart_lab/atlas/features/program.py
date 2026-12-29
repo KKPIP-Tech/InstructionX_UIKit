@@ -17,6 +17,20 @@ def ratio(entry, edits):
     return edits.get("ratio", (3, 1) if entry.key == "priceVolume" else (1, 1))
 
 
+def _option(path):
+    return not path.startswith(("@", "!")) and path != "ratio"
+
+
+def commands(edits, previous=None):
+    """涉及视口状态的变更只能通过公共方法设置。返回同一组可导出的调用参数。"""
+    before = previous or {}
+    for key in dict.fromkeys([*edits, *before]):
+        if key.startswith("!visible."):
+            yield "set_series_visible", (key.partition(".")[2], edits.get(key, True))
+        elif key == "!brush":
+            yield "set_brush_range", edits.get(key, (None, None))
+
+
 def _parts(path):
     return [int(key) if key.isdecimal() else key for key in path.split(".")]
 
@@ -37,7 +51,7 @@ def _assign(target, keys, value):
 def apply(config, edits):
     """只修改刚由 Demo 构造的帧，禁止改写持久的选项声明或真实图表的内部状态。"""
     for path, value in edits.items():
-        if not path.startswith("@") and path != "ratio":
+        if _option(path):
             _assign(config, _parts(path), value)
     return config
 
@@ -58,7 +72,7 @@ def _line(name, keys, value, prefix=""):
 
 def assignments(edits):
     return "".join(_line("option", _parts(path), value) for path, value in edits.items()
-                   if not path.startswith("@") and path != "ratio")
+                   if _option(path))
 
 
 def call(entry, frame, edits):

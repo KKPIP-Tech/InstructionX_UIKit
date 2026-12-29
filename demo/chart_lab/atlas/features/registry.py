@@ -22,4 +22,7 @@ def options(entry):
     if 95 <= entry.number <= 104:
         from . import engineering
         return getattr(engineering, entry.key)()
+    if 105 <= entry.number <= 120:
+        from . import accessories
+        return getattr(accessories, entry.key)()
     return {}

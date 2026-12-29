@@ -5,8 +5,17 @@ from datetime import date, timedelta
 
 import numpy as np
 
+from InstructionX_UIKit import theme
+
 from .analysis import _one, _option
 from .classic import _prices, heatmap as _heatmap
+
+
+def _scale(maximum, low, high):
+    option = dict(min=0,max=maximum,orient="vertical")
+    if low or high:
+        option["inRange"] = dict(colors=[low or theme.T("color.primary.subtle"),high or theme.T("color.primary")])
+    return option
 
 
 def _months():
@@ -48,7 +57,7 @@ def singleAxis(frame):
     return _option(*groups,singleAxis=dict(left=42,right=42,min=40,max=100,name="分数"))
 
 
-def calendar(frame):
+def calendar(frame, *, low=None, high=None):
     """按自然日聚合的提交量。空白日期未上报，零值表示当天无提交。"""
     start = date(2026,5,1)
     daily = []
@@ -59,11 +68,11 @@ def calendar(frame):
             daily.append([d.isoformat(),count])
     return _option(dict(type="heatmap",name="提交",unit="次",data=daily,coordinateSystem="calendar"),
                    calendar=dict(range=["2026-05-01","2026-08-31"],wrap=True,cellSize=36),
-                   visualMap=dict(min=0,max=16,orient="vertical"))
+                   visualMap=_scale(16,low,high))
 
 
 def markArea(frame):
-    """会员活动区间锚定三月至六月，比较前后几个月的新增会员数。"""
+    """会员活动区间默认锚定三月至六月，比较前后几个月的新增会员数。"""
     data = [round(180+22*i+32*np.sin(.3*frame+i)+145*(2<=i<=5)) for i in range(12)]
     span = [[dict(xAxis="3月",name="活动期"),dict(xAxis="6月")]]
     return _one("line","新增会员",data,x=_months(),y=dict(name="人",unit="人",min=0,max=520),
@@ -71,20 +80,20 @@ def markArea(frame):
 
 
 def markPoint(frame):
-    """标出七天负载的最大值与最小值。切到下一帧后重新计算极值。"""
+    """默认标出七天负载的最大值与最小值。切到下一帧后重新计算极值。"""
     data = [round(59+26*np.sin(frame*.3+i)+7*np.cos(2*i),2) for i in range(7)]
     return _one("line","负载",data,x=[f"周{s}" for s in "一二三四五六日"],y=dict(name="%",unit="%",min=0,max=112),
                 markPoint=dict(data=[dict(type="min",name="谷值"),dict(type="max",name="峰值")]))
 
 
 def markLine(frame):
-    """八条产线的滑动平均产量。虚线固定在每小时 75 件。"""
+    """八条产线的滑动平均产量。初始虚线位于每小时 75 件。"""
     data = [round(75+18*np.sin(i*.8+frame*.23),2) for i in range(8)]
     return _one("bar","时产量",data,x=[f"{s} 线" for s in "ABCDEFGH"],y=dict(min=0,max=110,name="件",unit="件"),
                 markLine=dict(data=[dict(name="目标",yAxis=75)],lineStyle=dict(type="dashed")))
 
 
-def graphic(frame):
+def graphic(frame, *, border=False):
     """在圆环中央叠加状态说明，圆环按任务的完成百分比分配角度。"""
     n = round(57+31*np.sin(frame*.18),2)
     items = [dict(name="已完成",value=n),dict(name="待完成",value=100-n)]
@@ -92,17 +101,24 @@ def graphic(frame):
                dict(type="circle",left="center",top="center",shape=dict(cx=-44,r=5)),
                dict(type="text",left="center",top="center",shape=dict(x=-30,y=-11),
                     style=dict(text="任务进度",fontSize=16))]
+    if border:
+        caption[0]["style"] = dict(stroke=theme.T("color.border"))
     return _option(dict(type="pie",name="任务",data=items,valueFormat=dict(unit="%",precision=2),radius=["53%","79%"]),graphic=caption)
 
 
-def dataZoom(frame):
+def dataZoom(frame, *, mode="both", start=25, end=75):
     """全天用电功率。拖动滑块改变范围，图内滚轮缩放。"""
     x = np.arange(288)
     y = 115.-72*np.cos((x-12)*np.pi/144)+13*np.sin(x*.23+.2*frame)+19*np.sin(x*.04)
+    zoom = []
+    if mode != "inside":
+        zoom.append(dict(type="slider",start=start,end=end))
+    if mode != "slider":
+        zoom.append(dict(type="inside") if zoom else dict(type="inside",start=start,end=end))
     return _option(dict(type="line",name="功率",data=y.round(1).tolist(),showSymbol=False,
                         areaStyle=dict(opacity=.22)),x=[f"{n//12:02d}:{5*(n%12):02d}" for n in x],
                    y=dict(name="kW",unit="kW",min=0,max=245),tooltip=dict(trigger="axis"),
-                   dataZoom=[dict(type="slider",start=25,end=75),dict(type="inside")])
+                   dataZoom=zoom)
 
 
 def brush(frame):
@@ -115,22 +131,32 @@ def brush(frame):
                    brush=dict(toolbox=["rect","clear"],outOfBrush=dict(opacity=.2)))
 
 
-def visualMap(frame):
+def visualMap(frame, *, low=None, high=None):
     """同一组客流值在固定色阶上比较，工作日与周末共享量程。"""
     opt = _heatmap(frame)
     series = opt["series"][0]
     for key in ("colorScale","label","gap","itemStyle"):
         series.pop(key)
-    opt["visualMap"] = dict(min=0,max=140,orient="vertical")
+    opt["visualMap"] = _scale(140,low,high)
     return opt
 
 
-def timeline(frame):
+def timeline(frame, *, kind="bar", width=None, tint=None, labels=False, curve=False):
     """点选季度节点切换整组销售数据。每个季度都有完整系列配置。"""
     periods = []
     for j in range(4):
         data = [round(240+35*j+18*i+85*np.sin(i+j+frame*.23)) for i in range(6)]
-        periods.append(dict(series=[dict(type="bar",name="销售额",data=data)]))
+        layer = dict(type=kind,name="销售额",data=data)
+        if kind == "bar":
+            if width is not None:
+                layer["barWidth"] = width
+            if labels:
+                layer["label"] = dict(show=True)
+        else:
+            layer.update(showSymbol=True,smooth=curve)
+        if tint:
+            layer["color"] = tint
+        periods.append(dict(series=[layer]))
     return _option(*periods[0]["series"],x=["东区","西区","中区","北区","南区","新区"],
                    y=dict(name="万元",unit="万元",min=0,max=540),timeline=dict(data=["一季度","二季度","三季度","四季度"],
                    autoPlay=False,playInterval=1200),options=periods)

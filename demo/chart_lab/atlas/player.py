@@ -87,11 +87,22 @@ class Player:
             if self.entry.mode == "linked":
                 self.widget.set_options(*option, preserve=True)
                 self.widget.set_ratio(*program.ratio(self.entry, edits))
+            elif self.entry.key == "timeline":
+                # 修改样式和播放间隔时，沿用用户当前选中的季度。
+                old = next(c for c in self.widget.components if c.option_key == "timeline")
+                option["series"] = option["options"][old.current]["series"]
+                self.widget.set_option(option)
+                if edits.get("timeline.autoPlay") != self.edits.get("timeline.autoPlay"):
+                    active = next(c for c in self.widget.components if c.option_key == "timeline")
+                    if active.playing != option["timeline"]["autoPlay"]:
+                        active.toggle_play()
             else:
                 self.widget.set_option(option)
         if display:
             for view in self.views:
                 view.update_option(display)
+        for method, values in program.commands(edits, self.edits):
+            getattr(self.widget, method)(*values)
         self._inputs = args
         self.config = option
         self.edits = edits
