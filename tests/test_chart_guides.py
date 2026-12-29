@@ -20,6 +20,7 @@ from io import StringIO
 from PySide6.QtGui import QImage
 from demo.chart_lab.atlas.browse import TOPICS
 from demo.chart_lab.atlas.catalog import resolve
+from demo.chart_lab.atlas.features.registry import options
 
 GUIDES = tuple(ROOT / "docs" / f for f in ("CHARTS.md", "CHARTS.en.md"))
 
@@ -47,7 +48,15 @@ class ChartGuides(unittest.TestCase):
                 self.assertTrue(row[0].endswith(f"](../{file}#L{first})"), row[0])
                 self.assertTrue(any(f"def {e.key}(" in line for line in code))
                 self.assertEqual(row[1].strip("`"), e.key)
-                parts.append((row[1], row[2], re.findall(r"`([^`]+)`", row[-1])))
+                link = re.match(r"\[(\d+) (?:项|controls)\]\((\.\./demo/chart_lab/atlas/features/\w+\.py)#L(\d+)\)", row[-1])
+                self.assertIsNotNone(link, row[-1])
+                count, filename, lineno = link.groups()
+                self.assertEqual(int(count), len(options(e)), e.key)
+                target = (path.parent / filename).read_text("utf8").splitlines()
+                self.assertTrue(target[int(lineno) - 1].startswith(f"def {e.key}("), row[-1])
+                fields = re.findall(r"`([^`]+)`", row[-1])
+                self.assertEqual(fields, e.styles.split("、"), e.key)
+                parts.append((row[1], row[2], fields, filename, lineno))
             sets.append(parts)
             for ref in re.findall(r"\]\(([^)]+)\)", s):
                 if not ref.startswith("#"):
