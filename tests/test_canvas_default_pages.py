@@ -13,17 +13,17 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import collections  # noqa: E402
 import numpy as np  # noqa: E402
-from tests.perf.qt_window_check import checked_callbacks  # noqa: E402
-from tests.perf.qt_workspace import passive  # noqa: E402
+from tests.perf.qt_window_check import checked_callbacks, wait_for_scene  # noqa: E402
+from tests._chart_startup import visit_chart_pages  # noqa: E402
+from tests.perf.qt_workspace import dispose, passive  # noqa: E402
 from tests.perf.native_screen import read_window_client  # noqa: E402
-from PySide6.QtCore import QPoint, QTimer  # noqa: E402
+from PySide6.QtCore import QPoint  # noqa: E402
 from PySide6.QtGui import QColor, QFontMetricsF, QImage  # noqa: E402
+from PySide6.QtTest import QSignalSpy  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from InstructionX_UIKit.theme import T, ThemeManager  # noqa: E402
-from InstructionX_UIKit.charts import ChartWidget  # noqa: E402
 from InstructionX_UIKit.blueprint import BlueprintCanvas, PinDirection  # noqa: E402
 from demo.main_window import MainWindow  # noqa: E402
 
@@ -71,87 +71,61 @@ def check_pin_labels(canvas, screenshot):
 
 
 def main():
-    app = QApplication(sys.argv)
+    app = QApplication.instance() or QApplication(sys.argv)
     ThemeManager.instance().apply(app)
     window = MainWindow()
     passive(window)
-    window.show()
-    errors = []
-    completed = set()
 
-    def check_charts():
-        charts = window._page_cache["charts"].findChildren(ChartWidget)
-        counts = collections.Counter(c._viewport.active_backend() for c in charts)
-        print(f"[图表] 数量={len(charts)} 后端={dict(counts)}", flush=True)
-        if len(charts) != 28 or counts != {"canvas-widget": 28}:
-            errors.append(f"图表默认后端错误: {dict(counts)}")
-        for chart in charts[:3]:
-            viewport = chart._viewport
-            print(f"[首帧] sync={len(viewport.sync_times)} "
-                  f"paint={len(viewport.paint_times)} api={viewport.rhi_api()}", flush=True)
-            if not viewport.paint_times:
-                errors.append("图表视口没有发生真实 paint")
+    def painted(view, label):
+        wait_for_scene(lambda: view.paint_times and view.sync_times and
+                       view._prepared_size == view.size(), f"{label} 完成当前尺寸的首帧", timeout_ms=8000)
+        assert view.rhi_api(), label
+        if label == "图鉴首张折线图":
+            print(f"[首帧] 同步 {len(view.sync_times)} 次，绘制 {len(view.paint_times)} 次，"
+                  f"后端 {view.rhi_api()}", flush=True)
+
+    try:
+        window.resize(1440, 900)
+        window.show()
+        wait_for_scene(lambda: window.windowHandle().isExposed(), "主窗口首帧")
+        first = visit_chart_pages(window, "canvas-widget", painted)
         save_window(window, "canvas_default_charts.png")
-        completed.add("charts")
-
-    def check_blueprint():
-        canvases = window.findChildren(BlueprintCanvas)
-        counts = collections.Counter(c._viewport.active_backend() for c in canvases)
-        print(f"[蓝图] 数量={len(canvases)} 后端={dict(counts)}", flush=True)
-        if len(canvases) != 2 or counts != {"canvas-widget": 2}:
-            errors.append(f"蓝图默认后端错误: {dict(counts)}")
+        window.navigate("tokens")
+        assert not first.isVisible()
+        restored = QSignalSpy(first._viewport.frameSwapped)
+        window.navigate("charts")
+        wait_for_scene(lambda: first.isVisible() and first._ui_active, "图鉴切回恢复")
+        wait_for_scene(lambda: restored.count() > 0, "再次进入图表页完成绘制")
+        painted(first._viewport, "切回图表")
+        window.navigate("blueprint")
         page = window._page_cache["blueprint"]
-        if not page.canvas.isVisible() or not page.canvas._viewport.paint_times:
-            errors.append("编辑画布没有发生真实 paint")
-        if page.owner_canvas.isVisible():
-            errors.append("编辑时仍在显示命名空间画布")
-        if not all(page.canvas.rect().contains(page.canvas.node_widget(nid).geometry())
-                   for nid in page.preset_ids):
-            errors.append("默认视图裁掉了示例节点")
+        canvases = window.findChildren(BlueprintCanvas)
+        assert set(canvases) == {page.canvas, page.owner_canvas}
+        for canvas in canvases:
+            assert canvas._viewport.active_backend() == "canvas-widget"
+        wait_for_scene(lambda: page.canvas.isVisible() and page.canvas._viewport.paint_times,
+                       "蓝图编辑画布真实绘制")
+        assert not page.owner_canvas.isVisible()
+        assert all(page.canvas.rect().contains(page.canvas.node_widget(nid).geometry())
+                   for nid in page.preset_ids), "默认视图裁掉了示例节点"
         screenshot = save_window(window, "canvas_default_blueprint.png")
         check_pin_labels(page.canvas, screenshot)
-        completed.add("blueprint")
         page.section_switch.set_current(1, animate=False)
-
-    def check_guide():
-        page = window._page_cache["blueprint"]
-        if page.canvas.isVisible() or not page.owner_canvas.isVisible():
-            errors.append("用法页签的可见画布不正确")
-        if not page.owner_canvas._viewport.paint_times:
-            errors.append("命名空间画布没有发生真实 paint")
+        wait_for_scene(lambda: page.owner_canvas.isVisible() and page.owner_canvas._viewport.paint_times,
+                       "命名空间画布真实绘制")
+        assert not page.canvas.isVisible()
         save_window(window, "canvas_blueprint_guide.png")
         page.section_switch.set_current(0, animate=False)
-        completed.add("guide")
-
-    def finish():
-        page = window._page_cache["blueprint"]
-        if not page.canvas.isVisible() or not page.canvas._ui_active:
-            errors.append("重新进入蓝图后编辑画布未恢复")
-        for error in errors:
-            print(f"[失败] {error}")
-        completed.add("finish")
-        window.close()
-        app.exit(1 if errors else 0)
-
-    steps = [
-        (500, lambda: window.navigate("charts")),
-        (4000, check_charts),
-        (5000, lambda: window.navigate("tokens")),
-        (6000, lambda: window.navigate("charts")),
-        (8000, lambda: window.navigate("blueprint")),
-        (10500, check_blueprint),
-        (11700, check_guide),
-        (12700, lambda: window.navigate("tokens")),
-        (13700, lambda: window.navigate("blueprint")),
-        (15200, finish),
-    ]
-    for delay, callback in steps:
-        QTimer.singleShot(delay, window, callback)
-    code = app.exec()
-    return code or int(bool(errors) or completed != {"charts", "blueprint", "guide", "finish"})
+        window.navigate("tokens")
+        assert not page.canvas.isVisible()
+        window.navigate("blueprint")
+        wait_for_scene(lambda: page.canvas.isVisible() and page.canvas._ui_active, "编辑画布切回后恢复")
+        assert not page.owner_canvas.isVisible()
+        print("[通过] 默认画布、首次导航、用法页签和页面恢复")
+    finally:
+        dispose(window)
 
 
 if __name__ == "__main__":
     with checked_callbacks():
-        code = main()
-    sys.exit(code)
+        main()

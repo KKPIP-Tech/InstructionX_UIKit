@@ -6,8 +6,7 @@
     QT_QPA_PLATFORM=offscreen python tests/test_charts_gallery.py
 
 覆盖：
-- 页面实例化：27 张系列／坐标／组件演示卡各一图，另有一个巨量数据图，
-  共 28 个 ChartWidget；
+- 实例化同屏对照的 27 张参数卡，各含一张图。图鉴首屏和巨量数据独立按需创建。
 - 逐图 set_option 无异常、grab 非空白（抽样像素）；
 - 参数面板修改 2-3 个参数生效（bar 堆叠/柱宽、pie 环形/标签位置、
   gauge 目标值、综合演示标线切换）；
