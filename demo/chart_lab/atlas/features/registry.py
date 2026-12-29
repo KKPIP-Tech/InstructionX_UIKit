@@ -28,4 +28,7 @@ def options(entry):
     if 25 <= entry.number <= 37:
         from . import fields2d
         return getattr(fields2d, entry.key)()
+    if 38 <= entry.number <= 45 or entry.key == "ridgeline":
+        from . import analysis
+        return getattr(analysis, entry.key)()
     return {}

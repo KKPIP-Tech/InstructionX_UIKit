@@ -45,12 +45,21 @@ def rangeBar(frame):
                    x=dict(type="value",min=0,max=34,name="天"))
 
 
-def histogram(frame):
+def histogram(frame, *, mode="explicit", step=10, density=False):
     """每箱起止时延相邻，频数由原始请求的耗时分箱得到。"""
     sample = np.random.default_rng(22).lognormal(3.75+.19*np.sin(frame*.2),.48,1700)
-    counts,bins = np.histogram(sample,bins=np.arange(0.,201.,10.))
-    return _one("histogram","请求数",np.column_stack((bins[:-1],bins[1:],counts)),
-                x=dict(type="value",name="ms",min=0,max=200),y=dict(min=0,max=380))
+    edges = np.arange(0.,201.,step)
+    counts,bins = np.histogram(sample,bins=edges)
+    data = np.column_stack((bins[:-1],bins[1:],counts))
+    options = {}
+    if mode == "samples":
+        data = sample
+        options.update(binMode=mode,edges=edges.tolist())
+    if density:
+        options.update(density=True)
+    maximum = .04 if density else max(240,38*step)
+    return _one("histogram","请求数",data,x=dict(type="value",name="ms",min=0,max=200),
+                y=dict(min=0,max=maximum),**options)
 
 
 def waterfall(frame):
@@ -78,7 +87,7 @@ def _density(low,high,m,sigma):
     return np.column_stack((u,g))
 
 
-def violin(frame):
+def violin(frame, *, median=True, quartiles=True):
     """每批传入宿主计算的分布轮廓、中位数和四分位数。"""
     labels = ["批次 A","批次 B","批次 C","批次 D"]
     data = []
@@ -86,6 +95,11 @@ def violin(frame):
         m = 15.+.69*i+.46*np.sin(i+frame*.17)
         s = .51+.24*i
         data.append(dict(name=name,density=_density(11,21,m,s),median=m,quantiles=[m-.674*s,m+.674*s]))
+    for row in data:
+        if not median:
+            row.pop("median")
+        if not quartiles:
+            row.pop("quantiles")
     return _one("violin","膜厚",data,x=labels,y=dict(min=11,max=21,name="μm"),maxWidth=124)
 
 
@@ -103,7 +117,7 @@ def spectrogram(frame):
                 colorScale=dict(show=True,unit="dB",min=-85,max=-12))
 
 
-def statusTimeline(frame):
+def statusTimeline(frame, *, split=False):
     """服务运行区间为左闭右开，缺测时段使用独立纹理。"""
     labels = ["网关","队列","检索","缓存","存储","导出"]
     data = []
@@ -113,6 +127,12 @@ def statusTimeline(frame):
         data.extend([[key,0.,a,"运行"],[key,a,a+1.4,"维护" if i%2 else "告警"],
                      [key,a+1.4,b,"运行"],[key,b,b+2.3,"缺测" if i%3==0 else "维护"],
                      [key,b+2.3,24.,"运行"]])
+    if split:
+        fragments = []
+        for name, start, stop, state in data:
+            mid = .5*(start+stop)
+            fragments.extend([[name, start, mid, state], [name, mid, stop, state]])
+        data = fragments
     return _one("statusTimeline","状态",data,x=dict(type="value",min=0,max=24,name="h"),
                 y=labels,hatchedStates=["缺测"],rowHeight=33.)
 
@@ -158,12 +178,15 @@ def eventRaster(frame):
                 y=labels,rowHeight=29.,lineWidth=2.)
 
 
-def ridgeline(frame):
+def ridgeline(frame, *, median=True):
     """分时段比较等待时间分布。横轴和归一化范围保持一致。"""
     data = []
     for i,m in enumerate((5.,9.,14.,11.,7.,8.)):
         m += np.sin(frame*.15+i)
         data.append(dict(name=f"{8+i*2:02d} 时",density=_density(0.,25.,m,1.7+.2*i),median=m))
+    if not median:
+        for row in data:
+            row.pop("median")
     return _one("ridgeline","排队时间",data,x=dict(type="value",name="分钟",min=0,max=25),
                 y=[d["name"] for d in data],overlap=1.24)
 
