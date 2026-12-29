@@ -126,6 +126,8 @@ def voxel3D():
 def deformation3D():
     original = ((P+"showOriginal", True),)
     return form(
+        ("单元", choice("着色", "@cells", ("按节点", False), ("按单元", True)),
+         flag("隐藏背线", P+"hiddenLine", when=((P+"wireframe", True),))),
         ("位移", number("放大系数", P+"factor", 28., 1., 32., 1.),
          flag("变形网格", P+"showEdges", True), flag("仅线框", P+"wireframe")),
         ("原始网格", flag("显示", P+"showOriginal", True),
@@ -151,6 +153,9 @@ def ellipsoid(cov=False):
          number("判别阈值", P+"anisotropy", .025, .001, .45, .01, when=axis)),
         ("截面", choice("朝向", P+"section", ("无", None),
                       *((f"主轴 {i+1}", dict(id=0 if cov else 8,axis=i)) for i in range(3))),
+         choice("观测组" if cov else "张量", P+"section.id",
+                *((str(i+1), i) for i in ([0, 1, 2] if cov else [8, *range(8), *range(9, 24)])),
+                when=((P+"section", 1, 2, 3),)),
          flag("显示色标", "colorScale.show", True)),
     )
 

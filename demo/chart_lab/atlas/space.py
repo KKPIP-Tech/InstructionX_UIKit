@@ -86,8 +86,8 @@ def bubble3D(frame):
     return _space(option)
 
 
-def mesh3D(frame):
-    """非规则探头网格。邻接关系固定，仅更新高度与节点属性。"""
+def mesh3D(frame, *, cells=False, named=False):
+    """非规则探头网格。可以逐顶点插值，也可以按三角面平均值着色。"""
     rng = np.random.default_rng(9)
     n = 13
     x,y = np.meshgrid(np.linspace(-1.3,1.3,n),np.linspace(-1.3,1.3,n))
@@ -97,7 +97,12 @@ def mesh3D(frame):
     p = np.column_stack((x.ravel(),y.ravel(),z.ravel()))
     i = np.arange(n*n).reshape(n,n)[:-1,:-1].ravel()
     faces = np.vstack([np.stack([i,i+1,i+n],1),np.stack([i+n,i+1,i+n+1],1)])
-    return _space(space.single("mesh3D",dict(vertices=p,faces=faces,values=z.ravel()),"探头",
+    data = dict(vertices=p, faces=faces, values=z.ravel())
+    if cells:
+        data.update(location="cell", values=z.ravel()[faces].mean(axis=1))
+    if named:
+        data["ids"] = [f"F{i+1:03d}" for i in range(len(faces))]
+    return _space(space.single("mesh3D",data,"探头",
                   showEdges=True,lineStyle=dict(opacity=.54),colorScale=dict(min=-.3,max=1.05)),
                   bounds=[[-1.3,-1.3,-.3],[1.3,1.3,1.2]])
 
