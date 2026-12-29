@@ -46,8 +46,8 @@ def _specific(entry):
         return getattr(special, entry.key)()
     if 1 <= entry.number <= 12:
         from . import space
-        return getattr(space, entry.key)() | space.navigation()
+        return getattr(space, entry.key)() | space.navigation(entry.key)
     if 13 <= entry.number <= 24:
         from . import space, volume
-        return getattr(volume, entry.key)() | space.navigation()
+        return getattr(volume, entry.key)() | space.navigation(entry.key)
     raise ValueError(f"缺少图表特性 {entry.key}")
