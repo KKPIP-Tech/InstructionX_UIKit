@@ -37,15 +37,14 @@ def light(*, double=True, path=P):
 
 def edges(initial=.46, *, enabled=True, path=P):
     on = ((path+"showEdges", enabled),)
-    return ("边线", width(path+"lineStyle.width", 1., when=on),
+    return ("边线", stroke(path+"lineStyle.type", when=on), width(path+"lineStyle.width", 1., when=on),
             alpha(path+"lineStyle.opacity", initial, when=on),
             color("颜色", path+"lineStyle.color", "text.primary", when=on))
 
 
 def grid(interval, *, visible=True, path=P+"interval"):
     return ("网格", flag("边线", P+"showEdges", visible),
-            number("间隔", path, interval, 1, 16, when=((P+"showEdges", True),)),
-            stroke(P+"lineStyle.type"))
+            number("间隔", path, interval, 1, 16, when=((P+"showEdges", True),)))
 
 
 def surface3D():
@@ -169,7 +168,7 @@ def contour3D():
         contour_lines(),
         ("投影", flag("投影到底面", P+"projectBase", True),
          number("底面", P+"baseline", -.7, -.7, -.2, .05, when=((P+"projectBase", True),))),
-        contour_paint(), grid(1, visible=False), light(), palette(-.3, 1.1),
+        contour_paint(), grid(1, visible=False), edges(), light(), palette(-.3, 1.1),
     )
 
 
@@ -177,7 +176,7 @@ def terrain3D():
     return form(
         ("地形", number("垂向倍率", "@factor", 2.4, .5, 4., .1), number("基准面", "@base", 0., -30., 20., 5.),
          flag("投影", P+"projectBase")),
-        contour_lines(True), contour_paint(), grid(1, visible=False), light(), palette(-10, 125),
+        contour_lines(True), contour_paint(), grid(1, visible=False), edges(), light(), palette(-10, 125),
     )
 
 
@@ -193,7 +192,7 @@ def waterfall3D():
 
 def ribbon3D():
     return form(
-        ("带面", flag("边线", P+"showEdges", True), stroke(P+"lineStyle.type"),
+        ("带面", flag("边线", P+"showEdges", True),
          number("带宽倍率", "@span", 1., .3, 1.4, .1)),
         edges(), light(double=False), palette(.19, .45),
     )

@@ -4,10 +4,10 @@
 from .fields import choice, color, flag, number, form
 
 
-def stroke(path, title="线型", first="solid"):
+def stroke(path, title="线型", first="solid", *, when=()):
     names = {"solid": "实线", "dashed": "虚线", "dotted": "点线"}
     keys = [first, *(k for k in names if k != first)]
-    return choice(title, path, *((names[k], k) for k in keys))
+    return choice(title, path, *((names[k], k) for k in keys), when=when)
 
 
 def marker(path, first="circle", *, title="形状", when=()):
