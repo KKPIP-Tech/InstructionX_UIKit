@@ -25,4 +25,7 @@ def options(entry):
     if 105 <= entry.number <= 120:
         from . import accessories
         return getattr(accessories, entry.key)()
+    if 25 <= entry.number <= 37:
+        from . import fields2d
+        return getattr(fields2d, entry.key)()
     return {}

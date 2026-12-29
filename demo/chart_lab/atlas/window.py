@@ -634,7 +634,7 @@ class AtlasWindow(Paper):
             self._code = source(self.entry,runnable=full,preset=self.player.preset,rate=self.clock.rate,
                                 camera=camera,show_navigation=show_navigation,
                                 display=self.display.patch() if self.embedded else None,
-                                edits=self.player.edits,
+                                edits=self.player.export_edits(),
                                 choice=max(0,self.variant.currentIndex()),
                                 dark=ThemeManager.instance().effective_mode=="dark")
             self.editor.set_text(self._code)
