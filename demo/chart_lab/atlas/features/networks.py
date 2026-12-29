@@ -18,7 +18,7 @@ def hierarchy(roots):
 
 def sunburst():
     return form(
-        ("圆环", choice("内径", P+"innerRadius", ("32%", "32%"), ("10%", "10%"), ("50%", "50%")),
+        ("圆环", choice("内径", P+"innerRadius", ("32%", "32%"), ("10%", "10%"), ("48%", "48%"), ("50%", "50%")),
          choice("环宽", P+"ringWidth", ("自适应", None), ("紧凑", 16.), ("常规", 32.)),
          size(P+"gap", 2, "间距", 0., 10.)),
         ("文字", labels(), number("最小角", P+"minAngle", 10, 0, 90, 5), angle()),

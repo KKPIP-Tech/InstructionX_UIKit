@@ -118,6 +118,8 @@ def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, 
         from .variants import variant
         target,patch = variant(entry.key,choice)
         create += f"\nchart.update_series({target}, {patch!r})"
+        if entry.key == "bar":
+            create += f"\nchart.update_series(0, {patch!r})"
     if display:
         views = {"linked": ("chart.top", "chart.bottom"),
                  "section": ("chart.field_chart", "chart.profile_chart")}

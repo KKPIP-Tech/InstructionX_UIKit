@@ -39,3 +39,33 @@ def variant(key,index):
         raise ValueError("不适用于当前示例的预览选项")
     target = 1 if key in ("scatter","line","bar") else 0
     return target,deepcopy(VARIANTS[key][index][1])
+
+
+def feature_values(key, index, fields):
+    """把独立窗口的快捷样式翻译成图下表单值，避免再调一个选项时恢复旧值。"""
+    target, patch = variant(key, index)
+    if key == "line":
+        return {"$points": 2 if index else 0, "series.1.symbolSize": 7. if index else 6.,
+                "series.1.symbol": 0}
+    if key == "graph":
+        return {"@layout": index}
+
+    def flatten(prefix, values):
+        for name, value in values.items():
+            path = prefix+name
+            if isinstance(value, dict):
+                yield from flatten(path+".", value)
+            else:
+                yield path, value
+
+    result = {}
+    for path, value in flatten(f"series.{target}.", patch):
+        if path not in fields:
+            path = path.replace(f".{target}.", ".*.", 1)
+        field = fields[path]
+        if field.choices:
+            if path.endswith(".hollow") and value is True:
+                value = "both"
+            value = next(i for i, (_, item) in enumerate(field.choices) if item == value)
+        result[path] = value
+    return result

@@ -31,6 +31,7 @@ class Player:
         self._inputs = {}
         self.presets = ()
         self.config = self.source(0)
+        self.initial_camera = dict(self.config.get("camera", {})) if self.entry.spatial else {}
         if preset and self.entry.mode in ("2d","linked"):
             for config in self.config if isinstance(self.config,tuple) else [self.config]:
                 config["chartStyle"] = dict(preset=preset)
