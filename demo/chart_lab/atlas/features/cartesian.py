@@ -192,6 +192,7 @@ def themeRiver():
          choice("层序", P+"seriesOrder", ("原序", names), ("逆序", names[::-1]), ("交错", names[::2]+names[1::2]))),
         ("轮廓", width(P+"lineStyle.width", 1.2, low=0.), alpha(P+"lineStyle.opacity", .94, "线条"),
          alpha(P+"itemStyle.opacity", .74, "填充")),
+        ("悬停读数", text("合计名称", P+"totalLabel", "合计", 10, hint="移入河流图可同时查看单个主题与该时刻的合计值。")),
         ("主题色", *(color(name, P+"categoryColors."+name, token)
                      for name, token in zip(names, ("primary","success","warning","danger")))),
     )

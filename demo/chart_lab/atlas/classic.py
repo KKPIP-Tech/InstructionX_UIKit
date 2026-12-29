@@ -166,10 +166,12 @@ def _parts(names,frame):
     return [dict(name=name,value=round(270.+155.*np.sin(i+frame*.21))) for i,name in enumerate(names)]
 
 
-def pie(frame, *, color_0=None, color_1=None, color_2=None, color_3=None, color_4=None):
+def pie(frame, *, empty=False, color_0=None, color_1=None, color_2=None, color_3=None, color_4=None):
     """车间用电按同一时刻汇总。点选扇区或右侧分类，查看用电量和占比。"""
     data = _parts(["一车间","二车间","三车间","仓储","办公"],frame)
     for row, color in zip(data, (color_0,color_1,color_2,color_3,color_4)):
+        if empty:
+            row["value"] = 0
         if color is not None:
             row["color"] = color
     return _one("pie","用电量",data,
@@ -217,12 +219,16 @@ def gauge(frame, *, peak=True, stale=False, lower=0, upper=100, bands=3, first=6
                 progress=dict(show=False),**({"staleLabel": "上次更新"} if stale else {}))
 
 
-def funnel(frame):
+def funnel(frame, *, color_0=None, color_1=None, color_2=None, color_3=None, color_4=None):
     """按业务顺序查看各步人数和相邻转化率。点选一步可同时查看从首次访问算起的全程转化率。"""
     data = []
     n = 12000
-    for i,label in enumerate(("访问","浏览","加入购物车","下单","完成")):
-        data.append(dict(name=label,value=n))
+    steps = ("访问", "浏览", "加入购物车", "下单", "完成")
+    for i, (label, color) in enumerate(zip(steps, (color_0, color_1, color_2, color_3, color_4))):
+        row = dict(name=label, value=n)
+        if color is not None:
+            row["color"] = color
+        data.append(row)
         n = round(n*(.69+.11*np.sin(i+frame*.18)))
     return _one("funnel","下单转化",data,chartMode="conversion",denominator="previous",
                 sort="none",gap=5,label=dict(show=True,position="outside"))
