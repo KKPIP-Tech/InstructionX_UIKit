@@ -13,4 +13,7 @@ def options(entry):
     if 72 <= entry.number <= 75:
         from . import shares
         return getattr(shares, entry.key)()
+    if 76 <= entry.number <= 82:
+        from . import networks
+        return getattr(networks, entry.key)()
     return {}
