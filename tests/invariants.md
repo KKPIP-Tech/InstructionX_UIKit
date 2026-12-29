@@ -88,6 +88,13 @@ $run = "temp/invariant-runs/本次目录名"
 - 本机有完整测站、多件展品时，在有样本的全量报告上加 `--spatial-samples`。保持同一 `UIKIT_SPATIAL_DATA` 路径。与 `--uhd` 可以同时使用。缺件会单列，显式要求的检查有跳过即失败。
 - Windows 无障碍信息单独执行 `python tests/test_spatial_accessible.py --desktop --out temp/本次新目录/uia.json`。只检查测试进程的窗口，按中英文核对 Qt 名称、完整描述及系统可聚焦状态。客户端返回、主进程退出码和诊断日志分别记录。打开 `-X faulthandler` 时，系统接口调用曾在普通 Qt 按钮与空间视图上均留下 Windows 异常码，即使读取成功也应保留记录，不把它当成实际读屏输出。
 
+## 共享检出目录与历史像素
+
+- 全量回归需要能绘制中文的系统字体和包含 `59db27c` 的本地 Git 历史。Linux 上可用 `fc-list :lang=zh` 核查，与 CI 对齐时使用 Noto CJK。只设置西文字体目录不能保证 Qt 找到中文字形。动画脚本发现缺字直接报错。
+- [动画参考](perf/animation_reference.py)从固定提交读取并校验五份源文件。在当前系统用旧字体策略和 MiSans 分别重绘六帧，逐像素核对。旧的 `temp/animation_resources_baseline` 与 `temp/animation_misans_baseline` 是 Windows 本地附加对照。Linux 自动找带 `_linux` 后缀的同级目录。显式传给 [动画脚本](test_animation_resources.py) 的 `--baseline 目录` 仍按原路径检查当前字体，不会跳过差异。不要拿待测输出覆盖历史基准。
+- [折线脚本](test_perf_line.py)核对同一 DPR 的成图与参考，还直接在折线和空值间隔取样。可选历史图 `tests/shots/perf/line_stable_before.png` 在 Linux 对应 `line_stable_before_linux.png`。其他平台按 `sys.platform` 命名。不同平台的字体光栅化差异不应用放宽像素阈值解决。
+- 在 WSL 运行时，临时目录使用 Linux 文件系统，例如 `TMPDIR=/tmp`。跨文件系统挂载可能让多文件读取超过宿主时限。先看失败进程的日志，再在相同输入下单独复现，保留首次结果。避免 Windows 和 Linux 同时向相同截图目录写入。
+
 ## Linux 图形会话补测
 
 在有显示器或虚拟显示的 X11 会话运行以下命令。使用同一份锁定依赖，保留 Qt 自行选择的图形 API。两个脚本从离屏运行时会整项跳过。单独运行时可用 `IX_CHART_EVIDENCE` 将三张窗口图保存到本轮专用目录。
@@ -98,6 +105,8 @@ QT_QPA_PLATFORM=xcb .venv/bin/python tests/test_canvas_default_pages.py
 ```
 
 在 Linux 的 Qt XCB 插件下，[客户区读取](perf/native_screen.py)借用当前进程的 Qt 连接，直接请求本次窗口的真彩色图像。某些合成环境的屏幕截图可能全黑。遇到未显示的窗口或不支持的像素格式要报告失败，不能用主动重绘冒充已显示的画面。Wayland 的读屏权限与窗口读回能力需要另行确认。
+
+[蓝图缓存脚本](test_canvas_blueprint_cache.py)会自行切换到真实图形平台。X11 上为该脚本的无焦点窗口设置 `X11BypassWindowManagerHint`，避免不同脚本在拖动中抢走激活状态。中键和右键都检查两条路径。保持按住时，缩放防抖结束后仍要显示平移画面。定向发送失焦事件后，计时器和手势应结束，位置与失焦前相同，迟到的松手不能移动画布。最后用已提交的落点和手势资源释放情况核验结束状态。
 
 [默认画布检查](test_canvas_default_pages.py)在有限时间内等待实际画面和当前页面对应。核对物理尺寸、绘图区内两条不同颜色的折线、编辑画布和命名空间画布上的引脚文字及其底色，写盘后重读 PNG。超时时可查看同目录中的 `*_failed.png`。在[反例检查](test_invariant_chart_evidence.py)中保留纯色、透明、裁剪错误、标签丢失和只剩图例等对照。
 
