@@ -460,6 +460,13 @@ class AtlasWindow(Paper):
                     name = series.get("name")
                     if name and view.is_series_visible(name) != source_view.is_series_visible(name):
                         view.set_series_visible(name, source_view.is_series_visible(name))
+        if self.entry.mode == "2d":
+            selected = other.player.selected_series()
+            for i in self.player.selected_series():
+                if i not in selected:
+                    target.set_series_selected(i, False)
+            for i in selected:
+                target.set_series_selected(i)
         self._brush_domain = other._brush_domain
         self._restore_brush()
         self._sync()
@@ -790,7 +797,7 @@ class AtlasWindow(Paper):
             self._code = source(self.entry,runnable=full,preset=self.player.preset,rate=self.clock.rate,
                                 camera=camera,show_navigation=show_navigation,
                                 display=self.display.patch(),
-                                edits=self.player.export_edits(),
+                                edits=self.player.export_edits(), selected=self.player.selected_series(),
                                 comparison=(self._selected,) if self.comparison else (),
                                 choice=0 if self.player.edits else max(0,self.variant.currentIndex()),
                                 dark=ThemeManager.instance().effective_mode=="dark")

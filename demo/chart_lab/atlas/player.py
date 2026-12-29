@@ -63,8 +63,16 @@ class Player:
             self.widget.set_option(self.config)
             self.views = (self.widget,)
 
+    def selected_series(self):
+        """只保存显式开启选中态的系列，避免复制图表数据。"""
+        if self.entry.mode != "2d":
+            return ()
+        return tuple(i for i, layer in enumerate(self.config["series"])
+                     if layer.get("select") and self.widget.is_series_selected(i))
+
     def configure(self, edits, display=None):
         """只在手动调参时重新生成当前配置。继续使用同一个视口、播放时钟和相机。"""
+        selected = self.selected_series()
         args = program.inputs(self.entry, edits)
         option = program.apply(self.source(self.number, **args), edits)
         settings = access(self.entry)
@@ -108,6 +116,9 @@ class Player:
                 view.update_option(display)
         for method, values in program.commands(edits, self.edits):
             getattr(self.widget, method)(*values)
+        for index in selected:
+            if index < len(option["series"]) and option["series"][index].get("select"):
+                self.widget.set_series_selected(index)
         self._inputs = args
         self.config = option
         self.edits = edits
