@@ -17,7 +17,12 @@ from shiboken6 import delete
 from InstructionX_UIKit.charts.anchors import point, slots
 from InstructionX_UIKit.charts.readout import swatch
 from demo.chart_lab.atlas.player import Player
-from tests.test_chart_atlas_hover import APP, ENTRIES, ThemeManager, checked_callbacks, leave, locations, move
+from InstructionX_UIKit.theme import ThemeManager
+from demo.chart_lab.atlas.catalog import ENTRIES
+from tests._chart_selection import expected_views
+from tests.perf.qt_window_check import checked_callbacks
+from tests.test_chart_atlas_recovery import locations
+from tests.test_chart_atlas_hover import APP, leave, move
 
 
 def samples(layer, view):
@@ -47,6 +52,7 @@ class Layers(unittest.TestCase):
                         p.widget.resize(976,564)
                         if p.widget.layout():
                             p.widget.layout().activate()
+                        self.assertEqual(len(p.views), expected_views(entry.key), entry.key)
                         for n,view in enumerate(p.views):
                             view.resize(976,564)
                             if entry.spatial:
@@ -56,6 +62,7 @@ class Layers(unittest.TestCase):
                                 view.anim.set_progress(1.)
                                 view._layout_all()
                                 layers = list(view.series_renderers)
+                            self.assertTrue(layers, (entry.key, n))
                             for i,layer in reversed(list(enumerate(layers))):
                                 with self.subTest(key=entry.key,theme=mode,panel=n,layer=i):
                                     if entry.spatial:
