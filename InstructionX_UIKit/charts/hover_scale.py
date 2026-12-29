@@ -51,7 +51,7 @@ def _show(chart, pos, rect, color, text, layers, bounds, name=""):
     rows = [(color, name, text)]
     if count:
         rows.append((None, "", "n = "+str(count)))
-    chart.tooltip.show_at(pos, rows, crosshair=False)
+    chart.tooltip._show_hover(pos, rows, crosshair=False)
     chart.tooltip._outline = path
     return True
 

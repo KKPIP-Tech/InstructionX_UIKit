@@ -319,7 +319,7 @@ def polar_rows(view, coord, pos):
         lines.append((swatch(renderer, info), title, value_text(view, renderer, info)))
     if active is None:
         return False
-    view.tooltip.show_at(pos, lines, marker_pos=marker, active_row=active)
+    view.tooltip._show_hover(pos, lines, marker_pos=marker, active_row=active)
     return True
 
 

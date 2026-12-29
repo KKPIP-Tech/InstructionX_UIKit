@@ -897,15 +897,22 @@ class Tooltip:
         return self._active and bool(self._lines)
 
     # -- 状态 -------------------------------------------------------------
-    def show_at(self, pos: QPointF, lines: list, marker_pos: QPointF = None, *, active_row=None, crosshair=True) -> None:
+    def show_at(self, pos: QPointF, lines: list, marker_pos: QPointF = None) -> None:
         """显示浮层。lines: [(color, name, value_str), ...]。"""
         self._active = True
         self._pos = QPointF(pos)
         self._marker_pos = QPointF(marker_pos) if marker_pos is not None else None
         self._lines = list(lines or [])
-        self._active_row = active_row
-        self._crosshair = crosshair
+        self._active_row = None
+        self._crosshair = True
         self._outline = None
+
+    def _show_hover(self, pos, lines, marker_pos=None, *, active_row=None, crosshair=True):
+        """内置命中可突出某一行或隐藏十字线，宿主覆写仍接收原有的三个参数。"""
+        self.show_at(pos, lines, marker_pos=marker_pos)
+        if active_row is not None and 0 <= active_row < len(self._lines):
+            self._active_row = active_row
+        self._crosshair = crosshair
 
     def hide(self) -> None:
         self._active = False
@@ -2902,7 +2909,7 @@ class ChartWidget(QWidget):
                 and isinstance(coord, (GridCoord, PolarCoord, SingleAxisCoord))
                 and (not isinstance(coord, GridCoord) or coord.plot.contains(marker))
                 and len(lines) == 1 and lines[0][0] is not None):
-            self.tooltip.show_at(pos, lines, marker_pos=marker, active_row=0)
+            self.tooltip._show_hover(pos, lines, marker_pos=marker, active_row=0)
         else:
             self.tooltip.show_at(pos, lines)
 
@@ -2984,8 +2991,8 @@ class ChartWidget(QWidget):
             lines.insert(0, (None, "", title))
             if active is not None:
                 active += 1
-        self.tooltip.show_at(pos, lines, marker_pos=marker if marker is not None else pos,
-                             active_row=active)
+        self.tooltip._show_hover(pos, lines, marker_pos=marker if marker is not None else pos,
+                                 active_row=active)
 
 
 # ---------------------------------------------------------------------------
