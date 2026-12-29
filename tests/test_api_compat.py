@@ -23,10 +23,19 @@ ALLOWED_NEW = {
     ("InstructionX_UIKit.layouts", "ChatConversation", "on_ui_deactivated"),
 }
 ALLOWED_SIGNATURE_EXTENSIONS = {
-    ("InstructionX_UIKit.components", "IconButton"): "accessible_name: str | None = None",
-    ("InstructionX_UIKit.blueprint", "BlueprintCanvas"): "visual_registry",
-    ("InstructionX_UIKit.blueprint", "NodeWidget"): "visual_registry",
-    ("InstructionX_UIKit.blueprint", "NodeSpec"): "visual_id",
+    ("InstructionX_UIKit.components", "IconButton"): "*, accessible_name: str | None = None",
+    ("InstructionX_UIKit.blueprint", "BlueprintCanvas"):
+        "*, visual_registry: InstructionX_UIKit.blueprint.visual.GraphNodeVisualRegistry | None = None",
+    ("InstructionX_UIKit.blueprint", "NodeWidget"): "*, visual_registry=None",
+    ("InstructionX_UIKit.blueprint", "NodeSpec"): "visual_id: str | None = None",
+    ("InstructionX_UIKit.blueprint", "register_node_type"): "visual_id: str = None",
+}
+
+
+# 快照来源版本中明确提供 __all__ 的五个包。其余两个包也要保留直接导出的名称。
+EXPLICIT_EXPORTS = {
+    "InstructionX_UIKit", "InstructionX_UIKit.layouts", "InstructionX_UIKit.charts",
+    "InstructionX_UIKit.blueprint", "InstructionX_UIKit.code_editor",
 }
 
 
@@ -40,22 +49,39 @@ def signature_change_is_allowed(module_name, name, expected, actual):
     extension = ALLOWED_SIGNATURE_EXTENSIONS.get(key)
     if extension is None:
         return False
-    if name == "NodeSpec":
-        return actual.replace(
-            ", visual_id: str | None = None", "") == expected
-    return actual.startswith(expected[:-1] + f", *, {extension}")
+    prefix, separator, result = expected.rpartition(")")
+    return bool(separator) and actual == f"{prefix}, {extension}){result}"
+
+
+def compare_callable(module_name, name, expected, actual, differences):
+    if not callable(actual):
+        differences.append(f"{module_name}.{name} 不可调用")
+        return
+    try:
+        signature = str(inspect.signature(actual))
+    except (TypeError, ValueError) as exc:
+        differences.append(f"{module_name}.{name} 签名不可读 {exc}")
+        return
+    if signature != expected and not signature_change_is_allowed(module_name, name, expected, signature):
+        differences.append(f"{module_name}.{name} 签名 {signature} != {expected}")
+
+
+def compare_exports(module_name, exports, module, differences):
+    declared = getattr(module, "__all__", None)
+    if declared is None and module_name not in EXPLICIT_EXPORTS:
+        return
+    if not isinstance(declared, (tuple, list)) or not all(isinstance(item, str) for item in declared):
+        differences.append(f"{module_name} 缺少有效的 __all__")
+        return
+    for name in sorted(set(exports).difference(declared)):
+        differences.append(f"{module_name} 的 __all__ 缺少 {name}")
 
 
 def compare_class(module_name, name, expected, actual, differences):
     expected_class = expected["class"]
     if actual.__module__ != expected_class["module"]:
         differences.append(f"{module_name}.{name}: 模块 {actual.__module__} != {expected_class['module']}")
-    actual_signature = str(inspect.signature(actual))
-    if (actual_signature != expected_class["signature"]
-            and not signature_change_is_allowed(
-                module_name, name, expected_class["signature"], actual_signature)):
-        differences.append(
-            f"{module_name}.{name}: 签名 {actual_signature} != {expected_class['signature']}")
+    compare_callable(module_name, name, expected_class["signature"], actual, differences)
     actual_bases = [qualified(base) for base in actual.__bases__]
     if actual_bases != expected_class["bases"]:
         differences.append(f"{module_name}.{name}: 基类 {actual_bases} != {expected_class['bases']}")
@@ -63,10 +89,7 @@ def compare_class(module_name, name, expected, actual, differences):
         if not hasattr(actual, method):
             differences.append(f"{module_name}.{name}.{method}: 缺少方法")
             continue
-        actual_signature = str(inspect.signature(getattr(actual, method)))
-        if actual_signature != signature:
-            differences.append(
-                f"{module_name}.{name}.{method}: 签名 {actual_signature} != {signature}")
+        compare_callable(module_name, f"{name}.{method}", signature, getattr(actual, method), differences)
     for property_name in expected_class["properties"]:
         if not isinstance(getattr(actual, property_name, None), property):
             differences.append(f"{module_name}.{name}.{property_name}: 缺少 property")
@@ -76,15 +99,20 @@ def compare_class(module_name, name, expected, actual, differences):
             differences.append(f"{module_name}.{name}.{signal}: 缺少信号")
 
 
-def main():
+def check_baseline():
+    """返回检查数据，供独立进程中的回归对照使用。此步骤不写报告。"""
     baseline = json.loads(BASELINE.read_text(encoding="utf-8"))["modules"]
     if sum(len(exports) for exports in baseline.values()) != 248:
         raise AssertionError("原始兼容性基线不完整")
-    current = {}
+    functions = sum(e["kind"] == "function" for exports in baseline.values() for e in exports.values())
+    methods = sum(len(e["class"]["methods"]) for exports in baseline.values() for e in exports.values()
+                  if "class" in e)
+    if (functions, methods) != (81, 1008):
+        raise AssertionError("原始兼容性签名不完整")
     differences = []
     for module_name, exports in baseline.items():
         module = importlib.import_module(module_name)
-        current[module_name] = {}
+        compare_exports(module_name, exports, module, differences)
         for name, expected in exports.items():
             if not hasattr(module, name):
                 differences.append(f"{module_name}.{name}: 缺少导出")
@@ -101,20 +129,25 @@ def main():
                 if kind == "EnumType" and not issubclass(actual, enum.Enum):
                     differences.append(f"{module_name}.{name}: 不是 Enum")
                 compare_class(module_name, name, expected, actual, differences)
-            else:
-                if kind == "function" and not callable(actual):
-                    differences.append(f"{module_name}.{name}: 不可调用")
-                elif kind not in ("function", "tuple") and not isinstance(
-                        actual, getattr(__import__("builtins"), kind)):
-                    differences.append(f"{module_name}.{name}: 类型不是 {kind}")
-            current[module_name][name] = kind
+            elif kind == "function":
+                compare_callable(module_name, name, expected["signature"], actual, differences)
+            elif not isinstance(actual, getattr(__import__("builtins"), kind)):
+                differences.append(f"{module_name}.{name}: 类型不是 {kind}")
     for module_name, class_name, method in sorted(ALLOWED_NEW):
         module = importlib.import_module(module_name)
-        if not hasattr(getattr(module, class_name), method):
-            differences.append(f"{module_name}.{class_name}.{method}: 允许的新接口缺失")
+        actual = getattr(getattr(module, class_name, None), method, None)
+        compare_callable(module_name, f"{class_name}.{method}", "(self) -> None", actual, differences)
     from InstructionX_UIKit.charts.stream import StreamSession
-    if not hasattr(StreamSession, "set_active"):
-        differences.append("charts.stream.StreamSession.set_active: 允许的新接口缺失")
+    compare_callable("InstructionX_UIKit.charts.stream", "StreamSession.set_active",
+                     "(self, active: bool) -> None", getattr(StreamSession, "set_active", None), differences)
+    return {"exports_checked": sum(len(exports) for exports in baseline.values()),
+            "functions": functions, "methods": methods, "allowed_new": sorted(ALLOWED_NEW),
+            "differences": differences}
+
+
+def main():
+    report = check_baseline()
+    differences = report["differences"]
     # 浅检出可能只有当前测试提交，不能把别处未合并的源码分支头当作被测代码。
     test_sha = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], text=True, cwd=ROOT).strip()
@@ -122,10 +155,7 @@ def main():
         ["git", "rev-parse", "HEAD:InstructionX_UIKit"], text=True, cwd=ROOT).strip()
     destination = ROOT / "temp" / "performance" / test_sha
     destination.mkdir(parents=True, exist_ok=True)
-    report = {"test_sha": test_sha, "source_tree": source_tree, "baseline": str(BASELINE),
-              "exports_checked": sum(len(exports) for exports in baseline.values()),
-              "allowed_new": sorted(ALLOWED_NEW),
-              "differences": differences}
+    report.update(test_sha=test_sha, source_tree=source_tree, baseline=str(BASELINE))
     (destination / "api-compat.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     if differences:
@@ -133,7 +163,8 @@ def main():
             print("  [差异]", difference)
         print(f"共 {len(differences)} 项差异，报告：{destination / 'api-compat.json'}")
         return 1
-    print(f"  [通过] {report['exports_checked']} 个公开导出及允许的新生命周期接口全部兼容")
+    print(f"  [通过] {report['exports_checked']} 个公开导出，含 {report['functions']} 个函数、"
+          f"{report['methods']} 个方法的签名及允许的新生命周期接口")
     return 0
 
 
