@@ -155,6 +155,7 @@ class AtlasHover(unittest.TestCase):
         from InstructionX_UIKit.theme import T
         from PySide6.QtGui import QColor
         from tests.test_chart_atlas_native import client, pixels
+        from tests._chart_evidence import image_record
         import numpy as np
 
         pos = QPointF(*row["samples"][0]["xy"])
@@ -166,6 +167,7 @@ class AtlasHover(unittest.TestCase):
         self.assertFalse(frame.isNull())
         suffix = f"-{row['panel']}" if row["panel"] else ""
         name = f"hover-{row['number']:03d}-{row['key']}-{row['mode']}{suffix}.png"
+        row.update(image_record(frame))
         self.assertTrue(frame.save(str(out/name)))
         # 读取实际客户区，独立检查浮层的色标和每一行的文字墨迹。
         origin = view.mapTo(window.player.widget,QPointF())

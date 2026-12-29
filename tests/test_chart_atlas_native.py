@@ -22,6 +22,7 @@ from PySide6.QtTest import QTest
 from InstructionX_UIKit.theme import T
 from demo.chart_lab.atlas.catalog import BY_KEY
 from tests._chart_selection import expected_views, selected_keys
+from tests._chart_evidence import image_record
 from demo.chart_lab.atlas.window import AtlasWindow
 from tests.perf.qt_window_check import checked_callbacks,wait_for_scene
 APP = QApplication.instance() or QApplication([])
@@ -100,9 +101,9 @@ class NativeAtlas(unittest.TestCase):
         info=w.player.views[0].capabilities()
         active=info.get("graphicsApi") or info["backend"]
         record=dict(id=e.key,number=e.number,theme=mode,device=active,
-                    dpr=w.devicePixelRatioF(),size=[new.width(),new.height()],ink=ink,color=checksum,
+                    dpr=w.devicePixelRatioF(),ink=ink,color=checksum,
                     patch=difference(pixels(corrected)),frame=difference(final),accepted=w.player.sequence,
-                    views=[v.data_status() for v in w.player.views])
+                    views=[v.data_status() for v in w.player.views],**image_record(new))
         log.write(json.dumps(record,ensure_ascii=False)+"\n")
         log.flush()
         print(mode,e.key,active,ink,checksum,record["patch"],record["frame"],flush=True)

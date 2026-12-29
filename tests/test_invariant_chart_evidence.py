@@ -62,10 +62,27 @@ class ChartEvidence(unittest.TestCase):
             check()
         image = QImage(32, 32, QImage.Format_RGBA8888)
         image.fill(0)
-        for row in rows:
+        with self.assertRaisesRegex(ValueError, "可见图形"):
+            evidence.image_record(image)
+        image.fill(0xff000000)
+        with self.assertRaisesRegex(ValueError, "可见图形"):
+            evidence.image_record(image)
+        for i, row in enumerate(rows):
+            image.setPixel(i + 2, 3, 0xffffffff)
+            row.update(evidence.image_record(image))
             self.assertTrue(image.save(str(self.folder / row["file"])))
+        self.write("hover", rows)
         self.assertEqual(check(), 2)
-        for change in (dict(file=rows[1]["file"]), dict(ok=False), dict(samples=[]),
+        first, second = [self.folder / row["file"] for row in rows]
+        original = first.read_bytes()
+        first.write_bytes(second.read_bytes())
+        with self.assertRaisesRegex(ValueError, "截图与实际"):
+            check()
+        self.write("hover", [dict(rows[0], rgba_sha256=rows[1]["rgba_sha256"]), rows[1]])
+        with self.assertRaisesRegex(ValueError, "复用"):
+            check()
+        first.write_bytes(original)
+        for change in (dict(file=rows[1]["file"]), dict(ok=False), dict(samples=[]), dict(size=[4, 4]),
                        dict(pixels=[]), dict(pixels=[dict(ink=0)]), dict(pixels=[dict(ink=24, error=12)])):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 self.write("hover", [dict(rows[0], **change), rows[1]])

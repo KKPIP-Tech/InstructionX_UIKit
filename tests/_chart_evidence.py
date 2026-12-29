@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """独立核对原生图表证据。缺行、重行、错图或缺少预期截图均视为未完成。"""
 
+from hashlib import sha256
 import json
 
 from tests._chart_selection import ENTRIES, expected_views
@@ -34,11 +35,29 @@ def expected(kind):
     return {(key, mode) for key in keys for mode in MODES}
 
 
-def check_image(folder, name):
+def image_record(image):
+    """固化写盘前的实际 RGBA。文件名相同的错图和空画布均不能充当已验证的客户区。"""
     from PySide6.QtGui import QImage
-    image = QImage(str(folder / name))
+    import numpy as np
+
     if image.isNull() or min(image.size().toTuple()) < 4:
-        raise ValueError(f"缺少有效截图 {name}")
+        raise ValueError("缺少有效截图")
+    rgba = image.convertToFormat(QImage.Format_RGBA8888)
+    data = np.frombuffer(rgba.constBits(), np.uint8).reshape(-1, 4)
+    if not np.any(data[:, 3]) or np.all(data.view(np.uint32) == data.view(np.uint32)[0]):
+        raise ValueError("截图没有可见图形")
+    return dict(size=[rgba.width(), rgba.height()], rgba_sha256=sha256(rgba.constBits()).hexdigest())
+
+
+def check_image(folder, name, row):
+    from PySide6.QtGui import QImage
+
+    try:
+        actual = image_record(QImage(str(folder / name)))
+    except ValueError as error:
+        raise ValueError(f"{name} {error}") from error
+    if actual["size"] != row.get("size") or actual["rgba_sha256"] != row.get("rgba_sha256"):
+        raise ValueError(f"截图与实际客户区不一致 {name}")
 
 
 def verify_row(kind, row, folder, numbers):
@@ -56,7 +75,7 @@ def verify_row(kind, row, folder, numbers):
     if mode not in MODES:
         raise ValueError(f"未知主题 {mode}")
     if kind == "atlas":
-        check_image(folder, f"{number:03d}-{key}-{mode}.png")
+        check_image(folder, f"{number:03d}-{key}-{mode}.png", row)
         return (key, mode), (row["accepted"] == 2 and row["ink"] > 100 and min(row["patch"], row["frame"]) > 4
                              and len(row["views"]) == expected_views(key))
     if kind == "controls":
@@ -73,21 +92,27 @@ def verify_row(kind, row, folder, numbers):
         return (key, mode, panel), (changed and row["ink"] >= 0 and min(row["size"]) > 0)
     suffix = f"-{panel}" if panel else ""
     image = f"hover-{number:03d}-{key}-{mode}{suffix}.png"
-    check_image(folder, image)
+    check_image(folder, image, row)
     return (key, mode, panel), (row["file"] == image and row["ok"] is True and row["samples"] and row["pixels"]
-                                and all(p["ink"] > 0 and p.get("error", 0) <= 8 for p in row["pixels"]))
+                                and all(p["ink"] > 0 and 0 <= p.get("error", 0) <= 8 for p in row["pixels"]))
 
 
 def audit_chart(name, folder):
     kind = FILES[name]
     wanted = expected(kind)
     seen = set()
+    images = set()
     numbers = {e.key: e.number for e in ENTRIES}
     with (folder / f"{kind}.jsonl").open(encoding="utf-8") as stream:
         for line in stream:
-            mark, valid = verify_row(kind, json.loads(line), folder, numbers)
+            row = json.loads(line)
+            mark, valid = verify_row(kind, row, folder, numbers)
             if not valid or mark not in wanted or mark in seen:
                 raise ValueError(f"{kind} 证据失败、重复或超出范围 {mark}")
+            if kind in ("atlas", "hover"):
+                if row["rgba_sha256"] in images:
+                    raise ValueError(f"两个不同场景复用了同一张截图 {mark}")
+                images.add(row["rgba_sha256"])
             seen.add(mark)
     if not wanted or seen != wanted:
         raise ValueError(f"{kind} 缺少 {len(wanted-seen)} 项 {sorted(wanted-seen)[:3]}")
