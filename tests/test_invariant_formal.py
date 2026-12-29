@@ -1,0 +1,107 @@
+# -*- coding: utf-8 -*-
+"""不依赖本机 Lean 的协议与真实操作回归。正式定理及双向回放由 run_lean.py 单独检验。"""
+
+from contextlib import redirect_stderr, redirect_stdout
+import importlib
+from io import StringIO
+import json
+import os
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", "C:/Windows/Fonts")
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from PySide6.QtWidgets import QApplication
+from InstructionX_UIKit import ThemeManager
+from tests import run_lean
+from tests.formal.protocol import HEADER, audit, compare, source, validate
+from tests.perf.qt_window_check import checked_callbacks
+
+APP = QApplication.instance() or QApplication([])
+ThemeManager.instance().apply(APP)
+
+
+class Protocol(unittest.TestCase):
+    def test_audit(self):
+        prefix = "'N.one' depends on axioms: [propext, Quot.sound]\n'N.two' does not depend on any axioms\n"
+        output = HEADER + "[[1],[2],[3]]"
+        names = ["N.one", "N.two"]
+        theorems, _ = audit(names, prefix + output)
+        self.assertEqual(theorems, {"N.one": ["propext", "Quot.sound"], "N.two": []})
+        for bad in ("", output, prefix, prefix + prefix + output, prefix + output + "\n" + output,
+                    prefix + "warning: xxx\n" + output, prefix.replace("N.two", "N.other") + output,
+                    prefix.replace("propext", "sorryAx") + output,
+                    prefix.replace("Quot.sound", "untrusted") + output):
+            with self.subTest(line=bad), self.assertRaises(ValueError):
+                audit(names, bad)
+
+    def test_rejection_and_first_divergence(self):
+        # 真实操作不能因模型不允许而消失。新旧状态最后相同也不能漏掉中间一次错误提交。
+        real = [[1], [3], [2]]
+        events = [[0], [2], [4]]
+        compare("正常", events, real, real)
+        with self.assertRaisesRegex(AssertionError, "未接纳"):
+            compare("前提过严", events, real, None)
+        with self.assertRaisesRegex(AssertionError, "第 2 步"):
+            compare("已恢复", events, real, [[1], [1], [2]])
+        with self.assertRaisesRegex(AssertionError, "长度"):
+            compare("丢步骤", events, real, real[:-1])
+        for invalid in ([], [[]], [[-1]], [[True]], [[1.0]], [["2"]], [1], None):
+            with self.subTest(input=invalid), self.assertRaises(ValueError):
+                validate(invalid)
+
+    def test_declared_coverage(self):
+        root = ROOT / "tests/formal"
+        self.assertCountEqual(run_lean.MODELS, [p.stem for p in root.glob("*.lean")])
+        for model in run_lean.MODELS:
+            with self.subTest(model=model):
+                data = (root / (model + ".lean")).read_bytes().decode("utf8")
+                names, code = source(model, data)
+                targets = ["IX"+model+"."+line.split()[-1] for line in data.splitlines()
+                           if line.startswith("#print axioms ")]
+                self.assertCountEqual(names, targets)
+                self.assertNotIn("\r\r\n", code)
+                with self.assertRaises(ValueError):
+                    source(model, data+"\ntheorem fake : False := by sorry\n")
+
+    def test_no_false_success(self):
+        # 缺少工具时仅原生脚本能继续。证明入口必须明确拒绝，不能降级为未经核实的通过。
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            with patch.object(run_lean, "ROOT", out), redirect_stderr(StringIO()), redirect_stdout(StringIO()):
+                status = run_lean.main(["--lean", str(out/"missing"), "--allow-known"])
+            self.assertEqual(status, 2)
+            summary, = out.rglob("summary.json")
+            report = json.loads(summary.read_bytes())
+            self.assertEqual(report["exit"], 2)
+            self.assertEqual(report["models"], {})
+            self.assertIn("environment", report["errors"])
+
+
+class Native(unittest.TestCase):
+    def test_independent_scenarios(self):
+        # 列出独立输入并直接跑真实组件。程序状态、真实效果和已知问题单独判断。
+        with checked_callbacks():
+            for name in run_lean.MODELS:
+                adapter = importlib.import_module(f"tests.formal.{name.lower()}")
+                scenarios = list(adapter.samples())
+                self.assertTrue(scenarios)
+                self.assertEqual(len(scenarios), len({s.name for s in scenarios}))
+                for case in scenarios:
+                    with self.subTest(model=name, action=case.name):
+                        validate(case.events)
+                        actual = adapter.observe(case.events)
+                        validate(actual)
+                        self.assertEqual(len(actual), len(case.events))
+                        self.assertEqual(adapter.violation(actual), case.defect)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
