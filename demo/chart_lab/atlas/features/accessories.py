@@ -184,7 +184,7 @@ def legend():
         ("图例", choice("方向", "legend.orient", ("横向", "horizontal"), ("纵向", "vertical")),
          choice("布局", "$layout", ("堆叠", {}), ("分组", {ALL+"stack": "", "yAxis.max": 260})),
          number("柱宽", ALL+"barWidth", .75, .1, 1., .05)),
-        ("初始可见", *(flag(name, "!visible."+name, True) for name in ("设计", "开发", "验证", "交付"))),
+        ("系列显隐", *(flag(name, "!visible."+name, True) for name in ("设计", "开发", "验证", "交付"))),
         ("配色", *(color(name, f"series.{i}.color", token) for i,(name,token) in
                  enumerate(zip(("设计", "开发", "验证", "交付"), ("primary", "success", "warning", "danger"))))),
     )
