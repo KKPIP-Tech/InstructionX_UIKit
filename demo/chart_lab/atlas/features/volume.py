@@ -135,6 +135,7 @@ def deformation3D():
     original = ((P+"showOriginal", True),)
     return form(
         ("单元", choice("着色", "@cells", ("按节点", False), ("按单元", True)),
+         flag("粗网格", "@coarse", hint="用 4 × 2 个单元替代 24 × 8 个单元。切换平面法线可比较折面与平滑着色。"),
          flag("隐藏背线", P+"hiddenLine", when=((P+"wireframe", True),))),
         ("位移", number("放大系数", P+"factor", 28., 1., 32., 1.),
          flag("变形网格", P+"showEdges", True), flag("仅线框", P+"wireframe")),
