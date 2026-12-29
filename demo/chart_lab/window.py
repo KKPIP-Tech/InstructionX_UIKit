@@ -155,13 +155,15 @@ class Launchers(QWidget):
     def open_atlas(self):
         self.show_entry()
 
-    def show_entry(self,key=None):
+    def show_entry(self,key=None, *, preview=None):
         from .atlas.window import AtlasWindow
         if self.atlas is None:
             self.atlas = AtlasWindow(key or "rangeArea",self)
             self.atlas.destroyed.connect(self._atlas_released)
         elif key:
             self.atlas.select(key)
+        if preview is not None:
+            self.atlas.copy_preview(preview)
         self.atlas.showNormal()
         self.atlas.raise_()
         self.atlas.activateWindow()

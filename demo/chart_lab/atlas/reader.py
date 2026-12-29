@@ -64,7 +64,7 @@ class Reader(QWidget):
             self.launcher.select.setCurrentIndex(tuple(SCENES).index(self.lab.key))
             self.launcher.launch()
         else:
-            self.launcher.show_entry(self.panel.entry.key)
+            self.launcher.show_entry(self.panel.entry.key, preview=self.panel)
 
     def _toolbar(self, mode, key):
         atlas = mode == "atlas"
@@ -72,10 +72,11 @@ class Reader(QWidget):
         self.back.setVisible(not atlas)
         last = self.panel.entry.key if self.panel else "line"
         if mode == "example" and key != "all":
-            last = key if key in BY_KEY else "calendar"
+            last = "calendar" if key == "calendarHeatmap" else key
         self.back.target = "atlas/"+last
-        self.parameters.setVisible(atlas and key in self.entries)
-        self.parameters.target = "example/"+key
+        sample = "calendarHeatmap" if key == "calendar" else key
+        self.parameters.setVisible(atlas and sample in self.entries)
+        self.parameters.target = "example/"+sample
         self.expand.setVisible(mode in {"atlas", "scene"})
         if atlas:
             self.group.setText(OWNER[key].title)

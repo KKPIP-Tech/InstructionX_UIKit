@@ -148,11 +148,10 @@ class AtlasWindow(Paper):
         self.tab.setAccessibleName("展示内容")
         self.tab.currentChanged.connect(self._page)
         top.addStretch(1)
-        if self.embedded:
-            self.adjust = Link("显示选项", parent=self.detail, after="nav-arrow-down", scale="md")
-            self.adjust.setCheckable(True)
-            self.adjust.setToolTip("在当前图上调节读数和坐标显示，改动同步到配置与脚本")
-            top.addWidget(self.adjust)
+        self.adjust = Link("显示选项", parent=self.detail, after="nav-arrow-down", scale="md")
+        self.adjust.setCheckable(True)
+        self.adjust.setToolTip("在当前图上调节读数和坐标显示，改动同步到配置与脚本")
+        top.addWidget(self.adjust)
         top.addWidget(self.tab)
         self.theme = _button(self.detail,"切换主题",self._theme)
         top.addWidget(self.theme)
@@ -168,13 +167,12 @@ class AtlasWindow(Paper):
         self.preview = QWidget(self.pages)
         self.pages.addWidget(self.preview)
         preview = column(self.preview,"layout.card.gap")
-        if self.embedded:
-            from .display import Display
-            self.display = Display(self.preview)
-            self.display.hide()
-            self.display.changed.connect(self._display_changed)
-            self.adjust.toggled.connect(self._toggle_display)
-            preview.addWidget(self.display)
+        from .display import Display
+        self.display = Display(self.preview)
+        self.display.hide()
+        self.display.changed.connect(self._display_changed)
+        self.adjust.toggled.connect(self._toggle_display)
+        preview.addWidget(self.display)
         self.surface = QFrame(self.preview)
         set_property(self.surface,"role","card")
         self.graph = QVBoxLayout(self.surface)
@@ -412,7 +410,42 @@ class AtlasWindow(Paper):
         self.listing.scrollToItem(self.listing.item(row),QListWidget.EnsureVisible)
         self._sync()
 
-    def _load(self,entry):
+    def copy_preview(self, other):
+        """复制当前演示时刻和设置，独立窗口使用自己的时钟、数据源与摄像机。"""
+        self.tab.set_current(0, False)
+        if self.player.number != other.player.number or self.player.sequence or self._playing:
+            self._load(other.entry, frame=other.player.number)
+        self.rate.setCurrentIndex(other.rate.currentIndex())
+        self.preset.setCurrentIndex(other.preset.currentIndex())
+        self.adjust.setChecked(other.adjust.isChecked())
+        self.display.restore(other.display.patch())
+        self.features.copy_values(other.features)
+        self._features(dict(other.player.edits))
+        target, original = self.player.widget, other.player.widget
+        if self.entry.spatial:
+            camera = dict(original.camera.snapshot(), sensitivity=original.camera.sensitivity)
+            show = not original.navigator.isHidden()
+            target.update_option({"camera": camera, "viewNavigator": {"show": show}})
+            self.nav.setText("隐藏导航" if show else "显示导航")
+            with QSignalBlocker(self.turn):
+                self.turn.setCurrentIndex(other.turn.currentIndex())
+            self._camera_state()
+        elif self.entry.mode == "section":
+            if (section := original.section()) is not None:
+                target.set_path(section["path"].copy(), step=self.player.config["step"])
+        elif self.entry.key == "timeline":
+            def period(chart):
+                return next(c for c in chart.components if c.option_key == "timeline")
+            period(target).goto(period(original).current)
+        if self.entry.mode in ("linked", "2d"):
+            for view, source_view in zip(self.player.views, other.player.views):
+                for series in source_view.option().get("series", ()):
+                    name = series.get("name")
+                    if name and view.is_series_visible(name) != source_view.is_series_visible(name):
+                        view.set_series_visible(name, source_view.is_series_visible(name))
+        self._sync()
+
+    def _load(self,entry, *, frame=0):
         self.clock.stop()
         self.records.release()
         old = self.player
@@ -420,14 +453,13 @@ class AtlasWindow(Paper):
         self.play.setText("播放")
         with QSignalBlocker(self.preset):
             self.preset.setCurrentIndex(0)
-        self.player = Player(entry,self.surface)
+        self.player = Player(entry,self.surface,frame=frame)
         if old:
             old.widget.on_ui_deactivated()
             self.graph.removeWidget(old.widget)
             old.widget.hide()
             old.widget.deleteLater()
-        if self.embedded:
-            self.display.bind(self.player)
+        self.display.bind(self.player)
         self.graph.addWidget(self.player.widget)
         self.player.widget.show()
         self.heading.setText(entry.title)
@@ -646,6 +678,8 @@ class AtlasWindow(Paper):
         self.pages.setCurrentIndex((0,1,1,2)[index])
         if self.embedded:
             self._fit_notes()
+        else:
+            self.adjust.setVisible(index == 0)
         if index==3 and self.player:
             self._sync()
             self.records.show_data(self.player)
@@ -667,7 +701,7 @@ class AtlasWindow(Paper):
                 show_navigation = not view.navigator.isHidden()
             self._code = source(self.entry,runnable=full,preset=self.player.preset,rate=self.clock.rate,
                                 camera=camera,show_navigation=show_navigation,
-                                display=self.display.patch() if self.embedded else None,
+                                display=self.display.patch(),
                                 edits=self.player.export_edits(),
                                 choice=max(0,self.variant.currentIndex()),
                                 dark=ThemeManager.instance().effective_mode=="dark")
@@ -686,9 +720,9 @@ class AtlasWindow(Paper):
 
     def _on_theme(self,*_):
         if self.player and self.player.edits and (
-                self.player.entry.key in {"correlation", "visualMap", "graphic", "calendar"}
+                self.player.entry.key in {"correlation", "visualMap", "graphic", "calendar", "voxel3D"}
                 or "@gradient" in self.player.edits or "@levels" in self.player.edits):
-            self.player.configure(self.player.edits, self.display.patch() if self.embedded else None)
+            self.player.configure(self.player.edits, self.display.patch())
         if self.tab.current() in (1,2):
             self._page(self.tab.current())
         self.refresh.start()
@@ -746,8 +780,7 @@ class AtlasWindow(Paper):
         self._change(reconnect=True)
 
     def _features(self, edits):
-        display = self.display.patch() if self.embedded else None
-        self.player.configure(edits, display)
+        self.player.configure(edits, self.display.patch())
         if self.variant.count():
             with QSignalBlocker(self.variant):
                 self.variant.setCurrentIndex(-1 if self.features.values else 0)
@@ -757,7 +790,8 @@ class AtlasWindow(Paper):
         self.adjust.after = "nav-arrow-up" if expanded else "nav-arrow-down"
         self.adjust.update()
         self.display.setVisible(expanded)
-        self._fit_notes()
+        if self.embedded:
+            self._fit_notes()
 
     def _display_changed(self, patch):
         for view in self.player.views:
@@ -782,7 +816,7 @@ class AtlasWindow(Paper):
         edits = self.features.shortcut(feature_values(key, index, self.features.fields))
         if self.player.edits:
             # 叠加在自定义配置上的快捷选择必须保留其余选项。
-            self.player.configure(edits)
+            self.player.configure(edits, self.display.patch())
         else:
             # 仅快速切换样式时沿用原路径和数据版本。
             target, patch = variant(key, index)

@@ -75,6 +75,14 @@ class Display(QWidget):
         section, field, value = self._option(self.sender())
         self.changed.emit({section: {field: value}})
 
+    def restore(self, patch):
+        """还原同一示例的显示开关，由调用方统一提交图表配置。"""
+        for box, (section, field) in self.fields.items():
+            default = "axis" if field == "trigger" else True
+            with QSignalBlocker(box):
+                box.setChecked(patch.get(section, {}).get(field, default) == default)
+        self._sync()
+
     def patch(self):
         result = {}
         for box in self.fields:
