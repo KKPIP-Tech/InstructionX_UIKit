@@ -103,13 +103,19 @@ def qqPlot(frame, *, reference=(1.,0.), tails=(.05,.95), tail_symbol="diamond", 
                              reference=reference,tails=tails,tail_symbol=tail_symbol,symbol_size=symbol_size)
 
 
-def correlation(frame, *, precision=2, negative=None, neutral=None, positive=None):
-    """六组设备指标按相同时间窗求相关系数，以零为色阶中心。"""
+def _signals(frame):
+    """矩阵与点选散点图共用同一窗口、变量顺序和样本。"""
     names = ["转速","流量","温度","压力","电流","振动"]
     x = np.linspace(0,12,140)
     a = np.sin(x)
     b = np.cos(x*.63+frame*.14)
-    coef = np.corrcoef([a,a+b*.3,b,b*.83-a*.58,a+.85*np.sin(3.*x),-b+.58*np.cos(x)])
+    return names, np.array([a,a+b*.3,b,b*.83-a*.58,a+.85*np.sin(3.*x),-b+.58*np.cos(x)])
+
+
+def correlation(frame, *, precision=2, negative=None, neutral=None, positive=None):
+    """六组设备指标按相同时间窗求相关系数，以零为色阶中心。"""
+    names, samples = _signals(frame)
+    coef = np.corrcoef(samples)
     cells = [[i,j,float(coef[j,i])] for j in range(6) for i in range(6)]
     colors = None
     if negative or neutral or positive:
