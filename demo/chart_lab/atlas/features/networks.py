@@ -2,7 +2,7 @@
 """树与关系网络、路线和分区地图的交互特性。"""
 
 from .cartesian import P, alpha, cell_scale, size, width
-from .fields import choice, color, flag, form, number
+from .fields import choice, color, flag, form, number, text
 from .lines import stroke
 from .shares import angle
 
@@ -23,6 +23,9 @@ def sunburst():
          size(P+"gap", 2, "间距", 0., 10.)),
         ("文字", labels(), number("最小角", P+"minAngle", 10, 0, 90, 5), angle()),
         hierarchy(("研发", "设计", "运营")),
+        ("突出", choice("节点", P+"selectedPath", ("关闭", []), ("设计", ["设计"]),
+                      ("算法", ["研发", "算法"]), ("服务", ["运营", "服务"])),
+         text("中心标题", P+"centerText", "总人数", 8, when=((P+"rootPath", 0),))),
     )
 
 
@@ -32,6 +35,7 @@ def treemap():
          number("标签面积", P+"minLabelArea", 920, 0, 30000, 100, hint="面积小于此值时省略叶节点文字。")),
         hierarchy(("构建", "文档", "源文件")),
         ("导航", flag("路径导航", P+"breadcrumb.show", True, hint="进入任意目录后可查看及返回上层。"),
+         text("起点", P+"breadcrumb.rootLabel", "全部目录", 10, when=((P+"breadcrumb.show", True), (P+"rootPath", 1, 2, 3))),
          choice("突出", P+"selectedPath", ("关闭", []), ("构建", ["构建"]), ("手册", ["文档", "手册"]))),
     )
 
@@ -43,6 +47,13 @@ def tree():
          choice("折叠", P+"collapsedPaths", ("展开", []), ("计算", [["root", "计算"]]),
                 ("三组", [["root", name] for name in ("接入", "计算", "存储")]), ("根节点", [["root"]]))),
         ("节点", size(P+"symbolSize", 24, "直径", 4., 38.), labels(), flag("点按折叠", P+"collapsible", True)),
+        ("焦点", choice("起始分支", P+"rootPath", ("全部", []),
+                      *((name, ["root", name]) for name in ("接入", "计算", "存储"))),
+         choice("突出", P+"selectedPath", ("关闭", []), ("接入", ["root", "接入"]),
+                ("队列", ["root", "计算", "队列"]), ("存储", ["root", "存储"])),
+         alpha(P+"depthFade", .22, "层级淡化")),
+        ("返回", flag("路径导航", P+"breadcrumb.show", True, when=((P+"rootPath", 1, 2, 3),)),
+         text("起点", P+"breadcrumb.rootLabel", "‹", 10, when=((P+"breadcrumb.show", True),))),
         ("连线", width(P+"lineStyle.width", 1.5), alpha(P+"lineStyle.opacity", .67),
          color("颜色", P+"lineStyle.color", "text.secondary")),
     )
