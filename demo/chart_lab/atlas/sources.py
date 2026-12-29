@@ -99,9 +99,9 @@ def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, 
     if entry.spatial and show_navigation is not None:
         initial += f'option.setdefault("viewNavigator", {{}})["show"] = {bool(show_navigation)!r}\n'
     if preset and entry.mode=="2d":
-        initial += f'option["chartStyle"] = dict(preset={preset!r})\n'
+        initial += f'option["chartStyle"]["preset"] = {preset!r}\n'
     elif preset and entry.mode=="linked":
-        initial += f'for config in option:\n    config["chartStyle"] = dict(preset={preset!r})\n'
+        initial += f'for config in option:\n    config["chartStyle"]["preset"] = {preset!r}\n'
     from .player import access
     settings = access(entry)
     if entry.mode=="2d":
@@ -123,6 +123,9 @@ def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, 
                  "section": ("chart.field_chart", "chart.profile_chart")}
         for view in views.get(entry.mode, ("chart",)):
             create += f"\n{view}.update_option({display!r})"
+    for method, values in program.commands(edits):
+        args = ", ".join(repr(v) for v in values)
+        create += f"\nchart.{method}({args})"
     parts.append(initial+create)
     if runnable:
         if entry.mode=="linked":
