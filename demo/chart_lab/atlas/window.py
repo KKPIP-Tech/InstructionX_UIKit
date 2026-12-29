@@ -520,13 +520,18 @@ class AtlasWindow(Paper):
             fields.extend(f"{name} {value:g}" if value is not None else f"{name} —"
                           for name,value in info["comparisons"])
         elif raw is not None:
-            fields.append(_abbreviate(raw))
+            unit = {"pie": " kWh", "gauge": "%"}.get(self.entry.key, "")
+            fields.append(_abbreviate(raw)+unit)
         if self.entry.key=="pictorialBar" and "available" in info:
             fields.append(f"可用 {info['available']:g}    ·    完整空格 {info['emptySlots']}")
         if self.entry.key=="pie" and "percent" in info:
             fields.append(f"占比 {info['percent']:.1f}%")
-        if self.entry.key=="gauge" and "peak" in info:
-            fields.append(f"峰值 {info['peak']:g}%    ·    目标 {info['target']:g}%")
+        if self.entry.key=="gauge":
+            for key, title in (("peak", "峰值"), ("target", "目标")):
+                if info.get(key) is not None:
+                    fields.append(f"{title} {info[key]:g}%")
+            if info.get("stale") and info.get("timestamp") is not None:
+                fields.append(f"上次更新 {info['timestamp']}")
         if self.entry.key=="funnel" and "previousShare" in info:
             for key,label in (("previousShare","相邻"),("totalShare","全程")):
                 v = info[key]
@@ -537,7 +542,7 @@ class AtlasWindow(Paper):
             fields.append(f"{info['x']} 合计 {info['total']:g}")
         if self.entry.key=="boxplot" and info.get("count"):
             fields.append(f"样本量 {info['count']}")
-        if info.get("unit"):
+        if info.get("unit") and self.entry.key not in ("pie", "gauge"):
             fields.append(str(info["unit"]))
         fields.append(f"版本  {info.get('revision',self.player.sequence)}")
         self._message("    ·    ".join(fields))

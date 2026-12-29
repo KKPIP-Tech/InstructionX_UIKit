@@ -2,7 +2,7 @@
 """占比、转化、能力对照和表盘。数据行内的选项由宿主在每次读数时生成。"""
 
 from .cartesian import P, alpha, size, width
-from .fields import choice, color, flag, form, number
+from .fields import choice, color, flag, form, number, text
 from .lines import marker
 
 
@@ -17,11 +17,15 @@ def pie():
         ("扇区", choice("形状", P+"radius", ("圆环", ["54%", "90%"]), ("实心", [0, "90%"]),
                       ("宽环", ["30%", "90%"]), ("细环", ["78%", "90%"])),
          number("间隔角", P+"padAngle", 1.35, 0., 12., .25), angle()),
+        ("半径", choice("外半径", P+"radius.1", ("90%", "90%"), ("82%", "82%"), ("96%", "96%")),
+         choice("内半径", P+"radius.0", ("随形状", None), ("20%", "20%"), ("40%", "40%"),
+                ("60%", "60%"), ("70%", "70%"), when=((P+"radius", 0, 2, 3),))),
         ("汇总", choice("小扇区", "$small", ("保留", {}),
                       *((f"低于 {n}%", {P+"minPercent": n, P+"otherLabel": "其他"}) for n in (15, 18, 20)),
                       hint="合并后悬停可读合计，原始数据仍可在数据表中查看。"),
          flag("显示合计", P+"totalLabel.show", True, when=((P+"radius", 0, 2, 3),)),
          alpha(P+"itemStyle.opacity")),
+        ("中心", text("合计标题", P+"totalLabel.text", "总用电量", 16, when=((P+"totalLabel.show", True),))),
         ("标签", flag("显示标签", P+"label.show", True),
          choice("位置", P+"label.position", ("侧栏", "side"), ("内部", "inside"),
                 ("外部", "outside"), ("居中", "center"), when=((P+"label.show", True),)),
@@ -64,15 +68,19 @@ def gauge():
         ("轴心", flag("显示轴心", P+"anchor.show", True),
          size(P+"anchor.size", 14, "直径", when=((P+"anchor.show", True),)),
          color("指针", P+"pointer.color", "primary", when=pointer)),
-        ("阈值", size(P+"axisLine.lineStyle.width", 16, "带宽", 1., 36.),
-         choice("分区", "$bands", ("标准", {}), ("两档", {
-             P+"axisLine.lineStyle.color": [(.75, "color.success"), (1., "color.danger")],
-             P+"bandLabels": ["常规  0–75%", "高负载  75–100%"]}),
-             ("单色", {P+"axisLine.lineStyle.color": [(1., "color.success")],
-                       P+"bandLabels": ["负载  0–100%"]})),
-         number("目标", P+"target", 75, 0, 100)),
+        ("量程", number("下限", "@lower", 0, 0, 10), number("上限", "@upper", 100, 95, 150, 5),
+         number("目标", P+"target", 75, 10, 95)),
+        ("阈值", choice("分区", "@bands", ("三档", 3), ("两档", 2), ("单色", 1)),
+         number("分界一", "@first", 60, 15, 75, 5, when=(("@bands", 0, 1),)),
+         number("分界二", "@second", 85, 80, 90, when=(("@bands", 0),))),
+        ("色带", color("正常", "@normal", "success"), color("关注", "@caution", "warning", when=(("@bands", 0),)),
+         color("高负载", "@high", "danger", when=(("@bands", 0, 1),))),
+        ("外观", size(P+"axisLine.lineStyle.width", 16, "带宽", 1., 36.),
+         color("轴心", P+"anchor.color", "primary", when=((P+"anchor.show", True),)),
+         color("名称", P+"title.color", "text.secondary", when=((P+"title.show", True),))),
         ("目标线", width(P+"targetStyle.width", 2.5), color("颜色", P+"targetStyle.color", "text.primary"),
-         flag("悬停读峰值", "@peak", True, hint="开关会改变表盘提示中的滚动峰值。")),
+         flag("悬停读峰值", "@peak", True, hint="打开后会在默认提示中附加滚动峰值。")),
+        ("更新时间", flag("数据过期", "@stale", hint="暂停传入新读数，展示上次更新的时刻。")),
         ("进度", flag("显示进度", P+"progress.show"),
          width(P+"progress.width", 4, high=12., when=progress), color("颜色", P+"progress.color", "primary", when=progress)),
         ("读数", flag("显示名称", P+"title.show", True), flag("显示数值", P+"detail.show", True),
