@@ -4,7 +4,7 @@
 from time import monotonic_ns
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.components import Button, ComboBox
@@ -41,6 +41,9 @@ class Session(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.charts = {}
+        self.choices = {}
+        self.headings = {}
+        self._styles = {}
         self.targets = []
         self.sequence = 0
         self.phase = 0.
@@ -93,8 +96,40 @@ class Session(QWidget):
         body.addWidget(content, 1)
         self.grid.addWidget(box, row, col, rows, cols)
         self.charts[key] = content
+        self.headings[key] = title
         self.targets.append(content)
         return content
+
+    def feature(self, key, title, *options, target=None):
+        """把样式选择放在对应图下。只替换图层样式，保留当前视口和帧版本。"""
+        host = self.charts[key].parentWidget()
+        row = QHBoxLayout()
+        row.setSpacing(T("layout.inline.gap"))
+        row.addWidget(label(host, title, "md", role="secondary"))
+        control = ComboBox([text for text, _ in options], size="sm", parent=host)
+        control.setAccessibleName(self.headings[key]+" · "+title)
+        control.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        control.setMinimumWidth(T("space.16")+T("space.12"))
+        control.setToolTip("只调整当前图的样式，保留数据和联动范围")
+        row.addWidget(control, 1)
+        host.layout().addLayout(row)
+        self.choices[key] = control
+        self._styles[control] = (target if target is not None else self.charts[key], options)
+        control.currentIndexChanged.connect(self._style)
+
+    def _style(self, index):
+        if index >= 0:
+            chart, options = self._styles[self.sender()]
+            for series, patch in options[index][1].items():
+                if not chart.update_series(series, patch):
+                    raise ValueError(f"图表中不存在系列 {series}")
+
+    def settings(self):
+        return {key: control.currentIndex() for key, control in self.choices.items()}
+
+    def restore_settings(self, values):
+        for key, index in values.items():
+            self.choices[key].setCurrentIndex(index)
 
     def link(self, *charts):
         self._linked = list(charts)

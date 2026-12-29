@@ -13,6 +13,13 @@ class Monitor(Session):
     def build(self):
         self.timeline = self.panel("trend", "响应时间   /   ms", 0, 0)
         self.hist = self.panel("hist", "延迟分布   /   次", 0, 1)
+        self.feature("trend", "实测",
+                     ("折线", {1: dict(showSymbol=False, smooth=False, step=False)}),
+                     ("测点", {1: dict(showSymbol=True, smooth=False, step=False)}),
+                     ("平滑", {1: dict(showSymbol=False, smooth=True, step=False)}),
+                     ("阶梯", {1: dict(showSymbol=False, smooth=False, step="middle")}))
+        self.feature("hist", "箱框", *((text, {0: {"itemStyle": {"borderWidth": value}}})
+                                  for text, value in (("细线", 1.), ("隐藏", 0.), ("加粗", 3.))))
         self.hist.item_clicked.connect(self.locate)
         self.grid.setColumnStretch(0, 5)
         self.grid.setColumnStretch(1, 2)

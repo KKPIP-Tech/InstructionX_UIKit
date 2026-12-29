@@ -27,7 +27,7 @@ def create_session(key, parent):
     return getattr(import_module("." + key, __package__), key.title())(parent)
 
 
-def script(key, rate=60):
+def script(key, rate=60, *, settings=None):
     """合并当前场景的独立类与基础宿主，复制结果仅依赖已安装的 UIKit。"""
     if key not in SCENES:
         raise KeyError(key)
@@ -44,6 +44,7 @@ def script(key, rate=60):
     ThemeManager.instance().apply(app)
     view = {key.title()}()
     view.rate.setCurrentIndex({int(rate==30)})
+    view.restore_settings({settings or {}!r})
     view.resize(1200, 740)
     view.show()
     app.exec()
@@ -113,7 +114,7 @@ class LabWindow(Paper):
         view.show()
 
     def _copy(self):
-        QApplication.clipboard().setText(script(self.key, self.current.clock.rate))
+        QApplication.clipboard().setText(script(self.key, self.current.clock.rate, settings=self.current.settings()))
         self.copy.setText("已复制脚本")
 
     def _toggle_theme(self):
@@ -171,13 +172,16 @@ class Launchers(QWidget):
     def _atlas_released(self):
         self.atlas = None
 
-    def launch(self):
+    def launch(self, *, preview=None):
         key = tuple(SCENES)[self.select.currentIndex()]
         if self.lab is None:
             self.lab = LabWindow(key, self)
             self.lab.destroyed.connect(self._released)
         else:
             self.lab.select(key)
+        if preview is not None:
+            self.lab.current.rate.setCurrentIndex(preview.rate.currentIndex())
+            self.lab.current.restore_settings(preview.settings())
         self.lab.showNormal()
         self.lab.raise_()
         self.lab.activateWindow()
