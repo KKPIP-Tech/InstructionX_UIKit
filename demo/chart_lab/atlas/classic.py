@@ -19,17 +19,22 @@ def line(frame):
                    tooltip=dict(trigger="axis"))
 
 
-def bar(frame):
+def bar(frame, *, layout="grouped"):
     """两季度签约额使用共同的地区顺序。"""
     a = [73,51,97,115,82,56]
     b = [round(v*(1.13+.25*np.sin(i+frame*.25)),2) for i,v in enumerate(a)]
-    return _option(dict(type="bar",name="一季度",data=a),dict(type="bar",name="二季度",data=b),
-                   x=["北区","东区","中区","南区","西区","新区"],y=dict(min=0,max=170,name="万元",unit="万元"),
-                   tooltip=dict(trigger="axis"))
+    stacked = layout.startswith("stacked")
+    group = dict(stack="季度") if stacked else {}
+    regions = ["北区","东区","中区","南区","西区","新区"]
+    value = dict(min=0,max=320 if stacked else 170,name="万元",unit="万元")
+    x,y = (value,regions) if layout.endswith("horizontal") else (regions,value)
+    return _option(dict(type="bar",name="一季度",data=a,**group),
+                   dict(type="bar",name="二季度",data=b,**group),
+                   x=x,y=y,tooltip=dict(trigger="axis"))
 
 
 def pictorialBar(frame):
-    """每格代表 10 个容量单位。末格按剩余用量填充，点选空位也能查看余量。"""
+    """每格默认代表 10 个容量单位。末格按剩余用量填充，点选空位也能查看余量。"""
     n = [round(67+26*np.sin(i+frame*.22),2) for i in range(7)]
     return _one("pictorialBar","货位",n,x=[f"{s} 区" for s in "ABCDEFG"],y=dict(min=0,max=100),
                 chartMode="capacity",symbol="rect",symbolUnit=10,capacity=100,

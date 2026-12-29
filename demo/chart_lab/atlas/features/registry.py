@@ -7,4 +7,7 @@ from .lines import line
 def options(entry):
     if entry.key == "line":
         return line()
+    if 63 <= entry.number <= 71:
+        from . import cartesian
+        return getattr(cartesian, entry.key)()
     return {}
