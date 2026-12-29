@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """复用已验证的色板、读数格式、图例与矩形刷选。仅在适用的图上提供。"""
 
-from .fields import choice, form, number, text
+from .fields import choice, flag, form, number, text
 
 # 单色图与已指定整套颜色的示例不提供没有视觉差异的色板。
 _SEMANTIC = frozenset("""
@@ -12,7 +12,12 @@ _DISTINCT = _SEMANTIC | frozenset("""
     line bar scatter themeRiver radar sunburst treemap tree percentBar pareto population progressRing qqPlot
     depthBook windRose nyquist stem raincloud grid polar singleAxis graphic legend tooltip
 """.split())
-_LEGENDS = frozenset("rangeArea rangeBar line bar scatter grid polar singleAxis tooltip".split())
+_SERIES = {
+    "line": ("计划", "实测"), "bar": ("一季度", "二季度"), "scatter": ("模具 A", "模具 B"),
+    "grid": ("交付", "计划"), "polar": ("夏季", "冬季"),
+    "singleAxis": ("一班", "二班"), "tooltip": ("东区", "西区"),
+}
+_LEGENDS = {"rangeArea", "rangeBar", *_SERIES}
 # 这些示例已有系列级精度，或读数是原始位置、名称或比例。
 _OWN_FORMAT = frozenset("scatter3D candlestick boxplot lines progressRing tooltip statusTimeline".split())
 _BRUSHES = frozenset("""
@@ -60,6 +65,9 @@ def common(entry):
                                      hint="手动指定的系列颜色优先于主题色板。")))
     if key in _LEGENDS:
         groups.append(("图例", choice("排列", "legend.orient", ("横向", "horizontal"), ("纵向", "vertical"))))
+    if key in _SERIES:
+        groups.append(("系列显隐", *(flag(name, "!visible."+name, True, hint="与图例点击同步，关闭后仍可在这里重新显示。")
+                                    for name in _SERIES[key])))
     if key in _BRUSHES or key == "scatter":
         if key == "scatter":
             groups.append(("刷选", choice("预选", "!brush", ("无", None), ("低温", ((45, 70), None)),

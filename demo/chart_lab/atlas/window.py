@@ -484,6 +484,8 @@ class AtlasWindow(Paper):
             self.preset.setCurrentIndex(0)
         self.player = Player(entry,self.surface,frame=frame)
         if old:
+            if old.entry.mode == "2d":
+                old.widget.legend.on_toggle = old.widget.set_series_visible
             old.widget.on_ui_deactivated()
             self.graph.removeWidget(old.widget)
             old.widget.hide()
@@ -502,6 +504,8 @@ class AtlasWindow(Paper):
             self.variant.set_items([label for label,_ in choices])
             self.variant.setCurrentIndex(0 if choices else -1)
         self.features.bind(options(entry))
+        if entry.mode == "2d" and any(key.startswith("!visible.") for key in self.features.fields):
+            self.player.widget.legend.on_toggle = self._legend
         self.variant.setVisible(bool(choices))
         self.plane.setVisible(entry.spatial)
         self.turn.setVisible(entry.spatial)
@@ -538,6 +542,14 @@ class AtlasWindow(Paper):
                 self.player.widget.layout().activate()
         self._page(self.tab.current())
         self.refresh.start()
+
+    def _legend(self, name, visible):
+        """原图例继续控制系列，表单和可复制代码反映手动显隐，不必重新生成整帧。"""
+        self.player.widget.set_series_visible(name, visible)
+        key = "!visible."+name
+        if key not in self.features.fields:
+            return
+        self.player.edits = self.features.shortcut({key: visible})
 
     def _toggle_pair(self):
         if self.comparison:
