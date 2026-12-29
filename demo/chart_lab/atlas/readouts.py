@@ -83,7 +83,10 @@ def compare_item(player, hit):
     key, chart = player.entry.key, player.widget
     index = hit.get("dataIndex")
     if key in ("bar", "rangeBar", "population") and isinstance(index, int):
-        return _compare(chart, key, index)
+        values = _compare(chart, key, index)
+        if key == "bar" and player.edits.get("@signed"):
+            values.insert(1, f"较季度目标 {player.edits.get('@target', 78)} 万元的差额")
+        return values
     if key in ("heatmap", "visualMap") and "x" in hit and "y" in hit:
         return _heatmap(chart, int(hit["x"]))
     if key == "markLine" and hit.get("name") and isinstance(hit.get("value"), Real):

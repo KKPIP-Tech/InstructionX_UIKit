@@ -27,7 +27,7 @@ def line(frame, *, missing=False, gradient=None, levels=False, low=25, high=45,
                    tooltip=dict(trigger="axis"))
 
 
-def bar(frame, *, layout="grouped", signed=False, gradient=None):
+def bar(frame, *, layout="grouped", signed=False, gradient=None, target=78, show_target=False):
     """两季度签约额使用共同的地区顺序。"""
     a = [73,51,97,115,82,56]
     b = [round(v*(1.13+.25*np.sin(i+frame*.25)),2) for i,v in enumerate(a)]
@@ -37,12 +37,21 @@ def bar(frame, *, layout="grouped", signed=False, gradient=None):
     value = dict(min=0,max=320 if stacked else 170,name="万元",unit="万元")
     if signed:
         # 以同一签约目标为零线，保留每个地区跨季度的差额。
-        a = [v-78 for v in a]
-        b = [round(v-78, 2) for v in b]
-        value.update(min=-100 if stacked else -50, max=130 if stacked else 90, name="较目标 / 万元")
-    x,y = (value,regions) if layout.endswith("horizontal") else (regions,value)
+        a = [v-target for v in a]
+        b = [round(v-target, 2) for v in b]
+        lower = min(-50, 40-target)
+        upper = max(90, 160-target)
+        value.update(min=2*lower if stacked else lower, max=max(130, 280-2*target) if stacked else upper,
+                     name="较目标 / 万元")
+    horizontal = layout.endswith("horizontal")
+    x,y = (value,regions) if horizontal else (regions,value)
+    marker = {}
+    if show_target:
+        line = {"xAxis" if horizontal else "yAxis": 0 if signed else target*(2 if stacked else 1),
+                "name": "差额" if signed else "半年目标" if stacked else "季度目标"}
+        marker["markLine"] = dict(data=[line])
     fill = {"itemStyle": _ramp(gradient)} if gradient else {}
-    return _option(dict(type="bar",name="一季度",data=a,**group),
+    return _option(dict(type="bar",name="一季度",data=a,**group,**marker),
                    dict(type="bar",name="二季度",data=b,**group,**fill),
                    x=x,y=y,tooltip=dict(trigger="axis"))
 
