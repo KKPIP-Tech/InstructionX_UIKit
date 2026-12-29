@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import numpy as np  # noqa: E402
+from tests._canvas_checks import line_ink, pin_ink, window_pixels  # noqa: E402
 from tests.perf.qt_window_check import checked_callbacks, wait_for_scene  # noqa: E402
 from tests._chart_startup import visit_chart_pages  # noqa: E402
 from tests.perf.qt_workspace import dispose, passive  # noqa: E402
@@ -28,23 +28,53 @@ from InstructionX_UIKit.blueprint import BlueprintCanvas, PinDirection  # noqa: 
 from demo.main_window import MainWindow  # noqa: E402
 
 
-def save_window(window, name):
-    """只读本次测试窗口客户区，不激活或截取其他应用。"""
+def save_window(window, name, verify):
+    """等待桌面合成到目标页。提交信号发出时，系统仍可能显示上一次的客户区。"""
     assert window.windowHandle().isExposed()
-    image = read_window_client(window)
-    path = ROOT / "tests" / "shots" / name
-    path.parent.mkdir(parents=True, exist_ok=True)
-    assert not image.isNull() and image.save(str(path))
-    return path
+    directory = Path(os.environ.get("IX_CHART_EVIDENCE", ROOT / "tests" / "shots"))
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / name
+    last = QImage()
+    detail = ""
+
+    def captured():
+        nonlocal last, detail
+        last = read_window_client(window)
+        try:
+            pixels = window_pixels(last, window.size() * window.devicePixelRatioF())
+            verify(pixels)
+        except AssertionError as exc:
+            detail = str(exc)
+            return False
+        return True
+
+    try:
+        wait_for_scene(captured, f"{name} 的实际客户区", timeout_ms=5000)
+    except AssertionError as exc:
+        if not last.isNull():
+            last.save(str(path.with_stem(path.stem + "_failed")))
+        raise AssertionError(f"{exc}，最后一次检查为 {detail}") from exc
+    assert last.save(str(path)), path
+    assert QImage(str(path)).convertToFormat(QImage.Format_RGBA8888) == last, path
+    print(f"[通过] 已回读 {name}，物理尺寸 {last.width()}×{last.height()}", flush=True)
 
 
-def check_pin_labels(canvas, screenshot):
-    """从主窗口截图核验各引脚文字宽度，防止图表页先显示时中文字形丢失。"""
-    image = QImage(str(screenshot)).convertToFormat(QImage.Format_RGBA8888)
-    px = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.width(), 4)
+def check_lines(chart, pixels):
+    """从图鉴第一张折线图的坐标和系列中独立确定取样位置与目标颜色。"""
+    dpr = chart.devicePixelRatioF()
+    origin = chart.mapTo(chart.window(), QPoint())
+    area = chart.primary_coord().plot.translated(origin)
+    rect = tuple(round(v * dpr) for v in area.getCoords())
+    colors = [chart.color_for_series(s).getRgb()[:3] for s in chart.series_renderers if s.visible]
+    line_ink(pixels, rect, colors)
+
+
+def check_pin_labels(canvas, pixels, minimum):
+    """逐个核对编辑画布和命名空间画布的标签，错误页面不能作为当前画布。"""
     origin = canvas.mapTo(canvas.window(), QPoint())
-    ratio = image.width() / canvas.window().width()
-    bg = np.array(QColor(T("color.bg.elevated")).getRgb()[:3])
+    ratio = canvas.devicePixelRatioF()
+    bg = QColor(T("color.bg.elevated")).getRgb()[:3]
+    fg = QColor(T("color.text.secondary")).getRgb()[:3]
     count = 0
     for node in canvas.graph.nodes():
         widget = canvas.node_widget(node.id)
@@ -54,20 +84,19 @@ def check_pin_labels(canvas, screenshot):
             x = (origin.x() + center.x()) * ratio
             y = (origin.y() + center.y()) * ratio
             scale = ratio * canvas.zoom()
-            span = metrics.horizontalAdvance(pin.name) * scale
+            span = metrics.horizontalAdvance(widget._pin_label(pin)) * scale
             if pin.direction == PinDirection.Input:
                 left, right = x + 7 * scale, x + 14 * scale + span
             else:
                 left, right = x - 14 * scale - span, x - 7 * scale
-            patch = px[round(y - 9 * scale):round(y + 9 * scale),
-                       round(left):round(right), :3]
-            columns = np.any(np.max(np.abs(patch - bg), axis=2) > 50, axis=0)
-            ink = np.flatnonzero(columns)
-            assert ink.size and ink[-1] - ink[0] + 1 >= 0.7 * span, (
-                node.title, pin.name, ink, span)
+            bounds = tuple(round(v) for v in (left, y - 9 * scale, right, y + 9 * scale))
+            try:
+                pin_ink(pixels, bounds, span, bg, fg)
+            except AssertionError as exc:
+                raise AssertionError(f"{node.title} 的引脚 {pin.name}，{exc}") from exc
             count += 1
-    assert count >= 18
-    print(f"[通过] 图表切到蓝图后的 {count} 个引脚标签墨迹宽度", flush=True)
+    assert count >= minimum, (count, minimum)
+    print(f"[通过] {count} 个引脚标签均有文字和背景，宽度符合预期", flush=True)
 
 
 def main():
@@ -89,7 +118,7 @@ def main():
         window.show()
         wait_for_scene(lambda: window.windowHandle().isExposed(), "主窗口首帧")
         first = visit_chart_pages(window, "canvas-widget", painted)
-        save_window(window, "canvas_default_charts.png")
+        save_window(window, "canvas_default_charts.png", lambda px: check_lines(first, px))
         window.navigate("tokens")
         assert not first.isVisible()
         restored = QSignalSpy(first._viewport.frameSwapped)
@@ -108,13 +137,12 @@ def main():
         assert not page.owner_canvas.isVisible()
         assert all(page.canvas.rect().contains(page.canvas.node_widget(nid).geometry())
                    for nid in page.preset_ids), "默认视图裁掉了示例节点"
-        screenshot = save_window(window, "canvas_default_blueprint.png")
-        check_pin_labels(page.canvas, screenshot)
+        save_window(window, "canvas_default_blueprint.png", lambda px: check_pin_labels(page.canvas, px, 18))
         page.section_switch.set_current(1, animate=False)
         wait_for_scene(lambda: page.owner_canvas.isVisible() and page.owner_canvas._viewport.paint_times,
                        "命名空间画布真实绘制")
         assert not page.canvas.isVisible()
-        save_window(window, "canvas_blueprint_guide.png")
+        save_window(window, "canvas_blueprint_guide.png", lambda px: check_pin_labels(page.owner_canvas, px, 4))
         page.section_switch.set_current(0, animate=False)
         window.navigate("tokens")
         assert not page.canvas.isVisible()
