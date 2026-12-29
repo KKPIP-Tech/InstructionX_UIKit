@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """图下选项通过视口事件验证。调节前后采集同一位置的读数与框选。"""
 
-from itertools import islice
+from itertools import islice, product
 from pathlib import Path
 import sys
 import unittest
@@ -17,11 +17,12 @@ from PySide6.QtTest import QTest
 from demo.chart_lab.atlas.catalog import ENTRIES
 from demo.chart_lab.atlas.features.fields import activate, changes
 from demo.chart_lab.atlas.player import Player
+from demo.chart_lab.atlas.sources import source
 from demo.chart_lab.atlas.window import AtlasWindow
 from tests.perf.qt_window_check import checked_callbacks
 from tests.perf.qt_workspace import dispose, passive
 from tests.test_chart_atlas_hover import candidates, leave, move
-from tests.test_chart_gallery_features import APP, controls, flush
+from tests.test_chart_gallery_features import controls, flush
 
 
 def _tip(player, fields, key, value, positions=None):
@@ -105,6 +106,88 @@ class Interactions(unittest.TestCase):
                 finally:
                     dispose(view)
         self.assertGreaterEqual(count, 120)
+
+    def test_pointer_styles(self):
+        count = 0
+        with checked_callbacks():
+            for entry in ENTRIES:
+                fields = controls(entry)
+                if "$select" not in fields:
+                    continue
+                with self.subTest(chart=entry.key):
+                    atlas = AtlasWindow(entry.key, embedded=True)
+                    try:
+                        passive(atlas)
+                        atlas.resize(890, 642)
+                        atlas.show()
+                        flush()
+                        self._pointer(atlas, fields)
+                        count += 1
+                    finally:
+                        dispose(atlas)
+        self.assertGreaterEqual(count, 12)
+
+    def _pointer(self, atlas, fields):
+        for key in ("$select", "$emphasis", "$blur", "series.1.emphasis"):
+            if key in fields:
+                change(atlas, key, 1)
+        if atlas.linked.isVisible():
+            # 热力图点选同时打开对照视图。先展开以保证前后像素来自相同尺寸的主图。
+            atlas.linked.click()
+            flush()
+            self.assertTrue(atlas.comparison.isVisible())
+        player = atlas.player
+        view = player.widget
+        # 排除提示框本身的像素差，保证系列真正参与了状态绘制。
+        display = {"tooltip": {"show": False}}
+        view.update_option(display)
+        before = pixels(view)
+        view._layout_all()
+        point, hit = next((p, h) for p, h in candidates(view)
+                          if atlas.entry.key != "line" or h["seriesIndex"] == 1)
+        i = hit["seriesIndex"]
+        move(view, point)
+        hover = pixels(view)
+        self.assertGreater(np.count_nonzero(np.abs(before-hover) > 4), 30)
+        self.assertEqual(view._interaction.active[i], "emphasis")
+        if "$blur" in fields:
+            self.assertIn("blur", view._interaction.active.values())
+        QTest.mouseClick(view._viewport, Qt.LeftButton, pos=point.toPoint())
+        leave(view)
+        self.assertEqual(player.selected_series(), (i,))
+        self.assertGreater(np.count_nonzero(np.abs(before-pixels(view)) > 4), 30)
+        player.configure(player.edits, display)
+        self.assertTrue(view.is_series_selected(i))
+        state = {}
+        exec(source(atlas.entry, edits=player.edits, selected=player.selected_series()), state)
+        try:
+            self.assertTrue(state["chart"].is_series_selected(i))
+        finally:
+            dispose(state["chart"])
+        view._layout_all()
+        QTest.mouseClick(view._viewport, Qt.LeftButton, pos=point.toPoint())
+        leave(view)
+        self.assertFalse(player.selected_series())
+        self.assertFalse(view._interaction.active.get(i))
+
+    def test_target_axes(self):
+        player = Player("bar")
+        view = player.widget
+        self.addCleanup(dispose, view)
+        passive(view)
+        view.resize(720, 428)
+        view.show()
+        flush()
+        for horizontal, stacked, signed, target in product((False, True), (False, True),
+                                                           (False, True), (50, 78, 125)):
+            layout = (("grouped", "stacked"), ("horizontal", "stacked-horizontal"))[horizontal][stacked]
+            player.configure({"@layout": layout, "@show_target": True, "@target": target, "@signed": signed})
+            view._layout_all()
+            mark = next(c for c in view.components if c.option_key == "markLine")
+            line, = mark._lines
+            self.assertEqual(line["value"], 0 if signed else target*(1+stacked))
+            self.assertEqual(line["orient"], "v" if horizontal else "h")
+            self.assertTrue(player.advance(local=True))
 
     def test_restyle_selection(self):
         count = 0
