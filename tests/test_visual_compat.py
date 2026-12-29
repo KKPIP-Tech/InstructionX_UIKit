@@ -27,6 +27,7 @@ from InstructionX_UIKit.theme import ThemeManager, build_qss
 from demo.main_window import MainWindow
 from tests.perf.qt_window_check import gui_thread_gc, wait_for_scene, wait_for_worker
 from tests._sample_roots import demo_sample_roots
+from tests._page_checks import current_page, page_keys
 
 app = QApplication.instance() or QApplication(sys.argv)
 _RULE = 'QWidget[role="code"] QLabel { background-color: transparent; }'
@@ -44,7 +45,11 @@ def pump(ms):
 def _rgba(window, key):
     if key == "chat_conversation":
         _settle_chat(window)
-    return window.grab().toImage().convertToFormat(QImage.Format_RGBA8888)
+    current_page(window, key)
+    image = window.grab().toImage().convertToFormat(QImage.Format_RGBA8888)
+    if image.isNull() or image.width() < 4 or image.height() < 4:
+        raise AssertionError(f"{key} 抓取画面为空或尺寸异常")
+    return image
 
 
 def _settle_code(window):
@@ -140,6 +145,8 @@ def main():
     parser.add_argument("--modes", nargs="+", choices=["light", "dark"],
                         default=["light", "dark"])
     args = parser.parse_args()
+    if len(args.modes) != len(set(args.modes)) or args.settle < 0:
+        parser.error("主题不可重复，等待时间不能为负")
     tm = ThemeManager.instance()
     tm.set_mode("light")
     tm.apply(app)
@@ -151,12 +158,10 @@ def main():
         raise AssertionError("无法建立删除规则前的 QSS 对照")
 
     navigation = MainWindow()
-    keys = [key for key, _title, _item in navigation.nav_leaves()]
-    _close(navigation)
-    if args.pages is not None:
-        keys = [key for key in keys if key in set(args.pages)]
-    if not keys:
-        raise AssertionError("没有需要对照的页面")
+    try:
+        keys = page_keys(navigation.nav_leaves(), args.pages)
+    finally:
+        _close(navigation)
 
     compared = []
     mismatches = []
@@ -191,6 +196,8 @@ def main():
                     diagram = window.findChild(BallastFlowDiagram)
                     assert diagram is not None and diagram._pulse.isActive()
                     diagram._clock = lambda: 1.
+                if tm.mode != mode:
+                    raise AssertionError(f"{key} 主题未切换至 {mode}")
                 after = _rgba(window, key)
                 theme_module.build_qss = lambda _tokens: legacy
                 try:
@@ -241,11 +248,10 @@ def main():
     filename = f"result_{args.modes[0]}.json" if len(args.modes) == 1 else "result.json"
     (output / filename).write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    expected_count = len(keys) * len(args.modes)
-    if len(compared) != expected_count:
-        raise AssertionError(
-            f"必须比较全部 {expected_count} 个页面状态: {len(compared)}"
-        )
+    expected = {(key, mode) for key in keys for mode in args.modes}
+    actual = {(row["page"], row["mode"]) for row in compared}
+    if len(compared) != len(expected) or actual != expected:
+        raise AssertionError(f"页面状态缺失、重复或错误，缺少 {expected - actual}，额外 {actual - expected}")
     if mismatches:
         raise AssertionError(f"QSS 对照存在像素差异: {mismatches}")
     print(f"  [通过] {len(compared)} 个页面状态的最终 RGBA 像素零差异")

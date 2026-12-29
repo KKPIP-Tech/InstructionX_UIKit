@@ -1,0 +1,82 @@
+# -*- coding: utf-8 -*-
+"""确保每次截图对应一个存在的目标页，并且实际显示的控件就是该页。"""
+
+from types import SimpleNamespace
+import os
+from pathlib import Path
+import sys
+import unittest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from PySide6.QtWidgets import QApplication
+
+from demo.main_window import MainWindow
+from demo.manual.examples import lessons
+from InstructionX_UIKit import ThemeManager
+from tests._page_checks import current_page, page_keys
+from tests.perf.qt_window_check import checked_callbacks
+from tests.perf.qt_workspace import dispose, passive
+
+APP = QApplication.instance() or QApplication([])
+ThemeManager.instance().apply(APP)
+
+
+class Navigation(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(checked_callbacks())
+        self.window = MainWindow()
+        self.addCleanup(dispose, self.window)
+        passive(self.window)
+        self.window.resize(1280, 800)
+        self.window.show()
+        APP.processEvents()
+
+    def test_full_scope_and_selective_capture(self):
+        leaves = self.window.nav_leaves()
+        keys = page_keys(leaves)
+        self.assertEqual(set(keys), set(lessons()))
+        self.assertEqual(page_keys(leaves, (keys[-1], keys[0])), [keys[0], keys[-1]])
+        for requests in ([], ["missing"], [keys[0], "missing"], [keys[0], keys[0]]):
+            with self.subTest(pages=requests), self.assertRaises(ValueError):
+                page_keys(leaves, requests)
+        wrong = SimpleNamespace(_page_key=keys[-1])
+        for changed in (leaves[1:], leaves + leaves[:1], leaves[::-1],
+                        [(keys[0], leaves[0][1], wrong), *leaves[1:]]):
+            with self.subTest(size=len(changed)), self.assertRaises(AssertionError):
+                page_keys(changed)
+
+    def test_reject_stale_hidden_and_mislabelled(self):
+        self.window.navigate("button")
+        APP.processEvents()
+        button = current_page(self.window, "button")
+        self.window.navigate("missing")
+        APP.processEvents()
+        with self.assertRaises(AssertionError):
+            current_page(self.window, "missing")
+        self.window.navigate("table")
+        APP.processEvents()
+        table = current_page(self.window, "table")
+        self.assertFalse(button.isVisible())
+        with self.assertRaises(AssertionError):
+            current_page(self.window, "button")
+        # 即使键名和缓存看似正确，也必须确认实际页面栈指向同一控件。
+        stale = SimpleNamespace(_current="button", _page_cache={"button": button},
+                                _stack=SimpleNamespace(_current=table))
+        with self.assertRaises(AssertionError):
+            current_page(stale, "button")
+        self.window.hide()
+        with self.assertRaises(AssertionError):
+            current_page(self.window, "table")
+        self.window.show()
+        self.window.navigate("button")
+        APP.processEvents()
+        self.assertIs(current_page(self.window, "button"), button)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

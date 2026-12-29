@@ -1,0 +1,37 @@
+# -*- coding: utf-8 -*-
+"""让导航、页面选择、实际显示内容和截图的归属相互校验。"""
+
+from demo.pages import NAV
+
+
+def page_keys(leaves, requested=None):
+    """先检查侧栏是否漏页，按导航顺序选取集合。显式点名的页面必须逐个命中。"""
+    catalog = [key for _, _, pages in NAV for key, _, _ in pages]
+    keys = [key for key, _, _ in leaves]
+    if not catalog or len(catalog) != len(set(catalog)):
+        raise AssertionError("手册目录为空或存在重复页面")
+    if keys != catalog:
+        missing = sorted(set(catalog) - set(keys))
+        extra = sorted(set(keys) - set(catalog))
+        raise AssertionError(f"导航条目或顺序不符，缺少 {missing}，额外 {extra}")
+    for key, _, item in leaves:
+        if item._page_key != key:
+            raise AssertionError(f"{key} 绑定到了其他导航项 {item._page_key}")
+    if requested is None:
+        return keys
+    selected = set(requested)
+    if not selected or len(requested) != len(selected):
+        raise ValueError("指定的页面列表为空或包含重复项")
+    if unknown := selected - set(keys):
+        raise ValueError(f"找不到指定的页面 {sorted(unknown)}")
+    return [key for key in keys if key in selected]
+
+
+def current_page(window, key):
+    """页面尚未加载、切换无效和空白占位都不能用上一个页面的截图代替。"""
+    page = window._page_cache.get(key)
+    if window._current != key or page is None or window._stack._current is not page:
+        raise AssertionError(f"预期显示 {key}，当前为 {window._current}，请核对页面栈")
+    if not page.isVisible() or page.visibleRegion().isEmpty():
+        raise AssertionError(f"{key} 页面不可见")
+    return page
