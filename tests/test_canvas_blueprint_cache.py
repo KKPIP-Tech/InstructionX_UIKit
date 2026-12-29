@@ -19,7 +19,7 @@ from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph, Bluepr
 from InstructionX_UIKit.blueprint.canvas_viewport import CanvasBlueprintViewport
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
-from tests.perf.qt_workspace import dispose, passive, send_mouse
+from tests.perf.qt_workspace import dispose, passive_render_window, send_mouse
 
 _FAILURES = []
 app = QApplication.instance() or QApplication(sys.argv)
@@ -41,11 +41,7 @@ def check(name):
 
 def passive_canvas(graph):
     canvas = BlueprintCanvas(graph)
-    passive(canvas)
-    if app.platformName() == "xcb":
-        # 部分 X11 窗口管理器仍会激活无焦点窗口。在平移中被并行脚本夺走
-        # 激活状态会合法地中断手势。测试窗口独立映射，失焦分支定向发送。
-        canvas.setWindowFlag(Qt.X11BypassWindowManagerHint)
+    passive_render_window(canvas)
     return canvas
 
 

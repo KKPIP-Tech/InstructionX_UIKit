@@ -20,6 +20,14 @@ def passive(window):
     window.setWindowFlag(Qt.WindowDoesNotAcceptFocus)
 
 
+def passive_render_window(window):
+    """隔离不应被抢焦中断或触发额外绘制的测试，不用于真实窗口管理手势。"""
+    passive(window)
+    if QApplication.platformName() == "xcb":
+        # 部分 X11 管理器仍会激活无焦点窗口，引发 WindowDeactivate 和二次曝光。
+        window.setWindowFlag(Qt.X11BypassWindowManagerHint)
+
+
 def expose(window, screen, width, height):
     position_window(window, screen, width, height)
     window.show()
