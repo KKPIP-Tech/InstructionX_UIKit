@@ -10,35 +10,27 @@ if sys.platform == "win32":
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import Qt
-from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
-import numpy as np
-
-from InstructionX_UIKit.components import SpatialView
 
 from tempfile import TemporaryDirectory
-from time import monotonic, sleep
 
 from demo.pages.spatial_view import SpatialWorkbench
-from demo.pages.spatial_gallery import FILE, sources
+from demo.pages.spatial_gallery import FILE, count, sources
 from demo.pages.spatial_data import DATA
 from test_spatial_gallery import fixture
+from tests.perf.qt_window_check import checked_callbacks, gui_thread_gc, wait_for_worker
+from tests.perf.qt_workspace import dispose, passive
 
 
 def until(app, check):
-    limit = monotonic()+30
-    while monotonic() < limit and not check():
-        sleep(.01)
-        app.processEvents()
-    assert check()
+    wait_for_worker(check, "展墙或工作台状态更新", 30000)
 
 
-def main():
-    app = QApplication.instance() or QApplication([])
+def check_fixture(app):
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         board = SpatialWorkbench(root=root)
+        passive(board)
         board.resize(1100, 660)
         board.show()
         board.assets.setCurrentIndex(2)
@@ -79,32 +71,55 @@ def main():
         until(app, lambda: "2 / 2" in board.stats.text())
         board.assets.setCurrentIndex(0)
         assert not board.view.scene.gaussians and not board.pages.pending
-        board.close()
-        board.deleteLater()
-        QTest.qWait(10)
+        dispose(board)
+
+
+def check_external(app):
     root = Path(os.getenv("UIKIT_SPATIAL_DATA", DATA))
-    if "--desktop" in sys.argv and sources(root):
+    if "--desktop" not in sys.argv:
+        print("[跳过] 本地 PLY 的原生展示需要图形桌面和 --desktop")
+    elif not sources(root):
+        print("[跳过] 未找到本地 PLY，未检查公开藏品的原生绘制")
+    else:
         board = SpatialWorkbench(root=root)
+        passive(board)
         board.resize(1080, 600)
         board.show()
         board.assets.setCurrentIndex(2)
         until(app, lambda: board.gallery is not None)
-        board.view.grab()
+        assert not board.view.grab().isNull()
         assert board.view.backend == "rhi"
-        assert board.view.diagnostics()["gaussians"]["V"] > 0
+        single = board.view.diagnostics()["gaussians"]
+        assert single["N"] == single["R"] == count(board.artworks[board.art.currentIndex()])
+        assert 0 < single["V"] <= single["R"]
         if len(board.artworks) > 1:
             board.gallery_mode.set_current(1)
             until(app, lambda: (p := board.view.diagnostics()["pages"]) and
                   p["visible"] and not p["pending"] and not p["holes"] and not p["failures"])
-            board.view.grab()
-            stats = board.view.diagnostics()["gaussians"]
-            assert stats["R"] > 32768 and stats["V"] > 0 and not stats["overflow"]
+            assert not board.view.grab().isNull()
+            info = board.view.diagnostics()
+            stats, pages = info["gaussians"], info["pages"]
+            amounts = {path.stem: count(path) for path in board.artworks}
+            shown = pages["display"]
+            assert len(shown) > 1 and len(shown) == len(set(shown))
+            assert stats["N"] == sum(amounts.values())
+            assert 0 < stats["V"] <= pages["visible"] == sum(amounts[key] for key in shown)
+            assert pages["visible"] <= stats["R"] == pages["resident"] <= stats["N"]
+            assert not stats["overflow"] and not stats.get("invalid")
             print(f"[通过] 本地展墙 {stats['N']:,} 个源高斯，{stats['V']:,} 个参与合成")
-        board.close()
-        board.deleteLater()
-        QTest.qWait(30)
+        else:
+            print("[跳过] 本地只有一份 PLY，未验证多件同屏展示")
+        dispose(board)
+
+
+def main():
+    app = QApplication.instance() or QApplication([])
+    for check in (check_fixture, check_external):
+        with gui_thread_gc():
+            check(app)
     print("[通过] 空态、单件旋转、分页展墙、转场与暂停")
 
 
 if __name__ == "__main__":
-    main()
+    with checked_callbacks():
+        main()

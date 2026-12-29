@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """展墙验收。离线构造小集合；--desktop 时逐件核对全部实际 PLY 在同一帧的墨迹。"""
 
+from contextlib import nullcontext
 import os
 from pathlib import Path
 import sys
@@ -10,17 +11,13 @@ if sys.platform == "win32":
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import Qt
-from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 import numpy as np
-
-from InstructionX_UIKit.components import SpatialView
 
 import argparse
 import json
 from tempfile import TemporaryDirectory
-from time import monotonic, sleep
+from time import monotonic
 
 from PySide6.QtGui import QImage
 
@@ -29,14 +26,8 @@ from InstructionX_UIKit.spatial import Camera
 from demo.pages import spatial_data, spatial_gallery
 from demo.pages.spatial_view import SpatialWorkbench
 from test_spatial_gallery import fixture
-
-
-def wait_for(app, predicate, timeout=40):
-    end = monotonic()+timeout
-    while not predicate() and monotonic() < end:
-        sleep(.008)
-        app.processEvents()
-    assert predicate(), "展墙未能按时完成加载"
+from tests.perf.qt_window_check import checked_callbacks, gui_thread_gc, wait_for_worker
+from tests.perf.qt_workspace import dispose, passive
 
 
 def projected(camera, infos):
@@ -54,23 +45,23 @@ def verify_pixels(image, camera, items):
     radius = max(2, int(.65*camera.scale*min(ratio)))
     counts = {}
     for block, (x, y) in zip(items, np.rint(projected(camera, items)*ratio).astype(int)):
-        cell = rgb[y-radius:y+radius+1, x-radius:x+radius+1]
+        cell = rgb[max(0, y-radius):y+radius+1, max(0, x-radius):x+radius+1]
         counts[block.block_id] = int((np.abs(cell.astype(np.int16)-base).max(axis=2) > 6).sum())
     return counts
 
 
 def check_wall(app, root, options, *, real):
     board = SpatialWorkbench(root=root)
-    board.setAttribute(Qt.WA_ShowWithoutActivating)
+    passive(board)
     board.resize(1180, 690)
     board.assets.setCurrentIndex(2)
     board.show()
-    wait_for(app, lambda: board.gallery is not None)
+    wait_for_worker(lambda: board.gallery is not None, "首件藏品加载", 40000)
     if options.fullscreen and real:
         board.showFullScreen()
         app.processEvents()
     board.gallery_mode.set_current(1)
-    wait_for(app, lambda: isinstance(board.gallery, spatial_gallery.Gallery))
+    wait_for_worker(lambda: isinstance(board.gallery, spatial_gallery.Gallery), "展墙索引", 40000)
     wall = board.gallery
     objects = wall.index.blocks
     assert len(objects) == len(board.artworks)
@@ -96,9 +87,12 @@ def check_wall(app, root, options, *, real):
         return (n == len(objects) and not pages["pending"] and not pages["holes"] and
                 pages["visible"] == pages["target"] == pages["resident"] == wall.index.count)
 
-    wait_for(app, ready, timeout=600 if real else 40)
-    QTest.qWait(60)
+    wait_for_worker(ready, "展墙全部分页驻留", 600000 if real else 40000)
     image = view.grab().toImage()
+    assert not image.isNull()
+    if options.desktop:
+        wait_for_worker(lambda: seen and view.diagnostics()["gaussians"].get("contributions"),
+                        "展墙实际绘制和合成结果", 10000)
     data = view.diagnostics()
     pages, stats = data["pages"], data["gaussians"]
     assert set(pages["display"]) == set(wall.paths)
@@ -106,6 +100,7 @@ def check_wall(app, root, options, *, real):
     assert stats["V"] and stats["K"] >= stats["V"] and stats["contributions"]
     assert not stats.get("invalid") and not stats.get("overflow")
     counts = verify_pixels(image, view.camera, objects)
+    assert set(counts) == set(wall.paths)
     missing = [k for k, v in counts.items() if v < 3]
     adapter = data.get("capabilities", {}).get("adapter", view.backend)
     if options.out and (real or not options.desktop):
@@ -125,9 +120,7 @@ def check_wall(app, root, options, *, real):
     assert view.camera.target == objects[index].origin
     board.fit.click()
     assert view.camera == wall.overview(view.camera)
-    board.close()
-    board.deleteLater()
-    QTest.qWait(40)
+    dispose(board)
 
 
 def main():
@@ -135,14 +128,24 @@ def main():
     parser.add_argument("--desktop", action="store_true")
     parser.add_argument("--fullscreen", action="store_true")
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--cycles", type=int, default=1, help="在同一进程中创建和销毁小型展墙的次数")
+    parser.add_argument("--natural-gc", action="store_true", help="保留解释器自动回收时机，单独排查重复建窗")
     options = parser.parse_args()
+    if options.cycles < 1:
+        parser.error("至少运行一个完整周期")
+    # 常规验证沿用逐页验收的回收边界。诊断模式保留原调度，不自动重试失败的窗口。
+    collect = nullcontext if options.natural_gc else gui_thread_gc
+    print("回收方式", "自动" if options.natural_gc else "界面线程逐窗回收", flush=True)
     app = QApplication.instance() or QApplication([])
     ThemeManager.instance().apply(app)
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         for i in range(15):
             fixture(root/f"{i+1}.ply")
-        check_wall(app, root, options, real=False)
+        for i in range(1, options.cycles + 1):
+            print(f"[进度] 打开小型展墙 {i}/{options.cycles}", flush=True)
+            with collect():
+                check_wall(app, root, options, real=False)
     root = Path(os.getenv("UIKIT_SPATIAL_DATA", spatial_data.DATA))
     paths = spatial_gallery.sources(root)
     if len(paths) > 1:
@@ -151,8 +154,14 @@ def main():
             projected(wall.overview(Camera(*size)), wall.index.blocks)
         print(f"[通过] 全部 {len(paths)} 件本地藏品在三个视口尺寸下的投影中心均在画内", flush=True)
         if options.desktop:
-            check_wall(app, root, options, real=True)
+            with collect():
+                check_wall(app, root, options, real=True)
+        else:
+            print("[跳过] 公开展墙仅核对几何投影，逐件核对同屏像素需要 --desktop")
+    else:
+        print("[跳过] 本地不足两份 PLY，未验证公开展墙")
 
 
 if __name__ == "__main__":
-    main()
+    with checked_callbacks():
+        main()
