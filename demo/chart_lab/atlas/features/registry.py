@@ -5,6 +5,16 @@ from .lines import line
 
 
 def options(entry):
+    from .common import common
+    result = _specific(entry)
+    for key, item in common(entry).items():
+        if key in result:
+            raise ValueError(f"特性路径冲突 {entry.key} / {key}")
+        result[key] = item
+    return result
+
+
+def _specific(entry):
     if entry.key == "line":
         return line()
     if 63 <= entry.number <= 71:
@@ -40,4 +50,4 @@ def options(entry):
     if 13 <= entry.number <= 24:
         from . import space, volume
         return getattr(volume, entry.key)() | space.navigation()
-    return {}
+    raise ValueError(f"缺少图表特性 {entry.key}")
