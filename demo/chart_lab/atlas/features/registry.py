@@ -19,4 +19,7 @@ def options(entry):
     if 83 <= entry.number <= 94:
         from . import combos
         return getattr(combos, entry.key)()
+    if 95 <= entry.number <= 104:
+        from . import engineering
+        return getattr(engineering, entry.key)()
     return {}
