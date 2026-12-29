@@ -11,7 +11,7 @@ if sys.platform == "win32":
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tests.discovery import callbacks
+from tests.discovery import callbacks, publishing
 
 STRICT = __name__ == "__main__" and "--strict" in sys.argv
 
@@ -81,6 +81,47 @@ class Reentrant(unittest.TestCase):
     @outstanding
     def test_disabled_during_install(self):
         self.assertEqual(self.actual, self.expected, "通知中已停用的 B 无需再绑定")
+
+
+class SaveControls(unittest.TestCase):
+    def test_independent_publications(self):
+        for order, final_owner in [("AAABBB", 2), ("BBBAAA", 1), ("AABBAB", 2), ("BBAABA", 1)]:
+            with self.subTest(order=order):
+                result = publishing.observe(["next"+who for who in order])
+                self.assertEqual(result["drain"], [])
+                self.assertEqual(result["final"], [3, 3, 0, final_owner, 1, 1, 0])
+                self.assertFalse(any(map(publishing.violates, result["states"])))
+
+    def test_infeasible_schedule(self):
+        with self.assertRaisesRegex(ValueError, "三个阶段"):
+            publishing.observe(["nextA"] * 4)
+
+
+class SaveCleanup(unittest.TestCase):
+    def setUp(self):
+        results, known, wanted = [], [], []
+        for first, second in [(1, 2), (2, 1)]:
+            a, b = (publishing.ACTIONS[i-1] for i in (first, second))
+            result = publishing.observe([a, a, b, a])
+            initial, staged, replaced, pending, cleaned = result["states"]
+            self.assertEqual(initial, [0, 0, 0, 3, 0, 0, 0])
+            self.assertEqual(staged[2:4], [first, 3])
+            self.assertEqual(replaced[2:4], [0, first])
+            self.assertEqual(pending[2:4], [second, first])
+            self.assertEqual(cleaned[3], first)
+            self.assertEqual(result["drain"], [b, b])
+            self.assertEqual(len(result["tail"]), 2)
+            outcome = result["final"]
+            self.assertEqual(outcome[:3], [3, 3, 0])
+            results.append((cleaned[2], cleaned[-1], outcome[3], outcome[first+3], outcome[second+3]))
+            known.append((0, 1, first, 1, 2))
+            wanted.append((second, 0, second, 1, 1))
+        self.assertIn(results, (known, wanted), "保存结果与已知形态不同，需重新检查")
+        self.actual, self.expected = results, wanted
+
+    @outstanding
+    def test_pending_write_survives(self):
+        self.assertEqual(self.actual, self.expected, "已发布的一方不应在清理时删掉另一方的暂存内容")
 
 
 if __name__ == "__main__":
