@@ -11,8 +11,13 @@ def _matrix(chart, number, cell):
     names, values = _signals(number)
     i, j = cell
     data = np.column_stack((values[i], values[j]))
+    cells = chart.option()["series"][0]["data"]
+    missing = cells[j * len(names) + i][2] is None
+    if missing:
+        data = data[:0]
     axis = dict(type="value", min=-2, max=2)
-    return f"{names[i]} × {names[j]}", _one(
+    title = f"{names[i]} × {names[j]}" + (" · 无配对样本" if missing else "")
+    return title, _one(
         "scatter", "同窗样本", data, x=dict(axis, name=names[i]), y=dict(axis, name=names[j]),
         symbolSize=5, itemStyle=dict(opacity=.68))
 
