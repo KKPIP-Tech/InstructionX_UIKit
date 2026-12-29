@@ -241,14 +241,17 @@ def sankey(frame):
                 lineStyle=dict(opacity=.42),label=dict(show=True))
 
 
-def graph(frame):
+def graph(frame, *, layout="circular", scale=1.):
     """点选服务查看直接依赖，拖动节点固定位置，拖动时按 Esc 可取消。"""
     labels = ["接入","认证","校验","聚合","队列","存储","索引","查询","缓存","调度","统计","报表"]
-    nodes = [dict(id=i,name=k,symbolSize=round(23+11*np.sin(frame*.27+i),2)) for i,k in enumerate(labels)]
+    nodes = [dict(id=i,name=k,symbolSize=round(scale*(23+11*np.sin(frame*.27+i)),2)) for i,k in enumerate(labels)]
+    if layout == "fixed":
+        for i, node in enumerate(nodes):
+            node["position"] = [(i % 4) / 3, (i // 4) / 2]
     edges = [(i,i+1) for i in range(11)]+[(0,4),(2,5),(6,9),(3,10),(5,8)]
     links = [dict(id=k,source=i,target=j) for k,(i,j) in enumerate(edges)]
     return _one("graph","依赖",dict(nodes=nodes,links=links),relationFrame=True,
-                chartMode="network",layout="circular",draggable=True,symbolSize=26,
+                chartMode="network",layout=layout,draggable=True,symbolSize=26,
                 force=dict(iterations=72,iterationsPerFrame=3,seed=2026),
                 lineStyle=dict(width=1.6,opacity=.58),label=dict(show=True))
 
