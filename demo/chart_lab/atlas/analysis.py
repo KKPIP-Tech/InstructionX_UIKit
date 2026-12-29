@@ -142,7 +142,7 @@ def spectrogram(frame, *, upper=120, points=96, kilo=False):
                 colorScale=dict(show=True,unit="dB",min=-85,max=-12))
 
 
-def statusTimeline(frame, *, split=False):
+def statusTimeline(frame, *, split=False, as_of=None):
     """服务运行区间为左闭右开，缺测时段使用独立纹理。"""
     labels = ["网关","队列","检索","缓存","存储","导出"]
     data = []
@@ -158,8 +158,12 @@ def statusTimeline(frame, *, split=False):
             mid = .5*(start+stop)
             fragments.extend([[name, start, mid, state], [name, mid, stop, state]])
         data = fragments
+    if as_of is not None:
+        data = [[name, start, None if stop > as_of else stop, state]
+                for name, start, stop, state in data if start < as_of]
     return _one("statusTimeline","状态",data,x=dict(type="value",min=0,max=24,name="h"),
-                y=labels,hatchedStates=["缺测"],rowHeight=33.)
+                y=labels,hatchedStates=["缺测"],rowHeight=33.,
+                **({"now": as_of} if as_of is not None else {}))
 
 
 def volumeProfile(frame, *, step=.5):
