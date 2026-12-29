@@ -15,6 +15,7 @@ from InstructionX_UIKit.components import Button, ComboBox, LineEdit, ListWidget
 from InstructionX_UIKit.theme import T, ThemeManager, set_property
 from ...manual.primitives import Link, Paper, Rule, column, label
 from .catalog import ENTRIES, resolve
+from .details import DETAILS, _comparison, location
 from .features.panel import FeatureBar
 from .features.registry import options
 from .readouts import compare_item, group_selection
@@ -60,7 +61,7 @@ class AtlasWindow(Paper):
         if not embedded:
             self.setWindowTitle("图表图鉴 · InstructionX UIKit")
             self.setAttribute(Qt.WA_DeleteOnClose)
-        self.player = self.editor = None
+        self.player = self.editor = self.comparison = None
         self._playing = False
         self._in_tick = False
         self._code = ""
@@ -176,15 +177,21 @@ class AtlasWindow(Paper):
         preview.addWidget(self.display)
         self.surface = QFrame(self.preview)
         set_property(self.surface,"role","card")
-        self.graph = QVBoxLayout(self.surface)
+        self.graph = QHBoxLayout(self.surface)
         inset = T("layout.inset.pad_y")
         self.graph.setContentsMargins(inset,inset,inset,inset)
-        self.graph.setSpacing(0)
+        self.graph.setSpacing(T("layout.inline.gap"))
         preview.addWidget(self.surface,1)
         self.result = label(self.preview,"","md",role="secondary")
         self.result.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
         self.result.setAccessibleName("当前图表读数")
-        preview.addWidget(self.result)
+        self.result.setTextFormat(Qt.PlainText)
+        reading = _row()
+        reading.addWidget(self.result, 1)
+        self.linked = Link("", parent=self.preview, scale="md", height="space.6")
+        self.linked.clicked.connect(self._toggle_pair)
+        reading.addWidget(self.linked)
+        preview.addLayout(reading)
         self.features = FeatureBar(self.preview)
         self.features.changed.connect(self._features)
         preview.addWidget(self.features)
@@ -422,6 +429,10 @@ class AtlasWindow(Paper):
         self.display.restore(other.display.patch())
         self.features.copy_values(other.features)
         self._features(dict(other.player.edits))
+        if other.comparison:
+            self._show_pair(other._selected)
+        else:
+            self._close_pair()
         target, original = self.player.widget, other.player.widget
         if self.entry.spatial:
             camera = dict(original.camera.snapshot(), sensitivity=original.camera.sensitivity)
@@ -449,6 +460,7 @@ class AtlasWindow(Paper):
     def _load(self,entry, *, frame=0):
         self.clock.stop()
         self.records.release()
+        self._close_pair()
         old = self.player
         self._playing = False
         self.play.setText("播放")
@@ -461,7 +473,8 @@ class AtlasWindow(Paper):
             old.widget.hide()
             old.widget.deleteLater()
         self.display.bind(self.player)
-        self.graph.addWidget(self.player.widget)
+        self.graph.addWidget(self.player.widget, 3)
+        self._pair_label()
         self.player.widget.show()
         self.heading.setText(entry.title)
         self.identifier.setText(f"{entry.number:03d}   /   {entry.key}")
@@ -489,6 +502,8 @@ class AtlasWindow(Paper):
         self.player.widget.setAccessibleName(entry.title)
         for view in self.player.views:
             view.item_clicked.connect(self._read)
+            if entry.key in DETAILS:
+                view.item_clicked.connect(self._picked)
             if not entry.spatial or entry.key in ("scatter3D","bubble3D"):
                 view.selection_changed.connect(self._read_selection)
         if entry.mode=="section":
@@ -507,6 +522,54 @@ class AtlasWindow(Paper):
                 self.player.widget.layout().activate()
         self._page(self.tab.current())
         self.refresh.start()
+
+    def _toggle_pair(self):
+        if self.comparison:
+            self._close_pair()
+        else:
+            key = self.entry.key
+            selected = DETAILS[key][2]
+            if key == "waterfall3D":
+                selected = self.player.edits.get("@selected", selected)
+            self._show_pair(selected)
+
+    def _picked(self, hit):
+        if hit:
+            self._show_pair(location(self.entry.key, hit))
+
+    def _pair_label(self):
+        name = DETAILS.get(self.entry.key, ("",))[0]
+        self.linked.setVisible(bool(name))
+        self.linked.setText(("收起" if self.comparison else "查看")+name)
+        self.linked.setAccessibleName(self.linked.text())
+        self.linked.setToolTip("点选主图中的数据也可切换联动内容")
+        self.linked.updateGeometry()
+
+    def _show_pair(self, selected):
+        if not self.comparison:
+            from InstructionX_UIKit.charts import ChartWidget
+            self.comparison = ChartWidget(self.surface)
+            self.graph.addWidget(self.comparison, 2)
+            self._pair_label()
+        self._selected = selected
+        self._update_pair(reset=True)
+        self.comparison.show()
+
+    def _update_pair(self, *, reset=False):
+        if self.comparison:
+            p = self.player
+            build = DETAILS[p.entry.key][1]
+            if not _comparison(p.widget, self.comparison, build, p.number, self._selected, reset=reset):
+                self._message("联动数据未更新，请重新选取位置")
+
+    def _close_pair(self):
+        if self.comparison:
+            self.comparison.on_ui_deactivated()
+            self.graph.removeWidget(self.comparison)
+            self.comparison.hide()
+            self.comparison.deleteLater()
+            self.comparison = None
+            self._pair_label()
 
     def _message(self,text):
         self.result.setText(text)
@@ -672,6 +735,11 @@ class AtlasWindow(Paper):
                 self.player.widget.on_ui_activated()
             else:
                 self.player.widget.on_ui_deactivated()
+        if self.comparison:
+            if visible:
+                self.comparison.on_ui_activated()
+            else:
+                self.comparison.on_ui_deactivated()
         if visible and self._playing:
             if not self.clock.isActive():
                 self.clock.start()
@@ -758,6 +826,8 @@ class AtlasWindow(Paper):
                 self._message("本次输入被拒绝，已保留上一帧")
             elif local or reconnect:
                 self._message("已在新数据源接收完整帧" if reconnect else "已按基准版本修订数据")
+            if ok:
+                self._update_pair()
             now = monotonic_ns()
             if elapsed is None or now>=self._next_state:
                 self._state()
@@ -785,7 +855,12 @@ class AtlasWindow(Paper):
         self._change(reconnect=True)
 
     def _features(self, edits):
+        previous = self.player.edits
         self.player.configure(edits, self.display.patch())
+        if self.comparison:
+            if self.entry.key == "waterfall3D" and previous.get("@selected") != edits.get("@selected"):
+                self._selected = edits.get("@selected", -1)
+            self._update_pair(reset=True)
         if self.variant.count():
             with QSignalBlocker(self.variant):
                 self.variant.setCurrentIndex(-1 if self.features.values else 0)
@@ -885,6 +960,20 @@ class AtlasWindow(Paper):
                     painter.drawPixmap(view.pos(),view.grab())
             finally:
                 painter.end()
+        if self.comparison:
+            companion = self.comparison.grab()
+            ratio = self.surface.devicePixelRatioF()
+            combined = QImage(self.surface.size()*ratio, QImage.Format_ARGB32_Premultiplied)
+            combined.setDevicePixelRatio(ratio)
+            combined.fill(QColor(T("color.bg.base")))
+            painter = QPainter(combined)
+            try:
+                painter.drawImage(player.widget.pos(), image)
+                painter.drawPixmap(self.comparison.pos(), companion)
+            finally:
+                painter.end()
+            image = combined
+            image.setText("comparison", self.comparison.title.text)
         image.setText("entry",self.entry.key)
         image.setText("sourceGeneration",str(player.generation))
         image.setText("frame",str(player.sequence))
@@ -908,6 +997,8 @@ class AtlasWindow(Paper):
         if self.player:
             self.clock.stop()
             self.player.widget.on_ui_deactivated()
+        if self.comparison:
+            self.comparison.on_ui_deactivated()
         super().hideEvent(event)
 
     def changeEvent(self,event):
