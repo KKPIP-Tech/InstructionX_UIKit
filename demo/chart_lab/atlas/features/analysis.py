@@ -115,3 +115,86 @@ def statusTimeline():
         ("配色", *(color(k, P+"stateColors."+k, token) for k,token in
                  zip(("运行", "告警", "缺测", "维护"), ("primary", "success", "warning", "danger")))),
     )
+
+
+def _sides():
+    return ("方向", color("买入", P+"buyColor", "success"), color("卖出", P+"sellColor", "danger"))
+
+
+def volumeProfile():
+    return form(
+        ("价位", number("间距", P+"gap", .1, 0., .8, .05), color("峰值", P+"peakColor", "text.primary"),
+         choice("档距", "@step", ("0.5 元", .5), ("0.25 元", .25), ("1.5 元", 1.5))),
+        _sides(),
+    )
+
+
+def bullet():
+    return form(
+        ("子弹图", number("范围条", P+"rangeRatio", .68, .2, 1., .04),
+         number("实绩条", P+"barRatio", .42, .1, 1., .04), number("目标 %", "@target", 80, 50, 92)),
+        ("目标线", width(P+"targetStyle.width", 3), stroke(P+"targetStyle.type"),
+         color("颜色", P+"targetStyle.color", "text.primary")),
+        ("背景", choice("分档", "@ranges", ("三档", None), ("两档", [65,100]), ("五档", [25,50,70,85,100])),
+         color("实绩", P+"color", "primary"), number("基线", P+"base", 0, 0, 45)),
+    )
+
+
+def hexbin():
+    return form(
+        ("蜂窝", size(P+"radius", 13, "边长", 3., 40.), width(P+"itemStyle.borderWidth", .8, "边框", 0.),
+         color("边框", P+"itemStyle.borderColor", "bg.elevated")),
+        ("色阶", choice("映射", "$scale", ("线性", {}), ("分段", {P+"colorScale.type":"piecewise",
+                      P+"colorScale.levels":[2., 8., 16., 30.]})),
+         flag("显示色标", P+"colorScale.show", True), alpha(P+"opacity")),
+        ("数据", flag("按样本加权", "@weighted"), choice("上限", P+"colorScale.max", ("自动", None),
+                                                ("20", 20.), ("100", 100.), ("300", 300.))),
+    )
+
+
+def eventRaster():
+    return form(
+        ("脉冲", size(P+"rowHeight", 29., "行高", 4., 64.), width(P+"lineWidth", 2, "线宽", .25, 5.),
+         color("颜色", P+"color", "primary")),
+        ("拾取", size(P+"hitRadius", 3, "命中半径", 1., 18., hint="调整鼠标可命中脉冲的屏幕距离。"),
+         number("通道数", "@channels", 8, 2, 12)),
+    )
+
+
+def footprint():
+    return form(
+        ("价量", number("失衡比", P+"imbalance", 3., 1., 8., .25), number("时间宽", P+"timeStep", 1., .4, 1., .05),
+         number("价位宽", P+"priceStep", 1., .4, 1., .05)),
+        ("标签下限", number("宽度", P+"labelWidth", 56, 12, 128, 2),
+         number("高度", P+"labelHeight", 18, 10, 60, 2)),
+        _sides(),
+    )
+
+
+def chord():
+    return form(
+        ("弦图", size(P+"gap", 5., "间隔角", 0., 24.), size(P+"ringWidth", 20., "环宽", 3., 44.),
+         angle(initial=90)),
+        ("流向", flag("标出方向", P+"directed", True), alpha(P+"ribbonOpacity", .48, "弦"),
+         flag("名称", P+"showLabels", True)),
+        ("聚焦", choice("节点", P+"focusNode", ("无", None), *((k, k) for k in ("北区", "西区", "东区", "中区", "南区")))),
+    )
+
+
+def icicle():
+    return form(
+        ("层级", choice("方向", P+"orient", ("横向", "horizontal"), ("纵向", "vertical")),
+         choice("层高", P+"levelHeight", ("自适应", None), ("紧凑", 32.), ("常规", 60.)),
+         number("文字下限", P+"minLabelWidth", 24, 8, 220, 4)),
+        ("下钻", choice("根目录", P+"rootPath", ("全部", []),
+                      *((v, ["共享空间", v]) for v in ("工程", "文档", "存档"))),
+         flag("点击下钻", P+"drillDown", True), text("起点", P+"breadcrumb.rootLabel", "⌂", 8)),
+    )
+
+
+def horizon():
+    return form(
+        ("分带", number("基线", P+"baseline", 22., 19., 25., .1),
+         number("带宽", P+"bandWidth", 1.2, .2, 3., .1), number("层数", P+"bands", 3, 1, 10)),
+        ("偏差", color("正值", P+"positiveColor", "primary"), color("负值", P+"negativeColor", "danger")),
+    )

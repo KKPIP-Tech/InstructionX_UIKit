@@ -137,41 +137,43 @@ def statusTimeline(frame, *, split=False):
                 y=labels,hatchedStates=["缺测"],rowHeight=33.)
 
 
-def volumeProfile(frame):
+def volumeProfile(frame, *, step=.5):
     """买入和卖出的成交量共用相邻价格档。按整档成交量突出峰值。"""
     data = []
-    for i in range(21):
-        price = 30.+i*.5
+    for k in range(round(10.5/step)):
+        i = k*step/.5
+        price = 30.+k*step
         g = np.exp(-.5*((i-10.-2.*np.sin(frame*.15))/4.5)**2)
-        data.append([price,price+.5,round(12+g*76,3),round(7+g*(45+20*np.sin(i*.75)),3)])
+        data.append([price,price+step,round(12+g*76,3),round(7+g*(45+20*np.sin(i*.75)),3)])
     return _one("volumeProfile","成交量",data,x=dict(type="value",name="万股"),
                 y=dict(min=30,max=40.5,name="元"))
 
 
-def bullet(frame):
+def bullet(frame, *, target=80, ranges=None):
     """分档背景、实绩和目标刻度使用同一百分比量程。"""
     labels = ["切割","成型","抛光","组装","校验"]
-    data = [dict(id=i,value=round(71+15*np.sin(frame*.23+i),1),target=80+i*2,ranges=[45,75,100])
+    data = [dict(id=i,value=round(71+15*np.sin(frame*.23+i),1),target=target+i*2,ranges=ranges or [45,75,100])
             for i in range(5)]
     return _one("bullet","产能利用率",data,y=labels,x=dict(type="value",min=0,max=100,name="%"))
 
 
-def hexbin(frame):
+def hexbin(frame, *, weighted=False):
     """按屏幕六边形汇总负载率与延迟的样本。"""
     rng = np.random.default_rng(33)
     x = np.clip(rng.normal(52.+11.*np.sin(frame*.18),17.,3600),1.,99.)
     y = np.maximum(1.,16.+.018*x*x+rng.normal(0.,15.,len(x)))
-    return _one("hexbin","请求",np.column_stack((x,y)),radius=13,
-                colorScale=dict(show=True,unit="次",min=0),
+    values = (x,y,1.+np.sin(x*.21)**2) if weighted else (x,y)
+    return _one("hexbin","请求",np.column_stack(values),radius=13,
+                colorScale=dict(show=True,unit="权重" if weighted else "次",min=0),
                 x=dict(min=0,max=100,name="%"),y=dict(min=0,max=235,name="ms"))
 
 
-def eventRaster(frame):
+def eventRaster(frame, *, channels=8):
     """脉冲具有独立身份。同一通道相同时刻也允许多个不同事件。"""
     rng = np.random.default_rng(9)
-    labels = [f"通道 {i+1}" for i in range(8)]
+    labels = [f"通道 {i+1}" for i in range(channels)]
     data = []
-    for j in range(8):
+    for j in range(channels):
         times = (rng.uniform(0.,12.,32+j*4)+.12*frame)%12.
         data.extend([[j,t,j*1000+i] for i,t in enumerate(times)])
     return _one("eventRaster","事件",data,x=dict(type="value",min=0,max=12,name="s"),
