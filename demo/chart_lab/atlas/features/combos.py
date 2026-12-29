@@ -122,8 +122,11 @@ def ohlcBar():
 
 def windRose():
     return form(
+        ("分档", choice("风向", "@sectors", ("16 方位", 16), ("8 方位", 8), ("4 方位", 4)),
+         choice("风速分界", "@cutoffs", ("3、6 m/s", (3, 6)), ("2、5 m/s", (2, 5)), ("4、7 m/s", (4, 7)))),
         ("风频", number("扇区间距", "@gap", .12, 0., .75, .02),
-         number("径向上限", "@maximum", 20., 20., 45.), number("静风占比", "@calm", 4., 0., 30.)),
+         number("基准上限", "@maximum", 20., 20., 45., hint="按 16 方位给定。8 方位量程加倍，4 方位乘以四。"),
+         number("静风占比", "@calm", 4., 0., 30.)),
         ("风速", color("低速", P+"color", "primary"), color("中速", Q+"color", "success"),
          color("高速", "series.2.color", "warning")),
     )

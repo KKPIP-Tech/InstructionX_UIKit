@@ -35,6 +35,8 @@ def grid():
 
 def polar():
     return form(
+        ("方位", choice("正上方", "@start", ("北", 0), ("东", 2), ("南", 4), ("西", 6)),
+         flag("顺时针", "@clockwise", True)),
         ("极坐标", choice("网格", "polar.shape", ("圆形", "circle"), ("多边形", "polygon")),
          number("径向上限", "radiusAxis.max", 30, 30, 60, 5), alpha(ALL+"areaStyle.opacity", .16, "填充")),
         ("轮廓", width(ALL+"lineStyle.width", 2), _symbols(ALL),
