@@ -30,10 +30,12 @@ def _scale():
     return dict(min=10.,max=40.,unit="°C",show=True)
 
 
-def _temperature(frame, excursions):
+def _temperature(frame, excursions, missing=False):
     """在原场上叠加两个局部极值，便于观察色标范围外的颜色。"""
     t,_ = _grid(frame)
     x,y = np.meshgrid(t["x"],t["y"])
+    if missing:
+        t["mask"] = (x-1.27)**2+(y+.72)**2 < .044
     if excursions:
         t["values"] -= 24.*np.exp(-15.*((x+1.45)**2+(y-.8)**2))
         t["values"] += 34.*np.exp(-12.*((x-.82)**2+(y-.18)**2))
@@ -50,22 +52,20 @@ def _thermal_scale(maximum, cold, warm, hot):
 
 def scalarField(frame, *, excursions=False, cold=None, warm=None, hot=None):
     """温度场右下角为缺测区。相邻有效像素仍可读取原值。"""
-    t = _temperature(frame, excursions)
-    x,y = np.meshgrid(t["x"],t["y"])
-    t["mask"] = (x-1.27)**2+(y+.72)**2<.044
+    t = _temperature(frame, excursions, missing=True)
     return _series("scalarField","温度",t,colorScale=_thermal_scale(40.,cold,warm,hot),interpolation="bilinear")
 
 
-def contour(frame, *, excursions=False, cold=None, warm=None, hot=None):
+def contour(frame, *, missing=False, excursions=False, cold=None, warm=None, hot=None):
     """等温线。默认每隔两级加粗，标签读取指定等值级别。"""
-    t = _temperature(frame, excursions)
+    t = _temperature(frame, excursions, missing)
     return _series("contour","等温线",t,levels=list(range(12,40,2)),majorEvery=2,
                    label=dict(show=True),majorLineStyle=dict(width=2.4),colorScale=_thermal_scale(40.,cold,warm,hot))
 
 
-def filledContour(frame, *, excursions=False, cold=None, warm=None, hot=None):
+def filledContour(frame, *, missing=False, excursions=False, cold=None, warm=None, hot=None):
     """初始八个温区共用有序边界，连续读数保留小数位。"""
-    t = _temperature(frame, excursions)
+    t = _temperature(frame, excursions, missing)
     return templates.filled_contour(t,[10,14,18,22,26,30,34,38,42],name="温区",
                                 color_scale=_thermal_scale(42.,cold,warm,hot),
                                 label=dict(show=True))
