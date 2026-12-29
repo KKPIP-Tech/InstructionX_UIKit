@@ -40,7 +40,7 @@ def _matrix(key, data):
         end = shape[0]
         span = [(end//3,(end*2+2)//3)]+[(0,n) for n in shape[1:]]
         if key in ("streamline3D","streamtube3D"):
-            span[0] = (0,data["offsets"][1])
+            span[0] = (0, data["offsets"][1] if len(data["offsets"]) > 1 else end)
         elif key=="parametric3D":
             span[0] = (0,end//4)
         elif key not in ("scatter3D","mesh3D","deformation3D","vectorField3D","tensor3D",
