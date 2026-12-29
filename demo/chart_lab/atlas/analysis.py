@@ -17,6 +17,20 @@ def _option(*series, x=None,y=None,**style):
     return result
 
 
+def _ramp(mode):
+    """渐变示例引用应用当前主题。调用方未选择渐变时沿用原始填充。"""
+    if not mode:
+        return {}
+    from InstructionX_UIKit.theme import T
+    colors = {
+        "fade": ("primary", "primary.subtle"),
+        "blend": ("success", "primary"),
+        "diverging": ("danger", "bg.elevated", "primary"),
+    }[mode]
+    stops = [(i/(len(colors)-1), T("color."+key)) for i,key in enumerate(colors)]
+    return dict(gradient=stops)
+
+
 def _one(kind,name,data,*,x=None,y=None,**style):
     return _option(dict(type=kind,name=name,data=data,**style),x=x,y=y)
 

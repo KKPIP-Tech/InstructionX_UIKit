@@ -3,18 +3,25 @@
 
 import numpy as np
 
-from .analysis import _one, _option
+from .analysis import _one, _option, _ramp
 
 
-def line(frame):
+def line(frame, *, missing=False, gradient=None, levels=False, low=25, high=45,
+         low_color=None, high_color=None):
     """同时比较园区负荷计划与实测，时间单位为小时。"""
     x = np.linspace(0,24,97)
     plan = 32.+15.*np.sin((x-7.)*.26)+8.*np.cos((x-9.)*.52)
     actual = plan+3.6*np.sin(x*1.4+frame*.22)+1.7*np.sin(x*3.3+frame*.35)
+    if missing:
+        actual[(x>=6.) & (x<7.) | (x>=15.) & (x<16.)] = np.nan
+    style = dict(width=2.6)
+    if levels:
+        from InstructionX_UIKit.theme import T
+        style["thresholds"] = [(low, low_color or T("color.warning")), (high, high_color or T("color.danger"))]
     return _option(dict(type="line",name="计划",data=np.column_stack((x,plan)),showSymbol=False,
                         lineStyle=dict(type="dashed",width=2.)),
                    dict(type="line",name="实测",data=np.column_stack((x,actual)),showSymbol=False,
-                        lineStyle=dict(width=2.6)),
+                        lineStyle=style,**({"areaStyle":_ramp(gradient)} if gradient else {})),
                    x=dict(type="value",name="h",unit="h",min=0.,max=24.),y=dict(name="MW",unit="MW"),
                    tooltip=dict(trigger="axis"))
 
