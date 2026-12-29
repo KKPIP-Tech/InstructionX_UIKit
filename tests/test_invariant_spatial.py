@@ -118,5 +118,34 @@ class SpatialPages(unittest.TestCase):
         self.assertFalse(list(cache.glob("*.part")))
 
 
+class TimelinePixels(unittest.TestCase):
+    def test_repaint_edge_is_not_a_blanket_tolerance(self):
+        from PySide6.QtCore import QRect
+        from PySide6.QtGui import QImage, QRegion
+        from test_spatial_timeline import compare_refresh
+
+        area = QRegion(QRect(2, 2, 5, 5))
+        actual = QImage(16, 16, QImage.Format_RGBA8888)
+        actual.fill(0)
+        self.assertEqual(compare_refresh(actual, actual, actual, area, 1.), 0)
+
+        def change(x, y, delta):
+            image = actual.copy()
+            values = np.frombuffer(image.bits(), np.uint8).reshape(16, 16, 4)
+            values[y, x] = delta
+            return image
+
+        one = [1, 0, 0, 0]
+        edge = change(10, 5, one)
+        self.assertEqual(compare_refresh(actual, edge, actual, area, 1.5), 1)
+        for reference, replay, scale in (
+            (edge, edge, 1.5), (change(5, 5, one), actual, 1.5),
+            (change(11, 5, one), actual, 1.5), (change(10, 5, [2, 0, 0, 0]), actual, 1.5),
+            (change(10, 5, [0, 0, 0, 1]), actual, 1.5), (change(6, 5, one), actual, 1.),
+        ):
+            with self.subTest(dpr=scale), self.assertRaises(AssertionError):
+                compare_refresh(actual, reference, replay, area, scale)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
