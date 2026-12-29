@@ -14,7 +14,7 @@ from tempfile import mkdtemp
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-MODELS = ("History", "Feed", "Hold", "Chart")
+MODELS = ("History", "Feed", "Hold", "Chart", "Buffer")
 
 from tests.formal.protocol import VERSION, audit, compare, source, validate
 from tests.run_invariants import revision
