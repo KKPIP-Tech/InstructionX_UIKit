@@ -185,7 +185,9 @@ def main():
     host.close()
     host.deleteLater()
     app.processEvents()
-    print("  [通过] 普通更新不重复绘制且最终像素一致")
+    print(f"  [通过] {suffix} 普通更新不重复绘制且最终像素一致")
+    if suffix == "offscreen" and not _HISTORICAL:
+        print("[跳过] 实际图表视口与软件参考的对照需要 UIKIT_REAL=1 和图形桌面")
 
 
 if __name__ == "__main__":
