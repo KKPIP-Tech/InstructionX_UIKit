@@ -90,7 +90,8 @@ def common(entry):
                                       *((f"{n} 位", n) for n in (0, 1, 2, 3, 4, 5, 6)),
                                       hint="选择小数位后只格式化数值。选自动可恢复该图的原始提示和附加信息。"))
         if key in {"heatmap", "map", "visualMap"}:
-            readout.append(text("缺测文字", "series.0.valueFormat.missingText", "未上报", 12))
+            hint = "点击 11 时列内有数据的格子，查看周一缺报。12 时的零值仍按数值显示。" if key != "map" else "悬停到缺报区域查看文字。"
+            readout.append(text("缺测文字", "series.0.valueFormat.missingText", "未上报", 12, hint=hint))
     if key in {"rangeBar", "rangeArea", "boxplot", "candlestick"}:
         readout.append(choice("分隔符", "tooltip.valueFormat.separator",
                               ("自动", None), ("逗号", "，"), ("竖线", " | "), ("至", " 至 ")))

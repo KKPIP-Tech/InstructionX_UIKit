@@ -55,10 +55,19 @@ def _compare(chart, kind, index):
     return [name, f"计划 {planned:g} 天", f"实际 {actual:g} 天", f"工期差 {actual-planned:+.3f} 天"]
 
 
-def _heatmap(chart, x):
+def _heatmap(chart, hit):
     opt = chart.option()
+    data = opt["series"][0]["data"]
+    x = hit.get("x")
+    if x is None:
+        # visualMap 沿用基础热力图的命中协议，只带原始行号。缺测格不占渲染位置。
+        index = hit.get("dataIndex")
+        if not isinstance(index, int) or not 0 <= index < len(data):
+            return None
+        x = data[index][0]
+    x = int(x)
     days = opt["yAxis"]["data"]
-    values = {y:v for i, y, v in opt["series"][0]["data"] if i == x}
+    values = {y:v for i, y, v in data if i == x}
     missing = opt["series"][0].get("valueFormat", {}).get("missingText", "未上报")
     return [opt["xAxis"]["data"][x]+" 时客流量", *(day+" "+(f"{values[i]:g}" if values.get(i) is not None else missing)
                                                 for i,day in enumerate(days))]
@@ -87,8 +96,8 @@ def compare_item(player, hit):
         if key == "bar" and player.edits.get("@signed"):
             values.insert(1, f"较季度目标 {player.edits.get('@target', 78)} 万元的差额")
         return values
-    if key in ("heatmap", "visualMap") and "x" in hit and "y" in hit:
-        return _heatmap(chart, int(hit["x"]))
+    if key in ("heatmap", "visualMap"):
+        return _heatmap(chart, hit)
     if key == "markLine" and hit.get("name") and isinstance(hit.get("value"), Real):
         return _reference(chart, hit)
     if key == "percentBar" and "percent" in hit:
