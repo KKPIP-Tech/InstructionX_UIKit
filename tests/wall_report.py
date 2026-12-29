@@ -4,6 +4,7 @@
 import argparse
 from collections import Counter
 import json
+from math import isfinite
 from pathlib import Path
 import re
 import sys
@@ -67,12 +68,50 @@ def collect_logs(rows, log):
     return done
 
 
-def audit(payload, log):
-    if not isinstance(payload["results"], list):
+def expected_names(root, pattern):
+    """从检出的测试脚本独立重建预期清单，按约定拆开逐页亮暗对照。"""
+    names = set()
+    for path in (root / "tests").glob(pattern):
+        if path.is_file():
+            name = path.relative_to(root).as_posix()
+            if name == "tests/test_visual_compat.py":
+                names.update(name + suffix for suffix in ("[light]", "[dark]"))
+            else:
+                names.add(name)
+    if not names:
+        raise ValueError(f"没有匹配的测试脚本 {pattern}")
+    return names
+
+
+def validate_schedule(payload, rows, log):
+    fields = ("total", "failed", "skipped", "passed", "jobs")
+    if any(type(payload[field]) is not int or payload[field] < 0 for field in fields):
+        raise ValueError("调度统计须为非负整数")
+    if not 1 <= payload["jobs"] <= len(rows):
+        raise ValueError("并行数与任务数不符")
+    for name, row in rows.items():
+        duration, reason = row["duration_seconds"], row["skip_reason"]
+        if (not isinstance(name, str) or not name.strip()
+                or type(row["returncode"]) is not int or type(row["timed_out"]) is not bool
+                or type(duration) not in (int, float) or not isfinite(duration) or duration < 0
+                or reason is not None and (not isinstance(reason, str) or not reason.strip())):
+            raise ValueError(f"任务元数据无效 {name}")
+    planned = [line for line in log.splitlines() if line.startswith("[调度] ")]
+    if planned != [f"[调度] {payload['jobs']} 路并行，共 {len(rows)} 项"]:
+        raise ValueError("调度清单与已完成任务不符，请检查是否提前终止")
+
+
+def audit(payload, log, *, expected=None):
+    if not isinstance(payload, dict) or not isinstance(payload["results"], list):
         raise ValueError("结果列表无效")
     rows = {r["name"]: r for r in payload["results"]}
     if not rows or len(rows) != len(payload["results"]) or len(rows) != payload["total"]:
         raise ValueError("空报告、重复名称或总数不符")
+    validate_schedule(payload, rows, log)
+    if expected is not None and rows.keys() != expected:
+        missing = sorted(expected - rows.keys())
+        extra = sorted(rows.keys() - expected)
+        raise ValueError(f"执行范围不符，缺少 {len(missing)} 项 {missing[:3]}，多出 {len(extra)} 项 {extra[:3]}")
     logs = collect_logs(rows, log)
     failures, skipped, notices, issues = [], {}, {}, {}
     unit = Counter()
@@ -80,8 +119,10 @@ def audit(payload, log):
         body = logs[name]
         if row["returncode"]:
             failures.append(name)
+        elif not body.strip():
+            notices[name] = {"silent": True}
         if reason := row["skip_reason"]:
-            if row["returncode"] or "[跳过] " + reason not in body:
+            if row["returncode"] or not any(line.strip() == "[跳过] " + reason for line in body.splitlines()):
                 raise ValueError(f"跳过记录与输出不符 {name}")
             skipped[name] = reason
         if not row["returncode"] and _EXCEPTIONS.search(body):
@@ -89,17 +130,30 @@ def audit(payload, log):
         markers = re.findall(r"(?m)^[ \t]*\[跳过\] (.+)$", body)
         if markers and not row["skip_reason"]:
             notices[name] = {"partial": markers}
+        unchecked = re.findall(r"(?m)^[ \t]*\[未验证\] (.+)$", body)
+        if unchecked:
+            notices.setdefault(name, {})["unverified"] = unchecked
         runs = _RAN.findall(body)
-        if not runs:
-            continue
         summaries = _SUMMARY.findall(body)
+        if not runs and not summaries:
+            if not row["returncode"] and re.search(r"(?m)^(?:FAIL|FAILED|ERROR)(?::|\b)", body):
+                issues[name] = "退出码为零但含失败记录"
+            continue
         if len(runs) != len(summaries):
             issues[name] = "unittest 运行数与结论数不符"
             continue
         for number, (status, summary) in zip(runs, summaries, strict=True):
-            counts = {key.strip(): int(value) for key, value in re.findall(r"([\w ]+?)=(\d+)", summary)}
-            if not int(number) or sum(counts.values()) > int(number):
-                issues[name] = "unittest 未执行用例或计数不一致"
+            parts = summary.split(", ") if summary else []
+            counts = {}
+            for part in parts:
+                kind, sep, amount = part.partition("=")
+                if not sep or not amount.isdecimal() or kind in counts:
+                    issues[name] = "unittest 分类计数不完整或重复"
+                    break
+                counts[kind] = int(amount)
+            if not int(number):
+                issues[name] = "unittest 未执行用例"
+            # 一个测试方法可产生多个 subTest 失败或跳过，不能拿分项之和限制方法数。
             if not row["returncode"] and (status != "OK" or counts.keys() - {"skipped", "expected failures"}):
                 issues[name] = "退出码为零但 unittest 未通过"
             unit["ran"] += int(number)
@@ -119,12 +173,16 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("summary", type=Path, help="测试墙 --json 的标准输出")
     parser.add_argument("log", type=Path, help="同一轮的标准错误日志")
-    parser.add_argument("--strict", action="store_true", help="有跳过或已知失败时也返回非零")
+    parser.add_argument("--expect-pattern", help="根据当前 tests 目录核对执行范围，例如 test_*.py")
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1],
+                        help="使用 --expect-pattern 时对应的项目根目录")
+    parser.add_argument("--strict", action="store_true", help="有跳过、静默、未验证或已知失败时也返回非零")
     parser.add_argument("--json", action="store_true", help="输出分项 JSON")
     args = parser.parse_args(argv)
     try:
-        report = audit(json.loads(read_text(args.summary)), read_text(args.log))
-    except (OSError, KeyError, ValueError, TypeError, OverflowError) as exc:
+        expected = expected_names(args.root, args.expect_pattern) if args.expect_pattern is not None else None
+        report = audit(json.loads(read_text(args.summary)), read_text(args.log), expected=expected)
+    except (OSError, KeyError, ValueError, TypeError, OverflowError, NotImplementedError) as exc:
         print(f"无法核对测试证据，{exc}", file=sys.stderr)
         return 2
     if args.json:

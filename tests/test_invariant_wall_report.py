@@ -66,7 +66,43 @@ unittest.main()
         self.assertEqual(report["notices"], {
             "tests/test_mixed.py": {"skipped": 1, "expected failures": 1},
             "tests/test_partial.py": {"partial": ["扩展"]},
+            "tests/test_nothing.py": {"silent": True},
         })
+        self.assertEqual(self.report("--strict")[0], 1)
+
+    def test_assertions_enabled(self):
+        # 现有自测含独立 assert。使用 -O 或 PYTHONOPTIMIZE 会令其消失。
+        self.assertTrue(__debug__, "必须启用 Python 断言，请移除 -O 和 PYTHONOPTIMIZE")
+
+    def test_scope_and_schedule(self):
+        payload, log = self.execute({"visual_compat": "print('完成')", "data": "print('已跑')"}, 0)
+        options = ("--root", str(self.root), "--expect-pattern")
+        self.assertEqual(self.report(*options, "test_*.py", "--strict")[0], 0)
+        self.assertEqual(self.report(*options, "test_data.py")[0], 2)
+        self.assertEqual(self.report(*options, "test_unknown.py")[0], 2)
+        (self.root / "tests/test_new.py").touch()
+        self.assertEqual(self.report(*options, "test_*.py")[0], 2)
+        for separator in ("\n", "\r\n"):
+            text = separator.join(log.splitlines())
+            with self.subTest(separator=repr(separator)):
+                self.assertEqual(audit(payload, text)["total"], 3)
+                for broken in (text.replace("共 3 项", "共 4 项"), text.replace("[调度]", "[其他]")):
+                    with self.assertRaisesRegex(ValueError, "调度清单"):
+                        audit(payload, broken)
+        for changed in ({"jobs": 0}, {"failed": False}, {"total": 3.0}):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                audit(dict(payload, **changed), log)
+        for item in ({"duration_seconds": float("nan")}, {"returncode": False}, {"timed_out": 0}):
+            row = dict(payload["results"][0], **item)
+            with self.subTest(item=item), self.assertRaises(ValueError):
+                audit(dict(payload, results=[row, *payload["results"][1:]]), log)
+
+    def test_unverified_and_silent(self):
+        self.execute({"silent": "", "mixed": "print('[通过] 小图')\nprint('[未验证] 大图')"}, 0)
+        code, report = self.report()
+        self.assertEqual(code, 0)
+        self.assertEqual(report["notices"], {"tests/test_silent.py": {"silent": True},
+                                             "tests/test_mixed.py": {"unverified": ["大图"]}})
         self.assertEqual(self.report("--strict")[0], 1)
 
     def test_failed_script_and_silent_exceptions(self):
@@ -91,6 +127,23 @@ unittest.main(exit=False)
         self.assertEqual(set(report["issues"]), {
             "tests/test_zero.py", "tests/test_worker.py", "tests/test_misreported.py",
         })
+
+    def test_multiple_subtests_and_damaged_output(self):
+        payload, log = self.execute({"skips": """import unittest
+class Check(unittest.TestCase):
+    def test_subcases(self):
+        for key in ("甲", "乙"):
+            with self.subTest(key=key):
+                self.skipTest("示例")
+unittest.main()
+"""}, 0)
+        report = audit(payload, log)
+        self.assertFalse(report["issues"])
+        self.assertEqual(report["unittest"], {"ran": 1, "skipped": 2})
+        self.assertEqual(self.report("--strict")[0], 1)
+        for damaged in (log.replace("Ran 1 test", "截断"), log.replace("OK (skipped=2)", "FAILED"),
+                        log.replace("skipped=2", "skipped=?"), log.replace("skipped=2", "skipped=1, skipped=1")):
+            self.assertIn("tests/test_skips.py", audit(payload, damaged)["issues"])
 
     def test_mixed_or_truncated_evidence_is_rejected(self):
         payload, log = self.execute({"ok": "print('完成')"}, 0)
