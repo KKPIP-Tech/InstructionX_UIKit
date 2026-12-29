@@ -21,7 +21,7 @@ from .browse import OWNER, TOPICS, search
 from ..cadence import PlaybackClock
 from .player import Player
 from .sources import source
-from .variants import VARIANTS, variant
+from .variants import VARIANTS, feature_values, variant
 
 
 _TURN_RATES = (.2,.4,.6,.8)
@@ -205,7 +205,8 @@ class AtlasWindow(Paper):
         self.preset.setAccessibleName("图表样式预设")
         self.preset.currentIndexChanged.connect(self._restyle)
         self.variant = ComboBox(parent=self.preview)
-        self.variant.setAccessibleName("当前图表的显示选项")
+        self.variant.setAccessibleName("当前图表的快捷样式")
+        self.variant.setPlaceholderText("自定义")
         self.variant.setSizePolicy(QSizePolicy.Fixed,QSizePolicy.Fixed)
         self.variant.currentIndexChanged.connect(self._variant)
         self.plane = ComboBox(_FACE_NAMES,parent=self.preview)
@@ -435,6 +436,7 @@ class AtlasWindow(Paper):
         choices = VARIANTS.get(entry.key,())
         with QSignalBlocker(self.variant):
             self.variant.set_items([label for label,_ in choices])
+            self.variant.setCurrentIndex(0 if choices else -1)
         self.features.bind(options(entry))
         self.variant.setVisible(bool(choices) and (not self.embedded or not self.features.fields))
         self.plane.setVisible(entry.spatial)
@@ -710,8 +712,9 @@ class AtlasWindow(Paper):
     def _features(self, edits):
         display = self.display.patch() if self.embedded else None
         self.player.configure(edits, display)
-        if self.variant.currentIndex() > 0:
-            self._variant(self.variant.currentIndex())
+        if self.variant.count():
+            with QSignalBlocker(self.variant):
+                self.variant.setCurrentIndex(-1 if self.features.values else 0)
         self.refresh.start()
 
     def _toggle_display(self, expanded):
@@ -739,8 +742,17 @@ class AtlasWindow(Paper):
     def _variant(self,index):
         if not self.player or index<0 or self.entry.key not in VARIANTS:
             return
-        target,patch = variant(self.entry.key,index)
-        self.player.widget.update_series(target,patch)
+        key = self.entry.key
+        edits = self.features.shortcut(feature_values(key, index, self.features.fields))
+        if self.player.edits:
+            # 叠加在自定义配置上的快捷选择必须保留其余选项。
+            self.player.configure(edits)
+        else:
+            # 仅快速切换样式时沿用原路径和数据版本。
+            target, patch = variant(key, index)
+            self.player.widget.update_series(target, patch)
+            if key == "bar":
+                self.player.widget.update_series(0, patch)
         self.refresh.start()
 
     def _camera_state(self,*_):
@@ -763,7 +775,7 @@ class AtlasWindow(Paper):
         else:
             from InstructionX_UIKit.charts.three.camera import Pose
             defaults = Pose()
-            initial = self.player.config.get("camera",{})
+            initial = self.player.initial_camera
             camera.set_camera(dict(yaw=initial.get("yaw",defaults.yaw),tilt=initial.get("tilt",defaults.tilt)))
 
     def _turn(self,index):

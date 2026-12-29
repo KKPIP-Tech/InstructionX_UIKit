@@ -161,6 +161,15 @@ class FeatureBar(QWidget):
                 self.cells[key].control.setFocus(Qt.ShortcutFocusReason)
                 return
 
+    def shortcut(self, values):
+        for key, raw in values.items():
+            if raw == self.fields[key].initial():
+                self.values.pop(key, None)
+            else:
+                activate(self.fields, self.values, key, raw)
+        self._sync()
+        return changes(self.fields, self.values)
+
     def restore_all(self):
         if self.values:
             self.values.clear()
