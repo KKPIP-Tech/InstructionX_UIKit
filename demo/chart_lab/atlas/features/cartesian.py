@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """直角坐标、统计图和平行坐标的特性。样式由 Demo 交给公开图表配置。"""
 
-from .fields import choice, color, flag, form, number
-from .lines import marker, stroke
+from .fields import choice, color, flag, form, number, text
+from .lines import gradient, marker, stroke
 
 P = "series.0."
 Q = "series.1."
@@ -41,8 +41,12 @@ def bar():
          number("圆角", ALL+"itemStyle.radius", 0., 0., 20., 1.)),
         ("标注", flag("柱内数值", ALL+"label.show"),
          color("数值", ALL+"label.color", "text.primary", when=((ALL+"label.show", True),))),
-        ("填充", color("一季度", P+"color", "primary"), color("二季度", Q+"color", "success"),
-         alpha(ALL+"itemStyle.opacity")),
+        ("目标", flag("正负柱", "@signed", hint="显示相对 78 万元目标的差额。正负色优先于季度颜色和渐变。"),
+         color("超出", ALL+"itemStyle.positiveColor", "success", when=(("@signed", True),)),
+         color("不足", ALL+"itemStyle.negativeColor", "danger", when=(("@signed", True),))),
+        ("填充", color("一季度", P+"color", "primary"),
+         color("二季度", Q+"color", "success", when=(("@gradient", 0),)), alpha(ALL+"itemStyle.opacity")),
+        ("二季度", gradient()),
         ("边框", width(ALL+"itemStyle.borderWidth", 0, "描边", low=0.),
          color("边框", ALL+"itemStyle.borderColor", "text.secondary")),
     )
@@ -56,7 +60,10 @@ def pictorialBar():
         ("柱形", size(P+"barWidth", 40, "柱宽", 6., 78.), alpha(P+"itemStyle.opacity"),
          choice("总容量", "$capacity", ("100", {}), ("120", {P+"capacity":120, "yAxis.max":120}),
                 ("150", {P+"capacity":150, "yAxis.max":150}))),
-        ("颜色", color("已用", P+"itemStyle.color", "primary"), color("余量", P+"emptyColor", "bg.muted")),
+        ("颜色", color("已用", P+"itemStyle.color", "primary"), color("余量", P+"emptyColor", "bg.muted"),
+         size(P+"itemStyle.radius", 2., "圆角", 0., 18., when=((P+"symbol", 0),))),
+        ("提示", text("已用", P+"usedLabel", "已用 ", 12, when=(("tooltip.valueFormat.precision", 0),)),
+         text("余量", P+"availableLabel", "可用 ", 12, when=(("tooltip.valueFormat.precision", 0),))),
     )
 
 
@@ -108,6 +115,10 @@ def boxplot():
          width(P+"itemStyle.borderWidth", 1.4, "箱框", 0.)),
         ("异常点", marker(P+"outlierStyle.symbol", "diamond"), size(P+"outlierStyle.symbolSize", 9, "点径"),
          alpha(P+"outlierStyle.opacity", .35)),
+        ("轮廓", color("箱框", P+"itemStyle.borderColor", "primary"),
+         color("须线", P+"whiskerStyle.color", "primary")),
+        ("异常点样式", color("填充", P+"outlierStyle.color", "primary"),
+         width(P+"outlierStyle.borderWidth", 1., "描边", 0.), color("边框", P+"outlierStyle.borderColor", "primary")),
         ("读数", color("填充", P+"itemStyle.color", "primary"), number("小数位", P+"valueFormat.precision", 1, 0, 5)),
     )
 
