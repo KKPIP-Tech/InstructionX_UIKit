@@ -35,31 +35,37 @@ def _one(kind,name,data,*,x=None,y=None,**style):
     return _option(dict(type=kind,name=name,data=data,**style),x=x,y=y)
 
 
-def rangeArea(frame):
+def rangeArea(frame, *, gradient=None, missing=False):
     """同一采样时刻的预期区间和实测值。三组数据在一次提交中更新。"""
     t = np.linspace(0.,60.,241)
     mid = 81.+13.*np.sin(t*.23+frame*.17)+6.*np.cos(t*.48)
     w = 8.+3.*np.cos(t*.21+frame*.07)
     band = np.column_stack((t,mid-w,mid+w))
     signal = mid+3.*np.sin(t*2.56)+22.*np.exp(-((t-38.-6*np.sin(frame*.14))/.7)**2)
-    return _option(dict(type="rangeArea",name="预期区间",data=band,frameGroup="timing"),
+    if missing:
+        band[88:105,1:] = np.nan
+        signal[88:105] = np.nan
+    return _option(dict(type="rangeArea",name="预期区间",data=band,frameGroup="timing",
+                        **({"areaStyle":_ramp(gradient)} if gradient else {})),
                    dict(type="line",name="实测",data=np.column_stack((t,signal)),showSymbol=False,
                         lineStyle=dict(width=2.4),frameGroup="timing"),
                    x=dict(type="value",min=0,max=60,name="s",unit="s"),y=dict(min=40,max=135,name="ms",unit="ms"),
                    tooltip=dict(trigger="axis"))
 
 
-def rangeBar(frame):
+def rangeBar(frame, *, vertical=False, gradient=None):
     """项目计划和实际起止天数，横向成对比较。"""
     stages = ["需求分析","方案设计","原型","开发","联调","验收"]
     a = [[i,l,h] for i,(l,h) in enumerate(((1,6),(3,11),(6,14),(9,23),(16,28),(23,30)))]
     b = [[i,l+i%2,round(h+.8+2.*np.sin(i+frame*.21),3)] for i,l,h in a]
+    duration = dict(type="value",min=0,max=34,name="天")
+    x,y = (stages,duration) if vertical else (duration,stages)
     return _option(dict(type="rangeBar",name="计划",unit="天",data=a,itemStyle={"opacity":.58}),
-                   dict(type="rangeBar",name="实际",unit="天",data=b),y=stages,
-                   x=dict(type="value",min=0,max=34,name="天"))
+                   dict(type="rangeBar",name="实际",unit="天",data=b,
+                        **({"itemStyle":_ramp(gradient)} if gradient else {})),x=x,y=y)
 
 
-def histogram(frame, *, mode="explicit", step=10, density=False):
+def histogram(frame, *, mode="explicit", step=10, density=False, gradient=None):
     """每箱起止时延相邻，频数由原始请求的耗时分箱得到。"""
     sample = np.random.default_rng(22).lognormal(3.75+.19*np.sin(frame*.2),.48,1700)
     edges = np.arange(0.,201.,step)
@@ -71,17 +77,20 @@ def histogram(frame, *, mode="explicit", step=10, density=False):
         options.update(binMode=mode,edges=edges.tolist())
     if density:
         options.update(density=True)
+    if gradient:
+        options["itemStyle"] = _ramp(gradient)
     maximum = .04 if density else max(240,38*step)
     return _one("histogram","请求数",data,x=dict(type="value",name="ms",min=0,max=200),
                 y=dict(min=0,max=maximum),**options)
 
 
-def waterfall(frame):
+def waterfall(frame, *, gradient=None):
     """从期初余额逐项归因。起始帧的期末余额为七十万元。"""
     terms = [-16,12,-24,8,-18+round(7*np.sin(.23*frame),3)]
     data = [dict(kind="start",value=108),*[dict(kind="delta",value=x) for x in terms],
             dict(kind="total")]
-    return _one("waterfall","利润",data,x=["期初","材料","服务","运营","其他收入","折旧","期末"],
+    return _one("waterfall","利润",data,**({"itemStyle":_ramp(gradient)} if gradient else {}),
+                x=["期初","材料","服务","运营","其他收入","折旧","期末"],
                 y=dict(name="万元",unit="万元"))
 
 
@@ -117,17 +126,19 @@ def violin(frame, *, median=True, quartiles=True):
     return _one("violin","膜厚",data,x=labels,y=dict(min=11,max=21,name="μm"),maxWidth=124)
 
 
-def spectrogram(frame):
+def spectrogram(frame, *, upper=120, points=96, kilo=False):
     """能量矩阵行对应时间、列对应频率。传入的是已计算的分贝值。"""
     t = np.linspace(0.,8.,193)
-    f = np.linspace(0.,120.,96)
+    f = np.linspace(0.,float(upper),points)
     y,x = np.meshgrid(f,t)
     shift = frame*.17
     db = -78.+8.*np.random.default_rng(71).normal(size=x.shape)
     for freq in (27.+6.*np.sin(x+shift),45.+6.*x+4.*np.cos(2*x+shift),103.-3.*x):
         db += 56.*np.exp(-.5*((y-freq)/2.7)**2)
-    return _one("spectrogram","振动",dict(t=t,f=f,values=db),unit="dB",
-                x=dict(type="value",name="s",min=0,max=8),y=dict(name="Hz",min=0,max=120),
+    scale,unit = (.001,"kHz") if kilo else (1,"Hz")
+    return _one("spectrogram","振动",dict(t=t,f=f*scale,values=db),unit="dB",
+                **({"frequencyUnit":unit} if kilo else {}),
+                x=dict(type="value",name="s",min=0,max=8),y=dict(name=unit,min=0,max=upper*scale),
                 colorScale=dict(show=True,unit="dB",min=-85,max=-12))
 
 

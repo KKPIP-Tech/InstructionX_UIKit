@@ -3,7 +3,7 @@
 
 from .cartesian import ALL, P, Q, alpha, size, width
 from .fields import choice, color, flag, form, number
-from .lines import curve, marker, stroke
+from .lines import gradient, curve, marker, stroke
 from .shares import angle
 
 
@@ -133,6 +133,7 @@ def filledArea():
     return form(
         ("面积", number("基线", "@baseline", 200., 200., 950., 25.), flag("断报", "@missing", True),
          alpha(P+"areaStyle.opacity", .36, "填充")),
+        ("填充方式", gradient()),
         ("轮廓", width(P+"lineStyle.width", 2.5), stroke(P+"lineStyle.type"), flag("标出端点", P+"endpoints")),
         ("形态", choice("连接", P+"step", ("折线", None), ("前阶梯", "start"),
                       ("中阶梯", "middle"), ("后阶梯", "end")),
