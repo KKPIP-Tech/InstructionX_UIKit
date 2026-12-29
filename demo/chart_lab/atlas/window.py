@@ -795,7 +795,11 @@ class AtlasWindow(Paper):
                 view = self.player.widget
                 camera = dict(view.camera.snapshot(),sensitivity=view.camera.sensitivity)
                 show_navigation = not view.navigator.isHidden()
+            period = 0
+            if self.entry.key == "timeline":
+                period = next(c.current for c in self.player.widget.components if c.option_key == "timeline")
             self._code = source(self.entry,runnable=full,preset=self.player.preset,rate=self.clock.rate,
+                                frame=self.player.number, period=period,
                                 camera=camera,show_navigation=show_navigation,
                                 display=self.display.patch(),
                                 edits=self.player.export_edits(), selected=self.player.selected_series(),
@@ -804,8 +808,10 @@ class AtlasWindow(Paper):
                                 dark=ThemeManager.instance().effective_mode=="dark")
             self.editor.set_text(self._code)
             self.copy.setText("复制脚本" if full else "复制配置")
-            self.explain.setText(f"保存为 Python 文件即可运行。目标每秒更新 {self.clock.rate} 次，隐藏时暂停。"
-                                 if full else "示例初始配置，需先创建 QApplication。数据由调用方生成。")
+            note = "按当前时刻生成完整数据，不回放局部修订。" if self.player.partial else ""
+            caption = (f"保存为 Python 文件即可运行。目标每秒更新 {self.clock.rate} 次，隐藏时暂停。"
+                       if full else "当前配置，需先创建 QApplication。数据由调用方生成。")
+            self.explain.setText(note+caption)
         self._sync()
 
     def _copy(self):

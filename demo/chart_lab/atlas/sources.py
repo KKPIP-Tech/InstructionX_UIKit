@@ -2,6 +2,7 @@
 """图鉴代码面板。展开当前示例所需的本地函数，复制结果不依赖 Demo 和外部数据。"""
 
 from inspect import getclosurevars, getsource, isfunction
+from math import isfinite
 from types import CodeType, ModuleType
 
 from .catalog import resolve
@@ -54,12 +55,14 @@ def _dependencies(function, *helpers):
 
 
 def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, camera=None, choice=0,
-           show_navigation=None, display=None, edits=None, comparison=(), selected=()):
+           show_navigation=None, display=None, edits=None, comparison=(), selected=(), period=0):
     """最小版生成示例输入和创建语句。独立版另带应用、主题、更新与生命周期。"""
     entry = resolve(entry)
     edits = edits or {}
-    if not isinstance(frame,int) or frame<0:
-        raise ValueError("帧号需要非负整数")
+    if type(frame) not in (int, float) or not isfinite(frame) or frame < 0:
+        raise ValueError("演示时刻需要非负有限数值")
+    if type(period) is not int or not 0 <= period < 4 or period and entry.key != "timeline":
+        raise ValueError("季度需要在当前时间轴的范围内")
     if preset not in (None,"report","analysis","monitor"):
         raise ValueError("不支持的图表预设")
     if rate not in (30,60):
@@ -130,6 +133,8 @@ def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, 
         create += f"\nchart.update_series({target}, {patch!r})"
         if entry.key == "bar":
             create += f"\nchart.update_series(0, {patch!r})"
+    if period:
+        create += f'\nnext(c for c in chart.components if c.option_key == "timeline").goto({period})'
     if display:
         views = {"linked": ("chart.top", "chart.bottom"),
                  "section": ("chart.field_chart", "chart.profile_chart")}
@@ -178,7 +183,10 @@ _comparison(chart, detail, {build.__name__}, phase, selected, reset=True)""")
             commit += f"\n    return accepted and _comparison(chart, detail, {build.__name__}, phase, selected)"
         from ..cadence import PlaybackClock
         parts.append(getsource(PlaybackClock).rstrip())
-        clock = f"number = {frame}" if comparison else f"number = {frame}\nphase = float(number)"
+        # 播放的相位可以是小数。输入流水号必须是整数，与演示时刻分别递增。
+        clock = f"number = {int(frame)}"
+        if not comparison:
+            clock += f"\nphase = float({frame})"
         parts.extend([f"""{clock}
 
 
