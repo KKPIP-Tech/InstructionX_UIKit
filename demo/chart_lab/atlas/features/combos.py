@@ -62,7 +62,10 @@ def progressRing():
         ("目标环", angle("@start_angle", 90), number("环宽", "@width", 14, 3, 18),
          number("间距", "@gap", 4, 0, 8)),
         ("目标", number("目标系数", "@target_scale", 1., .5, 1.5, .05,
-                       hint="只改变四条线的目标。超过 100% 时保留原始实绩和完成比例。")),
+                       hint="只改变四条线的目标。超过 100% 时保留原始实绩和完成比例。"),
+         flag("D 线无目标", "@no_target", hint="目标为零时保留实绩，完成率未定义。点击最内圈查看。")),
+        ("环色", *(color(f"{name} 线", f"series.{i}.color", token)
+                   for i, (name, token) in enumerate(zip("ABCD", ("primary", "success", "warning", "danger"))))),
     )
 
 
