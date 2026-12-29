@@ -14,7 +14,7 @@ from tempfile import mkdtemp
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-MODELS = ("History", "Feed", "Hold", "Chart", "Buffer", "Store", "Layout", "Binding")
+MODELS = ("History", "Feed", "Hold", "Chart", "Buffer", "Store", "Layout", "Binding", "Editor")
 
 from tests.formal.protocol import VERSION, audit, compare, source, validate
 from tests.run_invariants import revision
@@ -54,6 +54,8 @@ def run_model(name, lean, root):
     folder = root / name
     folder.mkdir()
     cases = list(adapter.samples())
+    if hasattr(adapter, "extended_samples"):
+        cases.extend(adapter.extended_samples())
     if not cases or len({c.name for c in cases}) != len(cases):
         raise ValueError(f"{name} 真实用例为空或重复")
     real, generated, defects = [], [], []
