@@ -16,6 +16,15 @@ class Engineering(Session):
         self.wave = self.panel("channels", "多通道波形   /   V", 0, 0)
         self.map = self.panel("map", "时频强度   /   Hz", 1, 0)
         self.slice = self.panel("spectrum", "频率切片   /   Hz", 0, 1, 2)
+        self.feature("channels", "波形",
+                     ("折线", {k: dict(showSymbol=False, smooth=False) for k in (0, 1)}),
+                     ("带测点", {k: dict(showSymbol=True, smooth=False) for k in (0, 1)}),
+                     ("平滑", {k: dict(showSymbol=False, smooth=True) for k in (0, 1)}))
+        self.feature("map", "间隙", ("分隔", {0: {"gap": 2.}}), ("连续", {0: {"gap": 0.}}))
+        self.feature("spectrum", "切片",
+                     ("带测点", {0: dict(showSymbol=True, lineStyle={"width": 1.8})}),
+                     ("连线", {0: dict(showSymbol=False, lineStyle={"width": 2.})}),
+                     ("仅测点", {0: dict(showSymbol=True, lineStyle={"width": 0.})}))
         self.grid.setColumnStretch(0, 5)
         self.grid.setColumnStretch(1, 2)
         self.grid.setRowStretch(0, 2)
@@ -43,9 +52,11 @@ class Engineering(Session):
             dict(type="line", name="通道 B", data=[None if off else float(v) for off, v in zip(invalid, b[:, 3])]),
             categories=self.time, dataZoom=[{"type": "inside"}], yAxis={"min": -1.2, "max": 1.2, "unit": "V"}))
         self.update_data("map", chart_options(
-            dict(type="heatmap", name="幅值", data=cells, unit="V"), categories=self.time,
+            dict(type="heatmap", name="幅值", data=cells, unit="V", gap=2.,
+                 colorScale={"min": 0., "max": self.amplitude_limit, "show": True, "unit": "V"}),
+            categories=self.time,
             yAxis={"type": "category", "data": [f"{y} Hz" for y in self.freq]},
-            visualMap={"min": 0., "max": self.amplitude_limit, "show": True}, tooltip={"trigger": "item"}))
+            tooltip={"trigger": "item"}))
         self.readout(self.at)
 
     def readout(self, x):

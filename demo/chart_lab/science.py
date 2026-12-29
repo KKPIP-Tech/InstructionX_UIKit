@@ -27,6 +27,16 @@ class Science(Session):
         self.section = self.panel("section", "拖动剖线查看沿程温度   /   °C", 0, 1, 2,
                                   factory=lambda parent: FieldSliceWidget(
                                       parent, name="温度", distance_unit="m", color_scale=self.scale))
+        self.feature("surface", "网格",
+                     ("标准", {0: dict(showEdges=True, interval=3)}),
+                     ("加密", {0: dict(showEdges=True, interval=1)}),
+                     ("稀疏", {0: dict(showEdges=True, interval=6)}),
+                     ("隐藏", {0: dict(showEdges=False, interval=3)}))
+        self.feature("section", "剖面",
+                     ("实线", {0: dict(showSymbol=False, lineStyle={"type": "solid"})}),
+                     ("虚线", {0: dict(showSymbol=False, lineStyle={"type": "dashed"})}),
+                     ("测点", {0: dict(showSymbol=True, lineStyle={"type": "solid"})}),
+                     target=self.section.profile_chart)
         self.grid.setRowStretch(0, 1)
         self.grid.setColumnStretch(0, 5)
         self.grid.setColumnStretch(1, 4)

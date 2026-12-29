@@ -37,6 +37,10 @@ class Finance(Session):
     def build(self):
         self.price = self.panel("price", "价格通道与 5 日均线", 0, 0)
         self.volume = self.panel("volume", "成交量   /   手", 1, 0)
+        self.feature("price", "蜡烛", *((label, {1: {"hollow": hollow}}) for label, hollow in (
+            ("实体", False), ("上涨空心", "up"), ("下跌空心", "down"), ("全部空心", "both"))))
+        self.feature("volume", "柱宽", *((label, {0: {"barWidth": width}}) for label, width in (
+            ("标准", .75), ("细柱", .4), ("满宽", 1.))))
         self.grid.setRowStretch(0, 3)
         self.grid.setRowStretch(1, 1)
         self.link(self.price, self.volume)

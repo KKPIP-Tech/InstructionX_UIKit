@@ -14,6 +14,14 @@ class Business(Session):
         self.budget = self.panel("budget", "利润归因   /   万元", 0, 0)
         self.goal = self.panel("goal", "执行进度   /   %", 0, 1)
         self.tasks = self.panel("tasks", "交付窗口   /   天", 1, 0, 1, 2)
+        self.feature("budget", "归因",
+                     ("连接线", {0: dict(connector=True, label={"show": False})}),
+                     ("柱上数值", {0: dict(connector=False, label={"show": True})}),
+                     ("仅柱体", {0: dict(connector=False, label={"show": False})}))
+        self.feature("goal", "柱形", ("直角", {0: {"itemStyle": {"radius": 0}}}),
+                     ("圆角", {0: {"itemStyle": {"radius": 8}}}))
+        self.feature("tasks", "条带间距", *((title, {i: {"groupGap": gap} for i in (0, 1)})
+                                       for title, gap in (("标准", .2), ("紧凑", .04), ("宽松", .55))))
         self.tasks.item_clicked.connect(self.choose)
         self.filter = Button("查看第 8 至 21 天", parent=self)
         self.controls.insertWidget(1, self.filter)
@@ -39,7 +47,7 @@ class Business(Session):
             av.append(dict(id=f"A{i+1}", value=[i, start, end]))
             completed.append(min(100, max(0, 100*(18+amount-start)/(end-start))))
         self.update_data("goal", chart_options(
-            dict(name="达成率", type="bar", data=completed,
+            dict(name="达成率", type="bar", data=completed, itemStyle={"radius": 0},
                  markLine={"data": [{"yAxis": 80, "name": "目标"}]}),
             categories=labels, yAxis={"max": 100, "min": 0}))
         self.update_data("tasks", chart_options(

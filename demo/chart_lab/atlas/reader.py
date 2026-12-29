@@ -62,7 +62,7 @@ class Reader(QWidget):
     def _expand(self):
         if self.directory.mode == "scene":
             self.launcher.select.setCurrentIndex(tuple(SCENES).index(self.lab.key))
-            self.launcher.launch()
+            self.launcher.launch(preview=self.lab.current)
         else:
             self.launcher.show_entry(self.panel.entry.key, preview=self.panel)
 
