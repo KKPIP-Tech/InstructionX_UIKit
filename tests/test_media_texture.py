@@ -9,11 +9,13 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import Qt, QPoint, QEvent
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage, QColor
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
-from InstructionX_UIKit import ThemeManager, set_language, set_translations
+from InstructionX_UIKit import ThemeManager
+from tests.perf.qt_window_check import checked_callbacks
+from tests.perf.qt_workspace import dispose, passive
 
 APP = QApplication.instance() or QApplication([])
 ThemeManager.instance().apply(APP)
@@ -64,18 +66,16 @@ class Host:
 
 class Texture(unittest.TestCase):
     def setUp(self):
+        self.enterContext(checked_callbacks())
         self.host = Host()
         self.calls, self.drawn = [], []
         self.v = v = VideoViewer(controls=False)
+        self.addCleanup(dispose, v)
+        passive(v)
         v.resize(640, 420)
         v.texture_requested.connect(lambda *a: self.calls.append(a))
         v.frame_drawn.connect(self.drawn.append)
         v.show()
-
-    def tearDown(self):
-        self.v.close()
-        self.v.deleteLater()
-        APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
     def pixel(self, x=.5, y=.5):
         v = self.v
@@ -115,7 +115,9 @@ class Texture(unittest.TestCase):
         self.check_rgb(picture(72 if REAL else 181).pixelColor(0, 0))
         v.set_view(zoom=1.1)
         v.resize(681, 417)
-        QTest.qWait(100)
+        until(lambda: (hit := v.map_to_source((320, 210))) is not None
+              and hit.view_revision == v.view_revision and v.viewport().width() == 681)
+        self.check_rgb(picture(72 if REAL else 181).pixelColor(0, 0))
         self.assertEqual((h.entries, h.exits), (1, 1) if REAL else (0, 0))
         self.assertEqual(self.calls, [])
         if REAL:
@@ -135,6 +137,9 @@ class Texture(unittest.TestCase):
         self.assertIsNone(v.map_to_source((320, 210)))
         self.assertTrue(v._message())
         v.resize(701, 421)
+        until(lambda: v.viewport().width() == 701)
+        # 缺图后的再次绘制不得发起重复请求。
+        v._picture.surface.update()
         QTest.qWait(90)
         self.assertEqual(len(self.calls), 1)
         self.assertFalse(any(x is f for x in self.drawn))
@@ -240,6 +245,7 @@ class Texture(unittest.TestCase):
     def test_device_and_generation(self):
         v, h = self.v, self.host
         other = VideoViewer(controls=False)
+        passive(other)
         other.resize(360, 260)
         other.set_frame(picture())
         other.show()
@@ -269,9 +275,7 @@ class Texture(unittest.TestCase):
             self.assertEqual((h.entries, h.exits), (2, 2))
             self.check_rgb(picture().pixelColor(0, 0))
         finally:
-            other.close()
-            other.deleteLater()
-            APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            dispose(other)
 
 
 if __name__ == "__main__":

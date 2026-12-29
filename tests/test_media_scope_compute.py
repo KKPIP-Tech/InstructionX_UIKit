@@ -9,11 +9,10 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import Qt, QPoint, QEvent
-from PySide6.QtGui import QImage, QColor
-from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
-from InstructionX_UIKit import ThemeManager, set_language, set_translations
+from InstructionX_UIKit import ThemeManager
+from tests.perf.qt_window_check import checked_callbacks
+from tests.perf.qt_workspace import dispose, passive
 
 APP = QApplication.instance() or QApplication([])
 ThemeManager.instance().apply(APP)
@@ -113,7 +112,9 @@ class ScopeCompute(unittest.TestCase):
 
     @unittest.skipIf(APP.platformName() in ("offscreen", "minimal"), "需原生 QRhi 计算设备")
     def test_device(self):
+        self.enterContext(checked_callbacks())
         win = Probe()
+        passive(win)
         win.resize(256, 160)
         win.show()
         try:
@@ -129,9 +130,7 @@ class ScopeCompute(unittest.TestCase):
                 self.compare(src.counts(), win.result)
             self.assertEqual(win.engine.allocations, 1)
         finally:
-            win.close()
-            win.deleteLater()
-            APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            dispose(win)
 
 
 if __name__ == "__main__":
