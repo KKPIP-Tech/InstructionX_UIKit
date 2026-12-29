@@ -17,6 +17,7 @@ class Field:
     hint: str = ""
     requires: tuple = ()
     token: str = ""
+    limit: int = 0
 
     def value(self, raw):
         if self.choices:
@@ -27,6 +28,8 @@ class Field:
         return 0 if self.choices else self.default
 
     def accepts(self, raw):
+        if self.limit:
+            return isinstance(raw, str) and len(raw) <= self.limit
         if self.token:
             from PySide6.QtGui import QColor
             return raw is None or isinstance(raw, str) and QColor.isValidColorName(raw)
@@ -49,6 +52,10 @@ def color(title, path, token, *, when=()):
     return Field(title, path, token="color."+token, requires=when)
 
 
+def text(title, path, default, limit=32, *, hint="", when=()):
+    return Field(title, path, default=default, limit=limit, hint=hint, requires=when)
+
+
 def flag(title, path, default=False, *, hint="", when=()):
     return Field(title, path, default=default, hint=hint, requires=when)
 
@@ -66,6 +73,25 @@ def form(*groups):
                 raise ValueError(f"重复的特性路径 {field.path}")
             result[field.path] = (group, field)
     return result
+
+
+def activate(fields, values, key, raw):
+    """调节子选项时联动启用必要的父选项。主动关闭父项不会丢掉原值。"""
+    if not fields[key].accepts(raw):
+        raise ValueError(f"不支持的特性 {key}")
+    for parent, *allowed in fields[key].requires:
+        current = values.get(parent, fields[parent].initial())
+        activate(fields, values, parent, current if current in allowed else allowed[0])
+    if raw == fields[key].initial():
+        values.pop(key, None)
+    else:
+        values[key] = raw
+
+
+def paths(field):
+    if field.path.startswith("$"):
+        return tuple(dict.fromkeys(key for _, patch in field.choices for key in patch))
+    return (field.path,)
 
 
 def changes(fields, values):

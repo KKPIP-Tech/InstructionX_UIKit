@@ -4,13 +4,13 @@
 from math import ceil
 from decimal import Decimal
 
-from PySide6.QtCore import Signal, QSignalBlocker
+from PySide6.QtCore import Qt, Signal, QSignalBlocker
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QWidget
 
-from InstructionX_UIKit.components import CheckBox, ColorPicker, ComboBox, DoubleSpinBox, SpinBox
+from InstructionX_UIKit.components import CheckBox, ColorPicker, ComboBox, DoubleSpinBox, LineEdit, SpinBox
 from InstructionX_UIKit.theme import T, ThemeManager
 from ....manual.primitives import Link, label
-from .fields import changes
+from .fields import activate, changes, paths
 
 
 class _Cell(QWidget):
@@ -22,9 +22,13 @@ class _Cell(QWidget):
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(T("space.1"))
-        if field.choices or field.bounds or field.token:
+        if field.choices or field.bounds or field.token or field.limit:
             row.addWidget(label(self, field.title, "md", role="secondary"))
-        if field.token:
+        if field.limit:
+            widget = LineEdit(value, placeholder=field.title, size="sm", parent=self)
+            widget.setMaxLength(field.limit)
+            widget.editingFinished.connect(self._edited)
+        elif field.token:
             widget = ColorPicker(value or T(field.token), size="sm", parent=self)
             widget.colorChanged.connect(self._color)
             ThemeManager.instance().theme_changed.connect(self._theme)
@@ -45,14 +49,38 @@ class _Cell(QWidget):
             widget = CheckBox(field.title, checked=value, size="sm", parent=self)
             widget.toggled.connect(self._changed)
         widget.setAccessibleName(field.title)
-        keys = [field.path]
-        if field.path.startswith("$"):
-            keys = list(dict.fromkeys(key for _, patch in field.choices for key in patch))
-        info = "、".join(k.removeprefix("@") for k in keys)
-        self.setToolTip((field.hint+"\n" if field.hint else "")+info)
-        widget.setToolTip(self.toolTip())
+        info = "、".join(k.removeprefix("@") for k in paths(field))
+        self.hint = (field.hint+"\n" if field.hint else "")+info
         self.control = widget
         row.addWidget(widget, 1)
+
+    def _edited(self):
+        self._changed(self.control.text())
+
+    def reflect(self, values, fields):
+        field = self.field
+        value = values.get(field.path, field.initial())
+        hint = self.hint
+        for key, *allowed in field.requires:
+            parent = fields[key]
+            if values.get(key, parent.initial()) not in allowed:
+                title = parent.choices[allowed[0]][0] if parent.choices else ("开启" if allowed[0] else "关闭")
+                hint = f"调节时将把“{parent.title}”切换为“{title}”\n"+hint
+        self.setToolTip(hint)
+        self.control.setToolTip(hint)
+        self.control.setAccessibleDescription(hint)
+        with QSignalBlocker(self.control):
+            if field.choices:
+                self.control.setCurrentIndex(value)
+            elif field.bounds:
+                self.control.setValue(value)
+            elif field.limit:
+                if value != self.control.text():
+                    self.control.setText(value)
+            elif field.token:
+                self.control.set_color(value or T(field.token))
+            else:
+                self.control.setChecked(value)
 
     def _theme(self, *_):
         if self.field.path not in self.parent().values:
@@ -77,6 +105,10 @@ class FeatureBar(QWidget):
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(T("space.2"))
+        self.index = None
+        self.browse = Link("特性", parent=self, symbol="settings", scale="md", height="space.6")
+        self.browse.clicked.connect(self._browse)
+        row.addWidget(self.browse)
         self.selector = ComboBox(size="sm", parent=self)
         self.selector.setAccessibleName("图表特性分组")
         self.selector.setToolTip("切换下方特性分组，保留已调参数")
@@ -98,21 +130,53 @@ class FeatureBar(QWidget):
         self.hide()
 
     def bind(self, form):
+        if self.index is not None:
+            self.index.hide()
+        self.cells.clear()
         self.fields = {path: f for path, (_, f) in form.items()}
         self.values.clear()
         self.groups.clear()
         for path, (group, _) in form.items():
             self.groups.setdefault(group, []).append(path)
+        self.browse.setText(f"特性 {len(form)}")
+        self.browse.updateGeometry()
+        self.browse.setAccessibleName(f"搜索全部 {len(form)} 项图表特性")
+        self.browse.setToolTip(self.browse.accessibleName())
         self.setVisible(bool(form))
         self._reflow(True)
 
+    def _browse(self):
+        if self.index is None:
+            from .index import FeatureIndex
+            self.index = FeatureIndex(self)
+            self.index.picked.connect(self.focus_option)
+            self.index.cleared.connect(self.restore)
+        self.index.browse(self.browse, self.groups, self.fields, self.values)
+
+    def focus_option(self, key):
+        for index, page in enumerate(self.pages):
+            if key in page:
+                self.selector.setCurrentIndex(index)
+                self.cells[key].control.setFocus(Qt.ShortcutFocusReason)
+                return
+
+    def restore(self, key):
+        if key in self.values:
+            self.values.pop(key)
+            self._sync()
+            self.changed.emit(changes(self.fields, self.values))
+
     def _reflow(self, initial=False):
         width = self.width()
-        count = max(1, min(4, (width - T("space.16")*2 - T("space.6")) // (T("layout.sidebar.w")-T("space.16"))))
+        reserved = T("layout.sidebar.w") - T("space.6")
+        slot = reserved - T("space.16")
+        count = max(1, min(4, (width - reserved) // slot))
         if not initial and count == self._count:
             return
         self._count = count
-        selected = next(iter(self.cells), None) if not initial else None
+        selected = None
+        if not initial:
+            selected = next((k for k, c in self.cells.items() if c.control.hasFocus()), next(iter(self.cells), None))
         self.pages.clear()
         titles = []
         index = 0
@@ -153,12 +217,15 @@ class FeatureBar(QWidget):
         self._sync()
 
     def _sync(self):
-        for path, cell in self.cells.items():
-            field = self.fields[path]
-            cell.setEnabled(field.active(self.values, self.fields))
+        for cell in self.cells.values():
+            cell.reflect(self.values, self.fields)
 
     def _change(self, key, raw):
-        self.values[key] = raw
+        if self.sender() is not self.cells.get(key) and self.sender() is not None:
+            return
+        if raw == self.values.get(key, self.fields[key].initial()):
+            return
+        activate(self.fields, self.values, key, raw)
         self._sync()
         self.changed.emit(changes(self.fields, self.values))
 
