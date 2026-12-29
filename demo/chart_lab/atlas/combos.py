@@ -75,10 +75,11 @@ def population(frame, *, gap=12., width="76%"):
     return opt
 
 
-def progressRing(frame, *, start_angle=90, width=14, gap=4, target_scale=1.):
+def progressRing(frame, *, start_angle=90, width=14, gap=4, target_scale=1., no_target=False):
     """四条产线各有独立的实绩和目标。悬停圆环核对完成比例。"""
     items = [dict(name=f"{k} 线",value=round((.86-.14*i+.12*np.sin(i+frame*.24))*target),
-                  target=round(target*target_scale)) for i,(k,target) in enumerate(zip("ABCD",[960,820,690,1080]))]
+                  target=0 if no_target and k == "D" else round(target*target_scale))
+             for i,(k,target) in enumerate(zip("ABCD",[960,820,690,1080]))]
     return templates.progress_ring(items,start_angle=start_angle,width=width,gap=gap)
 
 

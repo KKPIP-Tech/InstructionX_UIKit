@@ -95,7 +95,8 @@ def compare_item(player, hit):
         return [hit["name"], hit["series"], f"{hit['rawValue']:g} / {hit['denominator']:g}",
                 f"占比 {hit['percent']:.2f}%"]
     if key == "progressRing" and "target" in hit:
-        return [hit["series"], f"实绩 {hit['value']:g}", f"目标 {hit['target']:g}", f"完成 {hit['percent']:.1f}%"]
+        ratio = "完成率未定义" if hit["percent"] is None else f"完成 {hit['percent']:.1f}%"
+        return [hit["series"], f"实绩 {hit['value']:g}", f"目标 {hit['target']:g}", ratio]
     if key == "windRose" and "direction" in hit:
         return [hit["direction"], hit["band"], f"{hit['value']:.2f}%", f"该方向合计 {hit['total']:.2f}%",
                 f"静风 {hit['calm']:g}%"]
