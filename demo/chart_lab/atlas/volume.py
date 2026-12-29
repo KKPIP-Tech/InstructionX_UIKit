@@ -107,9 +107,9 @@ def voxel3D(frame, *, classes=False, outer=None, middle=None, inner=None):
                   excludeBoxes=[[[0,-6,0],[6,0,5]]],lineStyle={"opacity":.35,"width":.85},**style))
 
 
-def deformation3D(frame, *, cells=False):
+def deformation3D(frame, *, cells=False, coarse=False):
     """悬臂板的示意位移。保留未放大网格和同步的求解步号。"""
-    x,y = np.meshgrid(np.linspace(0.,210.,25),np.linspace(-42.,42.,9))
+    x,y = np.meshgrid(np.linspace(0.,210.,5 if coarse else 25),np.linspace(-42.,42.,3 if coarse else 9))
     n = x.shape[1]
     points = np.column_stack((x.ravel(),y.ravel(),np.zeros(x.size)))
     start = np.arange(x.size).reshape(x.shape)[:-1,:-1].ravel()
