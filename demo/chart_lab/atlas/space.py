@@ -6,8 +6,14 @@ import numpy as np
 from InstructionX_UIKit.charts.three import templates as space
 
 
+def axis_names(key):
+    """图下输入框和初始坐标使用同一套名称。"""
+    return {"surface3D": ("x", "y", "响应"), "line3D": ("x", "y", "高度"),
+            "waterfall3D": ("Hz", "相对时间 / s", "幅值")}.get(key, ("X", "Y", "Z"))
+
+
 def _space(option, scale=(1., 1., 1.), unit="", labels=("X", "Y", "Z"), zoom=1.08, bounds=None):
-    grid = {"scale": scale, "unit": unit, "labels": labels}
+    grid = {"scale": scale, "unit": unit, "labels": list(labels)}
     if bounds is not None:
         grid["bounds"] = bounds
     labels = dict(orthographic="正交投影",perspective="透视投影",
@@ -33,7 +39,7 @@ def surface3D(frame, *, factor=1.):
     return _space(space.single("surface3D",_mesh(49,frame),"响应",interval=4,
                   **({"exaggeration":factor} if factor != 1. else {}),
                   lineStyle={"opacity":.18},colorScale={"min":-.3,"max":1.1}),
-                  (1.,1.,1.36),labels=("x","y","响应"),bounds=[[-1.4,-1.4,-.3*factor],[1.4,1.4,1.2*factor]])
+                  (1.,1.,1.36),labels=axis_names("surface3D"),bounds=[[-1.4,-1.4,-.3*factor],[1.4,1.4,1.2*factor]])
 
 
 def scatter3D(frame):
@@ -61,7 +67,7 @@ def line3D(frame, *, pause=False):
     opt = space.single("line3D",path,"轨迹",width=3.,colorScale={"unit":"s"},
                        showSymbol=True,symbolInterval=20,symbolSize=6.,
                        timeCursor="last",cursorSize=14.,maxTimeGap=.1)
-    return _space(opt,labels=("x","y","高度"),bounds=[[-1.2,-1.2,0.],[1.2,1.2,1.8]])
+    return _space(opt,labels=axis_names("line3D"),bounds=[[-1.2,-1.2,0.],[1.2,1.2,1.8]])
 
 
 def bar3D(frame):
@@ -158,7 +164,7 @@ def waterfall3D(frame, *, spacing=1., selected=None):
     a += .7*np.exp(-((x-85.-12.*np.cos(2*y))/8.)**2)+.025*np.cos(x*.75+y*4.)
     return _space(space.waterfall(f,time,a,name="幅值",showPeaks=True,spacing=spacing,
                         **({"selectedTime":float(time[selected])} if selected is not None else {}),
-                        colorScale=dict(min=-.03,max=1.05)),(1.,37.,62.),labels=("Hz","相对时间 / s","幅值"),
+                        colorScale=dict(min=-.03,max=1.05)),(1.,37.,62.),labels=axis_names("waterfall3D"),
                   bounds=[[0.,-2.55,-.05],[120.,2.55*(spacing-1.),1.15]])
 
 

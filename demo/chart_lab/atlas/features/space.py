@@ -2,16 +2,26 @@
 """三维表面、点、轨迹与组合曲面。导航器与相机控制独立于系列样式。"""
 
 from .cartesian import ALL, P, alpha, size, width
-from .fields import choice, color, flag, form, number
+from .fields import choice, color, flag, form, number, text
 from .lines import stroke
 
 
-def navigation():
+def navigation(key):
+    from ..space import axis_names
     return form(
         ("导航器", choice("位置", "viewNavigator.position", ("右上", "topRight"), ("左上", "topLeft"),
                        ("右下", "bottomRight"), ("左下", "bottomLeft")),
          number("大小", "viewNavigator.size", 128, 88, 168, 8),
          flag("投影按钮", "viewNavigator.showProjection", True)),
+        ("轴名称", *(text(axis+" 轴", f"grid3D.labels.{i}", label, 16,
+                       hint="修改坐标轴文字，清空则隐藏该轴名称。回车后生效。")
+                    for i, (axis, label) in enumerate(zip("XYZ", axis_names(key))))),
+        ("视角文字", choice("方向", "$faces", ("坐标轴", {}),
+                         ("方位", {"viewNavigator.labels."+k: v for k, v in
+                                 {"+X":"右", "-X":"左", "+Y":"后", "-Y":"前", "+Z":"上", "-Z":"下"}.items()}),
+                         hint="以从负 Y 轴观察原点为前视，正 Z 轴为上。"),
+         text("正交", "viewNavigator.labels.orthographic", "正交投影", 6, when=(("viewNavigator.showProjection", True),)),
+         text("透视", "viewNavigator.labels.perspective", "透视投影", 6, when=(("viewNavigator.showProjection", True),))),
         ("坐标比例", number("横轴倍率", "~grid3D.scale.0", 1., .25, 3., .05),
          number("纵轴倍率", "~grid3D.scale.1", 1., .25, 3., .05),
          number("Z 倍率", "~grid3D.scale.2", 1., .25, 3., .05)),
