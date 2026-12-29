@@ -19,9 +19,22 @@ uv run --no-sync python -m demo.chart_lab atlas --entry surface3D --dark
 uv run --no-sync python -m demo.chart_lab science
 ```
 
-Open **高级组件 → ChartWidget** in the Demo. Filter by category, then search by number, Chinese title, or English key. Open a card and choose 30 or 60 Hz for playback. You can step through the stream, revise a sample, or reconnect. These rates set the requested data cadence. Use 配置 for the initial configuration, 脚本 for a standalone program, and 数据 to inspect values. The original 27 examples remain under 参数演示.
+Open **高级组件 → ChartWidget** in the Demo. The left pane lists 120 entries in 12 categories. Select a name to work with the chart on the right. You can search by number, Chinese title, English key, or option. For example, type `line showSymbol` and press Enter to jump to the marker controls.
 
-Choose 工作台 for coordinated views. Substitute any of these keys for `science` in the last command.
+### Try the line chart
+
+1. Choose **062 Line**. The dashed blue line shows the plan. The measured values start as a solid green line. The screenshot above also uses endpoint markers, smoothing, a gradient fill, and threshold colors. The first row under the chart controls the selected chart. The second row contains playback, style presets, and PNG export.
+2. Under **实测线** (measurements), set **标记** (markers) to **仅首尾** (endpoints). These labels track source indices 0 and 96. Switch to **全部测点** to change the shape and size of every marker, or choose **仅末值** to label the last value. The **折线** menu in the playback row lets you switch directly between examples, including a smooth curve and a stepped line.
+3. Open **特性** (features) and search for `showSymbol`, `lineStyle.width`, or `markArea`. Select **调节此项** to jump to a control. Choosing a gradient also enables the area fill. Check **只看已修改** to review your changes and reset one or all of them.
+4. Hide the plan by clicking the legend. To select a range, choose **刷选 → 淡化框外** and drag across the plot. Use **配置** for the setup code, **脚本** for a runnable program, and **数据** to inspect the input. The script includes the current styles, playback position, and selection. After a partial update, it generates a full frame at the current time without replaying the patch history.
+5. **显示选项** (display) shows the settings that apply to the chart. Depending on the example, you can toggle tooltips, compare values at the same position, hide the legend, or turn off axes and grid lines. For 3D charts, the axis box and ticks have separate controls.
+6. Choose **独立窗口** to open a second copy with its own controls. The 30 Hz and 60 Hz choices set the target data update rate. Use **单步**, **局部修订**, and **重连** to step forward, apply a patch, and reconnect.
+
+### Compare views and explore large datasets
+
+- Hover over the pie chart to match each sector to its workshop, color, and consumption. Click a data item in the correlation matrix, heatmap, 3D surface, 3D bar chart, or 3D waterfall to see the corresponding scatter plot, time comparison, profile, overhead heatmap, or spectrum.
+- **参数示例** keeps the original 27 examples and links each one to its chart. Under **性能演示**, choose **巨量数据与实时流** for large arrays and live data or **16 图同屏** for a grid of charts. Try **500 万** (five million points), switch to the 128-point window, and select **自动** for markers. The full input stays in memory while you inspect a smaller range.
+- Open **工作台** for the five linked examples below. You can also replace `science` in the last command with any key in the table.
 
 | Workbench | Try this |
 | --- | --- |
@@ -255,183 +268,185 @@ assert space.save_png("surface.png", include_navigator=True)
 
 The 12 categories contain 120 entries covering 53 2D series (including the original 21), 14 base 3D series, 37 compositions, and 16 supporting features. Select a title to open its Demo source. Search by the second column and configure the series or options in the third. A `+` separates multiple layers or views.
 
+The last column links to each example’s controls and lists selected field names. The count includes controls for changing the sample input. See [shared options](../demo/chart_lab/atlas/features/common.py) for readouts, interactions, and colors, and [3D navigation](../demo/chart_lab/atlas/features/space.py) for orientation and scale.
+
 
 ### Trends and comparisons
 
 | Demo and source | Search key | Series or option | Input | Controls |
 | --- | --- | --- | --- | --- |
-| [062 Line](../demo/chart_lab/atlas/classic.py#L9) | `line` | `line` | [x, y] for actual and planned values | `lineStyle`, `showSymbol` |
-| [063 Bars](../demo/chart_lab/atlas/classic.py#L22) | `bar` | `bar` | categories and multiple value columns | `barWidth`, `stack` |
-| [038 Range band](../demo/chart_lab/atlas/analysis.py#L24) | `rangeArea` | `rangeArea + line` | [x, low, high] with [x, measurement] | `areaStyle`, `lineStyle` |
-| [094 Area chart](../demo/chart_lab/atlas/combos.py#L123) | `filledArea` | `line` | categories and monthly volume | `baseline`, `area_style`, `line_style` |
-| [039 Range bars](../demo/chart_lab/atlas/analysis.py#L38) | `rangeBar` | `rangeBar` | [category, start, end] | `itemStyle`, `barWidth` |
-| [064 Pictorial bars](../demo/chart_lab/atlas/classic.py#L31) | `pictorialBar` | `pictorialBar` | usage and capacity by region | `capacity · symbol`, `symbolUnit`, `symbolMargin`, `emptyColor` |
-| [054 Horizon chart](../demo/chart_lab/atlas/analysis.py#L205) | `horizon` | `horizon` | [time, signal] | `baseline`, `bandWidth`, `bands` |
-| [083 Sparkline](../demo/chart_lab/atlas/combos.py#L13) | `sparkline` | `line + scatter` | time series by service | `limits`, `endpoint`, `color` |
-| [086 Population pyramid](../demo/chart_lab/atlas/combos.py#L46) | `population` | `bar` | [age band, count A, count B] | `gap`, `width` |
-| [073 Radar](../demo/chart_lab/atlas/classic.py#L148) | `radar` | `radar` | upper bounds and group vectors | `compare · indicator.reference`, `shape`, `symbol`, `areaStyle` |
-| [070 Parallel coordinates](../demo/chart_lab/atlas/classic.py#L118) | `parallel` | `parallel` | dimensions and observations | `parallelAxis`, `axisOrder`, `axisFilters` |
-| [071 Theme river](../demo/chart_lab/atlas/classic.py#L128) | `themeRiver` | `themeRiver` | [period, amount, topic] | `seriesOrder`, `smooth`, `gap`, `categoryColors` |
+| [062 Line](../demo/chart_lab/atlas/classic.py#L9) | `line` | `line` | [x, y] for actual and planned values | [45 controls](../demo/chart_lab/atlas/features/lines.py#L32) · `lineStyle`, `showSymbol`, `markPoint`, `smooth`, `step` |
+| [063 Bars](../demo/chart_lab/atlas/classic.py#L30) | `bar` | `bar` | categories and multiple value columns | [26 controls](../demo/chart_lab/atlas/features/cartesian.py#L36) · `barWidth`, `stack`, `itemStyle.radius` |
+| [038 Range band](../demo/chart_lab/atlas/analysis.py#L38) | `rangeArea` | `rangeArea + line` | [x, low, high] with [x, measurement] | [29 controls](../demo/chart_lab/atlas/features/analysis.py#L11) · `areaStyle`, `lineStyle` |
+| [094 Area chart](../demo/chart_lab/atlas/combos.py#L175) | `filledArea` | `line` | categories and monthly volume | [11 controls](../demo/chart_lab/atlas/features/combos.py#L144) · `baseline`, `area_style`, `line_style` |
+| [039 Range bars](../demo/chart_lab/atlas/analysis.py#L56) | `rangeBar` | `rangeBar` | [category, start, end] | [21 controls](../demo/chart_lab/atlas/features/analysis.py#L28) · `itemStyle`, `groupGap` |
+| [064 Pictorial bars](../demo/chart_lab/atlas/classic.py#L59) | `pictorialBar` | `pictorialBar` | usage and capacity by region | [13 controls](../demo/chart_lab/atlas/features/cartesian.py#L59) · `capacity · symbol`, `symbolUnit`, `symbolMargin`, `emptyColor` |
+| [054 Horizon chart](../demo/chart_lab/atlas/analysis.py#L278) | `horizon` | `horizon` | [time, signal] | [6 controls](../demo/chart_lab/atlas/features/analysis.py#L218) · `baseline`, `bandWidth`, `bands` |
+| [083 Sparkline](../demo/chart_lab/atlas/combos.py#L15) | `sparkline` | `line + scatter` | time series by service | [11 controls](../demo/chart_lab/atlas/features/combos.py#L10) · `limits`, `endpoint`, `color` |
+| [086 Population pyramid](../demo/chart_lab/atlas/combos.py#L66) | `population` | `bar` | [age band, count A, count B] | [8 controls](../demo/chart_lab/atlas/features/combos.py#L51) · `gap`, `width` |
+| [073 Radar](../demo/chart_lab/atlas/classic.py#L182) | `radar` | `radar` | upper bounds and group vectors | [14 controls](../demo/chart_lab/atlas/features/shares.py#L44) · `compare · indicator.reference`, `shape`, `symbol`, `areaStyle` |
+| [070 Parallel coordinates](../demo/chart_lab/atlas/classic.py#L146) | `parallel` | `parallel` | dimensions and observations | [10 controls](../demo/chart_lab/atlas/features/cartesian.py#L172) · `parallelAxis`, `axisOrder`, `axisFilters` |
+| [071 Theme river](../demo/chart_lab/atlas/classic.py#L156) | `themeRiver` | `themeRiver` | [period, amount, topic] | [13 controls](../demo/chart_lab/atlas/features/cartesian.py#L188) · `seriesOrder`, `smooth`, `gap`, `categoryColors` |
 
 ### Composition and targets
 
 | Demo and source | Search key | Series or option | Input | Controls |
 | --- | --- | --- | --- | --- |
-| [072 Pie and donut](../demo/chart_lab/atlas/classic.py#L141) | `pie` | `pie` | names and values | `sectors · radius`, `padAngle`, `totalLabel`, `minPercent` |
-| [075 Funnel](../demo/chart_lab/atlas/classic.py#L171) | `funnel` | `funnel` | ordered names and counts | `conversion · denominator`, `gap`, `label.position` |
-| [084 Percentage stack](../demo/chart_lab/atlas/combos.py#L29) | `percentBar` | `bar` | raw values by channel and region | `order`, `label_min` |
-| [041 Waterfall](../demo/chart_lab/atlas/analysis.py#L56) | `waterfall` | `waterfall` | opening value, changes and totals | `itemStyle`, `label` |
-| [085 Pareto](../demo/chart_lab/atlas/combos.py#L37) | `pareto` | `bar + line` | categories and defect counts | `target`, `dual_axis`, `line_style` |
-| [047 Bullet chart](../demo/chart_lab/atlas/analysis.py#L131) | `bullet` | `bullet` | actual, target and reference intervals | `chartStyle.preset`, `grid` |
-| [087 Progress rings](../demo/chart_lab/atlas/combos.py#L58) | `progressRing` | `pie` | names, actuals and targets | `width`, `gap`, `start_angle` |
-| [074 Gauge](../demo/chart_lab/atlas/classic.py#L158) | `gauge` | `gauge` | name, reading and bounds | `thresholds · axisLine`, `pointer`, `target`, `peak` |
-| [057 Marimekko](../demo/chart_lab/atlas/special.py#L30) | `marimekko` | `marimekko` | [region, edition, quantity] | `gap`, `color` |
+| [072 Pie and donut](../demo/chart_lab/atlas/classic.py#L169) | `pie` | `pie` | names and values | [24 controls](../demo/chart_lab/atlas/features/shares.py#L13) · `sectors · radius`, `padAngle`, `totalLabel`, `minPercent` |
+| [075 Funnel](../demo/chart_lab/atlas/classic.py#L222) | `funnel` | `funnel` | ordered names and counts | [15 controls](../demo/chart_lab/atlas/features/shares.py#L101) · `conversion · denominator`, `gap`, `label.position` |
+| [084 Percentage stack](../demo/chart_lab/atlas/combos.py#L41) | `percentBar` | `bar` | raw values by channel and region | [11 controls](../demo/chart_lab/atlas/features/combos.py#L22) · `order`, `label_min` |
+| [041 Waterfall](../demo/chart_lab/atlas/analysis.py#L87) | `waterfall` | `waterfall` | opening value, changes and totals | [19 controls](../demo/chart_lab/atlas/features/analysis.py#L54) · `itemStyle`, `label` |
+| [085 Pareto](../demo/chart_lab/atlas/combos.py#L49) | `pareto` | `bar + line` | categories and defect counts | [11 controls](../demo/chart_lab/atlas/features/combos.py#L35) · `target`, `dual_axis`, `line_style` |
+| [047 Bullet chart](../demo/chart_lab/atlas/analysis.py#L190) | `bullet` | `bullet` | actual, target and reference intervals | [11 controls](../demo/chart_lab/atlas/features/analysis.py#L151) · `rangeRatio`, `barRatio`, `targetStyle` |
+| [087 Progress rings](../demo/chart_lab/atlas/combos.py#L78) | `progressRing` | `pie` | names, actuals and targets | [10 controls](../demo/chart_lab/atlas/features/combos.py#L61) · `width`, `gap`, `start_angle`, `target_scale` |
+| [074 Gauge](../demo/chart_lab/atlas/classic.py#L193) | `gauge` | `gauge` | name, reading and bounds | [37 controls](../demo/chart_lab/atlas/features/shares.py#L59) · `thresholds · axisLine`, `pointer`, `target`, `peak` |
+| [057 Marimekko](../demo/chart_lab/atlas/special.py#L30) | `marimekko` | `marimekko` | [region, edition, quantity] | [13 controls](../demo/chart_lab/atlas/features/special.py#L29) · `gap`, `colors`, `minLabelWidth` |
 
 ### Distributions and relationships
 
 | Demo and source | Search key | Series or option | Input | Controls |
 | --- | --- | --- | --- | --- |
-| [065 Scatter](../demo/chart_lab/atlas/classic.py#L39) | `scatter` | `scatter` | [x, y, size] | `symbol`, `symbolSize` |
-| [040 Histogram](../demo/chart_lab/atlas/analysis.py#L48) | `histogram` | `histogram` | [left edge, right edge, count] | `binMode`, `itemStyle` |
-| [068 Box plot](../demo/chart_lab/atlas/classic.py#L82) | `boxplot` | `boxplot` | five-number summary, sample size and outliers | `barWidth`, `medianLineStyle`, `outlierStyle` |
-| [043 Violin](../demo/chart_lab/atlas/analysis.py#L81) | `violin` | `violin` | group, density curve and quantiles | `maxWidth`, `areaStyle` |
-| [069 Heatmap](../demo/chart_lab/atlas/classic.py#L99) | `heatmap` | `heatmap` | [column, row, value], None for missing cells | `gap`, `colorScale`, `label` |
-| [042 Error bars](../demo/chart_lab/atlas/analysis.py#L65) | `errorBar` | `errorBar` | [x, center, low, high] | `capWidth`, `symbolSize` |
-| [048 Hexagonal bins](../demo/chart_lab/atlas/analysis.py#L139) | `hexbin` | `hexbin` | [x, y] or [x, y, weight] | `radius`, `colorScale` |
-| [055 Beeswarm](../demo/chart_lab/atlas/special.py#L9) | `beeswarm` | `beeswarm` | grouped observations with IDs | `symbolSize`, `groupWidth` |
-| [050 Ridgeline](../demo/chart_lab/atlas/analysis.py#L161) | `ridgeline` | `ridgeline` | group names and density curves | `overlap`, `areaStyle` |
-| [103 Raincloud](../demo/chart_lab/atlas/engineering.py#L98) | `raincloud` | `violin + boxplot + scatter` | grouped samples, density and five-number summary | `jitter`, `max_width`, `box_width` |
-| [101 Empirical CDF](../demo/chart_lab/atlas/engineering.py#L74) | `ecdf` | `line` | one-dimensional latency samples | `guides`, `line_style` |
-| [089 Q–Q plot](../demo/chart_lab/atlas/combos.py#L76) | `qqPlot` | `line + scatter` | [theoretical quantile, sample quantile] | `reference`, `tails`, `tail_symbol` |
-| [090 Correlation matrix](../demo/chart_lab/atlas/combos.py#L84) | `correlation` | `heatmap` | variables and [column, row, coefficient] | `precision`, `colors` |
-| [102 Bland–Altman plot](../demo/chart_lab/atlas/engineering.py#L85) | `blandAltman` | `scatter` | paired readings and limits of agreement | `labels`, `outlier_symbol` |
-| [066 Ripple scatter](../demo/chart_lab/atlas/classic.py#L52) | `effectScatter` | `effectScatter` | coordinates, ID and phase | `rippleEffect.clock`, `indices`, `symbolSize` |
-| [056 Set intersections](../demo/chart_lab/atlas/special.py#L21) | `upset` | `upset` | exclusive combinations and counts | `sort`, `sets` |
+| [065 Scatter](../demo/chart_lab/atlas/classic.py#L67) | `scatter` | `scatter` | [x, y, size] | [20 controls](../demo/chart_lab/atlas/features/cartesian.py#L77) · `symbol`, `symbolSize` |
+| [040 Histogram](../demo/chart_lab/atlas/analysis.py#L68) | `histogram` | `histogram` | [left edge, right edge, count] | [13 controls](../demo/chart_lab/atlas/features/analysis.py#L42) · `binMode`, `itemStyle` |
+| [068 Box plot](../demo/chart_lab/atlas/classic.py#L110) | `boxplot` | `boxplot` | five-number summary, sample size and outliers | [24 controls](../demo/chart_lab/atlas/features/cartesian.py#L132) · `barWidth`, `medianLineStyle`, `outlierStyle` |
+| [043 Violin](../demo/chart_lab/atlas/analysis.py#L121) | `violin` | `violin` | group, density curve and quantiles | [17 controls](../demo/chart_lab/atlas/features/analysis.py#L102) · `maxWidth`, `areaStyle` |
+| [069 Heatmap](../demo/chart_lab/atlas/classic.py#L127) | `heatmap` | `heatmap` | [column, row, value], None for missing cells | [15 controls](../demo/chart_lab/atlas/features/cartesian.py#L159) · `gap`, `colorScale`, `label` |
+| [042 Error bars](../demo/chart_lab/atlas/analysis.py#L105) | `errorBar` | `errorBar` | [x, center, low, high] | [9 controls](../demo/chart_lab/atlas/features/analysis.py#L71) · `capWidth`, `symbolSize` |
+| [048 Hexagonal bins](../demo/chart_lab/atlas/analysis.py#L208) | `hexbin` | `hexbin` | [x, y] or [x, y, weight] | [11 controls](../demo/chart_lab/atlas/features/analysis.py#L166) · `radius`, `colorScale` |
+| [055 Beeswarm](../demo/chart_lab/atlas/special.py#L9) | `beeswarm` | `beeswarm` | grouped observations with IDs | [8 controls](../demo/chart_lab/atlas/features/special.py#L8) · `symbolSize`, `groupWidth` |
+| [050 Ridgeline](../demo/chart_lab/atlas/analysis.py#L231) | `ridgeline` | `ridgeline` | group names and density curves | [13 controls](../demo/chart_lab/atlas/features/analysis.py#L106) · `overlap`, `areaStyle` |
+| [103 Raincloud](../demo/chart_lab/atlas/engineering.py#L122) | `raincloud` | `violin + boxplot + scatter` | grouped samples, density and five-number summary | [24 controls](../demo/chart_lab/atlas/features/engineering.py#L135) · `jitter`, `max_width`, `box_width` |
+| [101 Empirical CDF](../demo/chart_lab/atlas/engineering.py#L95) | `ecdf` | `line` | one-dimensional latency samples | [10 controls](../demo/chart_lab/atlas/features/engineering.py#L108) · `guides`, `resolution`, `lineStyle`, `areaStyle` |
+| [089 Q–Q plot](../demo/chart_lab/atlas/combos.py#L98) | `qqPlot` | `line + scatter` | [theoretical quantile, sample quantile] | [16 controls](../demo/chart_lab/atlas/features/combos.py#L86) · `reference`, `tails`, `tail_symbol` |
+| [090 Correlation matrix](../demo/chart_lab/atlas/combos.py#L123) | `correlation` | `heatmap` | variables and [column, row, coefficient] | [10 controls](../demo/chart_lab/atlas/features/combos.py#L100) · `precision`, `colors` |
+| [102 Bland–Altman plot](../demo/chart_lab/atlas/engineering.py#L106) | `blandAltman` | `scatter` | paired readings and limits of agreement | [11 controls](../demo/chart_lab/atlas/features/engineering.py#L122) · `labels`, `outlier_symbol` |
+| [066 Ripple scatter](../demo/chart_lab/atlas/classic.py#L80) | `effectScatter` | `effectScatter` | coordinates, ID and phase | [19 controls](../demo/chart_lab/atlas/features/cartesian.py#L99) · `rippleEffect`, `symbolSize`, `colorScale` |
+| [056 Set intersections](../demo/chart_lab/atlas/special.py#L21) | `upset` | `upset` | exclusive combinations and counts | [6 controls](../demo/chart_lab/atlas/features/special.py#L16) · `sort`, `sets` |
 
 ### Hierarchies and flows
 
 | Demo and source | Search key | Series or option | Input | Controls |
 | --- | --- | --- | --- | --- |
-| [077 Treemap](../demo/chart_lab/atlas/classic.py#L192) | `treemap` | `treemap` | directory tree and leaf weights | `branches · gap`, `minLabelArea`, `breadcrumb` |
-| [076 Sunburst](../demo/chart_lab/atlas/classic.py#L182) | `sunburst` | `sunburst` | weighted hierarchy | `branches · innerRadius`, `minAngle`, `ringWidth` |
-| [078 Tree](../demo/chart_lab/atlas/classic.py#L202) | `tree` | `tree` | root and recursive children | `branches · orient`, `edge`, `collapsedPaths` |
-| [053 Icicle](../demo/chart_lab/atlas/analysis.py#L195) | `icicle` | `icicle` | nested named items with weights | `chartStyle.preset`, `grid` |
-| [061 Dendrogram](../demo/chart_lab/atlas/special.py#L72) | `dendrogram` | `dendrogram` | [left subtree, right subtree, distance] | `threshold`, `lineWidth`, `labels` |
-| [079 Sankey](../demo/chart_lab/atlas/classic.py#L218) | `sankey` | `sankey` | nodes and flows | `network · nodeWidth`, `nodeGap`, `curveness`, `lineStyle` |
-| [080 Network](../demo/chart_lab/atlas/classic.py#L232) | `graph` | `graph` | node and link snapshot | `network · layout`, `force`, `draggable`, `fixedPositions` |
-| [052 Chord diagram](../demo/chart_lab/atlas/analysis.py#L184) | `chord` | `chord` | nodes and weighted links | `gap`, `ringWidth` |
-| [081 Routes](../demo/chart_lab/atlas/classic.py#L244) | `lines` | `lines` | stations, coordinates and moving marker phase | `lineStyle`, `symbol`, `trailEffect.clock` |
-| [082 Choropleth](../demo/chart_lab/atlas/classic.py#L255) | `map` | `map` | host polygons and values keyed by name | `geo.regions`, `colorScale`, `itemStyle` |
+| [077 Treemap](../demo/chart_lab/atlas/classic.py#L247) | `treemap` | `treemap` | directory tree and leaf weights | [11 controls](../demo/chart_lab/atlas/features/networks.py#L32) · `branches · gap`, `minLabelArea`, `breadcrumb` |
+| [076 Sunburst](../demo/chart_lab/atlas/classic.py#L237) | `sunburst` | `sunburst` | weighted hierarchy | [13 controls](../demo/chart_lab/atlas/features/networks.py#L19) · `branches · innerRadius`, `minAngle`, `ringWidth` |
+| [078 Tree](../demo/chart_lab/atlas/classic.py#L257) | `tree` | `tree` | root and recursive children | [16 controls](../demo/chart_lab/atlas/features/networks.py#L43) · `branches · orient`, `edge`, `collapsedPaths` |
+| [053 Icicle](../demo/chart_lab/atlas/analysis.py#L268) | `icicle` | `icicle` | nested named items with weights | [7 controls](../demo/chart_lab/atlas/features/analysis.py#L207) · `orient`, `levelHeight`, `drillDown` |
+| [061 Dendrogram](../demo/chart_lab/atlas/special.py#L81) | `dendrogram` | `dendrogram` | [left subtree, right subtree, distance] | [13 controls](../demo/chart_lab/atlas/features/special.py#L78) · `threshold`, `lineWidth`, `labels` |
+| [079 Sankey](../demo/chart_lab/atlas/classic.py#L273) | `sankey` | `sankey` | nodes and flows | [11 controls](../demo/chart_lab/atlas/features/networks.py#L68) · `network · nodeWidth`, `nodeGap`, `curveness`, `lineStyle` |
+| [080 Network](../demo/chart_lab/atlas/classic.py#L287) | `graph` | `graph` | node and link snapshot | [17 controls](../demo/chart_lab/atlas/features/networks.py#L78) · `network · layout`, `force`, `draggable`, `fixedPositions` |
+| [052 Chord diagram](../demo/chart_lab/atlas/analysis.py#L257) | `chord` | `chord` | nodes and weighted links | [9 controls](../demo/chart_lab/atlas/features/analysis.py#L197) · `gap`, `ringWidth` |
+| [081 Routes](../demo/chart_lab/atlas/classic.py#L302) | `lines` | `lines` | stations, coordinates and moving marker phase | [16 controls](../demo/chart_lab/atlas/features/networks.py#L95) · `lineStyle`, `symbol`, `trailEffect.clock` |
+| [082 Choropleth](../demo/chart_lab/atlas/classic.py#L313) | `map` | `map` | host polygons and values keyed by name | [13 controls](../demo/chart_lab/atlas/features/networks.py#L113) · `geo.regions`, `colorScale`, `itemStyle` |
 
 ### Monitoring and schedules
 
 | Demo and source | Search key | Series or option | Input | Controls |
 | --- | --- | --- | --- | --- |
-| [045 Status timeline](../demo/chart_lab/atlas/analysis.py#L106) | `statusTimeline` | `statusTimeline` | [lane, start, end, state] | `hatchedStates`, `rowHeight` |
-| [059 Gantt](../demo/chart_lab/atlas/special.py#L49) | `gantt` | `gantt` | task IDs, spans, progress and dependencies | `chartStyle.preset`, `grid` |
-| [049 Event raster](../demo/chart_lab/atlas/analysis.py#L149) | `eventRaster` | `eventRaster` | [channel, time, event ID] | `rowHeight`, `lineWidth` |
-| [060 Flame graph](../demo/chart_lab/atlas/special.py#L62) | `flame` | `flame` | [call path, samples] | `chartStyle.preset`, `grid` |
-| [088 Control chart](../demo/chart_lab/atlas/combos.py#L65) | `controlChart` | `line + scatter` | observations, center line and limits | `line_style`, `symbol_size` |
+| [045 Status timeline](../demo/chart_lab/atlas/analysis.py#L154) | `statusTimeline` | `statusTimeline` | [lane, start, end, state] | [14 controls](../demo/chart_lab/atlas/features/analysis.py#L122) · `hatchedStates`, `rowHeight`, `merge` |
+| [059 Gantt](../demo/chart_lab/atlas/special.py#L51) | `gantt` | `gantt` | task IDs, spans, progress and dependencies | [12 controls](../demo/chart_lab/atlas/features/special.py#L50) · `rowHeight`, `dependencyWidth`, `milestoneSize` |
+| [049 Event raster](../demo/chart_lab/atlas/analysis.py#L219) | `eventRaster` | `eventRaster` | [channel, time, event ID] | [9 controls](../demo/chart_lab/atlas/features/analysis.py#L178) · `rowHeight`, `lineWidth` |
+| [060 Flame graph](../demo/chart_lab/atlas/special.py#L69) | `flame` | `flame` | [call path, samples] | [10 controls](../demo/chart_lab/atlas/features/special.py#L65) · `sort`, `orient`, `drillDown`, `levelHeight` |
+| [088 Control chart](../demo/chart_lab/atlas/combos.py#L86) | `controlChart` | `line + scatter` | observations, center line and limits | [14 controls](../demo/chart_lab/atlas/features/combos.py#L73) · `line_style`, `symbol_size` |
 
 ### Markets
 
 | Demo and source | Search key | Series or option | Input | Controls |
 | --- | --- | --- | --- | --- |
-| [067 Candlesticks](../demo/chart_lab/atlas/classic.py#L73) | `candlestick` | `candlestick` | [open, close, low, high] | `hollow`, `upperWickWidth`, `lowerWickWidth` |
-| [104 Price and volume](../demo/chart_lab/atlas/engineering.py#L114) | `priceVolume` | `candlestick + bar` | dates, OHLC records and volume | `hollow`, `body_width`, `ratio` |
-| [092 OHLC bars](../demo/chart_lab/atlas/combos.py#L103) | `ohlcBar` | `candlestick` | open, close, low and high by session | `tick_length`, `wick_width` |
-| [091 Order book](../demo/chart_lab/atlas/combos.py#L95) | `depthBook` | `line` | [price, size] on both sides | `opacity`, `spread`, `colors` |
-| [046 Volume profile](../demo/chart_lab/atlas/analysis.py#L120) | `volumeProfile` | `volumeProfile` | [low price, high price, buys, sells] | `chartStyle.preset`, `grid` |
-| [051 Footprint](../demo/chart_lab/atlas/analysis.py#L171) | `footprint` | `footprint` | [time, price, buys, sells] | `chartStyle.preset`, `grid` |
-| [058 Renko](../demo/chart_lab/atlas/special.py#L41) | `renko` | `renko` | [trading day, close] | `brickSize`, `reversal`, `includePartial` |
+| [067 Candlesticks](../demo/chart_lab/atlas/classic.py#L101) | `candlestick` | `candlestick` | [open, close, low, high] | [15 controls](../demo/chart_lab/atlas/features/cartesian.py#L119) · `hollow`, `upperWickWidth`, `lowerWickWidth` |
+| [104 Price and volume](../demo/chart_lab/atlas/engineering.py#L138) | `priceVolume` | `candlestick + bar` | dates, OHLC records and volume | [11 controls](../demo/chart_lab/atlas/features/engineering.py#L154) · `hollow`, `body_width`, `ratio` |
+| [092 OHLC bars](../demo/chart_lab/atlas/combos.py#L144) | `ohlcBar` | `candlestick` | open, close, low and high by session | [6 controls](../demo/chart_lab/atlas/features/combos.py#L124) · `tick_length`, `wick_width` |
+| [091 Order book](../demo/chart_lab/atlas/combos.py#L136) | `depthBook` | `line` | [price, size] on both sides | [10 controls](../demo/chart_lab/atlas/features/combos.py#L113) · `opacity`, `spread`, `colors` |
+| [046 Volume profile](../demo/chart_lab/atlas/analysis.py#L178) | `volumeProfile` | `volumeProfile` | [low price, high price, buys, sells] | [6 controls](../demo/chart_lab/atlas/features/analysis.py#L143) · `gap`, `peakColor`, `buyColor`, `sellColor` |
+| [051 Footprint](../demo/chart_lab/atlas/analysis.py#L244) | `footprint` | `footprint` | [time, price, buys, sells] | [8 controls](../demo/chart_lab/atlas/features/analysis.py#L187) · `imbalance`, `timeStep`, `priceStep` |
+| [058 Renko](../demo/chart_lab/atlas/special.py#L43) | `renko` | `renko` | [trading day, close] | [9 controls](../demo/chart_lab/atlas/features/special.py#L40) · `brickSize`, `reversal`, `includePartial` |
 
 ### Signals and engineering
 
 | Demo and source | Search key | Series or option | Input | Controls |
 | --- | --- | --- | --- | --- |
-| [044 Spectrogram](../demo/chart_lab/atlas/analysis.py#L92) | `spectrogram` | `spectrogram` | time, frequency and amplitude matrix | `colorScale`, `unit` |
-| [100 Stem plot](../demo/chart_lab/atlas/engineering.py#L63) | `stem` | `lines + scatter` | [sample number, value] | `symbol`, `width`, `baseline` |
-| [097 Bode plots](../demo/chart_lab/atlas/engineering.py#L29) | `bode` | `line` | [frequency, magnitude, phase] | `unwrap`, `cutoff`, `limits` |
-| [098 Nyquist plot](../demo/chart_lab/atlas/engineering.py#L39) | `nyquist` | `line + scatter` | [frequency, real part, imaginary part] | `critical`, `conjugate`, `arrow_interval` |
-| [096 Smith chart](../demo/chart_lab/atlas/engineering.py#L19) | `smith` | `line` | [frequency, resistance, reactance] | `reference`, `highlight`, `frequency_unit` |
-| [099 Phase portrait](../demo/chart_lab/atlas/engineering.py#L50) | `phasePortrait` | `line` | [time, displacement, velocity] | `tail`, `until`, `origin` |
-| [095 Ternary plot](../demo/chart_lab/atlas/engineering.py#L11) | `ternary` | `scatter` | [component A, component B, component C] | `vertices`, `divisions`, `highlight` |
-| [093 Wind rose](../demo/chart_lab/atlas/combos.py#L111) | `windRose` | `bar` | direction and frequency by speed band | `gap`, `maximum`, `colors` |
+| [044 Spectrogram](../demo/chart_lab/atlas/analysis.py#L137) | `spectrogram` | `spectrogram` | time, frequency and amplitude matrix | [14 controls](../demo/chart_lab/atlas/features/analysis.py#L110) · `colorScale`, `frequencyUnit` |
+| [100 Stem plot](../demo/chart_lab/atlas/engineering.py#L82) | `stem` | `lines + scatter` | [sample number, value] | [15 controls](../demo/chart_lab/atlas/features/engineering.py#L96) · `symbol`, `width`, `baseline` |
+| [097 Bode plots](../demo/chart_lab/atlas/engineering.py#L30) | `bode` | `line` | [frequency, magnitude, phase] | [18 controls](../demo/chart_lab/atlas/features/engineering.py#L44) · `unwrap`, `cutoff`, `limits` |
+| [098 Nyquist plot](../demo/chart_lab/atlas/engineering.py#L41) | `nyquist` | `line + scatter` | [frequency, real part, imaginary part] | [18 controls](../demo/chart_lab/atlas/features/engineering.py#L65) · `critical`, `conjugate`, `arrow_interval` |
+| [096 Smith chart](../demo/chart_lab/atlas/engineering.py#L20) | `smith` | `line` | [frequency, resistance, reactance] | [14 controls](../demo/chart_lab/atlas/features/engineering.py#L22) · `reference`, `highlight`, `frequency_unit` |
+| [099 Phase portrait](../demo/chart_lab/atlas/engineering.py#L69) | `phasePortrait` | `line` | [time, displacement, velocity] | [10 controls](../demo/chart_lab/atlas/features/engineering.py#L84) · `tail`, `until`, `origin` |
+| [095 Ternary plot](../demo/chart_lab/atlas/engineering.py#L11) | `ternary` | `scatter` | [component A, component B, component C] | [12 controls](../demo/chart_lab/atlas/features/engineering.py#L9) · `vertices`, `divisions`, `highlight` |
+| [093 Wind rose](../demo/chart_lab/atlas/combos.py#L152) | `windRose` | `bar` | direction and frequency by speed band | [10 controls](../demo/chart_lab/atlas/features/combos.py#L132) · `gap`, `maximum`, `colors` |
 
 ### Planar fields
 
 | Demo and source | Search key | Series or option | Input | Controls |
 | --- | --- | --- | --- | --- |
-| [025 Scalar field](../demo/chart_lab/atlas/fields.py#L33) | `scalarField` | `scalarField` | x and y axes, value grid and mask | `interpolation`, `colorScale` |
-| [026 Contours](../demo/chart_lab/atlas/fields.py#L41) | `contour` | `contour` | scalar grid and levels | `majorEvery`, `majorLineStyle`, `label` |
-| [027 Filled contours](../demo/chart_lab/atlas/fields.py#L48) | `filledContour` | `contour` | scalar grid and thresholds | `levels`, `colorScale` |
-| [029 Planar vectors](../demo/chart_lab/atlas/fields.py#L72) | `vectorField` | `vectorField` | grid with values[row, column, 2] | `density`, `length`, `colorScale` |
-| [030 Streamlines](../demo/chart_lab/atlas/fields.py#L79) | `streamline` | `streamline` | seed IDs and integrated paths | `arrowInterval`, `lineStyle` |
-| [035 Linked section](../demo/chart_lab/atlas/fields.py#L133) | `fieldSlice` | `templates.field_slice()` | scalar grid and section endpoints | `step`, `line_style`, `color_scale` |
-| [028 Unstructured mesh](../demo/chart_lab/atlas/fields.py#L56) | `meshField` | `meshField` | nodes, triangles and vertex values | `showEdges`, `lineStyle` |
-| [031 Line integral convolution](../demo/chart_lab/atlas/fields.py#L93) | `lic` | `vectorField` | regular vector field and noise seed | `lic.radius`, `lic.contrast`, `density` |
-| [032 Tensor field](../demo/chart_lab/atlas/fields.py#L99) | `tensorField` | `tensorField` | [x, y, Txx, Txy, Tyy] | `size`, `unit` |
-| [033 Wind barbs](../demo/chart_lab/atlas/fields.py#L108) | `windBarb` | `windBarb` | [x, y, eastward, northward] | `length`, `width` |
-| [034 Particle trails](../demo/chart_lab/atlas/fields.py#L119) | `particleTrace` | `particleTrace` | [particle ID, time, x, y] | `lifetime`, `tailLength`, `headSize` |
-| [036 Slope field](../demo/chart_lab/atlas/fields.py#L140) | `slopeField` | `vectorField + line + scatter` | [x, y, slope], initial value and solution | `length`, `density`, `lineStyle` |
-| [037 Field overlay](../demo/chart_lab/atlas/fields.py#L156) | `fieldOverlay` | `scalarField + contour + vectorField` | aligned scalars, vectors and levels | `colorScale`, `levels`, `density` |
+| [025 Scalar field](../demo/chart_lab/atlas/fields.py#L53) | `scalarField` | `scalarField` | x and y axes, value grid and mask | [17 controls](../demo/chart_lab/atlas/features/fields2d.py#L36) · `interpolation`, `colorScale` |
+| [026 Contours](../demo/chart_lab/atlas/fields.py#L59) | `contour` | `contour` | scalar grid and levels | [27 controls](../demo/chart_lab/atlas/features/fields2d.py#L80) · `majorEvery`, `majorLineStyle`, `label` |
+| [027 Filled contours](../demo/chart_lab/atlas/fields.py#L66) | `filledContour` | `contour` | scalar grid and thresholds | [27 controls](../demo/chart_lab/atlas/features/fields2d.py#L84) · `levels`, `colorScale` |
+| [029 Planar vectors](../demo/chart_lab/atlas/fields.py#L90) | `vectorField` | `vectorField` | grid with values[row, column, 2] | [18 controls](../demo/chart_lab/atlas/features/fields2d.py#L109) · `density`, `length`, `colorScale` |
+| [030 Streamlines](../demo/chart_lab/atlas/fields.py#L105) | `streamline` | `streamline` | seed IDs and integrated paths | [16 controls](../demo/chart_lab/atlas/features/fields2d.py#L126) · `arrowInterval`, `lineStyle` |
+| [035 Linked section](../demo/chart_lab/atlas/fields.py#L190) | `fieldSlice` | `templates.field_slice()` | scalar grid and section endpoints | [8 controls](../demo/chart_lab/atlas/features/fields2d.py#L200) · `step`, `line_style`, `color_scale` |
+| [028 Unstructured mesh](../demo/chart_lab/atlas/fields.py#L74) | `meshField` | `meshField` | nodes, triangles and vertex values | [11 controls](../demo/chart_lab/atlas/features/fields2d.py#L88) · `showEdges`, `lineStyle` |
+| [031 Line integral convolution](../demo/chart_lab/atlas/fields.py#L130) | `lic` | `vectorField` | regular vector field and noise seed | [13 controls](../demo/chart_lab/atlas/features/fields2d.py#L144) · `lic.radius`, `lic.contrast`, `density` |
+| [032 Tensor field](../demo/chart_lab/atlas/fields.py#L136) | `tensorField` | `tensorField` | [x, y, Txx, Txy, Tyy] | [13 controls](../demo/chart_lab/atlas/features/fields2d.py#L158) · `size`, `unit` |
+| [033 Wind barbs](../demo/chart_lab/atlas/fields.py#L155) | `windBarb` | `windBarb` | [x, y, eastward, northward] | [9 controls](../demo/chart_lab/atlas/features/fields2d.py#L172) · `length`, `width` |
+| [034 Particle trails](../demo/chart_lab/atlas/fields.py#L172) | `particleTrace` | `particleTrace` | [particle ID, time, x, y] | [16 controls](../demo/chart_lab/atlas/features/fields2d.py#L183) · `lifetime`, `tailLength`, `headSize` |
+| [036 Slope field](../demo/chart_lab/atlas/fields.py#L197) | `slopeField` | `vectorField + line + scatter` | [x, y, slope], initial value and solution | [14 controls](../demo/chart_lab/atlas/features/fields2d.py#L211) · `length`, `density`, `lineStyle` |
+| [037 Field overlay](../demo/chart_lab/atlas/fields.py#L220) | `fieldOverlay` | `scalarField + contour + vectorField` | aligned scalars, vectors and levels | [30 controls](../demo/chart_lab/atlas/features/fields2d.py#L225) · `colorScale`, `levels`, `density` |
 
 ### 3D geometry
 
 | Demo and source | Search key | Series or option | Input | Controls |
 | --- | --- | --- | --- | --- |
-| [001 Height surface](../demo/chart_lab/atlas/space.py#L31) | `surface3D` | `surface3D` | x and y axes, values[row, column] | `interval`, `lineStyle`, `colorScale` |
-| [002 3D scatter](../demo/chart_lab/atlas/space.py#L38) | `scatter3D` | `scatter3D` | ids and vertices[N, 3] | `symbolSize`, `brush3D`, `grid3D.bounds` |
-| [003 Timed trajectory](../demo/chart_lab/atlas/space.py#L51) | `line3D` | `line3D` | [time, x, y, z] | `timeCursor`, `maxTimeGap`, `symbolInterval` |
-| [004 3D bars](../demo/chart_lab/atlas/space.py#L64) | `bar3D` | `bar3D` | [x, y, start, end] | `barWidth`, `zeroPlane` |
-| [005 3D bubbles](../demo/chart_lab/atlas/space.py#L74) | `bubble3D` | `scatter3D` | [id, x, y, z, weight] | `sizeRange`, `minSize`, `maxSize`, `brush3D` |
-| [006 Triangle mesh](../demo/chart_lab/atlas/space.py#L86) | `mesh3D` | `mesh3D` | vertices, faces and vertex values | `showEdges`, `lineStyle` |
-| [007 Wireframe](../demo/chart_lab/atlas/space.py#L102) | `wireframe3D` | `surface3D` | x and y axes, height matrix | `interval`, `hiddenLine` |
-| [008 Parametric surface](../demo/chart_lab/atlas/space.py#L112) | `parametric3D` | `mesh3D` | positions P[v, u, 3] | `interval`, `showEdges` |
-| [009 3D contours](../demo/chart_lab/atlas/space.py#L124) | `contour3D` | `surface3D` | height matrix and levels | `baseline`, `projectBase`, `contourStyle` |
-| [010 Terrain](../demo/chart_lab/atlas/space.py#L131) | `terrain3D` | `surface3D` | horizontal coordinates and elevation | `exaggeration`, `levels`, `baseline` |
-| [011 Waterfall spectrum](../demo/chart_lab/atlas/space.py#L142) | `waterfall3D` | `line3D` | time, frequency and amplitude grid | `spacing`, `showPeaks` |
-| [012 Ribbon](../demo/chart_lab/atlas/space.py#L154) | `ribbon3D` | `line3D` | left and right edges, each [N, 3] | `colorScale`, `grid3D.scale` |
-| [023 3D network](../demo/chart_lab/atlas/volume.py#L148) | `network3D` | `network3D` | nodes with IDs and directed edges | `bundle`, `edgeWidth`, `edgeOpacity` |
+| [001 Height surface](../demo/chart_lab/atlas/space.py#L37) | `surface3D` | `surface3D` | x and y axes, values[row, column] | [28 controls](../demo/chart_lab/atlas/features/space.py#L60) · `interval`, `lineStyle`, `colorScale` |
+| [002 3D scatter](../demo/chart_lab/atlas/space.py#L45) | `scatter3D` | `scatter3D` | ids and vertices[N, 3] | [26 controls](../demo/chart_lab/atlas/features/space.py#L85) · `symbolSize`, `brush3D`, `grid3D.bounds` |
+| [003 Timed trajectory](../demo/chart_lab/atlas/space.py#L58) | `line3D` | `line3D` | [time, x, y, z] | [26 controls](../demo/chart_lab/atlas/features/space.py#L106) · `timeCursor`, `maxTimeGap`, `symbolInterval` |
+| [004 3D bars](../demo/chart_lab/atlas/space.py#L73) | `bar3D` | `bar3D` | [x, y, start, end] | [23 controls](../demo/chart_lab/atlas/features/space.py#L122) · `barWidth`, `zeroPlane` |
+| [005 3D bubbles](../demo/chart_lab/atlas/space.py#L83) | `bubble3D` | `scatter3D` | [id, x, y, z, weight] | [24 controls](../demo/chart_lab/atlas/features/space.py#L97) · `sizeRange`, `minSize`, `maxSize`, `brush3D` |
+| [006 Triangle mesh](../demo/chart_lab/atlas/space.py#L95) | `mesh3D` | `mesh3D` | vertices, faces and vertex values | [29 controls](../demo/chart_lab/atlas/features/space.py#L134) · `showEdges`, `lineStyle` |
+| [007 Wireframe](../demo/chart_lab/atlas/space.py#L116) | `wireframe3D` | `surface3D` | x and y axes, height matrix | [19 controls](../demo/chart_lab/atlas/features/space.py#L144) · `interval`, `hiddenLine` |
+| [008 Parametric surface](../demo/chart_lab/atlas/space.py#L126) | `parametric3D` | `mesh3D` | positions P[v, u, 3] | [30 controls](../demo/chart_lab/atlas/features/space.py#L153) · `interval`, `showEdges` |
+| [009 3D contours](../demo/chart_lab/atlas/space.py#L139) | `contour3D` | `surface3D` | height matrix and levels | [34 controls](../demo/chart_lab/atlas/features/space.py#L176) · `baseline`, `projectBase`, `contourStyle` |
+| [010 Terrain](../demo/chart_lab/atlas/space.py#L146) | `terrain3D` | `surface3D` | horizontal coordinates and elevation | [35 controls](../demo/chart_lab/atlas/features/space.py#L185) · `exaggeration`, `levels`, `baseline` |
+| [011 Waterfall spectrum](../demo/chart_lab/atlas/space.py#L158) | `waterfall3D` | `line3D` | time, frequency and amplitude grid | [21 controls](../demo/chart_lab/atlas/features/space.py#L195) · `spacing`, `showPeaks` |
+| [012 Ribbon](../demo/chart_lab/atlas/space.py#L171) | `ribbon3D` | `line3D` | left and right edges, each [N, 3] | [26 controls](../demo/chart_lab/atlas/features/space.py#L205) · `colorScale`, `grid3D.scale` |
+| [023 3D network](../demo/chart_lab/atlas/volume.py#L170) | `network3D` | `network3D` | nodes with IDs and directed edges | [29 controls](../demo/chart_lab/atlas/features/volume.py#L200) · `bundle`, `edgeWidth`, `edgeOpacity` |
 
 ### 3D fields and volumes
 
 | Demo and source | Search key | Series or option | Input | Controls |
 | --- | --- | --- | --- | --- |
-| [013 Vector field](../demo/chart_lab/atlas/volume.py#L11) | `vectorField3D` | `vectorField3D` | positions and vectors, both [N, 3] | `length`, `equalLength`, `anchor` |
-| [014 Streamlines](../demo/chart_lab/atlas/volume.py#L34) | `streamline3D` | `streamline3D` | vertices, path offsets and speed | `showSeed`, `arrowInterval`, `width` |
-| [015 Streamtubes](../demo/chart_lab/atlas/volume.py#L43) | `streamtube3D` | `streamline3D` | paths, offsets and radius | `sides`, `caps` |
-| [016 Orthogonal slices](../demo/chart_lab/atlas/volume.py#L59) | `slice3D` | `slice3D` | values[z, y, x], origin and spacing | `cursor`, `crosshair`, `crosshairStyle` |
-| [017 Isosurfaces](../demo/chart_lab/atlas/volume.py#L66) | `isosurface3D` | `isosurface3D` | volume, threshold and secondary values | `threshold`, `inside`, `colorScale` |
-| [018 Volume rendering](../demo/chart_lab/atlas/volume.py#L78) | `volume3D` | `volume3D` | volume and transfer function | `step`, `transfer` |
-| [019 Voxels](../demo/chart_lab/atlas/volume.py#L86) | `voxel3D` | `voxel3D` | sparse [i, j, k, value] and spacing | `excludeBoxes`, `showEdges` |
-| [020 Deformation](../demo/chart_lab/atlas/volume.py#L99) | `deformation3D` | `deformation3D` | nodes, elements, displacements and scalar data | `factor`, `showOriginal`, `showEdges` |
-| [021 Tensor ellipsoids](../demo/chart_lab/atlas/volume.py#L117) | `tensor3D` | `tensor3D` | position and six symmetric tensor components | `axisWidth`, `detail` |
-| [022 Uncertainty ellipsoids](../demo/chart_lab/atlas/volume.py#L132) | `uncertainty3D` | `tensor3D` | means, covariance and observations | `factor`, `pointSize`, `opacity` |
-| [024 Radiation pattern](../demo/chart_lab/atlas/volume.py#L162) | `radiation3D` | `mesh3D` | azimuth, elevation and gain | `mapping`, `azimuthCut`, `referenceSphere` |
+| [013 Vector field](../demo/chart_lab/atlas/volume.py#L11) | `vectorField3D` | `vectorField3D` | positions and vectors, both [N, 3] | [28 controls](../demo/chart_lab/atlas/features/volume.py#L10) · `length`, `equalLength`, `anchor` |
+| [014 Streamlines](../demo/chart_lab/atlas/volume.py#L36) | `streamline3D` | `streamline3D` | vertices, path offsets and speed | [24 controls](../demo/chart_lab/atlas/features/volume.py#L43) · `showSeed`, `arrowInterval`, `width` |
+| [015 Streamtubes](../demo/chart_lab/atlas/volume.py#L45) | `streamtube3D` | `streamline3D` | paths, offsets and radius | [27 controls](../demo/chart_lab/atlas/features/volume.py#L50) · `sides`, `caps` |
+| [016 Orthogonal slices](../demo/chart_lab/atlas/volume.py#L61) | `slice3D` | `slice3D` | values[z, y, x], origin and spacing | [25 controls](../demo/chart_lab/atlas/features/volume.py#L63) · `cursor`, `crosshair`, `crosshairStyle` |
+| [017 Isosurfaces](../demo/chart_lab/atlas/volume.py#L68) | `isosurface3D` | `isosurface3D` | volume, threshold and secondary values | [32 controls](../demo/chart_lab/atlas/features/volume.py#L78) · `threshold`, `inside`, `colorScale` |
+| [018 Volume rendering](../demo/chart_lab/atlas/volume.py#L80) | `volume3D` | `volume3D` | volume and transfer function | [26 controls](../demo/chart_lab/atlas/features/volume.py#L94) · `step`, `transfer` |
+| [019 Voxels](../demo/chart_lab/atlas/volume.py#L90) | `voxel3D` | `voxel3D` | sparse [i, j, k, value] and spacing | [31 controls](../demo/chart_lab/atlas/features/volume.py#L117) · `excludeBoxes`, `showEdges` |
+| [020 Deformation](../demo/chart_lab/atlas/volume.py#L110) | `deformation3D` | `deformation3D` | nodes, elements, displacements and scalar data | [35 controls](../demo/chart_lab/atlas/features/volume.py#L142) · `factor`, `showOriginal`, `showEdges` |
+| [021 Tensor ellipsoids](../demo/chart_lab/atlas/volume.py#L130) | `tensor3D` | `tensor3D` | position and six symmetric tensor components | [30 controls](../demo/chart_lab/atlas/features/volume.py#L180) · `axisWidth`, `detail` |
+| [022 Uncertainty ellipsoids](../demo/chart_lab/atlas/volume.py#L150) | `uncertainty3D` | `tensor3D` | means, covariance and observations | [30 controls](../demo/chart_lab/atlas/features/volume.py#L190) · `factor`, `pointSize`, `opacity` |
+| [024 Radiation pattern](../demo/chart_lab/atlas/volume.py#L194) | `radiation3D` | `mesh3D` | azimuth, elevation and gain | [31 controls](../demo/chart_lab/atlas/features/volume.py#L219) · `mapping`, `azimuthCut`, `referenceSphere` |
 
 ### Coordinates and annotations
 
 | Demo and source | Search key | Series or option | Input | Controls |
 | --- | --- | --- | --- | --- |
-| [105 Cartesian grid](../demo/chart_lab/atlas/accessories.py#L16) | `grid` | `grid` | categories, deliveries and targets | `grid.left`, `grid.right`, `grid.top` |
-| [106 Polar coordinates](../demo/chart_lab/atlas/accessories.py#L26) | `polar` | `polar` | [direction, frequency] | `polar.shape`, `radiusAxis` |
-| [107 Single axis](../demo/chart_lab/atlas/accessories.py#L39) | `singleAxis` | `singleAxis` | two sets of scores | `singleAxis`, `symbolSize` |
-| [108 Calendar](../demo/chart_lab/atlas/accessories.py#L50) | `calendar` | `calendar` | [date, commits] | `calendar.range`, `cellSize`, `wrap` |
-| [109 Marked area](../demo/chart_lab/atlas/accessories.py#L64) | `markArea` | `markArea` | line with two interval boundaries | `markArea.data` |
-| [110 Point annotation](../demo/chart_lab/atlas/accessories.py#L72) | `markPoint` | `markPoint` | time series and extremum type | `markPoint.data` |
-| [111 Reference line](../demo/chart_lab/atlas/accessories.py#L79) | `markLine` | `markLine` | output and target | `markLine.data`, `lineStyle` |
-| [112 Graphic overlay](../demo/chart_lab/atlas/accessories.py#L86) | `graphic` | `graphic` | task count and graphic elements | `graphic.shape`, `graphic.style` |
+| [105 Cartesian grid](../demo/chart_lab/atlas/accessories.py#L25) | `grid` | `grid` | categories, deliveries and targets | [15 controls](../demo/chart_lab/atlas/features/accessories.py#L26) · `grid.left`, `grid.right`, `grid.top` |
+| [106 Polar coordinates](../demo/chart_lab/atlas/accessories.py#L35) | `polar` | `polar` | [direction, frequency] | [15 controls](../demo/chart_lab/atlas/features/accessories.py#L36) · `polar.shape`, `radiusAxis` |
+| [107 Single axis](../demo/chart_lab/atlas/accessories.py#L52) | `singleAxis` | `singleAxis` | two sets of scores | [16 controls](../demo/chart_lab/atlas/features/accessories.py#L48) · `singleAxis`, `symbolSize` |
+| [108 Calendar](../demo/chart_lab/atlas/accessories.py#L63) | `calendar` | `calendar` | [date, commits] | [9 controls](../demo/chart_lab/atlas/features/accessories.py#L61) · `calendar.range`, `cellSize`, `wrap` |
+| [109 Marked area](../demo/chart_lab/atlas/accessories.py#L77) | `markArea` | `markArea` | line with two interval boundaries | [6 controls](../demo/chart_lab/atlas/features/accessories.py#L72) · `markArea.data` |
+| [110 Point annotation](../demo/chart_lab/atlas/accessories.py#L85) | `markPoint` | `markPoint` | time series and extremum type | [6 controls](../demo/chart_lab/atlas/features/accessories.py#L83) · `markPoint.data` |
+| [111 Reference line](../demo/chart_lab/atlas/accessories.py#L92) | `markLine` | `markLine` | output and target | [7 controls](../demo/chart_lab/atlas/features/accessories.py#L93) · `markLine.data`, `barWidth`, `label.show` |
+| [112 Graphic overlay](../demo/chart_lab/atlas/accessories.py#L99) | `graphic` | `graphic` | task count and graphic elements | [14 controls](../demo/chart_lab/atlas/features/accessories.py#L106) · `graphic.shape`, `graphic.style` |
 
 ### Interaction and supporting components
 
 | Demo and source | Search key | Series or option | Input | Controls |
 | --- | --- | --- | --- | --- |
-| [113 Zoom](../demo/chart_lab/atlas/accessories.py#L97) | `dataZoom` | `dataZoom` | time and power | `dataZoom.start`, `dataZoom.end` |
-| [114 Rectangle selection](../demo/chart_lab/atlas/accessories.py#L107) | `brush` | `brush` | [score A, score B] | `brush.outOfBrush.opacity` |
-| [115 Color mapping](../demo/chart_lab/atlas/accessories.py#L117) | `visualMap` | `visualMap` | [hour, weekday, traffic] | `visualMap.min`, `max`, `orient` |
-| [116 Timeline](../demo/chart_lab/atlas/accessories.py#L127) | `timeline` | `timeline` | quarter and full series per step | `timeline.playInterval`, `autoPlay` |
-| [117 Toolbox](../demo/chart_lab/atlas/accessories.py#L138) | `toolbox` | `toolbox` | sessions and closing prices | `toolbox.feature` |
-| [118 Title and subtitle](../demo/chart_lab/atlas/accessories.py#L146) | `title` | `title` | site and output | `title.text`, `subtext`, `left` |
-| [119 Legend](../demo/chart_lab/atlas/accessories.py#L154) | `legend` | `legend` | months and hours by team | `legend.show`, `series.stack` |
-| [120 Tooltip](../demo/chart_lab/atlas/accessories.py#L163) | `tooltip` | `tooltip` | months and orders by region | `tooltip.trigger`, `series.smooth` |
+| [113 Zoom](../demo/chart_lab/atlas/accessories.py#L112) | `dataZoom` | `dataZoom` | time and power | [9 controls](../demo/chart_lab/atlas/features/accessories.py#L121) · `dataZoom.start`, `dataZoom.end`, `mode` |
+| [114 Rectangle selection](../demo/chart_lab/atlas/accessories.py#L127) | `brush` | `brush` | [score A, score B] | [8 controls](../demo/chart_lab/atlas/features/accessories.py#L132) · `brush.outOfBrush.opacity` |
+| [115 Color mapping](../demo/chart_lab/atlas/accessories.py#L137) | `visualMap` | `visualMap` | [hour, weekday, traffic] | [7 controls](../demo/chart_lab/atlas/features/accessories.py#L143) · `visualMap.min`, `max`, `orient` |
+| [116 Timeline](../demo/chart_lab/atlas/accessories.py#L147) | `timeline` | `timeline` | quarter and full series per step | [8 controls](../demo/chart_lab/atlas/features/accessories.py#L150) · `timeline.playInterval`, `autoPlay` |
+| [117 Toolbox](../demo/chart_lab/atlas/accessories.py#L168) | `toolbox` | `toolbox` | sessions and closing prices | [6 controls](../demo/chart_lab/atlas/features/accessories.py#L162) · `toolbox.feature` |
+| [118 Title and subtitle](../demo/chart_lab/atlas/accessories.py#L176) | `title` | `title` | site and output | [7 controls](../demo/chart_lab/atlas/features/accessories.py#L173) · `title.text`, `subtext`, `left` |
+| [119 Legend](../demo/chart_lab/atlas/accessories.py#L184) | `legend` | `legend` | months and hours by team | [20 controls](../demo/chart_lab/atlas/features/accessories.py#L183) · `legend.show`, `legend.overflow`, `series.stack` |
+| [120 Tooltip](../demo/chart_lab/atlas/accessories.py#L197) | `tooltip` | `tooltip` | months and orders by region | [12 controls](../demo/chart_lab/atlas/features/accessories.py#L200) · `tooltip.trigger`, `series.smooth` |
