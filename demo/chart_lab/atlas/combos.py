@@ -8,6 +8,7 @@ import numpy as np
 from InstructionX_UIKit import theme
 from InstructionX_UIKit.charts import templates
 
+from .analysis import _ramp
 from .classic import _prices
 
 
@@ -145,13 +146,13 @@ def windRose(frame, *, calm=4., maximum=20., gap=.12):
                                calm=calm,maximum=maximum,gap=gap)
 
 
-def filledArea(frame, *, baseline=200., missing=True):
+def filledArea(frame, *, baseline=200., missing=True, gradient=None):
     """蓄水量以指定基线填充，仪表断报时在缺口两侧分别闭合。"""
     values = [round(680-225*np.cos(i*.48+.14*frame)+52*np.sin(i*.92)) for i in range(24)]
     if missing:
         values[13] = None
     labels = [f"{1+i//12} 年 {1+i%12} 月" for i in range(24)]
     opt = templates.filled_area(values,categories=labels,name="蓄水量",baseline=baseline,
-                                area_style=dict(opacity=.36),line_style=dict(width=2.5))
+                                area_style=dict(opacity=.36,**_ramp(gradient)),line_style=dict(width=2.5))
     opt["yAxis"] = dict(min=200,max=1050,name="万 m³")
     return opt

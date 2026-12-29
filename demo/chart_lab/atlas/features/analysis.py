@@ -4,7 +4,7 @@
 from .cartesian import P, Q, ALL, alpha, size, width
 from .fields import choice, color, flag, form, number, text
 from .fields2d import scale
-from .lines import curve, stroke
+from .lines import curve, gradient, stroke
 from .shares import angle
 
 
@@ -12,8 +12,13 @@ def rangeArea():
     return form(
         ("区间", alpha(P+"areaStyle.opacity", .22, "填充"), color("底色", P+"areaStyle.color", "primary"),
          flag("边线", P+"lineStyle.show", True)),
-        ("上下界", width(P+"lineStyle.width", 1.5), stroke(P+"lineStyle.type"),
+        ("填充", gradient(), flag("缺测区间", "@missing")),
+        ("上下界", width(P+"lineStyle.width", 1.2), stroke(P+"lineStyle.type"),
          color("颜色", P+"lineStyle.color", "primary")),
+        *((label, choice("线型", P+edge+"LineStyle.type", ("随上下界", None), ("实线", "solid"),
+                       ("虚线", "dashed"), ("点线", "dotted")),
+           width(P+edge+"LineStyle.width", 1.2), color("颜色", P+edge+"LineStyle.color", "primary"))
+          for label,edge in (("上边界","upper"),("下边界","lower"))),
         ("实测", curve(Q), width(Q+"lineStyle.width", 2.4), flag("标出测点", Q+"showSymbol")),
         ("对照", flag("预期区间", "!visible.预期区间", True), flag("实测", "!visible.实测", True),
          color("实测颜色", Q+"color", "success")),
@@ -22,9 +27,11 @@ def rangeArea():
 
 def rangeBar():
     return form(
-        ("分组", number("组间距", ALL+"groupGap", .2, 0., .85, .05),
+        ("分组", choice("方向", "@vertical", ("横向", False), ("纵向", True)),
+         number("组间距", ALL+"groupGap", .2, 0., .85, .05),
          size(ALL+"itemStyle.radius", 3, "圆角", 0., 14.),
          width(ALL+"itemStyle.borderWidth", 0, "描边", 0.)),
+        ("填充", gradient(), color("边框", ALL+"itemStyle.borderColor", "text.secondary")),
         ("计划", flag("显示计划", "!visible.计划", True), alpha(P+"itemStyle.opacity", .58),
          color("颜色", P+"color", "primary")),
         ("实际", flag("显示实际", "!visible.实际", True), alpha(Q+"itemStyle.opacity"),
@@ -40,7 +47,7 @@ def histogram():
          flag("概率密度", "@density")),
         ("柱形", alpha(P+"itemStyle.opacity", .86), color("填充", P+"itemStyle.color", "primary"),
          width(P+"itemStyle.borderWidth", 1, "边框", 0.)),
-        ("轮廓", color("边框", P+"itemStyle.borderColor", "bg.base")),
+        ("轮廓", color("边框", P+"itemStyle.borderColor", "bg.base"), gradient()),
     )
 
 
@@ -52,6 +59,7 @@ def waterfall():
          size(P+"itemStyle.radius", 2, "圆角", 0., 18.), width(P+"itemStyle.borderWidth", 0, "描边", 0.)),
         ("配色", color("增加", P+"increaseStyle.color", "success"), color("减少", P+"decreaseStyle.color", "danger"),
          color("合计", P+"totalStyle.color", "primary")),
+        ("填充", gradient(), color("边框", P+"itemStyle.borderColor", "text.secondary"), alpha(P+"itemStyle.opacity")),
         ("连接线", width(P+"connectorStyle.width", 1), stroke(P+"connectorStyle.type", first="dashed"),
          color("颜色", P+"connectorStyle.color", "text.secondary")),
     )
@@ -98,6 +106,8 @@ def spectrogram():
     return form(
         ("能量", number("下限 dB", P+"colorScale.min", -85, -110, -60, 5),
          number("上限 dB", P+"colorScale.max", -12, -42, 0, 2)),
+        ("频率", number("上限 Hz", "@upper", 120, 60, 240, 20), number("频点数", "@points", 96, 16, 256, 8),
+         flag("显示 kHz", "@kilo")),
         scale(-85, -12),
         ("越界", color("低值", P+"colorScale.under", "primary"), color("高值", P+"colorScale.over", "danger")),
     )
