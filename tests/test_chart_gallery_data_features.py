@@ -13,12 +13,14 @@ from PySide6.QtWidgets import QApplication
 from shiboken6 import delete
 
 from InstructionX_UIKit.theme import T, ThemeManager
-from demo.chart_lab.atlas.catalog import resolve
+from demo.chart_lab.atlas.catalog import ENTRIES, resolve
+from demo.chart_lab.atlas.details import _matrix
 from demo.chart_lab.atlas.features.fields import activate, changes
 from demo.chart_lab.atlas.features.registry import options
 from demo.chart_lab.atlas.player import Player
 from demo.chart_lab.atlas.readouts import compare_item
 from demo.chart_lab.atlas.sources import source
+from demo.chart_lab.atlas.window import AtlasWindow
 
 APP = QApplication.instance() or QApplication([])
 ThemeManager.instance().apply(APP)
@@ -139,6 +141,85 @@ class Samples(unittest.TestCase):
         b = p.widget.probe(.24, .1, series="主应力")
         self.assertFalse(np.allclose(a["value"], b["value"]))
         self.assertEqual(self.replay(p)["interpolation"], "nearest")
+
+    def test_missing_pair(self):
+        p, layer = self.example("correlation", {"series.0.missingText": "缺测"})
+        self.assertEqual(compare_item(p, layer._hits[5][1]), ["振动 × 转速", "缺测", "无配对样本"])
+        for cell, count in (((5, 0), 0), ((0, 1), 140)):
+            title, peer = _matrix(p.widget, 0, cell)
+            self.assertEqual("无配对样本" in title, not count)
+            self.assertEqual(peer["series"][0]["data"].shape, (count, 2))
+        self.assertIsNone(self.replay(p)["data"][5][2])
+
+    def test_frequency_response(self):
+        p, _ = self.example("nyquist", {"@conjugate": False, "@symbol": 1, "@tint": T("color.primary")})
+        path, mark = p.widget.option()["series"]
+        self.assertEqual((path["name"], mark["name"], mark["symbol"]), ("正频率", "临界点", "circle"))
+        self.assertEqual(mark["accentColor"], T("color.primary"))
+        p = Player(resolve("bode"))
+        self.addCleanup(delete, p.widget)
+        original = p.config[0]["series"][0]
+        p.configure(edits(p.entry, {"@linear": True}))
+        linear = p.config[0]["series"][0]
+        self.assertEqual((original["unit"], linear["unit"]), ("dB", "倍"))
+        for left, right in zip(original["data"], linear["data"], strict=True):
+            self.assertAlmostEqual(10 ** (left["value"][1] / 20), right["value"][1])
+
+    def test_wrapped_legend(self):
+        name = "客户服务与支持"
+        p, _ = self.example("legend", {"!visible." + name: False})
+        legend = p.widget.legend
+        self.assertEqual(len(legend._item_rects), 10)
+        self.assertGreater(legend._item_rects[-1].y(), legend._item_rects[0].y())
+        for rect, (text, _) in zip(legend._item_rects, legend._items, strict=True):
+            self.assertTrue(legend.rect.contains(rect.center()))
+            self.assertEqual(legend.hit_test(rect.center()), text)
+        self.assertFalse(p.widget.is_series_visible(name))
+        self.replay(p)
+        p.configure({})
+        draw(p)
+        self.assertEqual(len(p.widget.legend._items), 4)
+
+    def test_spatial_labels(self):
+        for entry in ENTRIES[:24]:
+            with self.subTest(key=entry.key):
+                p = Player(entry)
+                try:
+                    p.configure(edits(entry, {"$faces": 1, "grid3D.labels.2": "高程"}))
+                    self.assertEqual(p.widget.navigator._buttons["+Y"].text(), "后")
+                    self.assertEqual(p.config["grid3D"]["labels"][2], "高程")
+                finally:
+                    delete(p.widget)
+
+    def test_degenerate_objects(self):
+        for key, field, counts in (("tensor3D", "@nulls", [6]), ("uncertainty3D", "@identical", [1, 198])):
+            p = Player(resolve(key))
+            self.addCleanup(delete, p.widget)
+            p.configure(edits(p.entry, {field: True}))
+            points = [len(b.ids) for b in p.widget._objects[0].batches if b.kind == "point"]
+            self.assertEqual(sorted(points), counts)
+        p = Player(resolve("network3D"))
+        self.addCleanup(delete, p.widget)
+        p.configure(edits(p.entry, {"@loops": True}))
+        edges = p.config["series"][0]["data"]["edges"]
+        self.assertEqual(len(edges), 39)
+        self.assertEqual([e["source"] for e in edges if e["source"] == e["target"]], [0, 12, 24])
+
+    def test_volume_statistics(self):
+        a = AtlasWindow()
+        self.addCleanup(delete, a)
+        a.select("volume3D")
+        a._features(a.features.shortcut({"series.0.brickSize": 2, "series.0.textureBudget": 3,
+                                         "series.0.maxSteps": 2}))
+        info = a.player.widget.diagnostics()["volume"][0]
+        self.assertEqual((info["bricks"], info["maxSteps"], info["requiredBytes"]), (216, 512, 442369))
+        for text in ("/216", "512 步", "432.0 KiB / 512 KiB"):
+            self.assertIn(text, a.result.text())
+        a._step()
+        self.assertIn("/216", a.result.text())
+        a._message("选中体素")
+        a._step()
+        self.assertEqual(a.result.text(), "选中体素")
 
     def test_node_focus(self):
         p, layer = self.example("tree", {"series.0.rootPath": 2, "series.0.selectedPath": 2})
