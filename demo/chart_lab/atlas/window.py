@@ -429,6 +429,9 @@ class AtlasWindow(Paper):
         self.display.restore(other.display.patch())
         self.features.copy_values(other.features)
         self._features(dict(other.player.edits))
+        if (index := other.variant.currentIndex()) >= 0:
+            # 快捷切换直接更新系列，不一定有表单补丁。复制时沿用同一条路径。
+            self.variant.setCurrentIndex(index)
         if other.comparison:
             self._show_pair(other._selected)
         else:
@@ -777,7 +780,7 @@ class AtlasWindow(Paper):
                                 display=self.display.patch(),
                                 edits=self.player.export_edits(),
                                 comparison=(self._selected,) if self.comparison else (),
-                                choice=max(0,self.variant.currentIndex()),
+                                choice=0 if self.player.edits else max(0,self.variant.currentIndex()),
                                 dark=ThemeManager.instance().effective_mode=="dark")
             self.editor.set_text(self._code)
             self.copy.setText("复制脚本" if full else "复制配置")
