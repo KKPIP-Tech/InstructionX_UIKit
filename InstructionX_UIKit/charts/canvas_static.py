@@ -51,6 +51,10 @@ class CanvasStaticScene:
                     _kind, path, color = command
                     painter.setFillStyle(color)
                     painter.fill(path)
+                elif kind == "gradient_fill":
+                    _kind, path, gradient = command
+                    painter.setFillStyle(gradient.build())
+                    painter.fill(path)
                 elif kind == "fill_run":
                     _kind, paths, color = command
                     painter.setFillStyle(color)

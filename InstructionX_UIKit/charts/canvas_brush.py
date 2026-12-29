@@ -10,15 +10,17 @@ from PySide6.QtGui import QColor
 
 @dataclass(frozen=True, slots=True)
 class LinearGradient:
-    """等距色标按起点到终点排列，避免跨帧持有已交给画家的渐变。"""
+    """未指定位置时均匀排列色标，避免跨帧持有已交给画家的渐变。"""
 
     start: QPointF
     end: QPointF
     colors: tuple[QColor, ...]
+    offsets: tuple[float, ...] = ()
 
     def build(self) -> QCanvasLinearGradient:
         gradient = QCanvasLinearGradient(self.start, self.end)
         last = len(self.colors) - 1
         for index, color in enumerate(self.colors):
-            gradient.setColorAt(index / last if last else 0.0, color)
+            position = self.offsets[index] if self.offsets else (index / last if last else 0.0)
+            gradient.setColorAt(position, color)
         return gradient

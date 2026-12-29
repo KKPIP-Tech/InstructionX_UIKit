@@ -48,12 +48,14 @@ class Ramp:
     stops: tuple
 
     def brush(self, path, canvas):
-        if canvas:
-            from PySide6.QtCanvasPainter import QCanvasLinearGradient as Gradient
-        else:
-            from PySide6.QtGui import QLinearGradient as Gradient
         rect = path.boundingRect()
-        gradient = Gradient(rect.topLeft(), rect.bottomLeft())
+        if canvas:
+            from .canvas_brush import LinearGradient
+            return LinearGradient(rect.topLeft(), rect.bottomLeft(),
+                                  tuple(color for _, color in self.stops),
+                                  tuple(offset for offset, _ in self.stops))
+        from PySide6.QtGui import QLinearGradient
+        gradient = QLinearGradient(rect.topLeft(), rect.bottomLeft())
         for offset, color in self.stops:
             gradient.setColorAt(offset, color)
         return gradient
@@ -196,8 +198,10 @@ class Geometry:
             path.addPath(item.path)
             if item.fill is not None:
                 fill = item.fill
-                commands.append(("fill", path, fill.brush(item.path, True)
-                                 if isinstance(fill, Ramp) else QColor(fill)))
+                if isinstance(fill, Ramp):
+                    commands.append(("gradient_fill", path, fill.brush(item.path, True)))
+                else:
+                    commands.append(("fill", path, QColor(fill)))
             if item.stroke is not None and item.width > 0:
                 commands.append(("stroke_pen", path, QColor(item.stroke), item.width,
                                  QCanvasPainter.LineCap[item.cap.title()],
