@@ -178,19 +178,33 @@ def radar(frame, *, previous="circle", current="diamond", reference=(60, 80)):
                 chartMode="compare",areaStyle=dict(opacity=.12),lineStyle=dict(width=2.))
 
 
-def gauge(frame, *, peak=True):
+def gauge(frame, *, peak=True, stale=False, lower=0, upper=100, bands=3, first=60, second=85,
+          normal=None, caution=None, high=None):
     """刻线标记目标负载。指向表盘，比较当前读数和最近一段时间内的峰值。"""
-    times = frame-np.linspace(0.,18.,91)
+    times = (0. if stale else frame)-np.linspace(0.,18.,91)
     values = 53.+31.*np.sin(times*.14)+8.*np.cos(times*.43)
     reading = dict(name="当前负载",value=round(float(values[0]),2))
     if peak:
         reading["peak"] = round(float(values.max()),2)
-    return _one("gauge","处理器",[reading],min=0,max=100,
+    if stale:
+        reading.update(stale=True, timestamp="11:42:06")
+    normal, caution, high = normal or "color.success", caution or "color.warning", high or "color.danger"
+    segments = {
+        3: [("正常", first, normal), ("关注", second, caution), ("高负载", upper, high)],
+        2: [("常规", first, normal), ("高负载", upper, high)],
+        1: [("负载", upper, normal)],
+    }[bands]
+    colors, labels = [], []
+    start = lower
+    for name, end, tint in segments:
+        colors.append(((end-lower)/(upper-lower), tint))
+        labels.append(f"{name}  {start}–{end}%")
+        start = end
+    return _one("gauge","处理器",[reading],min=lower,max=upper,
                 pointer=dict(show=True,length="64%"),anchor=dict(show=True),
                 chartMode="thresholds",unit="%",target=75,peakLabel="峰值",targetLabel="目标",
-                axisLine=dict(lineStyle=dict(width=16,color=[(.6,"color.success"),(.85,"color.warning"),
-                                                             (1.,"color.danger")])),
-                bandLabels=["正常  0–60%","关注  60–85%","高负载  85–100%"],progress=dict(show=False))
+                axisLine=dict(lineStyle=dict(width=16,color=colors)),bandLabels=labels,
+                progress=dict(show=False),**({"staleLabel": "上次更新"} if stale else {}))
 
 
 def funnel(frame):
