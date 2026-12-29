@@ -56,7 +56,7 @@ def _dependencies(function, *helpers):
 
 def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, camera=None, choice=0,
            show_navigation=None, display=None, edits=None, comparison=(), selected=(), period=0,
-           brush=None, category_brush=False):
+           brush=None, category_brush=False, view_range=None):
     """最小版生成示例输入和创建语句。独立版另带应用、主题、更新与生命周期。"""
     entry = resolve(entry)
     edits = edits or {}
@@ -146,6 +146,8 @@ def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, 
     for method, values in program.commands(edits):
         args = ", ".join(repr(v) for v in values)
         create += f"\nchart.{method}({args})"
+    if view_range:
+        create += f"\nchart.set_view_range({int(view_range[0])}, {int(view_range[1])})"
     if brush and "!brush" not in edits:
         spans = [tuple(float(v) for v in span) if span is not None else None for span in brush]
         if category_brush:
