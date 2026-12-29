@@ -103,7 +103,8 @@ class Article(QObject):
         heading = label(self.root, "使用方法", "title.lg", "semibold")
         self.layout.addWidget(heading)
         self.anchors.append(("使用方法", heading))
-        self._code_link = self._tool("查看代码", "使用方法", "code")
+        caption = "基础用法" if self.key == "charts" else "查看代码"
+        self._code_link = self._tool(caption, "使用方法", "code")
         self.layout.addWidget(label(self.root, self.lesson.summary, "lg", wrap=True))
         self.sample = CodeSample(self.root, self.lesson, name=self.topic.label)
         self.layout.addWidget(self.sample)
