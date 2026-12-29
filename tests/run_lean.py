@@ -14,10 +14,12 @@ from tempfile import mkdtemp
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-MODELS = ("History", "Feed", "Hold", "Chart", "Buffer", "Store", "Layout", "Binding", "Editor", "Graph", "Time", "Transport", "Spatial")
 
+from tests.formal.obligations import LAWS, check_known, check_laws
 from tests.formal.protocol import VERSION, audit, compare, source, validate
 from tests.run_invariants import revision
+
+MODELS = tuple(LAWS)
 
 
 def write(path, payload):
@@ -58,6 +60,7 @@ def run_model(name, lean, root):
         cases.extend(adapter.extended_samples())
     if not cases or len({c.name for c in cases}) != len(cases):
         raise ValueError(f"{name} 真实用例为空或重复")
+    check_known(name, cases)
     real, generated, defects = [], [], []
     # 先独立执行真实入口。即使 Lean 拒绝解析，原始事件也会留在证据目录中。
     with checked_callbacks():
@@ -75,6 +78,7 @@ def run_model(name, lean, root):
     module = ROOT / "tests" / "formal" / f"{name}.lean"
     original = module.read_bytes()
     names, code = source(name, original.decode("utf-8"))
+    check_laws(name, names)
     path = folder / "Check.lean"
     path.write_bytes(code.encode("utf-8"))
     inputs = json.dumps([r["events"] for r in real], separators=(",", ":")).encode("ascii") + b"\n"

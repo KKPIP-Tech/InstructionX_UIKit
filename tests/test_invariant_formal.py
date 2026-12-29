@@ -21,7 +21,8 @@ sys.path.insert(0, str(ROOT))
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit import ThemeManager
 from tests import run_lean
-from tests.formal.protocol import HEADER, audit, compare, source, validate
+from tests.formal.obligations import KNOWN, check_known, check_laws
+from tests.formal.protocol import HEADER, Scenario, audit, compare, source, validate
 from tests.perf.qt_window_check import checked_callbacks
 
 APP = QApplication.instance() or QApplication([])
@@ -67,9 +68,27 @@ class Protocol(unittest.TestCase):
                 targets = ["IX"+model+"."+line.split()[-1] for line in data.splitlines()
                            if line.startswith("#print axioms ")]
                 self.assertCountEqual(names, targets)
+                check_laws(model, names)
+                with self.assertRaisesRegex(ValueError, "定理清单"):
+                    check_laws(model, names[:-1] + [names[0]])
                 self.assertNotIn("\r\r\n", code)
                 with self.assertRaises(ValueError):
                     source(model, data+"\ntheorem fake : False := by sorry\n")
+
+    def test_known_limits(self):
+        self.assertLessEqual(KNOWN.keys(), set(run_lean.MODELS))
+        for name in run_lean.MODELS:
+            module = importlib.import_module(f"tests.formal.{name.lower()}")
+            cases = list(module.samples()) + list(getattr(module, "extended_samples", list)())
+            check_known(name, cases)
+            known = [c for c in cases if c.defect]
+            with self.subTest(model=name), self.assertRaisesRegex(ValueError, "输入变化"):
+                check_known(name, [*cases, Scenario("新问题", [[1]], "unreviewed")])
+            if known:
+                changed = Scenario("名称相同但操作不同", [[999]], known[0].defect)
+                for rows in (known[1:], [*known, known[0]], [changed, *known[1:]]):
+                    with self.subTest(model=name), self.assertRaisesRegex(ValueError, "输入变化"):
+                        check_known(name, rows)
 
     def test_no_false_success(self):
         # 缺少工具时仅原生脚本能继续。证明入口必须明确拒绝，不能降级为未经核实的通过。
