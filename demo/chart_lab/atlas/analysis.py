@@ -84,14 +84,22 @@ def histogram(frame, *, mode="explicit", step=10, density=False, gradient=None):
                 y=dict(min=0,max=maximum),**options)
 
 
-def waterfall(frame, *, gradient=None):
-    """从期初余额逐项归因。起始帧的期末余额为七十万元。"""
+def waterfall(frame, *, gradient=None, balance=108, carry=False, subtotal=False):
+    """从期初余额逐项归因。比较期初柱和承接上期余额，小计只做汇总。"""
     terms = [-16,12,-24,8,-18+round(7*np.sin(.23*frame),3)]
-    data = [dict(kind="start",value=108),*[dict(kind="delta",value=x) for x in terms],
-            dict(kind="total")]
-    return _one("waterfall","利润",data,**({"itemStyle":_ramp(gradient)} if gradient else {}),
-                x=["期初","材料","服务","运营","其他收入","折旧","期末"],
-                y=dict(name="万元",unit="万元"))
+    data = [dict(kind="delta", value=x) for x in terms]
+    labels = ["材料", "服务", "运营", "其他收入", "折旧"]
+    if subtotal:
+        data.insert(3, dict(kind="subtotal"))
+        labels.insert(3, "小计")
+    settings = {"itemStyle":_ramp(gradient)} if gradient else {}
+    if carry:
+        settings["opening"] = balance
+    else:
+        data.insert(0, dict(kind="start", value=balance))
+        labels.insert(0, "期初")
+    return _one("waterfall", "利润", [*data, dict(kind="total")], **settings,
+                x=[*labels, "期末"], y=dict(name="万元", unit="万元"))
 
 
 def errorBar(frame):
@@ -126,7 +134,7 @@ def violin(frame, *, median=True, quartiles=True):
     return _one("violin","膜厚",data,x=labels,y=dict(min=11,max=21,name="μm"),maxWidth=124)
 
 
-def spectrogram(frame, *, upper=120, points=96, kilo=False):
+def spectrogram(frame, *, upper=120, points=96, kilo=False, millis=False):
     """能量矩阵行对应时间、列对应频率。传入的是已计算的分贝值。"""
     t = np.linspace(0.,8.,193)
     f = np.linspace(0.,float(upper),points)
@@ -136,9 +144,10 @@ def spectrogram(frame, *, upper=120, points=96, kilo=False):
     for freq in (27.+6.*np.sin(x+shift),45.+6.*x+4.*np.cos(2*x+shift),103.-3.*x):
         db += 56.*np.exp(-.5*((y-freq)/2.7)**2)
     scale,unit = (.001,"kHz") if kilo else (1,"Hz")
-    return _one("spectrogram","振动",dict(t=t,f=f*scale,values=db),unit="dB",
-                **({"frequencyUnit":unit} if kilo else {}),
-                x=dict(type="value",name="s",min=0,max=8),y=dict(name=unit,min=0,max=upper*scale),
+    time_scale, time_unit = (1000, "ms") if millis else (1, "s")
+    return _one("spectrogram","振动",dict(t=t*time_scale,f=f*scale,values=db),unit="dB",
+                **({"frequencyUnit":unit} if kilo else {}), **({"timeUnit":time_unit} if millis else {}),
+                x=dict(type="value",name=time_unit,min=0,max=8*time_scale),y=dict(name=unit,min=0,max=upper*scale),
                 colorScale=dict(show=True,unit="dB",min=-85,max=-12))
 
 
@@ -178,12 +187,22 @@ def volumeProfile(frame, *, step=.5):
                 y=dict(min=30,max=40.5,name="元"))
 
 
-def bullet(frame, *, target=80, ranges=None):
+def bullet(frame, *, target=80, ranges=None, bands=None):
     """分档背景、实绩和目标刻度使用同一百分比量程。"""
     labels = ["切割","成型","抛光","组装","校验"]
     data = [dict(id=i,value=round(71+15*np.sin(frame*.23+i),1),target=target+i*2,ranges=ranges or [45,75,100])
             for i in range(5)]
-    return _one("bullet","产能利用率",data,y=labels,x=dict(type="value",min=0,max=100,name="%"))
+    settings = {}
+    if bands:
+        from InstructionX_UIKit.theme import T
+        from PySide6.QtGui import QColor
+        colors = []
+        for index in np.linspace(0, len(bands)-1, len(data[0]["ranges"])).round().astype(int):
+            color = QColor(T("color."+bands[index]))
+            color.setAlphaF(.26)
+            colors.append(color.name(QColor.HexArgb))
+        settings["rangeColors"] = colors
+    return _one("bullet","产能利用率",data,y=labels,x=dict(type="value",min=0,max=100,name="%"),**settings)
 
 
 def hexbin(frame, *, weighted=False):

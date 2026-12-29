@@ -80,7 +80,7 @@ def revision(key, series):
     if key=="controlChart":
         return _rows(data,0,1 if series["type"]=="scatter" else 16)
     if key=="waterfall":
-        return _rows(data,5,6)
+        return _rows(data,n-2,n-1)
     if key in ("polar","windRose","ecdf","correlation","progressRing","pareto","depthBook",
                "blandAltman","slopeField","nyquist","funnel","graphic","lines","radar","pie",
                "qqPlot","dendrogram","phasePortrait"):
