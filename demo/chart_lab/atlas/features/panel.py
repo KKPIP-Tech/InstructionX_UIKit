@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """预览下方的特性栏。按当前图的能力和实际列宽成组浏览，图表保持可见。"""
 
+from dataclasses import replace
 from math import ceil
 from decimal import Decimal
 
@@ -149,6 +150,7 @@ class FeatureBar(QWidget):
         self.pages = []
         self.cells = {}
         self.fields = {}
+        self._choices = {}
         self.values = {}
         self.groups = {}
         self._count = 0
@@ -159,6 +161,7 @@ class FeatureBar(QWidget):
             self.index.hide()
         self.cells.clear()
         self.fields = {path: f for path, (_, f) in form.items()}
+        self._choices = {k: f.choices for k, f in self.fields.items() if f.choices}
         self.values.clear()
         self.groups.clear()
         for path, (group, _) in form.items():
@@ -187,7 +190,31 @@ class FeatureBar(QWidget):
                     self.cells[key].control.setFocus(Qt.ShortcutFocusReason)
                 return
 
+    def _replace_choices(self, key, choices):
+        field = self.fields[key]
+        if field.choices == choices:
+            return
+        self.fields[key] = replace(field, choices=choices)
+        if cell := self.cells.get(key):
+            cell.field = self.fields[key]
+            with QSignalBlocker(cell.control):
+                cell.control.set_items([label for label, _ in choices])
+
+    def reflect_choices(self, mapping):
+        """保留最近一次拖动的自定义值。再次拖动时替换它，避免不断增加下拉菜单项。"""
+        values = {}
+        for key, value in mapping.items():
+            base = self._choices[key]
+            index = next((i for i, (_, choice) in enumerate(base) if value == choice), None)
+            if index is None:
+                index = len(base)
+                self._replace_choices(key, (*base, ("手动", value)))
+            values[key] = index
+        return self.shortcut(values)
+
     def copy_values(self, other):
+        for key in self._choices:
+            self._replace_choices(key, other.fields[key].choices)
         self.values = other.values.copy()
         self._sync()
         if other.cells:
