@@ -55,7 +55,8 @@ def _dependencies(function, *helpers):
 
 
 def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, camera=None, choice=0,
-           show_navigation=None, display=None, edits=None, comparison=(), selected=(), period=0):
+           show_navigation=None, display=None, edits=None, comparison=(), selected=(), period=0,
+           brush=None, category_brush=False):
     """最小版生成示例输入和创建语句。独立版另带应用、主题、更新与生命周期。"""
     entry = resolve(entry)
     edits = edits or {}
@@ -76,6 +77,8 @@ def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, 
     if comparison:
         imports.add("from PySide6.QtWidgets import QWidget, QHBoxLayout")
         imports.add("from InstructionX_UIKit.charts import ChartWidget")
+    if brush and category_brush:
+        imports.add("from InstructionX_UIKit.charts.selection import select")
     if entry.mode=="3d":
         imports.add("from InstructionX_UIKit.charts.three import Chart3DWidget")
         create = "chart = Chart3DWidget()\nchart.set_option(option)"
@@ -143,6 +146,13 @@ def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, 
     for method, values in program.commands(edits):
         args = ", ".join(repr(v) for v in values)
         create += f"\nchart.{method}({args})"
+    if brush and "!brush" not in edits:
+        spans = [tuple(float(v) for v in span) if span is not None else None for span in brush]
+        if category_brush:
+            create += ("\n# 拖动产生的类目区间保留列内位置。整列选择可用 chart.set_brush_range。"
+                       f"\nselect(chart, {spans[0]!r}, {spans[1]!r}, origin=None, linked=True)")
+        else:
+            create += f"\nchart.set_brush_range({spans[0]!r}, {spans[1]!r})"
     for index in selected:
         create += f"\nchart.set_series_selected({int(index)})"
     parts.append(initial+create)
