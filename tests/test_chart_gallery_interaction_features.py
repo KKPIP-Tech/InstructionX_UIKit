@@ -231,6 +231,23 @@ class Interactions(unittest.TestCase):
         atlas.preset.setCurrentIndex(2)
         atlas._display_changed({"tooltip": {"show": False}})
         self.assertEqual(initial, domain(view))
+        for page in (1, 2):
+            atlas.tab.set_current(page, False)
+            ns = {"__name__": "example"}
+            exec(atlas._code, ns)
+            other = ns["chart"]
+            try:
+                passive(other)
+                other.resize(720, 333)
+                other.show()
+                flush()
+                self.assertEqual(domain(other), initial)
+                if page == 2:
+                    self.assertTrue(ns["advance"]())
+            finally:
+                dispose(other)
+        atlas.tab.set_current(0, False)
+        flush()
         peer = AtlasWindow(atlas.entry.key, embedded=True)
         try:
             passive(peer)

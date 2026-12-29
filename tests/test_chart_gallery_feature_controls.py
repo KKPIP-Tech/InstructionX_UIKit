@@ -151,6 +151,99 @@ class FeatureControls(unittest.TestCase):
         pose = a.player.widget.camera.pose
         self.assertEqual((pose.yaw, pose.tilt), (initial["yaw"], initial["tilt"]))
 
+
+    def test_live_time_and_period(self):
+        a = self.a
+        a.select("timeline")
+        def period(w):
+            return next(c for c in w.components if c.option_key == "timeline")
+        period(a.player.widget).goto(3)
+        self.assertTrue(a.player.play(.37))
+        a.tab.set_current(2, False)
+        ns = {"__name__": "example"}
+        exec(a._code, ns)
+        chart = ns["chart"]
+        try:
+            self.assertEqual(period(chart).current, 3)
+            self.assertEqual(ns["phase"], a.player.number)
+            self.assertIs(type(ns["number"]), int)
+            chart.setAttribute(Qt.WA_ShowWithoutActivating)
+            chart.show()
+            flush()
+            self.assertTrue(ns["advance"]())
+        finally:
+            close(chart)
+        a.tab.set_current(0, False)
+        a.patch.click()
+        a.tab.set_current(1, False)
+        self.assertIn("不回放局部修订", a.explain.text())
+        a.tab.set_current(0, False)
+        a.step.click()
+        a.tab.set_current(1, False)
+        self.assertNotIn("局部修订", a.explain.text())
+
+    def test_embedded_shortcuts(self):
+        a = AtlasWindow("line", embedded=True)
+        self.addCleanup(close, a)
+        a.setAttribute(Qt.WA_ShowWithoutActivating)
+        a.resize(770, 620)
+        a.show()
+        flush()
+        self.assertTrue(a.variant.isVisible())
+        self.assertGreaterEqual(a.variant.count(), 6)
+        for i in (1, 2, 3, 4, 5, 0):
+            with self.subTest(style=a.variant.itemText(i)):
+                a.variant.setCurrentIndex(i)
+                flush()
+                layer = a.player.widget.option()["series"][1]
+                self.assertEqual(bool(layer.get("smooth")), i == 3)
+                self.assertEqual(bool(layer.get("step")), i == 4)
+                self.assertEqual(bool(layer.get("showSymbol")), i == 1)
+                self.assertEqual(bool(layer.get("endLabel", {}).get("show")), i == 5)
+                self.assertEqual(bool(layer.get("markPoint", {}).get("data")), i == 2)
+                self.assertEqual(a.features.values.get("$points", 0), {1: 2, 2: 1, 5: 4}.get(i, 0))
+        self.assertFalse(a.features.values)
+
+    def test_legend_and_checkboxes(self):
+        a = self.a
+        count = 0
+        for e in ENTRIES:
+            if e.mode != "2d" or not e.source(0).get("legend", {}).get("show"):
+                continue
+            a.select(e.key)
+            flush()
+            view = a.player.widget
+            if e.key == "line":
+                a.variant.setCurrentIndex(2)
+            for i, (name, _) in enumerate(view.legend._items):
+                with self.subTest(chart=e.key, series=name):
+                    key = "!visible." + name
+                    checkbox = self.control(key)
+                    view._layout_all()
+                    pos = view.legend._item_rects[i].center().toPoint()
+                    QTest.mouseClick(view._viewport, Qt.LeftButton, pos=pos)
+                    flush()
+                    self.assertFalse(view.is_series_visible(name))
+                    self.assertFalse(checkbox.isChecked())
+                    self.assertFalse(a.player.edits[key])
+                    a.tab.set_current(1, False)
+                    ns = {}
+                    exec(a._code, ns)
+                    try:
+                        peer = ns["chart"]
+                        self.assertFalse(peer.is_series_visible(name))
+                        if e.key == "line":
+                            self.assertEqual(len(peer.option()["series"][1]["markPoint"]["data"]), 2)
+                    finally:
+                        close(ns["chart"])
+                    a.tab.set_current(0, False)
+                    checkbox.click()
+                    flush()
+                    self.assertTrue(view.is_series_visible(name))
+                    self.assertNotIn(key, a.features.values)
+                    count += 1
+        self.assertGreaterEqual(count, 22)
+
     def test_copy_shortcuts(self):
         a, b = self.a, self.preview()
         for key, items in VARIANTS.items():
