@@ -66,6 +66,24 @@ class Reader(QWidget):
         else:
             self.launcher.show_entry(self.panel.entry.key, preview=self.panel)
 
+    def _add_features(self, card, sample):
+        """保留原参数示例的数据，另设直达同类图表全部选项的入口。"""
+        from .features.registry import options
+        key = "calendar" if sample == "calendarHeatmap" else sample
+        entry = BY_KEY[key]
+        text = f"查看{entry.title}的 {len(options(entry))} 项特性"
+        card.explore = Link(text, "atlas/"+key, card, after="nav-arrow-right", scale="md")
+        card.explore.setToolTip("打开同类图表的交互预览、特性和代码。当前示例的参数会保留。")
+        card.explore.requested.connect(self._open_features)
+        body = card.layout()
+        body.insertWidget(body.count()-1, card.explore, 0, Qt.AlignLeft)
+
+    def _open_features(self, route):
+        self.requested.emit(route)
+        if self.panel:
+            self.panel.tab.set_current(0, False)
+            self.panel.features.browse.setFocus(Qt.ShortcutFocusReason)
+
     def _toolbar(self, mode, key):
         atlas = mode == "atlas"
         self.overview.setVisible(mode == "example" and key != "all")
@@ -74,7 +92,7 @@ class Reader(QWidget):
         if mode == "example" and key != "all":
             last = "calendar" if key == "calendarHeatmap" else key
         self.back.target = "atlas/"+last
-        sample = "calendarHeatmap" if key == "calendar" else key
+        sample = self.directory.sample_for(key)
         self.parameters.setVisible(atlas and sample in self.entries)
         self.parameters.target = "example/"+sample
         self.expand.setVisible(mode in {"atlas", "scene"})
@@ -132,8 +150,12 @@ class Reader(QWidget):
                 target.features.focus_option(field, focus=False)
         elif route == "example/all":
             if self.compare is None:
-                from ...pages.charts import create_comparison_page
+                from ...manual.chart_examples import definitions
+                from ...pages.charts import ChartDemoCard, create_comparison_page
                 self.compare = create_comparison_page()
+                samples = {record[1]: key for _, key, record in definitions()}
+                for card in self.compare.findChildren(ChartDemoCard):
+                    self._add_features(card, samples[card._build])
                 self.pages.addWidget(self.compare)
             target = self.compare
         elif mode == "example":
@@ -143,6 +165,8 @@ class Reader(QWidget):
                 self.form_page = _scroll(self.pages, self.form)
                 self.pages.addWidget(self.form_page)
             self.form.select(self._current)
+            if not hasattr(self.form.card, "explore"):
+                self._add_features(self.form.card, key)
             self.form_page.verticalScrollBar().setValue(0)
             target = self.form_page
         elif mode == "scene":

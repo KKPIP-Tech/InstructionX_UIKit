@@ -278,12 +278,17 @@ class Directory(QWidget):
         else:
             self.requested.emit(next(iter(self.items)))
 
+    def sample_for(self, key):
+        if key == "calendar":
+            return "calendar" if self._last["example"] == "calendar" else "calendarHeatmap"
+        return key
+
     def _switch(self, index):
         mode = self.modes[index]
         name = self._last[mode]
         if mode == "example" and self.route.startswith("atlas/") and self.route[6:] in self.forms:
-            name = self.route[6:]
-        if mode == "atlas" and self.route.startswith("example/"):
+            name = self.sample_for(self.route[6:])
+        if mode == "atlas" and self.route.startswith("example/") and self.route != "example/all":
             name = self.route[8:] if self.route[8:] in BY_KEY else "calendar"
         self.requested.emit(mode+"/"+name)
 
