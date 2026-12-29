@@ -187,6 +187,7 @@ class AtlasWindow(Paper):
         self.result.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
         self.result.setAccessibleName("当前图表读数")
         self.result.setTextFormat(Qt.PlainText)
+        self._show_volume_stats = False
         reading = _row()
         reading.addWidget(self.result, 1)
         self.linked = Link("", parent=self.preview, scale="md", height="space.6")
@@ -604,6 +605,7 @@ class AtlasWindow(Paper):
             self._pair_label()
 
     def _message(self,text):
+        self._show_volume_stats = False
         self.result.setText(text)
         self.result.setToolTip(text)
 
@@ -754,9 +756,21 @@ class AtlasWindow(Paper):
         if info:
             self._message("剖线    "+_abbreviate(info))
 
+    def _volume_stats(self):
+        """取自当前体图的实际输入和分块结果。切换参数时不改变精度。"""
+        stats = self.player.widget.diagnostics()["volume"][0]
+        blocks = (f"空块 {stats['emptyBricks']}/{stats['bricks']}" if stats["bricks"] > 1 else "未跳过空块")
+        budget = stats["textureBudget"]
+        limit = f"{budget >> 20} MiB" if budget >= 1 << 20 else f"{budget >> 10} KiB"
+        self._message(f"{blocks}    ·    每条射线最多 {stats['maxSteps']} 步    ·    "
+                      f"纹理 {stats['requiredBytes']/1024:.1f} KiB / {limit}")
+        self._show_volume_stats = True
+
     def _state(self):
         if not self.player:
             return
+        if self.entry.key == "volume3D" and self._show_volume_stats:
+            self._volume_stats()
         devices = []
         for view in self.player.views:
             cap = view.capabilities()
@@ -956,6 +970,8 @@ class AtlasWindow(Paper):
     def _features(self, edits):
         previous = self.player.edits
         self._configure(edits)
+        if self.entry.key == "volume3D":
+            self._volume_stats()
         if self.comparison:
             if self.entry.key == "waterfall3D" and previous.get("@selected") != edits.get("@selected"):
                 self._selected = edits.get("@selected", -1)
