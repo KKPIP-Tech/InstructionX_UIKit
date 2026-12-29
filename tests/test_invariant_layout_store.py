@@ -75,7 +75,12 @@ class AtomicSave(unittest.TestCase):
                     self.assertEqual(current.split_tree, {"方向": "上下", "sizes": [3, 1]})
 
     def test_overlapping_independent_targets(self):
-        self.assertEqual(overlapping_writes(same_path=False), ("甲", "成功", "乙"))
+        observed = []
+        self.assertEqual(overlapping_writes(same_path=False, observations=observed), ("甲", "成功", "乙"))
+        self.assertEqual(observed, [
+            ("原件", "原件", "甲", None), ("原件", "原件", "甲", "乙"),
+            ("甲", "原件", None, "乙"), ("甲", "乙", None, None),
+        ])
 
     def test_partial_write(self):
         write = Path.write_text

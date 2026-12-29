@@ -12,7 +12,7 @@ from unittest.mock import patch
 from InstructionX_UIKit import LayoutPersistence, WorkspaceLayout
 
 
-def overlapping_writes(same_path):
+def overlapping_writes(same_path, *, observations=None):
     """只安排替换顺序。第二份还没有调用系统替换时，先独立重读第一份。"""
     with TemporaryDirectory() as folder:
         first = Path(folder) / "A.json"
@@ -23,12 +23,21 @@ def overlapping_writes(same_path):
         owner = get_ident()
         replace = os.replace
 
+        def record():
+            # 两个屏障之间才读回磁盘，避免读取正在写入的临时文件。旁观者只收标识。
+            if observations is not None:
+                paths = first, second, first.with_name("A.json.tmp"), second.with_name(second.name + ".tmp")
+                observations.append(tuple(json.loads(p.read_bytes())["workspace_id"]
+                                          if p.exists() else None for p in paths))
+
         def ordered(src, dst):
             if get_ident() == owner:
+                record()
                 first_ready.set()
                 if not second_ready.wait(8):
                     raise AssertionError("第二份没有到达替换边界")
                 return replace(src, dst)
+            record()
             second_ready.set()
             if not committed.wait(8):
                 raise AssertionError("第一份未在期限内完成")
@@ -53,9 +62,11 @@ def overlapping_writes(same_path):
                     raise AssertionError("成功写入未返回目标路径")
                 # 第一份保存已返回，但第二份仍未进入系统调用。
                 first_result = json.loads(first.read_bytes())["workspace_id"]
+                record()
             finally:
                 committed.set()
             status = post.result(timeout=8)
+            record()
         if set(first.parent.iterdir()) != {first, second}:
             raise AssertionError("写入留下多余文件或删除了目标")
         return first_result, status, json.loads(second.read_bytes())["workspace_id"]
