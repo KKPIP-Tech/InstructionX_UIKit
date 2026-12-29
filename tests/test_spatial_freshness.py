@@ -45,6 +45,8 @@ def main():
     print("[通过] 首末帧、加权分位数、缺失、跨段、合并和迟到显示")
     path = os.getenv("UIKIT_SPATIAL_WORKLOADS")
     if path:
+        from tests.perf.spatial_inputs import workload
+        assert workload()["source"] == "handoff"
         folder = Path(path).parent
         with (folder/"display_joined.csv").open(encoding="utf-8-sig") as f:
             samples = [{k: int(v) for k, v in item.items()} for item in csv.DictReader(f)]
@@ -61,10 +63,14 @@ def main():
             if case == "freeze":
                 assert samples == rows
             for channel, limit in (("pose", 80), ("scan", 200)):
+                assert {"p50_ms", "p95_ms", "p99_ms", "max_ms", "threshold_ms",
+                        "stale_time_percent", "max_continuous_stale_ms"} <= expected[case][channel].keys()
                 result = age_stats(rows, 10*NS, 20*NS, channel+"_ns", limit)
                 for k, value in expected[case][channel].items():
                     assert abs(result[k]-value) < 1.e-5, (case, channel, k, result[k], value)
         print("[通过] 独立计算结果与交接文件的十秒双通道分布一致")
+    else:
+        print("[跳过] 未指定 UIKIT_SPATIAL_WORKLOADS，未对照十秒参考分布")
 
 
 if __name__ == "__main__":
