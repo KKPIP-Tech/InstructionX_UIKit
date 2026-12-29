@@ -21,16 +21,17 @@ def access(entry):
 class Player:
     """交互时保留原控件。只有用户切换条目或恢复初始设置才重新创建。"""
 
-    def __init__(self, entry, parent=None, preset=None):
+    def __init__(self, entry, parent=None, preset=None, *, frame=0):
         self.entry = resolve(entry)
-        self.number = self.sequence = 0
+        self.number = frame
+        self.sequence = 0
         self.generation = 1
         self.source = self.entry.source
         self.preset = preset
         self.edits = {}
         self._inputs = {}
         self.presets = ()
-        self.config = self.source(0)
+        self.config = self.source(frame)
         self.initial_camera = dict(self.config.get("camera", {})) if self.entry.spatial else {}
         if preset and self.entry.mode in ("2d","linked"):
             for config in self.config if isinstance(self.config,tuple) else [self.config]:

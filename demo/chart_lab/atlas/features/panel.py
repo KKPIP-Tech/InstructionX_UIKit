@@ -167,6 +167,12 @@ class FeatureBar(QWidget):
                     self.cells[key].control.setFocus(Qt.ShortcutFocusReason)
                 return
 
+    def copy_values(self, other):
+        self.values = other.values.copy()
+        self._sync()
+        if other.cells:
+            self.focus_option(next(iter(other.cells)), focus=False)
+
     def shortcut(self, values):
         for key, raw in values.items():
             if raw == self.fields[key].initial():
