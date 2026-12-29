@@ -150,7 +150,7 @@ class FeatureBar(QWidget):
         self.pages = []
         self.cells = {}
         self.fields = {}
-        self._choices = {}
+        self._defaults = {}
         self.values = {}
         self.groups = {}
         self._count = 0
@@ -161,7 +161,7 @@ class FeatureBar(QWidget):
             self.index.hide()
         self.cells.clear()
         self.fields = {path: f for path, (_, f) in form.items()}
-        self._choices = {k: f.choices for k, f in self.fields.items() if f.choices}
+        self._defaults = self.fields.copy()
         self.values.clear()
         self.groups.clear()
         for path, (group, _) in form.items():
@@ -200,11 +200,20 @@ class FeatureBar(QWidget):
             with QSignalBlocker(cell.control):
                 cell.control.set_items([label for label, _ in choices])
 
+        # 依赖所有非默认预设的子控件同样适用于拖动区间。仅在存在手动值时扩展。
+        enabled = (key, *range(1, len(self._defaults[key].choices)))
+        for name, original in self._defaults.items():
+            if enabled in original.requires:
+                rules = tuple((key, *range(1, len(choices))) if r == enabled else r for r in original.requires)
+                self.fields[name] = replace(original, requires=rules)
+                if cell := self.cells.get(name):
+                    cell.field = self.fields[name]
+
     def reflect_choices(self, mapping):
         """保留最近一次拖动的自定义值。再次拖动时替换它，避免不断增加下拉菜单项。"""
         values = {}
         for key, value in mapping.items():
-            base = self._choices[key]
+            base = self._defaults[key].choices
             index = next((i for i, (_, choice) in enumerate(base) if value == choice), None)
             if index is None:
                 index = len(base)
@@ -213,8 +222,9 @@ class FeatureBar(QWidget):
         return self.shortcut(values)
 
     def copy_values(self, other):
-        for key in self._choices:
-            self._replace_choices(key, other.fields[key].choices)
+        for key, field in self._defaults.items():
+            if field.choices:
+                self._replace_choices(key, other.fields[key].choices)
         self.values = other.values.copy()
         self._sync()
         if other.cells:
