@@ -94,9 +94,14 @@ def stem():
 def ecdf():
     return form(
         ("参考", choice("阈值", "@guides", ("原三档", (40.,80.,120.)), ("60 ms", (60.,)),
-                      ("100 ms", (100.,)), ("无", ())), flag("标出端点", P+"endpoints")),
+                      ("100 ms", (100.,)), ("无", ())), flag("标出端点", P+"endpoints"),
+         choice("分辨率", "@resolution", ("5 ms", 5.), ("10 ms", 10.), ("15 ms", 15.), ("20 ms", 20.),
+                hint="按采样精度合并相同的时延。点击阶梯，比较该时延和小于等于该值的请求数。")),
         ("分布", width(P+"lineStyle.width", 2), stroke(P+"lineStyle.type"),
          color("颜色", P+"lineStyle.color", "primary")),
+        ("面积", choice("填充", "$area", ("关闭", {}), ("开启", {P+"areaStyle.opacity": .24})),
+         alpha(P+"areaStyle.opacity", .24, when=(("$area", 1),)),
+         color("颜色", P+"areaStyle.color", "primary", when=(("$area", 1),))),
     )
 
 

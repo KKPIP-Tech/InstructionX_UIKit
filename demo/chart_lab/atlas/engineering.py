@@ -80,12 +80,12 @@ def stem(frame, *, baseline=0., show_gaps=True):
     return opt
 
 
-def ecdf(frame, *, guides=(40.,80.,120.)):
+def ecdf(frame, *, guides=(40.,80.,120.), resolution=5.):
     """对同一时延值的请求计数，累计比例在该处一次跳升。"""
     u = np.random.default_rng(14).lognormal(4.+.22*np.sin(.16*frame),.47,420)
-    # 固定观测值分辨率。每个可选时延至少有一次观测，持续修订不改变横轴取值域。
-    ticks = np.arange(10.,241.,5.)
-    samples = np.concatenate([ticks,np.clip(np.round(u/5.)*5.,10.,240.)])
+    # 始终比较同一批请求。固定的参照样本让每一档在连续修订时都有观测值。
+    raw = np.concatenate([np.arange(10.,241.,5.), np.clip(u,10.,240.)])
+    samples = np.clip(np.round(raw/resolution)*resolution,10.,240.)
     opt = templates.ecdf(samples.tolist(),name="累计比例",guides=guides)
     opt["xAxis"] = dict(type="value",name="ms",min=0,max=260)
     return opt

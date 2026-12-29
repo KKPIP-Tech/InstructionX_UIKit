@@ -156,7 +156,8 @@ def compare_item(player, hit):
     if key == "depthBook" and "quantity" in hit:
         return [hit["series"], f"报价 {hit['x']:g}", f"单档 {hit['quantity']:g}", f"累计 {hit['total']:g}"]
     if key == "ecdf" and "cumulativeCount" in hit:
-        return [f"时延 {hit['x']:g} ms", f"累计 {hit['cumulativeCount']} / {hit['total']}", f"比例 {hit['value']:.2%}"]
+        return [f"时延 {hit['x']:g} ms", f"该时延 {hit['count']} 次",
+                f"累计 {hit['cumulativeCount']} / {hit['total']}", f"比例 {hit['value']:.2%}"]
     if key == "blandAltman" and "pair" in hit:
         a,b = hit["pair"]
         return [f"设备 A {a:.6g}", f"设备 B {b:.6g}", f"差值 {hit['difference']:+.4g} r/min",
