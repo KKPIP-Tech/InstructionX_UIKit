@@ -352,6 +352,11 @@ def _build_line(o):
             s["smooth"] = o["smooth"]
         if o["area"]:
             s["areaStyle"] = {"opacity": 0.18}
+        if o.get("stroke", "solid") != "solid" or o.get("width", 2.) != 2.:
+            s["lineStyle"] = {"type": o.get("stroke", "solid"), "width": o.get("width", 2.)}
+        if o.get("endpoints") and name == "上海":
+            s["markPoint"] = {"data": [{"coord": [i, data[i]], "name": f"{data[i]} ℃"}
+                                       for i in (0, len(data)-1)]}
         series.append(s)
     return {
         "tooltip": {"trigger": "axis"},
@@ -957,8 +962,11 @@ _CARTESIAN_CARDS = [
      [("bool", "smooth", "平滑", True),
       ("bool", "area", "面积填充", False),
       ("choice", "step", "阶梯", "none", list(_STEP_OPTS)),
-      ("bool", "symbol", "数据点", True)],
-     "smooth / areaStyle / step / showSymbol（阶梯开启时覆盖平滑）"),
+      ("bool", "symbol", "全部数据点", True),
+      ("bool", "endpoints", "标注上海首尾", False),
+      ("choice", "stroke", "线型", "solid", [("实线", "solid"), ("虚线", "dashed"), ("点线", "dotted")]),
+      ("float", "width", "线宽", 2., .5, 5., {"step": .5})],
+     "关闭全部数据点可单看首尾。阶梯开启时覆盖平滑。"),
     ("scatter 散点图 · 气温×湿度", _build_scatter,
      [("int", "n", "样本数", 40, 8, 120),
       ("bool", "zmap", "第三维映射大小", True),
