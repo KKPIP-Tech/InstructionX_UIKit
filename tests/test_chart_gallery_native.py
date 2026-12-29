@@ -16,7 +16,7 @@ import os
 import numpy as np
 from PySide6.QtCore import Qt,QEvent,QPoint
 from PySide6.QtTest import QTest
-from demo.chart_lab.atlas.catalog import ENTRIES
+from tests._chart_selection import expected_views, selected_keys
 from tests.perf.qt_window_check import checked_callbacks,wait_for_scene
 from tests.perf.native_screen import read_window_client
 from tests.perf.qt_workspace import passive, dispose
@@ -47,6 +47,7 @@ def ready(view):
 class Gallery(unittest.TestCase):
     @unittest.skipIf(APP.platformName() in ("offscreen","minimal"),"需要真实窗口、主机图形设备与客户区读回")
     def test_main(self):
+        keys = selected_keys("line rangeArea surface3D scalarField fieldSlice volume3D priceVolume gantt")
         out=Path(os.environ.get("IX_CHART_EVIDENCE",ROOT/"temp"/"charts"/datetime.now().strftime("%m%d-%H%M%S")))
         out.mkdir(parents=True,exist_ok=True)
         w=MainWindow()
@@ -54,9 +55,6 @@ class Gallery(unittest.TestCase):
         w.resize(1360,864)
         w.show()
         self.addCleanup(dispose, w)
-        keys=os.environ.get("IX_CHART_KEYS","line rangeArea surface3D scalarField fieldSlice volume3D priceVolume gantt").split()
-        if keys==["all"]:
-            keys=[e.key for e in ENTRIES]
         with checked_callbacks():
             w.navigate("charts")
             wait_for_scene(lambda:w.windowHandle().isExposed(),"手册首次显示")
@@ -86,6 +84,7 @@ class Gallery(unittest.TestCase):
                         QTest.qWait(132)
                         p=r.panel
                         self.assertEqual(p.entry.key,key)
+                        self.assertEqual(len(p.player.views), expected_views(key))
                         self.assertFalse(page.horizontalScrollBar().maximum())
                         before=[client(w,v) for v in p.player.views]
                         if key=="bode":
@@ -94,6 +93,7 @@ class Gallery(unittest.TestCase):
                         QTest.mouseClick(p.patch,Qt.LeftButton)
                         QTest.qWait(129)
                         self.assertEqual(p.player.sequence,1)
+                        self.assertEqual(len(p.player.views), len(before))
                         for n,view in enumerate(p.player.views):
                             current=client(w,view)
                             self.assertEqual(current.size(),before[n].size())

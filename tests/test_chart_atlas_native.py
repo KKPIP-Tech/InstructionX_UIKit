@@ -15,11 +15,13 @@ from datetime import datetime
 import json
 import os
 import numpy as np
-from PySide6.QtCore import Qt,QEvent,QPoint
+from PySide6.QtCore import QEvent,QPoint
+from tests.perf.qt_workspace import dispose, passive
 from PySide6.QtGui import QColor
 from PySide6.QtTest import QTest
 from InstructionX_UIKit.theme import T
-from demo.chart_lab.atlas.catalog import ENTRIES
+from demo.chart_lab.atlas.catalog import BY_KEY
+from tests._chart_selection import expected_views, selected_keys
 from demo.chart_lab.atlas.window import AtlasWindow
 from tests.perf.qt_window_check import checked_callbacks,wait_for_scene
 APP = QApplication.instance() or QApplication([])
@@ -54,27 +56,28 @@ def ready(window):
 class NativeAtlas(unittest.TestCase):
     @unittest.skipIf(APP.platformName() in ("minimal","offscreen"),"需要实际图形设备")
     def test_sweep(self):
+        keys = selected_keys()
         out=Path(os.environ.get("IX_CHART_EVIDENCE",ROOT/"temp"/"charts"/datetime.now().strftime("%m%d-%H%M%S")))
         out.mkdir(parents=True,exist_ok=True)
         print(out,flush=True)
-        keys=set(os.environ.get("IX_CHART_KEYS","").split())
         w=AtlasWindow()
-        w.setAttribute(Qt.WA_ShowWithoutActivating)
+        passive(w)
         w.resize(1180,752)
         w.show()
-        self.addCleanup(w.close)
+        self.addCleanup(dispose, w)
         with checked_callbacks(), (out/"atlas.jsonl").open("w",encoding="utf8") as evidence:
             for mode in ("light","dark"):
                 ThemeManager.instance().set_mode(mode)
-                for entry in ENTRIES:
-                    if keys and entry.key not in keys:
-                        continue
+                for key in keys:
+                    entry = BY_KEY[key]
                     with self.subTest(entry=entry.key,theme=mode):
                         self.exercise(w,entry,mode,out,evidence)
                 APP.sendPostedEvents(None,QEvent.DeferredDelete)
 
     def exercise(self,w,e,mode,out,log):
         w.select(e)
+        self.assertEqual(w.entry.key, e.key)
+        self.assertEqual(len(w.player.views), expected_views(e.key))
         APP.sendPostedEvents(None,QEvent.DeferredDelete)
         wait_for_scene(lambda:ready(w),e.key,timeout_ms=3600)
         QTest.qWait(100)

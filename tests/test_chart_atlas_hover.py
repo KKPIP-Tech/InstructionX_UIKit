@@ -18,10 +18,11 @@ from PySide6.QtWidgets import QApplication
 
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.theme import ThemeManager
-from demo.chart_lab.atlas.catalog import ENTRIES
+from demo.chart_lab.atlas.catalog import BY_KEY
+from tests._chart_selection import expected_views, selected_keys
 from demo.chart_lab.atlas.window import AtlasWindow
 from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
-from tests.perf.qt_workspace import passive
+from tests.perf.qt_workspace import dispose, passive
 from tests.test_chart_atlas_recovery import locations, ready
 
 APP = QApplication.instance() or QApplication([])
@@ -108,6 +109,7 @@ def probe(test, view, record, limit=4):
 
 class AtlasHover(unittest.TestCase):
     def test_catalog(self):
+        keys = selected_keys()
         out = Path(os.environ.get("IX_CHART_EVIDENCE", ROOT/"temp"/"charts"/datetime.now().strftime("%m%d-%H%M%S-%f")))
         out.mkdir(parents=True,exist_ok=True)
         print(out,flush=True)
@@ -115,17 +117,17 @@ class AtlasHover(unittest.TestCase):
         passive(w)
         w.resize(1180,752)
         w.show()
-        self.addCleanup(w.close)
-        keys = set(os.environ.get("IX_CHART_KEYS","").split())
+        self.addCleanup(dispose, w)
         modes = ("light","dark") if NATIVE else ("light",)
         with checked_callbacks(), (out/"hover.jsonl").open("w",encoding="utf8") as log:
             for mode in modes:
                 ThemeManager.instance().set_mode(mode)
-                for entry in ENTRIES:
-                    if keys and entry.key not in keys:
-                        continue
+                for key in keys:
+                    entry = BY_KEY[key]
                     with self.subTest(key=entry.key,mode=mode):
                         w.select(entry)
+                        self.assertEqual(w.entry.key, key)
+                        self.assertEqual(len(w.player.views), expected_views(key))
                         APP.sendPostedEvents(None,QEvent.DeferredDelete)
                         if NATIVE:
                             wait_for_scene(lambda:ready(w),entry.key,timeout_ms=5000)

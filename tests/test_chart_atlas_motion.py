@@ -17,6 +17,8 @@ from time import monotonic_ns
 import numpy as np
 from PySide6.QtCore import QEvent, QEventLoop, Qt, QTimer
 from demo.chart_lab.atlas.window import AtlasWindow
+from tests._chart_selection import expected_views, selected_keys
+from tests.perf.qt_workspace import dispose, passive
 from tests.perf.qt_window_check import checked_callbacks,wait_for_scene
 from test_chart_atlas_native import client, pixels, ready
 APP = QApplication.instance() or QApplication([])
@@ -41,9 +43,9 @@ class ChartMotion(unittest.TestCase):
         self.out.mkdir(parents=True,exist_ok=True)
         self.enterContext(checked_callbacks())
         w = self.w = AtlasWindow("scatter3D")
-        w.setAttribute(Qt.WA_ShowWithoutActivating)
+        passive(w)
         w.resize(1180,752)
-        self.addCleanup(w.close)
+        self.addCleanup(dispose, w)
         w.show()
         wait_for_scene(lambda:ready(w),"开始绘制",timeout_ms=4000)
         run_for(200)
@@ -89,12 +91,16 @@ class ChartMotion(unittest.TestCase):
             self.assertGreaterEqual(matched,26,(normal,parallel,matched))
 
     def test_motion(self):
-        keys = os.environ.get("IX_MOTION_KEYS",
-            "scatter3D surface3D line3D bar3D contour3D slice3D isosurface3D volume3D network3D line rangeArea").split()
+        keys = selected_keys(
+            "scatter3D surface3D line3D bar3D contour3D slice3D isosurface3D volume3D network3D line rangeArea",
+            variable="IX_MOTION_KEYS",
+        )
         w = self.w
         with (self.out/"motion.jsonl").open("w",encoding="utf8") as evidence:
             for key in keys:
                 w.select(key)
+                self.assertEqual(w.entry.key, key)
+                self.assertEqual(len(w.player.views), expected_views(key))
                 APP.sendPostedEvents(None,QEvent.DeferredDelete)
                 wait_for_scene(lambda:ready(w),key,timeout_ms=4000)
                 run_for(150)

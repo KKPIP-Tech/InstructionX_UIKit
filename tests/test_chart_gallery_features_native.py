@@ -17,6 +17,7 @@ from PySide6.QtTest import QTest
 
 from InstructionX_UIKit.theme import ThemeManager
 from demo.chart_lab.atlas.catalog import ENTRIES
+from tests._chart_selection import expected_views, selected_keys
 from demo.chart_lab.atlas.features.registry import options
 from demo.main_window import MainWindow
 from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
@@ -184,6 +185,7 @@ class NativeFeatures(unittest.TestCase):
 
     @unittest.skipIf(APP.platformName() in ("offscreen", "minimal"), "需要真实窗口和设备")
     def test_chart_controls(self):
+        names = selected_keys("line pie scalarField surface3D priceVolume volume3D")
         out = Path(os.environ.get("IX_CHART_EVIDENCE", ROOT/"temp"/"charts"/datetime.now().strftime("%m%d-%H%M%S")))
         out.mkdir(parents=True, exist_ok=True)
         window = MainWindow()
@@ -191,9 +193,6 @@ class NativeFeatures(unittest.TestCase):
         window.resize(1360, 864)
         window.show()
         self.addCleanup(dispose, window)
-        names = os.environ.get("IX_CHART_KEYS", "line pie scalarField surface3D priceVolume volume3D").split()
-        if names == ["all"]:
-            names = list(SAMPLES)
         with checked_callbacks(), (out/"controls.jsonl").open("w", encoding="utf8") as log:
             window.navigate("charts")
             wait_for_scene(lambda: window.windowHandle().isExposed(), "开发手册")
@@ -226,7 +225,8 @@ class NativeFeatures(unittest.TestCase):
                         QTest.qWait(190)
                         after = capture(window, player)
                         diff = []
-                        for a, b in zip(before, after):
+                        self.assertEqual(len(before), expected_views(name))
+                        for a, b in zip(before, after, strict=True):
                             self.assertEqual(a.shape, b.shape)
                             self.assertGreater(float(b.std()), 3.)
                             diff.append(int(np.sum((np.abs(a-b) > 6).any(axis=2))))
