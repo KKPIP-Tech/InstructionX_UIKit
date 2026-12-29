@@ -127,7 +127,7 @@ def deformation3D(frame, *, cells=False, coarse=False):
                   unit="mm",bounds=[[0.,-42.,-90.],[210.,42.,0.]])
 
 
-def tensor3D(frame, *, signed=False, normalize=False, factor=1.):
+def tensor3D(frame, *, signed=False, normalize=False, factor=1., nulls=False):
     """六个独立分量在世界坐标中定义，正负主轴颜色分开。"""
     y,x = np.mgrid[-1.:1.:4j,-1.5:1.5:6j]
     p = np.stack([x,y,.24*np.cos(x*2.+y)],axis=-1).reshape(-1,3)
@@ -138,6 +138,8 @@ def tensor3D(frame, *, signed=False, normalize=False, factor=1.):
                         .26*s*s+.083*c*c,zero,.092+.052*np.cos(x)],axis=-1)
     if signed:
         elements[::2,::2,5] *= -1.
+    if nulls:
+        elements[1::2, 1::2] = 0.
     data = dict(P=p,tensors=elements.reshape(-1,6),order=["xx","xy","xz","yy","yz","zz"],
                 basis="world")
     return _space(space.single("tensor3D",data,"主方向",detail=14,axisWidth=1.6,
@@ -145,13 +147,16 @@ def tensor3D(frame, *, signed=False, normalize=False, factor=1.):
                   bounds=[[-1.8,-1.5,-.45],[1.8,1.5,.45]])
 
 
-def uncertainty3D(frame, *, samples=True, normalize=False, factor=2.):
+def uncertainty3D(frame, *, samples=True, normalize=False, factor=2., identical=False):
     """同一批观测的均值、无偏协方差和样本数。椭球显示两倍标准差。"""
     rng = np.random.default_rng(71)
     means,cov,counts,observations = [],[],[],[]
     for j,center in enumerate(([-1.,.2,.67],[.25,-.95,.05],[1.,.55,-.56])):
         mat = [[.31,.03,.12*np.cos(frame*.17)],[.16,.16,.12],[.03,0.,.16+j*.032]]
         p = rng.normal(size=(50+j*16,3))@mat+center
+        if identical and j == 0:
+            # 常量点的样本协方差严格为零，避免小数累加造成极薄的伪椭球。
+            p[:] = [-1., .25, .75]
         means.append(p.mean(axis=0))
         cov.append(np.cov(p.T))
         observations.append(p)
@@ -162,7 +167,7 @@ def uncertainty3D(frame, *, samples=True, normalize=False, factor=2.):
                   bounds=[[-2.,-1.5,-1.5],[2.,1.5,1.5]])
 
 
-def network3D(frame, *, hub=18., leaf=10., group0=None, group1=None, group2=None, motion="static"):
+def network3D(frame, *, hub=18., leaf=10., group0=None, group1=None, group2=None, motion="static", loops=False):
     """切换宿主提供的坐标帧，固定节点保留初始位置。点击节点检查相邻关系。"""
     rng = np.random.default_rng(45)
     nodes,edges = [],[]
@@ -177,9 +182,13 @@ def network3D(frame, *, hub=18., leaf=10., group0=None, group1=None, group2=None
             nodes.append(node)
             target = j*12 if i else (j+1)%3*12
             edges.append(dict(id=key,source=key,target=target,weight=2.1+1.85*np.sin(frame*.26+key)))
+    if loops:
+        for j in range(3):
+            edges.append(dict(id=36+j, source=12*j, target=12*j, weight=1.))
     colors = {i:c for i,c in enumerate((group0,group1,group2)) if c is not None}
     return _space(space.single("network3D",dict(nodes=nodes,edges=edges),"网络",bundle=.36,
-                        edgeWidth=1.65,edgeOpacity=.82,**({"groupColors":colors} if colors else {})))
+                        edgeWidth=1.65,edgeOpacity=.82,**({"loopRadius": .22} if loops else {}),
+                        **({"groupColors":colors} if colors else {})))
 
 
 def radiation3D(frame, *, linear=False, floor=-32., ceiling=0., cut=True, angle=90.):

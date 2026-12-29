@@ -172,6 +172,8 @@ def ellipsoid(cov=False):
 def tensor3D():
     return form(
         *ellipsoid(),
+        ("退化", flag("零张量", "@nulls", hint="令 6 个测点的张量分量全部为零，以点代替椭球。"),
+         size(P+"zeroSize", 5., "点径", 1., 22., when=(("@nulls", True),))),
         ("特征值", flag("引入负值", "@signed"),
          color("负值轴", P+"negativeColor", "danger", when=(("@signed",True),(P+"showAxes",True)))),
     )
@@ -181,6 +183,8 @@ def uncertainty3D():
     return form(
         ("观测点", flag("显示点集", "@samples", True),
          size(P+"pointSize", 5., "直径", when=(("@samples", True),))),
+        ("退化", flag("首组重合", "@identical", hint="令首组所有观测位置相同，其协方差矩阵为零。"),
+         size(P+"zeroSize", 5., "点径", 1., 22., when=(("@identical", True),))),
         *ellipsoid(True),
     )
 
@@ -193,6 +197,8 @@ def network3D():
          flag("编号", P+"showLabel")),
         ("关系", number("捆绑程度", P+"bundle", .36, 0., 1., .02), width(P+"edgeWidth", 1.65),
          alpha(P+"edgeOpacity", .82), color("颜色", P+"edgeColor", "text.tertiary")),
+        ("自环", flag("中心自环", "@loops", hint="给三个中心节点添加自环。折叠某组时同时隐藏该组内部的连线。"),
+         number("半径", P+"loopRadius", .22, .06, .58, .02, when=(("@loops", True),))),
         ("分组", choice("折叠", P+"collapsedGroups", ("全部展开", None), ("第 1 组", [0]),
                       ("第 2 组", [1]), ("第 3 组", [2]), ("全部折叠", [0,1,2])),
          choice("聚焦节点", P+"focusId", ("无", None), ("0", 0), ("12", 12), ("24", 24)),
