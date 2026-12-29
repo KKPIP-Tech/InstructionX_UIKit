@@ -1,0 +1,132 @@
+# -*- coding: utf-8 -*-
+"""交叉检查命令注册表、快捷键和面板；使用定向按键及宿主回调计数。"""
+
+from itertools import permutations
+import os
+from pathlib import Path
+import sys
+import unittest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+
+from PySide6.QtCore import QEvent, Qt
+from PySide6.QtGui import QShortcut
+from PySide6.QtTest import QSignalSpy, QTest
+from PySide6.QtWidgets import QApplication, QWidget
+from shiboken6 import isValid
+
+from InstructionX_UIKit import (
+    CommandPalette, CommandRegistry, CommandSpec, ShortcutManager, ThemeManager,
+)
+from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
+from tests.perf.qt_workspace import dispose
+
+APP = QApplication.instance() or QApplication([])
+ThemeManager.instance().apply(APP)
+
+
+class Commands(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(checked_callbacks())
+        self.host = QWidget()
+        self.addCleanup(dispose, self.host)
+        self.registry = CommandRegistry()
+        self.manager = ShortcutManager(self.host, self.registry)
+        self.palette = CommandPalette(self.registry, self.host)
+        self.calls = []
+        self.registry.executed.connect(lambda key: self.calls.append(("已执行", key)))
+
+    def register(self, key):
+        shortcut = {"a": "Ctrl+K", "b": "ctrl+k", "c": "Ctrl+M"}[key]
+        spec = CommandSpec(key, "同名", owner="主程序" if key == "c" else "扩展", shortcut=shortcut)
+        self.registry.register(spec, lambda: self.calls.append(("回调", key)))
+
+    def check_bindings(self, order):
+        APP.sendPostedEvents(None, QEvent.DeferredDelete)
+        self.assertEqual(self.registry.command_ids, tuple(order))
+        self.assertEqual(self.palette.visible_command_ids(), tuple(order))
+        self.assertEqual({s for s in self.host.findChildren(QShortcut) if s.isEnabled()},
+                         {s for key in order if (s := self.manager.shortcut(key)) is not None})
+        self.assertTrue(all(s.isEnabled() for s in self.host.findChildren(QShortcut)))
+        self.assertEqual(self.calls, [])
+
+    def test_order_and_owner_teardown(self):
+        for order in permutations("abc"):
+            with self.subTest(order=order):
+                for key in order:
+                    self.register(key)
+                self.check_bindings(order)
+                expected = tuple(k for k in order if k != "c")
+                self.assertEqual(self.manager.conflicts, {"ctrl+k": expected})
+                self.assertIsNone(self.manager.shortcut("a"))
+                self.assertIsNone(self.manager.shortcut("b"))
+                survivor = self.manager.shortcut("c")
+                self.assertIsNotNone(survivor)
+                self.assertEqual(self.registry.clear_owner("扩展"), expected)
+                self.assertEqual(self.registry.clear_owner("扩展"), ())
+                self.check_bindings("c")
+                self.assertFalse(self.manager.conflicts)
+                self.assertTrue(self.manager.shortcut("c").isEnabled())
+                if survivor is not self.manager.shortcut("c"):
+                    self.assertFalse(isValid(survivor))
+                self.assertTrue(self.registry.unregister("c"))
+                self.check_bindings("")
+
+    def test_repeated_changes_and_palette_selection(self):
+        for key in "abc":
+            self.register(key)
+        changed = QSignalSpy(self.registry.changed)
+        results = self.palette.results_view()
+        results.setCurrentRow(2)
+        self.assertTrue(self.registry.set_enabled("b", False))
+        self.assertTrue(self.registry.set_enabled("b", False))
+        self.assertEqual(changed.count(), 1)
+        self.assertEqual(results.currentRow(), 2)
+        self.assertFalse(results.item(1).flags() & Qt.ItemIsEnabled)
+        self.assertFalse(self.registry.execute("b"))
+        QTest.keyClick(self.palette.search_input(), Qt.Key_Up)
+        self.assertEqual(results.currentRow(), 0)
+        QTest.keyClick(self.palette.search_input(), Qt.Key_Return)
+        self.assertEqual(self.calls, [("回调", "a"), ("已执行", "a")])
+        self.manager.close()
+        self.registry.unregister("a")
+        self.registry.set_enabled("b", True)
+        self.assertIsNone(self.manager.shortcut("b"))
+        self.assertIsNone(self.manager.shortcut("c"))
+        APP.sendPostedEvents(None, QEvent.DeferredDelete)
+        self.assertFalse(self.host.findChildren(QShortcut))
+
+    def test_qt_delivery(self):
+        """仅在离屏插件内部激活测试窗口，不向真实桌面发送快捷键。"""
+        if APP.platformName() != "offscreen":
+            self.skipTest("需要可独占的离屏焦点")
+        self.host.show()
+        self.host.activateWindow()
+        wait_for_scene(self.host.isActiveWindow, "离屏快捷键宿主激活")
+        self.register("a")
+
+        def press(expected):
+            self.calls.clear()
+            QTest.keyClick(self.host, Qt.Key_K, Qt.ControlModifier)
+            self.assertEqual(self.calls, [] if expected is None else [("回调", expected), ("已执行", expected)])
+
+        press("a")
+        self.register("b")
+        press(None)
+        self.registry.unregister("a")
+        press("b")
+        self.registry.set_enabled("b", False)
+        press(None)
+        self.registry.set_enabled("b", True)
+        press("b")
+        self.manager.close()
+        press(None)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

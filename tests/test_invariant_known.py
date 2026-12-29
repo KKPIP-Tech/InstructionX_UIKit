@@ -15,10 +15,13 @@ if sys.platform == "win32":
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtGui import QKeySequence
+from PySide6.QtTest import QSignalSpy
+from PySide6.QtWidgets import QApplication, QWidget
 
 from InstructionX_UIKit import (
-    LayoutPersistence, ThemeManager, UndoRedoCommand, UndoRedoManager, WorkspaceLayout,
+    CommandRegistry, CommandSpec, LayoutPersistence, ShortcutManager, ThemeManager,
+    UndoRedoCommand, UndoRedoManager, WorkspaceLayout,
 )
 from InstructionX_UIKit.code_editor import CodeEditor
 from tests.perf.qt_window_check import checked_callbacks
@@ -89,6 +92,27 @@ def panel_overflow():
         return (layout.panel_ids if layout else None, bool(notes))
 
 
+def equivalent_shortcuts():
+    """判断依据来自 Qt 对实际键位的解析，不依赖字符串拼写。"""
+    first, second = "Ctrl+Shift+K", "Shift+Ctrl+K"
+    if QKeySequence(first) != QKeySequence(second) or QKeySequence(first).isEmpty():
+        raise AssertionError("对照快捷键在此平台不等价")
+    host = QWidget()
+    try:
+        commands = CommandRegistry()
+        manager = ShortcutManager(host, commands)
+        conflicts = QSignalSpy(manager.conflict_detected)
+        commands.register(CommandSpec("a", "甲", shortcut=first))
+        if manager.shortcut("a") is None:
+            raise AssertionError("单条绑定没有生效")
+        commands.register(CommandSpec("b", "乙", shortcut=second))
+        installed = sum(manager.shortcut(key) is not None for key in ("a", "b"))
+        reported = any(set(ids) == {"a", "b"} for ids in manager.conflicts.values())
+        return installed, reported, conflicts.count() > 0
+    finally:
+        dispose(host)
+
+
 def search_limit(*, lines=False):
     editor = CodeEditor()
     try:
@@ -111,6 +135,7 @@ def search_limit(*, lines=False):
 CASES = {
     "history_limit": (shrink_history, (False, 2), (True, 1)),
     "adjacent_file": (neighbor, None, b"unrelated"),
+    "equivalent_shortcuts": (equivalent_shortcuts, (2, False, False), (0, True, True)),
     "boolean_version": (lambda: load_version("true"), (1, False), (None, True)),
     "fractional_version": (lambda: load_version("1.5"), (1, False), (None, True)),
     "migration_future": (lambda: load_version(str(WorkspaceLayout.CURRENT_VERSION+1), migration=True),
