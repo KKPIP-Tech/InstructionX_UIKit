@@ -88,6 +88,19 @@ $run = "temp/invariant-runs/本次目录名"
 - 本机有完整测站、多件展品时，在有样本的全量报告上加 `--spatial-samples`。保持同一 `UIKIT_SPATIAL_DATA` 路径。与 `--uhd` 可以同时使用。缺件会单列，显式要求的检查有跳过即失败。
 - Windows 无障碍信息单独执行 `python tests/test_spatial_accessible.py --desktop --out temp/本次新目录/uia.json`。只检查测试进程的窗口，按中英文核对 Qt 名称、完整描述及系统可聚焦状态。客户端返回、主进程退出码和诊断日志分别记录。打开 `-X faulthandler` 时，系统接口调用曾在普通 Qt 按钮与空间视图上均留下 Windows 异常码，即使读取成功也应保留记录，不把它当成实际读屏输出。
 
+## Linux 图形会话补测
+
+在有显示器或虚拟显示的 X11 会话运行以下命令。使用同一份锁定依赖，保留 Qt 自行选择的图形 API。两个脚本从离屏运行时会整项跳过。单独运行时可用 `IX_CHART_EVIDENCE` 将三张窗口图保存到本轮专用目录。
+
+```bash
+QT_QPA_PLATFORM=xcb .venv/bin/python tests/test_rhi_startup.py
+QT_QPA_PLATFORM=xcb .venv/bin/python tests/test_canvas_default_pages.py
+```
+
+在 Linux 的 Qt XCB 插件下，[客户区读取](perf/native_screen.py)借用当前进程的 Qt 连接，直接请求本次窗口的真彩色图像。某些合成环境的屏幕截图可能全黑。遇到未显示的窗口或不支持的像素格式要报告失败，不能用主动重绘冒充已显示的画面。Wayland 的读屏权限与窗口读回能力需要另行确认。
+
+[默认画布检查](test_canvas_default_pages.py)在有限时间内等待实际画面和当前页面对应。核对物理尺寸、绘图区内两条不同颜色的折线、编辑画布和命名空间画布上的引脚文字及其底色，写盘后重读 PNG。超时时可查看同目录中的 `*_failed.png`。在[反例检查](test_invariant_chart_evidence.py)中保留纯色、透明、裁剪错误、标签丢失和只剩图例等对照。
+
 ## 数据与页面
 
 - [样本目录检查](test_invariant_sample_roots.py)同时核对空目录和指定目录。页面验证与使用手册也必须尊重这些路径。用 [test_visual_compat.py](test_visual_compat.py) 的 `--pages` 选页时，[导航检查](test_invariant_pages.py)要求名称都存在、非空且不重复，并检查切换后实际显示的页面。
