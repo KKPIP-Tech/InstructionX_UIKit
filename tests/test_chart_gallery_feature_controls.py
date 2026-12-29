@@ -470,6 +470,24 @@ class FeatureControls(unittest.TestCase):
             row = np.argmin(np.abs(primary["y"]-index))
             np.testing.assert_allclose(values[:, 1], primary["values"][row])
 
+    def test_hourly_missing_label(self):
+        a = self.a
+        for key in ("visualMap", "heatmap"):
+            with self.subTest(key=key):
+                a.select(key)
+                a._features(a.features.shortcut({"series.0.valueFormat.missingText": "待补录"}))
+                view = a.player.widget
+                for index, label in ((17, "周一 待补录"), (18, "周一 0")):
+                    flush()
+                    view._layout_all()
+                    layer = view.series_renderers[0]
+                    pos = next(cell["rect"].center() for cell in layer._cells if cell["index"] == index)
+                    QTest.mouseClick(view._viewport, Qt.LeftButton, pos=pos.toPoint())
+                    flush()
+                    self.assertIn(label, a.result.text())
+                    if a.comparison:
+                        a._close_pair()
+
     def test_group_readout(self):
         a = self.a
         for key, expected in (("raincloud", "已选 190 点"), ("eventRaster", "368 个事件")):

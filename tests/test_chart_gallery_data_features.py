@@ -185,7 +185,13 @@ class Samples(unittest.TestCase):
             with self.subTest(key=entry.key):
                 p = Player(entry)
                 try:
-                    p.configure(edits(entry, {"$faces": 1, "grid3D.labels.2": "高程"}))
+                    p.configure(edits(entry, {"$faces": 1, "grid3D.labels.2": "高程",
+                                              "viewNavigator.labels.perspective": "近大远小"}))
+                    nav = p.widget.navigator
+                    nav._toggle.click()
+                    self.assertEqual(nav._toggle.text(), "近大远小")
+                    nav._toggle.click()
+                    self.assertEqual(nav._toggle.text(), "正交投影")
                     self.assertEqual(p.widget.navigator._buttons["+Y"].text(), "后")
                     self.assertEqual(p.config["grid3D"]["labels"][2], "高程")
                 finally:

@@ -107,6 +107,38 @@ class Interactions(unittest.TestCase):
                     dispose(view)
         self.assertGreaterEqual(count, 120)
 
+    def test_tip_details(self):
+        settings = {
+            "errorBar": {"series.0.definition": "预测区间", "series.0.sampleCount": 125},
+            "gauge": {"@peak": False, "series.0.peakLabel": "最高", "series.0.targetLabel": "预期"},
+            "pictorialBar": {"series.0.usedLabel": "投入", "series.0.availableLabel": "剩余"},
+            "themeRiver": {"series.0.totalLabel": "总数"},
+            "windBarb": {"@unit": 2}, "tensorField": {"@unit": 1},
+            "tooltip": {"series.*.unit": "单次"},
+            "map": {"series.0.valueFormat.missingText": "尚无记录"},
+        }
+        with checked_callbacks():
+            for entry in ENTRIES:
+                if entry.key not in settings:
+                    continue
+                fields = controls(entry)
+                player = Player(entry)
+                view = player.widget
+                try:
+                    passive(view)
+                    view.resize(700, 440)
+                    view.show()
+                    flush()
+                    for key, value in settings[entry.key].items():
+                        with self.subTest(key=entry.key, field=key):
+                            pos, before = _tip(player, fields, key, fields[key].initial())
+                            _, after = _tip(player, fields, key, value, pos)
+                            self.assertTrue(any(a and b and a != b for a, b in zip(before, after)))
+                            if isinstance(value, str):
+                                self.assertIn(value, str(after))
+                finally:
+                    dispose(view)
+
     def test_pointer_styles(self):
         count = 0
         with checked_callbacks():
