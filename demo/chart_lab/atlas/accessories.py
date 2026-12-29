@@ -32,15 +32,18 @@ def grid(frame):
                    grid=dict(left=62,top=34,right=46,bottom=54),tooltip=dict(trigger="axis"))
 
 
-def polar(frame):
-    """两个季节按同一组方位统计风频，角度从正北开始。"""
+def polar(frame, *, start=0, clockwise=True):
+    """两个季节按同一组方位统计风频，默认从正北顺时针排列。"""
     directions = ["北","东北","东","东南","南","西南","西","西北"]
+    # 把方位和对应的测值一起排列，保持同一方向上的悬停比较。
+    order = [(start+(i if clockwise else -i)) % 8 for i in range(8)]
+    directions = [directions[i] for i in order]
     series = []
     for i,k in enumerate(("夏季","冬季")):
         theta = np.arange(8)*np.pi/4+.5+frame*.06+i*2.9
         v = 1.+.82*np.sin(theta)+.12*np.sin(theta*3)
         series.append(dict(type="line",coordinateSystem="polar",name=k,unit="%",
-                           areaStyle=dict(opacity=.16),data=[[d,float(f)] for d,f in zip(directions,v/v.sum()*100)]))
+                           areaStyle=dict(opacity=.16),data=[[d,float(f)] for d,f in zip(directions,v[order]/v.sum()*100)]))
     return _option(*series,polar=dict(shape="circle"),tooltip=dict(trigger="axis"),
                    angleAxis=dict(type="category",data=directions),
                    radiusAxis=dict(type="value",min=0,max=30))

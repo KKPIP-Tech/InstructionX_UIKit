@@ -19,7 +19,11 @@ def ternary():
 
 
 def smith():
+    ticks = (("标准", [.2, .5, 1., 2., 5.]), ("精简", [.5, 1., 2.]),
+             ("加密", [.1, .2, .3, .5, .7, 1., 1.5, 2., 3., 5., 10.]), ("关闭", []))
     return form(
+        ("刻度", choice("等电阻圆", P+"resistance", *ticks), choice("等电抗弧", P+"reactance", *ticks)),
+        ("颜色", color("网格", P+"gridColor", "border"), color("轨迹", P+"lineStyle.color", "primary")),
         ("负载", number("阻抗 Ω", "@reference", 50., 5., 200., 5.),
          choice("频率", "@unit", ("Hz", "Hz"), ("kHz", "kHz"), ("MHz", "MHz")),
          number("高亮行", P+"highlight", 128, 0, 239)),

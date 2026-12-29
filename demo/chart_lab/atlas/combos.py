@@ -134,7 +134,7 @@ def ohlcBar(frame, *, tick_length=8., wick_width=1.5):
     return opt
 
 
-def windRose(frame, *, calm=4., maximum=20., gap=.12):
+def windRose(frame, *, calm=4., maximum=20., gap=.12, sectors=16, cutoffs=(3, 6)):
     """风频按方向和风速分档统计，静风占比单列。"""
     directions = ["北","北东北","东北","东东北","东","东东南","东南","南东南",
                   "南","南西南","西南","西西南","西","西西北","西北","北西北"]
@@ -142,8 +142,19 @@ def windRose(frame, *, calm=4., maximum=20., gap=.12):
     weights = np.array([(.8+.64*np.cos(2.*x-.9+frame*.06)+.12*np.cos(i+x))**(i+1)
                         for i in range(3)])
     values = weights/weights.sum()*(100.-calm)
-    return templates.wind_rose(directions,dict(zip(("0–3 m/s","3–6 m/s","6+ m/s"),values)),
-                               calm=calm,maximum=maximum,gap=gap)
+    # 合并相邻风向的频率，北向跨过首尾。聚合的量程同步扩大，避免截断峰值。
+    span = len(directions)//sectors
+    if span > 1:
+        directions = directions[::span]
+        values = np.roll(values, span//2, axis=1).reshape(3, sectors, span).sum(axis=2)
+    lo, hi = cutoffs
+    if cutoffs != (3, 6):
+        # Demo 假设每个原始档内 1 m/s 子档等频，以便重新划分风速档。
+        bins = np.repeat(values/3., 3, axis=0)
+        values = (bins[:lo].sum(axis=0), bins[lo:hi].sum(axis=0), bins[hi:].sum(axis=0))
+    names = (f"0–{lo} m/s", f"{lo}–{hi} m/s", f"{hi}+ m/s")
+    return templates.wind_rose(directions, dict(zip(names, values)),
+                               calm=calm, maximum=maximum*span, gap=gap)
 
 
 def filledArea(frame, *, baseline=200., missing=True, gradient=None):
