@@ -15,16 +15,15 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 import numpy as np
 
-from InstructionX_UIKit.components import SpatialView
-
 from struct import pack
 from tempfile import TemporaryDirectory
-from time import monotonic, sleep
 from zipfile import ZipFile
 
 from demo.pages import spatial_robot as robot
 from demo.pages.spatial_data import DATA
 from demo.pages.spatial_view import SpatialWorkbench
+from tests.perf.qt_window_check import checked_callbacks, wait_for_worker
+from tests.perf.qt_workspace import dispose, passive
 
 
 def fixture(path, filename="meshes/unit.stl"):
@@ -45,6 +44,7 @@ def main():
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         board = SpatialWorkbench(root=root)
+        passive(board)
         board.resize(1120, 660)
         board.show()
         board.assets.setCurrentIndex(1)
@@ -60,10 +60,7 @@ def main():
             raise AssertionError("不应接受跨目录引用")
         fixture(root / robot.FILE)
         board.reload.click()
-        end = monotonic()+10.
-        while board._job is not None and monotonic() < end:
-            app.processEvents()
-            sleep(.01)
+        wait_for_worker(lambda: board._job is None, "关节模型加载完成", 10000)
         assert board.robot and board.view.diagnostics()["parts"] == 3, board.status.text()
         assert board.view.diagnostics()["missing_meshes"] == ()
         assert board.robot.wheels == ("wheel",)
@@ -87,8 +84,8 @@ def main():
         assert board.confirm.isEnabled()
         board.confirm.click()
         assert board.view.intent_state.phase == "accepted"
-        QTest.qWait(550)
-        assert board.view.intent_state.phase == "applied" and board.view.pose == draft
+        wait_for_worker(lambda: board.view.intent_state.phase == "applied", "机器人收到应用回执")
+        assert board.view.pose == draft
         board.outcome.set_current(1)
         board.target.click()
         board.view._click((290, 180), False)
@@ -102,9 +99,7 @@ def main():
         board.assets.setCurrentIndex(0)
         assert board.view.pending_intent is None and not board._ack_timer.isActive()
         assert not board._robot_timer.isActive() and not board.view.scene.meshes
-        board.hide()
-        board.deleteLater()
-        QTest.qWait(5)
+        dispose(board)
     path = Path(os.getenv("UIKIT_SPATIAL_DATA", DATA)) / robot.FILE
     if path.is_file():
         for model in ("burger", "waffle_pi"):
@@ -118,11 +113,13 @@ def main():
             assert board.view.diagnostics()["parts"] == len(asset.entities)
             assert not board.view.diagnostics()["missing_meshes"]
             board._robot_timer.stop()
-            board.deleteLater()
-            QTest.qWait(5)
+            dispose(board)
             print(f"[通过] {model} 真实模型 {len(asset.entities)} 部件、{count:,} 个面")
+    else:
+        print("[跳过] 未找到本地机器人压缩包，未核对两套公开模型")
     print("[通过] 可选资源、关节动画、生命周期、读取隔离与场景切换")
 
 
 if __name__ == "__main__":
-    main()
+    with checked_callbacks():
+        main()
