@@ -178,7 +178,7 @@ ENTRIES = tuple(_entries((
     ("timeline", "时间轴", "季度与每季完整系列", "timeline.playInterval、autoPlay"),
     ("toolbox", "工具栏", "交易日与收盘价", "toolbox.feature"),
     ("title", "标题与副标题", "车间名称与产量", "title.text、subtext、left"),
-    ("legend", "图例", "月份与各团队工时", "legend.show、series.stack"),
+    ("legend", "图例", "月份与各团队工时", "legend.show、legend.overflow、series.stack"),
     ("tooltip", "悬浮提示框", "月份与两区订单量", "tooltip.trigger、series.smooth"),
 )))
 GROUPS = tuple(dict.fromkeys(e.group for e in ENTRIES))

@@ -181,12 +181,16 @@ def title(frame):
                    title=dict(text="各车间产量",subtext="2026 年 7 月  ·  件",left="center"))
 
 
-def legend(frame):
-    """点选图例切换团队显隐，堆叠工时按可见团队重新计算。"""
+def legend(frame, *, extra=False):
+    """点选图例切换团队显隐。十组示例在窄窗口下自动换行。"""
+    names = ["设计", "开发", "验证", "交付"]
+    if extra:
+        names.extend(("用户研究与访谈", "图形与交互设计", "前端工程与集成",
+                      "基础设施与运维", "质量保证与评审", "客户服务与支持"))
     groups = [dict(type="bar",name=k,stack="work",data=[
         round(150.+75.*np.sin(frame*.22+i+j)) for i in range(12)])
-        for j,k in enumerate(("设计","开发","验证","交付"))]
-    return _option(*groups,x=_months(),y=dict(name="小时",unit="小时",min=0,max=855),legend=dict(show=True),
+        for j,k in enumerate(names)]
+    return _option(*groups,x=_months(),y=dict(name="小时",unit="小时",min=0,max=1750 if extra else 855),legend=dict(show=True),
                    tooltip=dict(trigger="axis"))
 
 
