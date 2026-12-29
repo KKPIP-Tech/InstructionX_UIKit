@@ -41,6 +41,71 @@ class ReaderTest(unittest.TestCase):
         APP.sendPostedEvents(None,QEvent.DeferredDelete)
         ThemeManager.instance().set_mode("light")
 
+    def test_category_and_steps(self):
+        g = self.g
+        reader = self.page.article.charts
+        self.host.resize(1080, 680)
+        APP.processEvents()
+        self.assertEqual(g.route, "atlas/line")
+        reader.next.click()
+        self.host.back()
+        self.assertEqual(g.route, "atlas/line")
+        self.host.forward()
+        self.assertEqual(g.route, "atlas/bar")
+        g.search.setText("pie")
+        self.assertFalse(reader.next.isVisible())
+        self.assertFalse(reader.next.target)
+        QTest.keyClick(g.search, Qt.Key_Return)
+        self.assertEqual(g.route, "atlas/pie")
+        self.assertEqual(reader.position.text(), "1 / 1")
+        g.search.clear()
+        self.assertTrue(reader.next.isEnabled())
+        self.assertEqual(reader.next.target, "atlas/"+g.matches[1].key)
+        self.assertEqual(reader.position.text(), f"1 / {len(g.matches)}")
+        self.assertEqual(len(g.menu.actions()), 12)
+        g.search.setText("无此示例")
+        self.assertTrue(g.empty.isVisible())
+        for topic, action in zip(TOPICS, g.menu.actions()):
+            action.trigger()
+            APP.processEvents()
+            self.assertFalse(g.search.text())
+            self.assertEqual(g.matches, topic.entries)
+            self.assertEqual(reader.panel.entry, topic.entries[0])
+            self.assertTrue(g.tree.visualItemRect(g.items[g.route]).intersects(g.tree.viewport().rect()))
+            self.assertTrue(g.tree.visualItemRect(g.groups[topic.key]).intersects(g.tree.viewport().rect()))
+            self.assertFalse(reader.previous.isEnabled())
+            self.assertEqual(reader.next.isEnabled(), len(g.matches) > 1)
+
+    def test_demo_shortcuts(self):
+        from demo.manual.search import find_symbols, normalized
+        for word, route in (("巨量数据", "performance/massive"), ("500 万点", "performance/massive"),
+                            ("16 图同屏", "performance/wall"), ("多图同屏", "performance/wall"),
+                            ("实时监控", "scene/monitor"), ("工程工作台", "scene/engineering")):
+            self.assertEqual(find_symbols(normalized(word))["charts"].location, route)
+        self.assertIsNone(self.page.article.charts.massive)
+        self.assertIsNone(self.page.article.charts.wall)
+
+    def test_parameter_split(self):
+        reader = self.page.article.charts
+        self.host.resize(1080, 680)
+        reader.parameters.click()
+        APP.processEvents()
+        form = reader.form
+        self.assertTrue(form.tab.isVisible())
+        self.assertTrue(form.card.isVisible())
+        self.assertFalse(form.source.isVisible())
+        form.tab.set_current(1, False)
+        APP.processEvents()
+        self.assertTrue(form.source.isVisible())
+        self.assertFalse(form.card.isVisible())
+        self.host.resize(1366, 768)
+        APP.processEvents()
+        self.assertFalse(form.tab.isVisible())
+        self.assertTrue(form.card.isVisible())
+        self.assertTrue(form.source.isVisible())
+        self.assertFalse(form.card.geometry().intersects(form.source.geometry()))
+        self.assertEqual(reader.form_page.horizontalScrollBar().maximum(), 0)
+
     def test_return(self):
         g=self.g
         self.host.navigate("charts#category/finance")
