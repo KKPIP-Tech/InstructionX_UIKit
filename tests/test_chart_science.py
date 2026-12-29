@@ -36,7 +36,14 @@ class Workbench(unittest.TestCase):
         w.advance()
         self.assertGreater(np.nanmax(w.intensity), 1.2)
         self.assertLessEqual(np.nanmax(w.intensity), w.slice.primary_coord().y_axis.vmax)
-        self.assertEqual(w.map.option()["visualMap"]["max"], w.slice.primary_coord().y_axis.vmax)
+        self.assertFalse(w.map.grab().isNull())
+        heat = w.map.series_renderers[0]
+        scale = w.map.option()["series"][0]["colorScale"]
+        axis = w.slice.primary_coord().y_axis
+        self.assertEqual((scale["min"], scale["max"]), (axis.vmin, axis.vmax))
+        self.assertEqual(scale["unit"], "V")
+        self.assertEqual(heat._cell_scale.domain, (axis.vmin, axis.vmax))
+        self.assertFalse(heat._scale_band.isEmpty())
         w.readout(14)
         self.assertIn("缺测", w.status.text())
         w.wave.set_cursor(4)
