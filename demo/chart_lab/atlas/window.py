@@ -17,6 +17,7 @@ from ...manual.primitives import Link, Paper, Rule, column, label
 from .catalog import ENTRIES, resolve
 from .features.panel import FeatureBar
 from .features.registry import options
+from .readouts import compare_item, group_selection
 from .browse import OWNER, TOPICS, matching_field, search
 from ..cadence import PlaybackClock
 from .player import Player
@@ -514,6 +515,10 @@ class AtlasWindow(Paper):
     def _read(self,info):
         if not info:
             return
+        if detail := compare_item(self.player, info):
+            detail.append(f"版本  {info.get('revision', self.player.sequence)}")
+            self._message("    ·    ".join(detail))
+            return
         name = info.get("series",self.entry.title)
         raw = info.get("rawValue")
         if raw is None:
@@ -633,7 +638,7 @@ class AtlasWindow(Paper):
                 return
             values = info.get("indices",info.get("items",info.get("dataIndices",())))
             if isinstance(values,(list,tuple)):
-                self._message(f"已选择  {len(values)}  项")
+                self._message(group_selection(self.entry.key, values))
 
     def _read_probe(self,info):
         if info:
