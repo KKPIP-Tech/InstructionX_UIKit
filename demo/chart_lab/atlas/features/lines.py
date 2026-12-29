@@ -35,7 +35,7 @@ def line():
                 ("全部测点", {p+"showSymbol": True}),
                 ("自动", {p+"showSymbol": "auto"}),
                 ("仅末值", {p+"endLabel.show": True}),
-                hint="首尾标注绑定原始行。自动模式在可见点超过 512 时省略点符号。"),
+                hint="端点标注绑定首尾原始行。自动模式在可见点超过 512 时省略点符号。"),
          choice("线型", s+"type", ("随预设", None), ("实线", "solid"), ("虚线", "dashed"), ("点线", "dotted"))),
         ("线条", number("线宽", s+"width", 2.6, 0., 9., .2),
          number("不透明度", s+"opacity", 1., .1, 1., .05),

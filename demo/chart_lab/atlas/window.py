@@ -17,7 +17,7 @@ from ...manual.primitives import Link, Paper, Rule, column, label
 from .catalog import ENTRIES, resolve
 from .features.panel import FeatureBar
 from .features.registry import options
-from .browse import OWNER, TOPICS, search
+from .browse import OWNER, TOPICS, matching_field, search
 from ..cadence import PlaybackClock
 from .player import Player
 from .sources import source
@@ -407,6 +407,8 @@ class AtlasWindow(Paper):
         entry = ENTRIES[row]
         if self.entry != entry:
             self._load(entry)
+        if field := matching_field(entry, self.search.text()):
+            self.features.focus_option(field, focus=False)
         self.listing.scrollToItem(self.listing.item(row),QListWidget.EnsureVisible)
         self._sync()
 
