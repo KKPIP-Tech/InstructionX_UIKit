@@ -42,7 +42,7 @@ def rangeBar():
 def histogram():
     return form(
         ("分箱", choice("输入", "@mode", ("频数表", "explicit"), ("原始样本", "samples"),
-                      hint="相同边界的两种输入得到同一频数，切到配置或数据对照原始行。"),
+                      hint="binMode 决定分箱方式。切到数据页，可对照同一组边界下的频数表和原始样本。"),
          choice("箱宽 ms", "@step", ("10", 10), ("5", 5), ("20", 20), ("25", 25)),
          flag("概率密度", "@density")),
         ("柱形", alpha(P+"itemStyle.opacity", .86), color("填充", P+"itemStyle.color", "primary"),
@@ -107,7 +107,7 @@ def spectrogram():
         ("能量", number("下限 dB", P+"colorScale.min", -85, -110, -60, 5),
          number("上限 dB", P+"colorScale.max", -12, -42, 0, 2)),
         ("频率", number("上限 Hz", "@upper", 120, 60, 240, 20), number("频点数", "@points", 96, 16, 256, 8),
-         flag("显示 kHz", "@kilo")),
+         flag("显示 kHz", "@kilo", hint="同时换算频率轴的数值和单位 frequencyUnit，能量仍以 dB 表示。")),
         scale(-85, -12),
         ("越界", color("低值", P+"colorScale.under", "primary"), color("高值", P+"colorScale.over", "danger")),
     )

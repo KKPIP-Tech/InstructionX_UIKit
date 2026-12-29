@@ -11,7 +11,7 @@ def vectorField3D():
     heads = ((P+"showHead", True),)
     return form(
         ("矢量", number("长度", P+"length", .285, .05, .7, .025),
-         flag("等长", "@equal", True), width(P+"width", 2.),
+         flag("等长", "@equal", True, hint="关闭 equalLength 后，箭长可随矢量大小变化。"), width(P+"width", 2.),
          choice("锚点", P+"anchor", ("中心", "center"), ("起点", "base"), ("终点", "tip"))),
         ("采样层", choice("层面", P+"layers", ("全部", None), ("下层", [-.7]), ("中层", [0.]),
                        ("上层", [.7]), ("上下两层", [-.7,.7])),
@@ -205,10 +205,11 @@ def network3D():
 def radiation3D():
     db = (("@linear", False),)
     return form(
-        ("增益", flag("线性幅度", "@linear"), number("下限 dB", "@floor", -32., -58., -10., 1., when=db),
+        ("增益", flag("线性幅度", "@linear", hint="用 mapping 切换线性幅度和分贝刻度。"),
+         number("下限 dB", "@floor", -32., -58., -10., 1., when=db),
          number("上限 dB", "@ceiling", 0., -6., 6., 1., when=db)),
         ("参考", flag("显示峰值", P+"showPeak", True), flag("参考球", P+"referenceSphere", True),
-         flag("方位截线", "@cut", True),
+         flag("方位截线", "@cut", True, hint="打开 azimuthCut，查看指定角度的截线。"),
          number("角度", "@angle", 90., 0., 355., 5., when=(("@cut", True),))),
         ("网格", flag("边线", P+"showEdges")),
         edges(), light(),

@@ -174,7 +174,9 @@ def contour3D():
 
 def terrain3D():
     return form(
-        ("地形", number("垂向倍率", "@factor", 2.4, .5, 4., .1), number("基准面", "@base", 0., -30., 20., 5.),
+        ("地形", number("垂向倍率", "@factor", 2.4, .5, 4., .1,
+                      hint="exaggeration 放大垂直起伏，悬停时仍显示原始高程。"),
+         number("基准面", "@base", 0., -30., 20., 5., hint="baseline 指定投影平面与放大的起算高度。"),
          flag("投影", P+"projectBase")),
         contour_lines(True), contour_paint(), grid(1, visible=False), edges(), light(), palette(-10, 125),
     )

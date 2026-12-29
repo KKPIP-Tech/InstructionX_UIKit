@@ -120,7 +120,8 @@ def graphic():
 
 def dataZoom():
     return form(
-        ("缩放", choice("操作", "@mode", ("滑块和图内", "both"), ("仅滑块", "slider"), ("仅图内", "inside")),
+        ("缩放", choice("操作", "@mode", ("滑块和图内", "both"), ("仅滑块", "slider"), ("仅图内", "inside"),
+                      hint="dataZoom 同时支持滑块 slider 和图内缩放 inside。"),
          number("起点 %", "@start", 25, 0, 45, 5), number("终点 %", "@end", 75, 55, 100, 5)),
         ("样式", alpha(P+"areaStyle.opacity", .22, "填充"), width(P+"lineStyle.width", 2),
          color("曲线", P+"color", "primary")),

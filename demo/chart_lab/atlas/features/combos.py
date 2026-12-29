@@ -36,7 +36,8 @@ def pareto():
     bars = (("@view", 0, 1),)
     both = (("@view", 0),)
     return form(
-        ("目标", choice("显示", "@view", ("双轴", "dual"), ("仅频数", "frequency"), ("仅累计", "cumulative")),
+        ("目标", choice("显示", "@view", ("双轴", "dual"), ("仅频数", "frequency"), ("仅累计", "cumulative"),
+                      hint="dual_axis 把频数与累计占比放在同一张图的左右两条轴上。"),
          number("达标比例", "@target", .8, .05, 1., .05, when=(("@view", 0, 2),)),
          flag("频数标签", P+"label.show", when=bars)),
         ("双轴曲线", flag("标出测点", Q+"showSymbol", True, when=both),

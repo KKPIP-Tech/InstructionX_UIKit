@@ -8,7 +8,8 @@ from .lines import marker, stroke
 
 def ternary():
     return form(
-        ("组成", choice("顶点", "@rotation", ("树脂居上", 0), ("溶剂居上", 1), ("填料居上", 2)),
+        ("组成", choice("顶点", "@rotation", ("树脂居上", 0), ("溶剂居上", 1), ("填料居上", 2),
+                      hint="vertices 和原始样本列同步轮换，配方比例保持不变。"),
          choice("总量", "@total", ("100", 100.), ("1", 1.), ("1000", 1000.)),
          number("等分数", P+"divisions", 10, 2, 20)),
         ("样本", marker(P+"symbol"), size(P+"symbolSize", 8, "点径"), number("高亮行", P+"highlight", 9, 0, 99)),
@@ -25,7 +26,8 @@ def smith():
         ("刻度", choice("等电阻圆", P+"resistance", *ticks), choice("等电抗弧", P+"reactance", *ticks)),
         ("颜色", color("网格", P+"gridColor", "border"), color("轨迹", P+"lineStyle.color", "primary")),
         ("负载", number("阻抗 Ω", "@reference", 50., 5., 200., 5.),
-         choice("频率", "@unit", ("Hz", "Hz"), ("kHz", "kHz"), ("MHz", "MHz")),
+         choice("频率", "@unit", ("Hz", "Hz"), ("kHz", "kHz"), ("MHz", "MHz"),
+                      hint="frequency_unit 指定频率单位，点位由复阻抗决定。"),
          number("高亮行", P+"highlight", 128, 0, 239)),
         ("扫频", flag("方向箭头", P+"direction", True), flag("显示测点", P+"showSymbol"),
          flag("侧栏", P+"readout", True)),
@@ -64,7 +66,8 @@ def nyquist():
          choice("临界点", "@critical", ("−1", (-1., 0.)), ("无", None), ("−0.5", (-.5, 0.))),
          choice("比例", "@aspect", ("等比例", 1.), ("2 ∶ 1", 2.), ("1 ∶ 2", .5))),
         ("轨迹", flag("方向箭头", "@show_direction", True),
-         number("间距", "@interval", 88., 18., 180., 5., when=(("@show_direction", True),)), width("@line_width", 2)),
+         number("间距", "@interval", 88., 18., 180., 5., when=(("@show_direction", True),),
+                hint="arrow_interval 控制沿曲线绘制方向箭头的间距。"), width("@line_width", 2)),
         ("正频率", stroke(P+"lineStyle.type"), color("颜色", P+"lineStyle.color", "primary")),
         ("负频率", color("颜色", Q+"lineStyle.color", "success", when=(("@conjugate", True),))),
     )
@@ -122,7 +125,7 @@ def raincloud():
     return form(
         ("分布", number("带宽", "@bandwidth", 6., 1., 30.), size(P+"maxWidth", 120., "密度宽", 16., 200.),
          alpha(P+"areaStyle.opacity", .25, "填充")),
-        ("箱体", size(Q+"barWidth", 14., "箱宽", 4., 42.), number("偏移", Q+"bandOffset", 0., -.3, .3, .025),
+        ("箱体", size(Q+"barWidth", 14., "箱宽", 4., 42., hint="对应雨云图模板中的 box_width。"), number("偏移", Q+"bandOffset", 0., -.3, .3, .025),
          color("箱体", Q+"itemStyle.color", "success")),
         ("样本", number("抖动", "@jitter", .16, 0., .3, .02), number("种子", "@seed", 0, 0, 9999),
          size(dots+"symbolSize", 5, "点径")),
