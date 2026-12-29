@@ -4,8 +4,17 @@
 from copy import deepcopy
 
 
+def _line(*, points=False, ends=False, smooth=False, step=None, label=False):
+    """快捷样式按列更新。清空上一种标记和连接方式，保留数据及其它自定义样式。"""
+    marks = [{"dataIndex": 0, "name": "起点"}, {"dataIndex": 96, "name": "终点"}] if ends else []
+    return dict(showSymbol=points, symbol="circle", symbolSize=7 if points else 6,
+                markPoint=dict(data=marks), endLabel=dict(show=label), smooth=smooth, step=step)
+
+
 VARIANTS = {
-    "line": (("折线",{"showSymbol":False}),("标出测点",{"showSymbol":True,"symbol":"circle","symbolSize":7})),
+    "line": (("折线", _line()), ("标出测点", _line(points=True)),
+             ("首尾标记", _line(ends=True)), ("平滑曲线", _line(smooth=True)),
+             ("中阶梯", _line(step="middle")), ("标出末值", _line(label=True))),
     "bar": (("平直端部",{"itemStyle":{"radius":0}}),("圆角端部",{"itemStyle":{"radius":8}})),
     "pictorialBar": (("方格",{"symbol":"rect"}),("圆形",{"symbol":"circle"}),("菱形",{"symbol":"diamond"})),
     "scatter": (("菱形",{"symbol":"diamond"}),("三角形",{"symbol":"triangle"}),("矩形",{"symbol":"rect"})),
@@ -43,11 +52,19 @@ def variant(key,index):
 
 
 def feature_values(key, index, fields):
-    """把独立窗口的快捷样式翻译成图下表单值，避免再调一个选项时恢复旧值。"""
+    """把快捷样式翻译成图下表单值，避免再调一个选项时恢复旧值。"""
     target, patch = variant(key, index)
     if key == "line":
-        return {"$points": 2 if index else 0, "series.1.symbolSize": 7. if index else 6.,
-                "series.1.symbol": 0}
+        marks = 0
+        if patch["showSymbol"]:
+            marks = 2
+        elif patch["markPoint"]["data"]:
+            marks = 1
+        elif patch["endLabel"]["show"]:
+            marks = 4
+        return {"$points": marks, "series.1.symbolSize": float(patch["symbolSize"]), "series.1.symbol": 0,
+                "$series.1.curve": 1 if patch["smooth"] else 3 if patch["step"] else 0,
+                "series.1.smooth": fields["series.1.smooth"].initial()}
     if key == "graph":
         return {"@layout": index}
 

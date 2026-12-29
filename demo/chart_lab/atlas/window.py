@@ -213,6 +213,7 @@ class AtlasWindow(Paper):
         self.preset.currentIndexChanged.connect(self._restyle)
         self.variant = ComboBox(parent=self.preview)
         self.variant.setAccessibleName("当前图表的快捷样式")
+        self.variant.setToolTip("快速切换当前图的样式，也可在上方特性栏中逐项调整。")
         self.variant.setPlaceholderText("自定义")
         self.variant.setSizePolicy(QSizePolicy.Fixed,QSizePolicy.Fixed)
         self.variant.currentIndexChanged.connect(self._variant)
@@ -501,7 +502,7 @@ class AtlasWindow(Paper):
             self.variant.set_items([label for label,_ in choices])
             self.variant.setCurrentIndex(0 if choices else -1)
         self.features.bind(options(entry))
-        self.variant.setVisible(bool(choices) and (not self.embedded or not self.features.fields))
+        self.variant.setVisible(bool(choices))
         self.plane.setVisible(entry.spatial)
         self.turn.setVisible(entry.spatial)
         if entry.spatial:

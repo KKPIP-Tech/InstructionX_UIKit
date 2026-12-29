@@ -14,7 +14,7 @@ def line(frame, *, missing=False, gradient=None, levels=False, low=25, high=45,
     actual = plan+3.6*np.sin(x*1.4+frame*.22)+1.7*np.sin(x*3.3+frame*.35)
     if missing:
         actual[(x>=6.) & (x<7.) | (x>=15.) & (x<16.)] = np.nan
-    style = dict(width=2.6)
+    style = dict(width=2.6, type="solid")
     if levels:
         from InstructionX_UIKit.theme import T
         style["thresholds"] = [(low, low_color or T("color.warning")), (high, high_color or T("color.danger"))]
