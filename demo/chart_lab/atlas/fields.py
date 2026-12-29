@@ -87,18 +87,34 @@ def meshField(frame):
                    colorScale=dict(min=40.,max=180.,unit="MPa",show=True))
 
 
-def vectorField(frame, *, calm=False):
-    """网格化速度分量，箭头长度、方向和颜色采用同一组向量。"""
+def vectorField(frame, *, calm=False, stations=False, missing=False):
+    """同一组速度分量可按规则网格插值或作为离散测站拾取。"""
     _,v = _grid(frame,23)
+    x, y = np.meshgrid(v["x"], v["y"])
     if calm:
-        x, y = np.meshgrid(v["x"], v["y"])
         v["values"][x*x+y*y < .12] = 0.
-    return _series("vectorField","流速",v,density=24,length=26.,
+    if missing:
+        v["mask"] = (x-.72)**2 + (y-.42)**2 < .11
+    if stations:
+        rows = np.dstack((x, y, v["values"]))
+        v = rows[~v["mask"]] if missing else rows.reshape(-1, 4)
+    return _series("vectorField","流速",v,density=24,length=26.,unit="m/s",
                    colorScale=dict(min=0,max=2.2,unit="m/s",show=True))
 
 
-def streamline(frame):
-    """瞬时流线。每条路径从一个种子出发，附逐点速度与明确方向。"""
+def streamline(frame, *, seeds=0):
+    """比较外部给定的路径与按速度场积分的流线。种子点标记起始位置。"""
+    if seeds:
+        _, vectors = _grid(frame, 29)
+        points = [[0., float(y)] for y in np.linspace(-1.08, 1.08, seeds)]
+        return dict(animation=False, chartStyle=dict(preset="analysis"), tooltip=dict(show=True),
+                    xAxis=dict(type="value"), yAxis=dict(type="value"), series=[
+                        dict(type="streamline", name="瞬时路径", fieldRef="速度场", seeds=points,
+                             step=.055, maxSteps=72, unit="m/s", arrowInterval=108., lineStyle=dict(width=2.),
+                             colorScale=dict(min=0, max=2., show=True, unit="m/s")),
+                        dict(type="vectorField", name="速度场", data=vectors, unit="m/s", density=48.,
+                             length=16., width=1., colorBy="series", opacity=.38),
+                    ])
     paths = []
     for i,r in enumerate(np.linspace(.12,1.15,12)):
         phase = frame*.17
@@ -117,7 +133,7 @@ def lic(frame):
     return templates.lic(v,name="速度",seed=45,radius=7,contrast=2.85,length=22.,density=64.)
 
 
-def tensorField(frame, *, unit="MPa", limit=None, mixed=False):
+def tensorField(frame, *, unit="MPa", limit=None, mixed=False, grid=False):
     """给定三个独立分量，分别观察主轴旋转和局部应力幅值。"""
     y,x = np.mgrid[-1:1:9j,-1.7:1.7:16j]
     theta = x*1.08+y+frame*.14
@@ -132,7 +148,8 @@ def tensorField(frame, *, unit="MPa", limit=None, mixed=False):
         data[...,4] = 2*s*s+minor*c*c
     data[...,2:] *= factor
     scale = {"scaleMax":limit*factor} if limit else {}
-    return _series("tensorField","主应力",data.reshape(-1,5),size=33,unit=unit,**scale)
+    inputs = dict(x=x[0], y=y[:,0], values=data[:,:,2:], unit=unit) if grid else data.reshape(-1,5)
+    return _series("tensorField","主应力",inputs,size=33,unit=unit,**scale)
 
 
 def windBarb(frame, *, unit="kt", factor=1.):
