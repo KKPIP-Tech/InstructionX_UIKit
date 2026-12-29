@@ -53,6 +53,9 @@ def histogram():
 
 def waterfall():
     return form(
+        ("余额", number("期初", "@balance", 108, 20, 160),
+         flag("承接上期", "@carry", hint="从 opening 开始累计变化额，隐藏期初柱。"),
+         flag("运营小计", "@subtotal", hint="插入 subtotal，核对后续的累计值。")),
         ("归因", flag("柱上数值", P+"label.show"), flag("连接线", P+"connector", True),
          number("柱宽比例", P+"barRatio", .64, .15, 1., .04)),
         ("柱形", size(P+"maxBarWidth", 100, "宽度上限", 8., 144.),
@@ -81,10 +84,12 @@ def _density(kind):
     ridge = kind == "ridgeline"
     settings = (number("重叠", P+"overlap", 1.24, .2, 2.8, .04) if ridge
                 else size(P+"maxWidth", 124., "最大宽", 20., 200.))
-    first = (number("密度上限", P+"densityMax", .235, .15, .8, .01, when=((P+"equalWidth", False),))
-             if ridge else choice("轮廓", P+"side", ("两侧", "both"), ("左侧", "left"), ("右侧", "right")))
+    scale = (number("密度上限", P+"densityMax", .235, .15, .8, .01, when=((P+"equalWidth", False),))
+             if ridge else choice("密度上限", P+"densityMax", ("自适应", None),
+                                  ("0.85", .85), ("1.0", 1.), ("1.5", 1.5), when=((P+"equalWidth", False),)))
+    side = () if ridge else (choice("轮廓", P+"side", ("两侧", "both"), ("左侧", "left"), ("右侧", "right")),)
     return form(
-        ("密度", settings, flag("等宽", P+"equalWidth"), first),
+        ("密度", settings, flag("等宽", P+"equalWidth"), *side, scale),
         ("填充", alpha(P+"areaStyle.opacity", .48), color("填充", P+"areaStyle.color", "primary"),
          color("边线", P+"lineStyle.color", "primary")),
         ("线宽", width(P+"lineStyle.width", 1.5, "轮廓"), width(P+"medianStyle.width", 2, "分位线"),
@@ -108,6 +113,7 @@ def spectrogram():
          number("上限 dB", P+"colorScale.max", -12, -42, 0, 2)),
         ("频率", number("上限 Hz", "@upper", 120, 60, 240, 20), number("频点数", "@points", 96, 16, 256, 8),
          flag("显示 kHz", "@kilo", hint="同时换算频率轴的数值和单位 frequencyUnit，能量仍以 dB 表示。")),
+        ("时间", flag("显示毫秒", "@millis", hint="同时换算 timeUnit、时间轴和原始时间值，频率不变。")),
         scale(-85, -12),
         ("越界", color("低值", P+"colorScale.under", "primary"), color("高值", P+"colorScale.over", "danger")),
     )
@@ -148,6 +154,10 @@ def bullet():
          number("实绩条", P+"barRatio", .42, .1, 1., .04), number("目标 %", "@target", 80, 50, 92)),
         ("目标线", width(P+"targetStyle.width", 3), stroke(P+"targetStyle.type"),
          color("颜色", P+"targetStyle.color", "text.primary")),
+        ("背景色", choice("区间颜色", "@bands", ("灰阶", None),
+                        ("冷暖", ("primary", "primary.hover", "success", "warning", "danger")),
+                        ("达标", ("danger", "danger.hover", "warning", "success.hover", "success")),
+                        hint="按区间顺序提供 rangeColors，切换分档后只使用对应数量的颜色。")),
         ("背景", choice("分档", "@ranges", ("三档", None), ("两档", [65,100]), ("五档", [25,50,70,85,100])),
          color("实绩", P+"color", "primary"), number("基线", P+"base", 0, 0, 45)),
     )

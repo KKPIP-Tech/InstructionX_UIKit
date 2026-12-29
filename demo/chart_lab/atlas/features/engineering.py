@@ -125,6 +125,11 @@ def raincloud():
     return form(
         ("分布", number("带宽", "@bandwidth", 6., 1., 30.), size(P+"maxWidth", 120., "密度宽", 16., 200.),
          alpha(P+"areaStyle.opacity", .25, "填充")),
+        ("轮廓", choice("侧别", P+"side", ("左侧", "left"), ("两侧", "both"), ("右侧", "right")),
+         flag("等宽", P+"equalWidth"), choice("密度上限", P+"densityMax", ("自适应", None), ("0.08", .08), ("0.12", .12),
+                                         when=((P+"equalWidth", False),))),
+        ("密度样式", color("填充", P+"areaStyle.color", "primary"), color("轮廓", P+"lineStyle.color", "primary"),
+         width(P+"lineStyle.width", 1.5)),
         ("箱体", size(Q+"barWidth", 14., "箱宽", 4., 42., hint="对应雨云图模板中的 box_width。"), number("偏移", Q+"bandOffset", 0., -.3, .3, .025),
          color("箱体", Q+"itemStyle.color", "success")),
         ("样本", number("抖动", "@jitter", .16, 0., .3, .02), number("种子", "@seed", 0, 0, 9999),
