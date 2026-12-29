@@ -32,6 +32,8 @@ def pie():
          flag("引导线", P+"labelLine.show", True, when=outside)),
         ("引导线", size(P+"labelLine.length", 12, "长度", 0., 40., when=guide),
          width(P+"labelLine.width", 1, when=guide), color("颜色", P+"labelLine.color", "text.secondary", when=guide)),
+        ("空态", flag("零用电", "@empty", hint="保留全部车间并把每项读数归零，观察没有占比时的状态。"),
+         text("提示", P+"emptyText", "—", 14, when=(("@empty", True),))),
         ("车间配色", *(color(title, f"@color_{i}", token)
                        for i, (title, token) in enumerate(zip(
                            ("一车间", "二车间", "三车间", "仓储", "办公"),
@@ -82,7 +84,13 @@ def gauge():
          color("名称", P+"title.color", "text.secondary", when=((P+"title.show", True),))),
         ("目标线", width(P+"targetStyle.width", 2.5), color("颜色", P+"targetStyle.color", "text.primary"),
          flag("悬停读峰值", "@peak", True, hint="打开后会在默认提示中附加滚动峰值。")),
-        ("更新时间", flag("数据过期", "@stale", hint="暂停传入新读数，展示上次更新的时刻。")),
+        ("更新时间", flag("数据过期", "@stale", hint="暂停传入新读数，展示上次更新的时刻。"),
+         text("时刻前缀", P+"staleLabel", "上次更新", 8, when=(("@stale", True),))),
+        ("悬停读数", text("峰值名称", P+"peakLabel", "峰值", 8, when=(("@peak", True),)),
+         text("目标名称", P+"targetLabel", "目标", 8)),
+        ("字号", choice("数值", P+"detail.fontSize", ("自适应", None), ("小", 14), ("中", 18), ("大", 26),
+                      when=((P+"detail.show", True),)),
+         number("名称", P+"title.fontSize", 12, 10, 18, when=((P+"title.show", True),))),
         ("进度", flag("显示进度", P+"progress.show"),
          width(P+"progress.width", 4, high=12., when=progress), color("颜色", P+"progress.color", "primary", when=progress)),
         ("读数", flag("显示名称", P+"title.show", True), flag("显示数值", P+"detail.show", True),
@@ -97,5 +105,9 @@ def funnel():
         ("标签", flag("显示标签", P+"label.show", True),
          choice("位置", P+"label.position", ("外部", "outside"), ("内部", "inside"), when=((P+"label.show", True),)),
          flag("转化率", P+"label.showRate", True, when=((P+"label.show", True),))),
-        ("填充", alpha(P+"itemStyle.opacity")),
+        ("填充", alpha(P+"itemStyle.opacity"), color("统一颜色", P+"itemStyle.color", "primary")),
+        ("步骤配色", *(color(name, f"@color_{i}", token)
+                       for i, (name, token) in enumerate(zip(
+                           ("访问", "浏览", "加购物车", "下单", "完成"),
+                           ("primary", "success", "warning", "danger", "text.secondary"))))),
     )
