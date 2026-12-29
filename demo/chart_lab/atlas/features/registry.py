@@ -37,4 +37,7 @@ def options(entry):
     if 1 <= entry.number <= 12:
         from . import space
         return getattr(space, entry.key)() | space.navigation()
+    if 13 <= entry.number <= 18:
+        from . import space, volume
+        return getattr(volume, entry.key)() | space.navigation()
     return {}

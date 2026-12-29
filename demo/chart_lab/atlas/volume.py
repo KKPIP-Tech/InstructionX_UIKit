@@ -8,16 +8,18 @@ from InstructionX_UIKit.charts.three import templates as space
 from .space import _space
 
 
-def vectorField3D(frame):
+def vectorField3D(frame, *, equal=True, zero=False):
     """三层旋转矢量。方向场由宿主计算，箭头长度保持相同。"""
     z,y,x = np.mgrid[-.7:.7:3j,-1.:1.:7j,-1.:1.:7j]
     p = np.column_stack([x.ravel(),y.ravel(),z.ravel()])
     angle = frame*.19+z
     u = np.stack([-y+.25*np.cos(angle),x+.3*np.sin(angle),
                   .45*np.sin(2.*x+angle)*np.cos(y*2.)],axis=-1)
+    if zero:
+        u[:,::3,::3] = 0.
     return _space(space.single("vectorField3D",dict(P=p,U=u.reshape(-1,3)),"速度",
-                  length=.285,equalLength=True,anchor="center",colorScale=dict(min=0,max=1.8),
-                  legend="等长箭头  ·  颜色表示模长"),bounds=[[-1.2,-1.2,-.9],[1.2,1.2,.9]])
+                  length=.285,equalLength=equal,anchor="center",colorScale=dict(min=0,max=1.8),
+                  legend=("等长箭头" if equal else "按模长缩放")+"  ·  颜色表示模长"),bounds=[[-1.2,-1.2,-.9],[1.2,1.2,.9]])
 
 
 def _paths(frame, count):
@@ -31,19 +33,19 @@ def _paths(frame, count):
     return np.concatenate(paths),np.concatenate(speeds),list(range(0,count*len(t),len(t)))
 
 
-def streamline3D(frame):
+def streamline3D(frame, *, count=11):
     """旋转流场的瞬时积分结果。每个时间步整组替换，沿程颜色表示速度。"""
-    points,speed,offsets = _paths(frame,11)
+    points,speed,offsets = _paths(frame,count)
     data = dict(vertices=points,offsets=offsets,values=speed,fieldRevision=round(frame*1000))
     return _space(space.single("streamline3D",data,"流线",showSeed=True,arrowInterval=18,
                   arrowLength=.145,width=2.4,colorScale=dict(min=.36,max=1.16,unit="m/s")),
                   bounds=[[-1.2,-1.2,-.1],[1.2,1.2,1.7]])
 
 
-def streamtube3D(frame):
+def streamtube3D(frame, *, count=4, radius=1.):
     """沿轨迹移动局部截面，分别传入半径和色标值。"""
-    points,speed,offsets = _paths(frame,4)
-    return _space(space.streamtube(points,.05*speed+.025,offsets=offsets,values=speed,
+    points,speed,offsets = _paths(frame,count)
+    return _space(space.streamtube(points,radius*(.05*speed+.025),offsets=offsets,values=speed,
                   field_revision=round(frame*1000),name="流管",colorScale=dict(min=.36,max=1.16,unit="m/s")),
                   bounds=[[-1.2,-1.2,-.1],[1.2,1.2,1.8]])
 
@@ -75,11 +77,13 @@ def isosurface3D(frame):
                   colorScale=dict(min=-1,max=1)))
 
 
-def volume3D(frame):
+def volume3D(frame, *, mip=False, step=.026):
     """双核浓度场。传递函数定义各浓度对应的单位长度吸收率。"""
-    return _space(space.single("volume3D",_concentration(frame,48),"浓度场",step=.026,
+    method = "最大值投影" if mip else "吸收累积"
+    return _space(space.single("volume3D",_concentration(frame,48),"浓度场",step=step,
+                        **({"mode":"mip"} if mip else {}),
                         transfer=[[0.,0.],[.026,0.],[.64,2.65],[1.,8.4]],
-                        colorScale=dict(min=0,max=1.),legend="吸收累积  ·  步长 0.026 m"),
+                        colorScale=dict(min=0,max=1.),legend=f"{method}  ·  步长 {step:g} m"),
                   unit="m")
 
 
