@@ -51,7 +51,7 @@ def _dependencies(function):
 
 
 def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, camera=None, choice=0,
-           show_navigation=None):
+           show_navigation=None, display=None):
     """最小版生成示例输入和创建语句。独立版另带应用、主题、更新与生命周期。"""
     entry = resolve(entry)
     if not isinstance(frame,int) or frame<0:
@@ -116,6 +116,11 @@ def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, 
         from .variants import variant
         target,patch = variant(entry.key,choice)
         create += f"\nchart.update_series({target}, {patch!r})"
+    if display:
+        views = {"linked": ("chart.top", "chart.bottom"),
+                 "section": ("chart.field_chart", "chart.profile_chart")}
+        for view in views.get(entry.mode, ("chart",)):
+            create += f"\n{view}.update_option({display!r})"
     parts.append(initial+create)
     if runnable:
         if entry.mode=="linked":

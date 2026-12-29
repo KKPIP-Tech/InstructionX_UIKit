@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 
 from InstructionX_UIKit.components import Button, ComboBox, LineEdit, ListWidget, SegmentedControl
 from InstructionX_UIKit.theme import T, ThemeManager, set_property
-from ...manual.primitives import Paper, Rule, column, label
+from ...manual.primitives import Link, Paper, Rule, column, label
 from .catalog import ENTRIES, resolve
 from .browse import OWNER, TOPICS, search
 from ..cadence import PlaybackClock
@@ -146,6 +146,11 @@ class AtlasWindow(Paper):
         self.tab.setAccessibleName("展示内容")
         self.tab.currentChanged.connect(self._page)
         top.addStretch(1)
+        if self.embedded:
+            self.adjust = Link("显示选项", parent=self.detail, after="nav-arrow-down", scale="md")
+            self.adjust.setCheckable(True)
+            self.adjust.setToolTip("在当前图上调节读数和坐标显示，改动同步到配置与脚本")
+            top.addWidget(self.adjust)
         top.addWidget(self.tab)
         self.theme = _button(self.detail,"切换主题",self._theme)
         top.addWidget(self.theme)
@@ -161,6 +166,13 @@ class AtlasWindow(Paper):
         self.preview = QWidget(self.pages)
         self.pages.addWidget(self.preview)
         preview = column(self.preview,"layout.card.gap")
+        if self.embedded:
+            from .display import Display
+            self.display = Display(self.preview)
+            self.display.hide()
+            self.display.changed.connect(self._display_changed)
+            self.adjust.toggled.connect(self._toggle_display)
+            preview.addWidget(self.display)
         self.surface = QFrame(self.preview)
         set_property(self.surface,"role","card")
         self.graph = QVBoxLayout(self.surface)
@@ -321,6 +333,8 @@ class AtlasWindow(Paper):
         preview = self.tab.current() == 0
         paired = self.player is not None and len(self.player.views) > 1
         tight = preview and paired and self.detail.height() < T("breakpoint.sm")-T("space.16")
+        self.adjust.setVisible(preview)
+        self.guide.setVisible(not (tight and self.adjust.isChecked()))
         for note in (self.shape, self.style):
             note.setVisible(not preview)
         self.division.setVisible(not tight)
@@ -404,6 +418,8 @@ class AtlasWindow(Paper):
             self.graph.removeWidget(old.widget)
             old.widget.hide()
             old.widget.deleteLater()
+        if self.embedded:
+            self.display.bind(self.player)
         self.graph.addWidget(self.player.widget)
         self.player.widget.show()
         self.heading.setText(entry.title)
@@ -611,6 +627,7 @@ class AtlasWindow(Paper):
                 show_navigation = not view.navigator.isHidden()
             self._code = source(self.entry,runnable=full,preset=self.player.preset,rate=self.clock.rate,
                                 camera=camera,show_navigation=show_navigation,
+                                display=self.display.patch() if self.embedded else None,
                                 choice=max(0,self.variant.currentIndex()),
                                 dark=ThemeManager.instance().effective_mode=="dark")
             self.editor.set_text(self._code)
@@ -682,6 +699,17 @@ class AtlasWindow(Paper):
 
     def _reconnect(self):
         self._change(reconnect=True)
+
+    def _toggle_display(self, expanded):
+        self.adjust.after = "nav-arrow-up" if expanded else "nav-arrow-down"
+        self.adjust.update()
+        self.display.setVisible(expanded)
+        self._fit_notes()
+
+    def _display_changed(self, patch):
+        for view in self.player.views:
+            view.update_option(patch)
+        self.refresh.start()
 
     def _restyle(self,index):
         if self.player and self.entry.mode in ("2d","linked"):
