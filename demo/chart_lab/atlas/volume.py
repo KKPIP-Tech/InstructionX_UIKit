@@ -87,17 +87,24 @@ def volume3D(frame, *, mip=False, step=.026):
                   unit="m")
 
 
-def voxel3D(frame):
+def voxel3D(frame, *, classes=False, outer=None, middle=None, inner=None):
     """稀疏体的剖切口。零填充值与空单元具有不同语义。"""
     z,y,x = np.mgrid[-5:6,-6:7,-6:7]
     r = np.sqrt((x/6.2)**2+(y/6.2)**2+(z/5.7)**2)
     keep = r<1.
     value = np.exp(-1.55*r*r)*(.94+.06*np.cos(frame*.3+z))
+    if classes:
+        from InstructionX_UIKit.theme import T
+        value = np.digitize(value, [.38, .6])
+        style = dict(categories={0: outer or T("color.primary"), 1: middle or T("color.success"),
+                                 2: inner or T("color.warning")})
+    else:
+        style = dict(colorScale=dict(min=0.,max=1.))
     a = np.stack([x,y,z,value],axis=-1)
-    data = dict(voxels=a[keep],spacing=[.25,.25,.25],unit="密度")
-    return _space(space.single("voxel3D",data,"密度",showEdges=True,
-                  excludeBoxes=[[[0,-6,0],[6,0,5]]],lineStyle={"opacity":.35,"width":.85},
-                  colorScale=dict(min=0.,max=1.)))
+    name = "密度等级" if classes else "密度"
+    data = dict(voxels=a[keep],spacing=[.25,.25,.25],unit="" if classes else "密度")
+    return _space(space.single("voxel3D",data,name,showEdges=True,
+                  excludeBoxes=[[[0,-6,0],[6,0,5]]],lineStyle={"opacity":.35,"width":.85},**style))
 
 
 def deformation3D(frame, *, cells=False):
@@ -155,14 +162,19 @@ def uncertainty3D(frame, *, samples=True, normalize=False, factor=2.):
                   bounds=[[-2.,-1.5,-1.5],[2.,1.5,1.5]])
 
 
-def network3D(frame, *, hub=18., leaf=10., group0=None, group1=None, group2=None):
-    """位置由宿主锁定，随时间改变连接强度，点击节点检查相邻关系。"""
+def network3D(frame, *, hub=18., leaf=10., group0=None, group1=None, group2=None, motion="static"):
+    """切换宿主提供的坐标帧，固定节点保留初始位置。点击节点检查相邻关系。"""
     rng = np.random.default_rng(45)
     nodes,edges = [],[]
     for j,center in enumerate(([-1.,.1,.68],[.15,-1.,-.35],[.78,.65,.32])):
         for i,point in enumerate(rng.normal(size=(12,3))*.3+center):
             key = j*12+i
-            nodes.append(dict(id=key,position=point,group=j,size=hub if i==0 else leaf))
+            node = dict(id=key, position=point, group=j, size=hub if i==0 else leaf)
+            if motion != "static":
+                node["fixed"] = motion == "hubs" and i == 0
+                if not node["fixed"]:
+                    node["position"] = point+.12*np.sin(frame*.16+key+np.arange(3)*2.)
+            nodes.append(node)
             target = j*12 if i else (j+1)%3*12
             edges.append(dict(id=key,source=key,target=target,weight=2.1+1.85*np.sin(frame*.26+key)))
     colors = {i:c for i,c in enumerate((group0,group1,group2)) if c is not None}

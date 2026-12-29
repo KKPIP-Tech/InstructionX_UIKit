@@ -107,10 +107,17 @@ def volume3D():
 
 
 def voxel3D():
+    scalar = (("@classes", 0),)
+    classified = (("@classes", 1),)
     return form(
+        ("分类", choice("类型", "@classes", ("连续密度", False), ("密度等级", True)),
+         choice("显示", P+"showCategories", ("全部", None), ("低密度", [0]), ("中密度", [1]),
+                ("高密度", [2]), ("中高密度", [1, 2]), when=classified)),
+        ("等级配色", color("低", "@outer", "primary", when=classified),
+         color("中", "@middle", "success", when=classified), color("高", "@inner", "warning", when=classified)),
         ("体素", number("间隙", P+"gap", 0., 0., .65, .05), flag("着色", P+"shading", True),
          choice("密度", P+"threshold", ("全部", None), ("外壳", [.16,.4]), ("核心", [.52,1.]),
-                ("中间层", [.37,.72]))),
+                ("中间层", [.37,.72]), when=scalar)),
         ("剖切", choice("切口", P+"excludeBoxes", ("前上方", None), ("无", []),
                       ("右下方", [[[0,-6,-5],[6,6,0]]]), ("中心通孔", [[[-2,-2,-5],[2,2,5]]])),
          choice("范围", P+"clipBox", ("完整", None), ("纵切", [[-6,-1,-5],[6,1,5]]),
@@ -119,7 +126,7 @@ def voxel3D():
          width(P+"lineStyle.width", .85, when=((P+"showEdges", True),))),
         ("描边", alpha(P+"lineStyle.opacity", .35, when=((P+"showEdges", True),)),
          color("颜色", P+"lineStyle.color", "text.primary", when=((P+"showEdges", True),))),
-        palette(0, 1),
+        palette(0, 1, when=scalar),
     )
 
 
@@ -178,6 +185,8 @@ def uncertainty3D():
 
 def network3D():
     return form(
+        ("布局", choice("播放时", "@motion", ("位置不变", "static"), ("固定中心", "hubs"),
+                      ("全部移动", "moving"), hint="位置和固定状态由 Demo 提供。播放或单步查看下一帧。")),
         ("节点", size("@hub", 18., "中心直径", 5., 40.), size("@leaf", 10., "外围直径", 3., 26.),
          flag("编号", P+"showLabel")),
         ("关系", number("捆绑程度", P+"bundle", .36, 0., 1., .02), width(P+"edgeWidth", 1.65),

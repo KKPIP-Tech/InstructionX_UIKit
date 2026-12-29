@@ -18,12 +18,13 @@ def navigation():
     )
 
 
-def palette(low, high, *, path=P):
+def palette(low, high, *, path=P, when=()):
     c = path+"colorScale."
     mid = (low+high)*.5
     return ("色阶", choice("映射", "$scale", ("线性", {}), ("发散", {c+"type":"diverging", c+"center":mid}),
-                        ("分段", {c+"type":"piecewise", c+"levels":[(mid+low)*.5, mid, (mid+high)*.5]})),
-            flag("显示色标", "colorScale.show", True), alpha(path+"opacity"))
+                        ("分段", {c+"type":"piecewise", c+"levels":[(mid+low)*.5, mid, (mid+high)*.5]}),
+                        when=when),
+            flag("显示色标", "colorScale.show", True, when=when), alpha(path+"opacity"))
 
 
 def light(*, double=True, path=P):

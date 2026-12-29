@@ -516,6 +516,22 @@ class AtlasWindow(Paper):
             raw = None
         if self.entry.key in ("tree","treemap","sunburst") and info.get("breadcrumb"):
             fields[-1] = " / ".join(info["breadcrumb"])
+        if self.entry.key == "network3D":
+            if info.get("role") == "node":
+                fields = [f"节点 {info['id']}", f"组 {info['group']+1}"]
+                if len(info["members"]) > 1:
+                    fields.append(f"合并 {len(info['members'])} 项")
+                elif self.player.edits.get("@motion"):
+                    fields.append("固定" if info["fixed"] else "随帧移动")
+                raw = None
+            elif info.get("role") == "edge":
+                fields = [" → ".join(map(str, info["endpoints"])), "权重 "+_abbreviate(raw)]
+                raw = None
+        if self.entry.key == "voxel3D" and "voxel" in info:
+            fields = ["体素 "+_abbreviate(info["voxel"])]
+            if self.player.edits.get("@classes"):
+                fields.append(("低密度", "中密度", "高密度")[int(raw)])
+                raw = None
         if self.entry.key=="radar" and "comparisons" in info:
             fields.extend(f"{name} {value:g}" if value is not None else f"{name} —"
                           for name,value in info["comparisons"])
