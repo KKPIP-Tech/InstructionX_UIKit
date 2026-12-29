@@ -57,6 +57,7 @@ class Reader(QWidget):
         self.pages = QStackedWidget(self)
         self.pages.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
         body.addWidget(self.pages, 1)
+        directory.filtered.connect(self._refresh_steps)
 
     def _expand(self):
         if self.directory.mode == "scene":
@@ -77,33 +78,38 @@ class Reader(QWidget):
         self.parameters.target = "example/"+key
         self.expand.setVisible(mode in {"atlas", "scene"})
         if atlas:
-            items = self.directory.matches
-            index = items.index(BY_KEY[key])
             self.group.setText(OWNER[key].title)
-            self.position.setText(f"{index+1} / {len(items)}")
-            for offset, button in ((-1, self.previous), (1, self.next)):
-                i = index+offset
-                valid = 0 <= i < len(items)
-                button.setEnabled(valid)
-                button.target = "atlas/"+items[i].key if valid else ""
-                text = "上一项" if offset == -1 else "下一项"
-                button.setToolTip(text+"  "+items[i].title if valid else text)
-                button.setAccessibleName(button.toolTip())
         elif mode == "example" and key == "all":
             self.group.setText("参数示例  /  同屏对照")
         elif mode == "example":
             self.group.setText("参数示例  /  "+self.entries[key].group)
         else:
             self.group.setText("联动工作台" if mode == "scene" else "性能演示")
+        self._refresh_steps()
+
+    def _refresh_steps(self):
+        """输入筛选词时保留预览；翻页只在当前结果内进行。"""
+        items = self.directory.matches
+        key = self.directory.route.partition("/")[2]
+        entry = BY_KEY.get(key)
+        visible = entry in items
         for control in (self.previous, self.next, self.position):
-            control.setVisible(atlas)
+            control.setVisible(visible)
+        index = items.index(entry) if visible else -1
+        self.position.setText(f"{index+1} / {len(items)}" if visible else "")
+        for offset, button in ((-1, self.previous), (1, self.next)):
+            i = index+offset
+            valid = visible and 0 <= i < len(items)
+            button.setEnabled(valid)
+            button.target = "atlas/"+items[i].key if valid else ""
+            text = "上一项" if offset == -1 else "下一项"
+            button.setToolTip(text+"  "+items[i].title if valid else text)
+            button.setAccessibleName(button.toolTip())
 
     def locate(self, route):
         mode, _, key = route.partition("/")
         if mode == "category" and key in BY_TOPIC:
-            self.directory._queries["atlas"] = ""
-            if self.directory.mode == "atlas":
-                self.directory.search.clear()
+            self.directory.clear_atlas_search()
             mode, key = "atlas", BY_TOPIC[key].entries[0].key
             route = mode+"/"+key
         valid = {"atlas": BY_KEY, "scene": SCENES, "example": self.entries,
