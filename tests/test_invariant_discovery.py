@@ -1,16 +1,22 @@
 # -*- coding: utf-8 -*-
 """首次由 Lean 搜索提出的场景。日常回放无需 Lean，严格模式直接断言使用契约。"""
 
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
+import json
 import os
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 if sys.platform == "win32":
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from tests import run_discovery
 from tests.discovery import callbacks, publishing
 
 STRICT = __name__ == "__main__" and "--strict" in sys.argv
@@ -19,6 +25,52 @@ STRICT = __name__ == "__main__" and "--strict" in sys.argv
 def outstanding(test):
     # 采样和已知形态验证均在 setUp。这里只包住最后一条契约断言。
     return test if STRICT else unittest.expectedFailure(test)
+
+
+class DiscoveryProtocol(unittest.TestCase):
+    def test_witness(self):
+        actions = ("add", "reset")
+        base = dict(exit=1, search=dict(labels=list(actions), trace=[1, 0], status="counterexample"),
+                    proofs=["violationFound", "smallerSafe"], proven_depth=1,
+                    candidate=dict(events=["reset", "add"], states=[[1], [1], [2]]))
+        check = run_discovery.validate_witness
+        self.assertEqual(check(base, actions, prove=True), base["candidate"])
+        self.assertEqual(check(dict(base, proofs=["violationFound"]), actions, prove=False),
+                         base["candidate"])
+        for changed in [
+            dict(exit=True), dict(exit=2), dict(proofs=[]), dict(proofs=["violationFound"]),
+            dict(proven_depth=0), dict(proven_depth=True),
+            dict(search=dict(base["search"], status="inconclusive")),
+            dict(search=dict(base["search"], labels=["reset", "add"])),
+            dict(search=dict(base["search"], trace=[True, 0])),
+            dict(search=dict(base["search"], trace=[-1, 0])),
+            dict(search=dict(base["search"], trace=[0, 1])),
+            dict(candidate=dict(base["candidate"], states=[[1], [2]])),
+            dict(candidate=dict(base["candidate"], states=[[1], [True], [2]])),
+        ]:
+            with self.subTest(change=changed), self.assertRaises(ValueError):
+                check(dict(base, **changed), actions, prove=True)
+
+    def test_discovery_inputs(self):
+        folder = Path(__file__).resolve().parent / "discovery"
+        self.assertCountEqual(run_discovery.SOURCES, [p.stem for p in folder.glob("*.lean")])
+        for adapter in (callbacks, publishing):
+            self.assertEqual(len(set(adapter.ACTIONS)), len(adapter.ACTIONS))
+            self.assertTrue(adapter.samples())
+        self.assertEqual(len(publishing.samples()), 20)
+        for events in publishing.samples().values():
+            self.assertEqual([events.count(step) for step in publishing.ACTIONS], [3, 3])
+
+    def test_missing_tool_is_a_configuration_error(self):
+        with TemporaryDirectory() as temp:
+            out = Path(temp)
+            with (patch.object(run_discovery, "ROOT", out),
+                  redirect_stderr(StringIO()), redirect_stdout(StringIO())):
+                self.assertEqual(run_discovery.main(["--skill", str(out/"missing")]), 2)
+            summary, = out.rglob("summary.json")
+            info = json.loads(summary.read_bytes())
+            self.assertIn("environment", info["errors"])
+            self.assertEqual(info["models"], {})
 
 
 class Controls(unittest.TestCase):
