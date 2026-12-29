@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """把原有 27 份参数表单逐项装入右栏，图表和 Python 代码共用当前配置。"""
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import QBoxLayout, QHBoxLayout, QSizePolicy, QWidget
 
+from InstructionX_UIKit.components import SegmentedControl
 from InstructionX_UIKit.theme import T
 from ...manual.focus import _ExampleCode
 from ...manual.primitives import Link, column, label
@@ -23,6 +24,10 @@ class Parameters(QWidget):
         header = QHBoxLayout()
         self.title = label(self, "", "title.lg", "semibold")
         header.addWidget(self.title, 1)
+        self.tab = SegmentedControl(["调参", "代码"], parent=self)
+        self.tab.setAccessibleName("当前图表的示例内容")
+        self.tab.currentChanged.connect(self._fit)
+        header.addWidget(self.tab)
         self.reset = Link("重置参数", parent=self, scale="md")
         self.reset.clicked.connect(self._reset)
         header.addWidget(self.reset)
@@ -53,20 +58,21 @@ class Parameters(QWidget):
         self.title.setText(entry.title)
         self.card = ChartDemoCard(title, build, specs, hint=hint, auto_apply=False, parent=self)
         saved = self.options.get(entry.name, {})
-        for key, value in saved.items():
-            control = self.card.controls[key]
-            if hasattr(control, "setChecked"):
-                control.setChecked(value)
-            elif hasattr(control, "currentData"):
-                control.setCurrentIndex(control.findData(value))
-            else:
-                control.setValue(value)
+        # 各字段仍通过回调写入 opts，等所有值就绪后只重建一次图表。
+        with QSignalBlocker(self.card.form):
+            for key, value in saved.items():
+                control = self.card.controls[key]
+                if hasattr(control, "setChecked"):
+                    control.setChecked(value)
+                elif hasattr(control, "currentData"):
+                    control.setCurrentIndex(control.findData(value))
+                else:
+                    control.setValue(value)
         self.card.apply()
         self.split.insertWidget(0, self.card, 1, Qt.AlignTop)
         self.source.bind(entry, self.card)
         self.detail.setText(entry.detail)
-        self.card.show()
-        self.source.show()
+        self.tab.set_current(0, animate=False, emit=False)
         self._fit()
 
     def resizeEvent(self, event):
@@ -75,7 +81,12 @@ class Parameters(QWidget):
             self._fit()
 
     def _fit(self):
-        wide = self.width() >= T("breakpoint.lg")-T("space.16")
+        wide = self.width() >= T("breakpoint.md")
+        self.tab.setVisible(not wide)
+        self.card.setVisible(wide or self.tab.current() == 0)
+        self.source.setVisible(wide or self.tab.current() == 1)
         self.split.setDirection(QBoxLayout.LeftToRight if wide else QBoxLayout.TopToBottom)
-        self.card.chart.setMinimumWidth(T("breakpoint.sm")//2)
-        self.card.chart.setFixedHeight(T("breakpoint.sm")//2 + (T("space.16") if wide else 0))
+        size = T("breakpoint.sm")//2
+        self.card.chart.setMinimumWidth(size)
+        extra = T("space.16") if self.width() >= T("breakpoint.lg") else 0
+        self.card.chart.setFixedHeight(size + extra)
