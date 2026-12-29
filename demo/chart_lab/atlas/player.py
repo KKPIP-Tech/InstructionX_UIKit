@@ -6,6 +6,7 @@ from time import monotonic_ns
 from InstructionX_UIKit.charts import ChartWidget, templates
 
 from .catalog import resolve
+from .features import program
 from .revisions import revision
 
 
@@ -26,6 +27,8 @@ class Player:
         self.generation = 1
         self.source = self.entry.source
         self.preset = preset
+        self.edits = {}
+        self._inputs = {}
         self.config = self.source(0)
         if preset and self.entry.mode in ("2d","linked"):
             for config in self.config if isinstance(self.config,tuple) else [self.config]:
@@ -36,7 +39,7 @@ class Player:
         if self.entry.mode=="linked":
             for cfg, opts in zip(self.config, settings):
                 cfg.update(opts)
-            ratio = (3,1) if self.entry.key=="priceVolume" else (1,1)
+            ratio = program.ratio(self.entry, self.edits)
             self.widget = templates.linked_charts(*self.config,ratio=ratio,parent=parent)
             self.views = (self.widget.top,self.widget.bottom)
         elif self.entry.mode=="section":
@@ -54,6 +57,41 @@ class Player:
             self.widget.set_option(self.config)
             self.views = (self.widget,)
 
+    def configure(self, edits, display=None):
+        """只在手动调参时重新生成当前配置。继续使用同一个视口、播放时钟和相机。"""
+        args = program.inputs(self.entry, edits)
+        option = program.apply(self.source(self.number, **args), edits)
+        settings = access(self.entry)
+        if self.entry.mode == "section":
+            view = self.widget
+            section = view.section()
+            if section is not None and self.edits.get("path") == edits.get("path"):
+                option["path"] = section["path"]
+            view.set_path(option["path"], step=option["step"])
+            view.field_chart.update_series(0, {"colorScale": option["color_scale"]})
+            view.profile_chart.update_series(0, {"lineStyle": option.get("line_style", {"width": 2.})})
+        elif self.entry.spatial:
+            camera = self.widget.camera
+            option["camera"] = dict(camera.snapshot(), sensitivity=camera.sensitivity)
+            option["viewNavigator"]["show"] = not self.widget.navigator.isHidden()
+            self.widget.set_option(option)
+        else:
+            for cfg, opts in zip(option if self.entry.mode == "linked" else (option,), settings):
+                cfg.update(opts)
+                if self.preset:
+                    cfg["chartStyle"]["preset"] = self.preset
+            if self.entry.mode == "linked":
+                self.widget.set_options(*option, preserve=True)
+                self.widget.set_ratio(*program.ratio(self.entry, edits))
+            else:
+                self.widget.set_option(option)
+        if display:
+            for view in self.views:
+                view.update_option(display)
+        self._inputs = args
+        self.config = option
+        self.edits = edits
+
     def _submit(self, config, seq, local):
         key = self.entry.key
         if self.entry.mode=="section":
@@ -63,8 +101,9 @@ class Player:
         if self.entry.mode=="linked":
             series = [c["series"][0] for c in config]
             if local:
+                base = self.widget.top.data_status()["revisions"].get(0, 0)
                 return self.widget.patch_data(*(revision(key,s) for s in series),
-                                              base_revision=self.sequence,revision=seq)
+                                              base_revision=base,revision=seq)
             return self.widget.set_data(*(s["data"] for s in series),revision=seq)
         if key=="timeline":
             period = next(c.current for c in self.widget.components if c.option_key=="timeline")
@@ -92,7 +131,7 @@ class Player:
 
     def _advance(self, number, local):
         seq = self.sequence+1
-        config = self.source(number)
+        config = self.source(number, **self._inputs)
         if not self._submit(config,seq,local):
             return False
         self.number,self.sequence = number,seq

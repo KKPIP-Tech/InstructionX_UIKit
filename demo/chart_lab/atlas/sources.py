@@ -5,6 +5,7 @@ from inspect import getclosurevars, getsource, isfunction
 from types import CodeType, ModuleType
 
 from .catalog import resolve
+from .features import program
 
 
 def _dependencies(function):
@@ -51,9 +52,10 @@ def _dependencies(function):
 
 
 def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, camera=None, choice=0,
-           show_navigation=None, display=None):
+           show_navigation=None, display=None, edits=None):
     """最小版生成示例输入和创建语句。独立版另带应用、主题、更新与生命周期。"""
     entry = resolve(entry)
+    edits = edits or {}
     if not isinstance(frame,int) or frame<0:
         raise ValueError("帧号需要非负整数")
     if preset not in (None,"report","analysis","monitor"):
@@ -66,7 +68,7 @@ def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, 
         create = "chart = Chart3DWidget()\nchart.set_option(option)"
     elif entry.mode=="linked":
         imports.add("from InstructionX_UIKit.charts import templates")
-        ratio = (3,1) if entry.key=="priceVolume" else (1,1)
+        ratio = program.ratio(entry, edits)
         create = f"chart = templates.linked_charts(*option, ratio={ratio!r})"
     elif entry.mode=="section":
         imports.add("from InstructionX_UIKit.charts import templates")
@@ -86,7 +88,7 @@ def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, 
         if dark:
             init += '\nThemeManager.instance().set_mode("dark")'
         parts.append(init)
-    initial = f"option = {entry.key}({frame})\n"
+    initial = f"option = {program.call(entry, frame, edits)}\n" + program.assignments(edits)
     if entry.spatial and camera is not None:
         from InstructionX_UIKit.charts.three.camera import Pose
         from dataclasses import asdict
@@ -145,7 +147,7 @@ def advance(elapsed=1/{rate}):
         return False
     number += 1
     phase += 4 * elapsed
-    next_option = {entry.key}(phase)
+    next_option = {program.call(entry, "phase", edits)}
     {commit}""",f"""if __name__ == "__main__":
     chart.setWindowTitle({entry.title!r})
     chart.resize(960, 600)
