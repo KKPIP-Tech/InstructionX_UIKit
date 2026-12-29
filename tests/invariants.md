@@ -13,7 +13,7 @@
 | 重放未修复问题 | `& .venv\Scripts\python.exe tests/test_invariant_known.py --strict` | 取消预期失败标记，另做 20,001 次实际替换并验证一次撤销 |
 | 单独调查一次换源 | `& .venv\Scripts\python.exe tests/test_invariant_source_orders.py SourceOrders.test_orders` | 出错时查看组件名和完整事件次序 |
 
-Linux 可换用 `.venv/bin/python`，按当前环境设置 `QT_QPA_FONTDIR`，或传入 `--font-dir`。已有 CI 入口仍是 [tools/run_test_wall.py](../tools/run_test_wall.py)。新入口调用同一个并行运行器并独立核查结果。不会触发远程任务。仅局部复测需要控制并发时使用 `-j 1` 等参数。不要设置 `PYTHONOPTIMIZE` 或使用 `-O`，它们会移除原有脚本中的断言。
+Linux 可换用 `.venv/bin/python`，按当前环境设置 `QT_QPA_FONTDIR`，或传入 `--font-dir`。全量回归以 `offscreen` 作为默认平台，历史 Canvas 脚本仍有自行选择桌面平台的情况。无显示器的 Linux 按已有工作流使用 `xvfb-run -a` 提供显示环境。已有 CI 入口仍是 [tools/run_test_wall.py](../tools/run_test_wall.py)。新入口调用同一个并行运行器并独立核查结果。不会触发远程任务。仅局部复测需要控制并发时使用 `-j 1` 等参数。不要设置 `PYTHONOPTIMIZE` 或使用 `-O`，它们会移除原有脚本中的断言。
 
 默认以离屏插件执行，每次在 `temp/invariant-runs/` 下创建独立目录。入口不继承图鉴筛选、图鉴证据目录及 `UIKIT_REAL`。使用 `--no-samples` 时只调整子进程环境，解除可选的影片、ECG、WS/T、DCMTK 和空间负载路径。如已明确要求机构变体或独立分割读取器，请另开一次有样本运行。已有图像、输入和用户环境不需要移动。具体格式见[医疗测试说明](medical-inputs.md)。
 
@@ -21,7 +21,7 @@ Linux 可换用 `.venv/bin/python`，按当前环境设置 `QT_QPA_FONTDIR`，�
 
 - `summary.json` 来自原运行器，记录脚本任务、独立退出码、超时和整项跳过。同一份 `test_visual_compat.py` 的亮暗主题是两个任务。
 - `wall.log` 保留调度、启动、输出、超时和结束记录。子进程并行启动，按实际完成顺序写入输出块。
-- `audit.json` 交叉核对发现清单、调度总数、任务名称、耗时、返回值和超时。检查 `issues`、`failed`、`skipped` 和 `notices`。若执行中断或日志破损，原始文件仍保留，核对文件可能没有生成。
+- `audit.json` 交叉核对发现清单、调度总数、任务名称、耗时、返回值和超时。检查 `issues`、`failed`、`skipped` 和 `notices`。`evidence` 包含两份原始文件的 SHA-256 摘要，补测前请保留原始字节和本轮目录结构。若执行中断或日志破损，原始文件仍保留，核对文件可能没有生成。
 - `unittest.ran` 仅统计日志明确报告的用例方法，包含跳过和预期失败。一个方法可以检查许多参数组合，也可以有多个跳过的子用例。手写 `check`、`case` 和裸断言不按方法估算，不把脚本数或循环数当作项目总用例数。
 - 返回值 0 表示当前模式未发现新增失败。1 表示脚本失败、日志暴露静默异常，或严格模式遇到未覆盖项目。2 表示配置、证据或执行范围错误。没有任何输出也会列入提醒。通过不代表所有外部条件已经满足。
 - 将日志带到相同检出版本，可用 `python tests/wall_report.py 路径/summary.json 路径/wall.log --expect-pattern "test_*.py" --strict` 复核。专项换成 `"test_invariant_*.py"`。去掉 `--expect-pattern` 仅核对两份证据自身的一致性。支持 UTF-8、带 BOM 的 UTF-8 和 UTF-16。
@@ -39,6 +39,10 @@ Linux 可换用 `.venv/bin/python`，按当前环境设置 `QT_QPA_FONTDIR`，�
 | [调用链与任务流](test_invariant_progress.py)、[布局](test_invariant_responsive.py)与[语言](test_invariant_locale.py) | 手算叶子费用和词元，交叉检查分批追加与拒绝重试。跨四个断点反复改变三类布局，检查控件几何、顺序、选区与释放。换父级和语言后核对读屏名称及宿主草稿。 |
 | [时间与回执](test_invariant_media_time.py)和[仪表](test_invariant_intents.py) | 保留有理数帧时钟，覆盖倒播、冻结、不等间隔取帧、144 种媒体回执交错和 360 种调谐应答次序。核对旧请求、同步确认和会话切换。 |
 | [缩略图](test_medical_series.py)、[标注](test_medical_annotation.py)与[回送](test_medical_reply.py) | 控制真实线程池，先确认新图进入缓存再放行旧图。面积极值、均值和标准差对照合成原图切片。销毁后由仍存活的接收者发尾标记，证明界面已处理排队事件。 |
+
+### 事件循环
+
+[实窗步骤](perf/event_scenario.py)的生成器给出下一步的等待毫秒数。关闭最后一个测试窗口后，仍要核对销毁与恢复。生成器可以返回非零结果，显式调用 `app.exit` 的非零退出也要保留。[执行器自测](test_invariant_events.py)涵盖关窗后未完成步骤、提前中止、错误退出和场景间定时器泄漏。
 
 ### 新增用例时
 
@@ -77,7 +81,12 @@ $run = "temp/invariant-runs/本次目录名"
 & $py tests/run_desktop_checks.py $run
 ```
 
-预览会复核原始记录，不创建窗口。实际运行只选择已登记且本轮有跳过或提醒的桌面脚本，额外检查图表悬停与重连。蓝图拖动和三个 Mermaid 脚本启用 `--client`。实窗顺序执行，子进程独立保存 `process.log` 和 `result.json`，七组图表逐条检查[覆盖范围与截图](./_chart_evidence.py)。用新建的 `desktop-*/desktop.json` 查看本轮的失败和 `remaining`，不要把结果直接加到原始通过数上。客户区取样与 Qt 事件注入不能证明物理鼠标或显示器实际呈现的效果。
+预览会复核原始记录，不创建窗口。实际运行只选择已登记且本轮有跳过或提醒的桌面脚本，额外检查图表悬停与重连。蓝图拖动和三个 Mermaid 脚本启用 `--client`。实窗顺序执行，子进程独立保存 `process.log` 和 `result.json`，七组图表逐条检查[覆盖范围与截图](./_chart_evidence.py)。用新建的 `desktop-*/desktop.json` 查看本轮的失败和 `remaining`，不要把结果直接加到原始通过数上。图鉴和悬停记录包含写盘前的 RGBA 摘要和尺寸。核对时重新解码 PNG，检查错图、空白和同图复用。客户区取样与 Qt 事件注入不能证明物理鼠标或显示器实际呈现的效果。
+
+- 默认补测还包含工作台在各屏幕的布局、空间视图设备与时间轴，以及单独设置 `UIKIT_REAL=1` 的图表 RHI 和父级合成。时间轴先比对局部更新与完整重画，再从完整帧重放同一区域。两次相同裁剪必须逐像素一致。只有非整数缩放的裁剪边缘可出现单级 RGB 舍入，透明度和其他位置必须相同。
+- 有物理 3840×2160 屏幕可加 `--uhd`，用细杆、阶梯和斜边检查点云覆盖与细化后的还原。仅核对图像，不统计 FPS。使用仓库原有设备证据脚本，需在 `uniform_test` 分支。
+- 本机有完整测站、多件展品时，在有样本的全量报告上加 `--spatial-samples`。保持同一 `UIKIT_SPATIAL_DATA` 路径。与 `--uhd` 可以同时使用。缺件会单列，显式要求的检查有跳过即失败。
+- Windows 无障碍信息单独执行 `python tests/test_spatial_accessible.py --desktop --out temp/本次新目录/uia.json`。只检查测试进程的窗口，按中英文核对 Qt 名称、完整描述及系统可聚焦状态。客户端返回、主进程退出码和诊断日志分别记录。打开 `-X faulthandler` 时，系统接口调用曾在普通 Qt 按钮与空间视图上均留下 Windows 异常码，即使读取成功也应保留记录，不把它当成实际读屏输出。
 
 ## 数据与页面
 
