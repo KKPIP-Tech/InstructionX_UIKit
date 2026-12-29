@@ -97,9 +97,19 @@ def arrows(path, density, length, *, when=()):
             size(path+"length", length, "长度", 4., 66., when=when), width(path+"width", 1.5, when=when))
 
 
+def _probe(path=P, *, when=()):
+    return choice("拾取插值", path+"interpolation", ("双线性", "bilinear"), ("最近邻", "nearest"),
+                  hint="在两个网格点之间移动指针，对比数值随位置的变化。", when=when)
+
+
 def vectorField():
     return form(
         arrows(P, 24., 26.),
+        ("测站", flag("离散站点", "@stations", hint="使用 [x, y, u, v] 行代替规则网格。"),
+         size(P+"hitRadius", 26., "拾取半径", 1., 45., when=(("@stations", True),)),
+         _probe(when=(("@stations", False),))),
+        ("缺测", flag("模拟缺测", "@missing"), flag("边界重算", P+"renormalize",
+               when=(("@missing", True), ("@stations", False), (P+"interpolation", 0)))),
         ("方向", flag("显示箭头", P+"showHead", True), flag("等长", P+"equalLength"),
          flag("静止区域", "@calm")),
         ("静止区", flag("零值点", P+"showZero", True, when=(("@calm", True),))),
@@ -111,12 +121,19 @@ def vectorField():
 
 def streamline():
     enabled = ((P+"showDirection", True),)
+    field = (("@seeds", 1, 2, 3),)
     return form(
         ("路径", flag("种子点", P+"showSeed", True), flag("方向箭头", P+"showDirection", True),
          width(P+"lineStyle.width", 2.)),
         ("箭头", size(P+"arrowInterval", 108., "间距", 18., 256., when=enabled),
          size(P+"arrowSize", 5., "长度", when=enabled), alpha(P+"lineStyle.opacity")),
         scale(0., 2.),
+        ("积分", choice("路径来源", "@seeds", ("给定路径", 0), ("4 个种子", 4), ("8 个种子", 8), ("16 个种子", 16),
+                       hint="从 fieldRef 引用的速度场出发，按 seeds、step 和 maxSteps 计算。"),
+         number("步长", P+"step", .055, .015, .16, .005, when=field),
+         number("最多步数", P+"maxSteps", 72, 8, 144, 4, when=field)),
+        ("底图", size(Q+"density", 48., "间距", 18., 90., when=field),
+         size(Q+"length", 16., "箭长", 4., 32., when=field), color("箭头色", Q+"color", "success", when=field)),
     )
 
 
@@ -129,6 +146,7 @@ def lic():
         ("采样", number("步长", p+"step", .8, .1, 1., .05), number("种子", p+"seed", 45, 0, 9999),
          flag("箭头", p+"arrows", True)),
         arrows(P, 64., 22., when=show),
+        ("读数", _probe()),
         ("叠加", flag("等长", P+"equalLength", True, when=show), color("箭头", P+"color", "primary", when=show)),
     )
 
@@ -140,6 +158,8 @@ def tensorField():
         ("量程", choice("单位", "@unit", ("MPa", "MPa"), ("kPa", "kPa"), ("Pa", "Pa")),
          choice("上限", "@limit", ("自适应", None), ("1.5 MPa", 1.5), ("4 MPa", 4.)),
          flag("接近各向同性", "@mixed")),
+        ("数据", flag("规则网格", "@grid", hint="在网格上提供对称张量分量 Txx、Txy 和 Tyy。"),
+         _probe(when=(("@grid", True),))),
         ("主轴判定", number("容差", P+"anisotropy", .025, 0., 1., .025, when=(("@mixed", True),))),
         ("颜色", color("正值", P+"positiveColor", "primary"), color("负值", P+"negativeColor", "success")),
     )
@@ -181,6 +201,7 @@ def fieldSlice():
 def slopeField():
     return form(
         arrows(P, 24., 16.),
+        ("拾取", size(P+"hitRadius", 16., "拾取半径", 1., 45.)),
         ("方向场", flag("显示箭头", P+"showHead"), flag("等长", P+"equalLength", True),
          color("颜色", P+"color", "primary")),
         ("解曲线", width("@line_width", 2., hint="解曲线共用 lineStyle.width，方向箭头可单独调节。"),
