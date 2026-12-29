@@ -22,14 +22,23 @@ def temperature(path=P):
             number("下限", path+"colorScale.min", 10., 4., 17.), number("上限", path+"colorScale.max", 40., 33., 50.))
 
 
+def _thermal():
+    return ("温区配色", color("低温", "@cold", "primary"), color("中温", "@warm", "warning"),
+            color("高温", "@hot", "danger"))
+
+
+def _extremes(*, when=()):
+    return ("越界", flag("模拟超限", "@excursions", hint="左上角出现低温区，中心偏右出现高温区。", when=when),
+            color("低于下限", P+"colorScale.under", "primary", when=(("@excursions", True),)),
+            color("高于上限", P+"colorScale.over", "danger", when=(("@excursions", True),)))
+
+
 def scalarField():
     return form(
         temperature(), scale(10, 40),
         ("边界", flag("缺测区重算", P+"renormalize", hint="仅参考周围的有效样本。"),
          color("缺测", P+"colorScale.missingColor", "bg.muted")),
-        ("越界", flag("模拟超限", "@excursions", hint="左上角出现低温区，中心偏右出现高温区。"),
-         color("低于下限", P+"colorScale.under", "primary", when=(("@excursions", True),)),
-         color("高于上限", P+"colorScale.over", "danger", when=(("@excursions", True),))),
+        _extremes(), _thermal(),
     )
 
 
@@ -43,17 +52,24 @@ def _levels(path, filled):
 
 def _contours(filled):
     # 各组只提供所有可选级别都包含的焦点值。
+    lines = (("$mode", 0, 1),)
+    shaded = (("$mode", 0 if filled else 1, 2),)
     return form(
-        ("等值线", _levels(P, filled), number("主线间隔", P+"majorEvery", 2, 1, 8),
-         flag("显示标签", P+"label.show", True)),
+        ("等值线", _levels(P, filled), number("主线间隔", P+"majorEvery", 2, 1, 8, when=lines),
+         flag("显示标签", P+"label.show", True, when=lines)),
         ("图层", choice("显示", "$mode", ("填色和线" if filled else "仅线", {}),
                       ("仅线" if filled else "填色和线", {P+"filled": not filled}),
                       ("仅填色", {P+"filled": True, P+"showLines": False})),
-         choice("聚焦", P+"focusLevel", ("关闭", None), ("18 °C", 18), ("30 °C", 30)),
+         choice("聚焦", P+"focusLevel", ("关闭", None), ("18 °C", 18), ("30 °C", 30), when=lines),
          flag("色标", P+"colorScale.show", True)),
-        ("主线", width(P+"majorLineStyle.width", 1.8 if filled else 2.4),
-         stroke(P+"majorLineStyle.type"), color("颜色", P+"majorLineStyle.color", "text.primary")),
-        ("次线", width(P+"lineStyle.width", 1.), alpha(P+"lineStyle.opacity"), color("颜色", P+"lineStyle.color", "primary")),
+        ("主线", width(P+"majorLineStyle.width", 1.8 if filled else 2.4, when=lines),
+         stroke(P+"majorLineStyle.type", when=lines), alpha(P+"majorLineStyle.opacity", when=lines),
+         color("颜色", P+"majorLineStyle.color", "text.primary", when=lines)),
+        ("基础线", width(P+"lineStyle.width", 1., when=lines), stroke(P+"lineStyle.type", when=lines),
+         alpha(P+"lineStyle.opacity", when=lines), color("颜色", P+"lineStyle.color", "primary", when=lines)),
+        ("填色", choice("插值", P+"interpolation", ("双线性", "bilinear"), ("最近邻", "nearest"), when=shaded),
+         alpha(P+"opacity", when=shaded)),
+        _thermal(), _extremes(when=shaded),
     )
 
 
