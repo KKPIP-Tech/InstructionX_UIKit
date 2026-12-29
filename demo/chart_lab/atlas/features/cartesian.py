@@ -172,8 +172,7 @@ def heatmap():
 def parallel():
     filters = (("不限", {}), ("高吞吐", {0:[78,100]}),
                ("高能效", {1:[82,100]}), ("双条件", {0:[72,100],1:[65,100]}))
-    # 图内拖动可在预设之后追加一个手动区间，同样允许调节筛选外的曲线。
-    active = (P+"axisFilters", *range(1, len(filters)+1))
+    active = (P+"axisFilters", *range(1, len(filters)))
     return form(
         ("维度", choice("轴序", P+"axisOrder", ("原序", [0,1,2,3,4]), ("逆序", [4,3,2,1,0]),
                       ("价格优先", [4,0,1,2,3]), hint="按 parallelAxis 中的原始列号设置轴序。也可直接拖动轴名。"),
