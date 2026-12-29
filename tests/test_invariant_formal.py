@@ -20,9 +20,9 @@ sys.path.insert(0, str(ROOT))
 
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit import ThemeManager
-from tests import run_lean
+from tests import run_lean, run_lean_controls
 from tests.formal.obligations import KNOWN, check_known, check_laws
-from tests.formal.protocol import HEADER, Scenario, audit, compare, source, validate
+from tests.formal.protocol import HEADER, Scenario, audit, audit_laws, compare, source, validate
 from tests.perf.qt_window_check import checked_callbacks
 
 APP = QApplication.instance() or QApplication([])
@@ -36,6 +36,9 @@ class Protocol(unittest.TestCase):
         names = ["N.one", "N.two"]
         theorems, _ = audit(names, prefix + output)
         self.assertEqual(theorems, {"N.one": ["propext", "Quot.sound"], "N.two": []})
+        self.assertEqual(audit_laws(names, prefix), theorems)
+        with self.assertRaises(ValueError):
+            audit_laws(names, prefix + output)
         for bad in ("", output, prefix, prefix + prefix + output, prefix + output + "\n" + output,
                     prefix + "warning: xxx\n" + output, prefix.replace("N.two", "N.other") + output,
                     prefix.replace("propext", "sorryAx") + output,
@@ -74,6 +77,23 @@ class Protocol(unittest.TestCase):
                 self.assertNotIn("\r\r\n", code)
                 with self.assertRaises(ValueError):
                     source(model, data+"\ntheorem fake : False := by sorry\n")
+
+    def test_controls_hit_the_intended_obligation(self):
+        self.assertCountEqual(run_lean_controls.CONTROLS, run_lean.MODELS)
+        for name, (before, after, key, _, _) in run_lean_controls.CONTROLS.items():
+            body = (ROOT/"tests/formal"/(name + ".lean")).read_text(encoding="utf8")
+            self.assertEqual(body.count(before), 1, name)
+            self.assertNotEqual(before, after)
+            self.assertIn(key, run_lean_controls.LAWS[name].split())
+        text = "theorem first : True := by trivial\n\ntheorem goal : False := by decide"
+        record = "Mutant.lean:3:5: error: unsolved goals\n'IX.goal' depends on axioms: [sorryAx]"
+        verify = run_lean_controls.must_fail
+        verify(text, "IX.goal", record, 1)
+        for code, log in ((0, record), (1, record.replace(":3:", ":1:")),
+                          (1, record.replace("sorryAx", "propext")),
+                          (1, record + " unknown identifier"), (2, record)):
+            with self.subTest(code=code, log=log), self.assertRaises(AssertionError):
+                verify(text, "IX.goal", log, code)
 
     def test_known_limits(self):
         self.assertLessEqual(KNOWN.keys(), set(run_lean.MODELS))

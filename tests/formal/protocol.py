@@ -28,7 +28,17 @@ def validate(rows):
             raise ValueError(f"轨迹行无效 {row!r}")
 
 
+def audit_laws(names, output):
+    """对无回放输出的独立 Lean 文件核对定理和全部公理。"""
+    laws, _ = _audit(names, output, trace=False)
+    return laws
+
+
 def audit(names, output):
+    return _audit(names, output, trace=True)
+
+
+def _audit(names, output, *, trace):
     """强制核对声明清单和每条实际公理输出，拒绝占位证明及未知公理。"""
     names = list(names)
     if not names or len(set(names)) != len(names):
@@ -37,7 +47,7 @@ def audit(names, output):
     for line in output.splitlines():
         if not line.strip():
             continue
-        if line.startswith(HEADER):
+        if trace and line.startswith(HEADER):
             if result is not None:
                 raise ValueError("多份轨迹输出")
             result = json.loads(line[len(HEADER):])
@@ -52,7 +62,7 @@ def audit(names, output):
         if theorem in axioms or not set(dependencies) <= ALLOWED:
             raise ValueError(f"重复或存在未许可依赖 {theorem} {dependencies}")
         axioms[theorem] = dependencies
-    if set(names) != axioms.keys() or result is None:
+    if set(names) != axioms.keys() or (trace and result is None):
         raise ValueError(f"定理或回放清单不符 {set(names) ^ axioms.keys()}")
     return axioms, result
 
