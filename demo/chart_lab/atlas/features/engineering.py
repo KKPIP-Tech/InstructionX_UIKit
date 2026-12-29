@@ -50,6 +50,8 @@ def bode():
         ("相位", choice("单位", "@phase_unit", ("角度", "°"), ("弧度", "rad")),
          flag("相位展开", "@unwrap", True, when=(("@order", 1, 2),),
               hint="三阶或四阶低通的相位会跨过 ±180°。展开后可观察连续变化。")),
+        ("读图", flag("线性幅值", "@linear", hint="用响应模长替代分贝，同时切换 magnitude_unit。"),
+         flag("幅值端点", top+"endpoints"), flag("相位端点", bottom+"endpoints")),
         ("视窗", ratio((1, 1)),
          choice("频率范围", "@limits", ("全频", None), ("低频", (10., 1000.)),
                 ("中段", (100., 10000.)), ("高频", (1000., 100000.)))),
@@ -61,6 +63,7 @@ def bode():
 
 
 def nyquist():
+    critical = (("@critical", 0, 2),)
     return form(
         ("频响", flag("共轭分支", "@conjugate", True),
          choice("临界点", "@critical", ("−1", (-1., 0.)), ("无", None), ("−0.5", (-.5, 0.))),
@@ -69,7 +72,12 @@ def nyquist():
          number("间距", "@interval", 88., 18., 180., 5., when=(("@show_direction", True),),
                 hint="arrow_interval 控制沿曲线绘制方向箭头的间距。"), width("@line_width", 2)),
         ("正频率", stroke(P+"lineStyle.type"), color("颜色", P+"lineStyle.color", "primary")),
-        ("负频率", color("颜色", Q+"lineStyle.color", "success", when=(("@conjugate", True),))),
+        ("负频率", color("颜色", Q+"lineStyle.color", "success", when=(("@conjugate", True),)),
+         stroke(Q+"lineStyle.type", first="dashed", when=(("@conjugate", True),))),
+        ("端点", flag("标出端点", "@endpoints")),
+        ("临界点", marker("@symbol", "cross", when=critical), size("@size", 13., "点径", when=critical),
+         color("填充", "@tint", "danger", when=critical)),
+        ("描边", width("@outline", 1., low=0., when=critical), color("边框", "@border", "danger", when=critical)),
     )
 
 
@@ -89,6 +97,9 @@ def stem():
     return form(
         ("离散", number("基线", "@baseline", 0., -.9, .9, .05), flag("漏采标记", "@show_gaps", True),
          width(P+"lineStyle.width", 2)),
+        ("时序", choice("间隔", "@interval", ("样本序号", 1.), ("0.5 ms", .5), ("2 ms", 2.), ("5 ms", 5.)),
+         stroke(P+"lineStyle.type"), alpha(P+"lineStyle.opacity")),
+        ("边框", width(Q+"itemStyle.borderWidth", 1., low=0.), color("颜色", Q+"itemStyle.borderColor", "success")),
         ("样本", marker(Q+"symbol"), size(Q+"symbolSize", 8, "点径"), alpha(Q+"itemStyle.opacity", .85)),
         ("配色", color("竖线", P+"lineStyle.color", "primary"), color("样本", Q+"color", "success")),
     )
@@ -115,6 +126,7 @@ def blandAltman():
                 ("关闭", ("", "", ""))), marker("@marker", "diamond", title="离群点")),
         ("读数", size(P+"symbolSize", 8, "点径"), alpha(P+"itemStyle.opacity", .85),
          width(P+"itemStyle.borderWidth", 1, "边框", 0.)),
+        ("组内点", marker("@inside")),
         ("配色", color("测点", P+"itemStyle.color", "primary"), color("离群", P+"accentColor", "danger"),
          color("边框", P+"itemStyle.borderColor", "primary")),
     )
@@ -134,6 +146,7 @@ def raincloud():
          color("箱体", Q+"itemStyle.color", "success")),
         ("样本", number("抖动", "@jitter", .16, 0., .3, .02), number("种子", "@seed", 0, 0, 9999),
          size(dots+"symbolSize", 5, "点径")),
+        ("点边框", width(dots+"itemStyle.borderWidth", 1., low=0.), color("颜色", dots+"itemStyle.borderColor", "warning")),
         ("散点", marker(dots+"symbol"), alpha(dots+"itemStyle.opacity", .85), color("颜色", dots+"color", "warning")),
     )
 
