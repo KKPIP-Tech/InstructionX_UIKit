@@ -8,7 +8,7 @@ from .catalog import resolve
 from .features import program
 
 
-def _dependencies(function):
+def _dependencies(function, *helpers):
     """保留辅助函数的实际引用名。三维示例之外的代码不会导入三维包。"""
     imports = set()
     definitions = []
@@ -48,11 +48,13 @@ def _dependencies(function):
         definitions.append(getsource(fn).rstrip())
 
     visit(function)
+    for helper in helpers:
+        visit(helper)
     return imports, definitions
 
 
 def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, camera=None, choice=0,
-           show_navigation=None, display=None, edits=None):
+           show_navigation=None, display=None, edits=None, comparison=()):
     """最小版生成示例输入和创建语句。独立版另带应用、主题、更新与生命周期。"""
     entry = resolve(entry)
     edits = edits or {}
@@ -62,7 +64,15 @@ def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, 
         raise ValueError("不支持的图表预设")
     if rate not in (30,60):
         raise ValueError("演示速度需要每秒 30 或 60 次")
-    imports, definitions = _dependencies(entry.source)
+    helpers = ()
+    if comparison:
+        from .details import DETAILS, _comparison, location
+        build = DETAILS[entry.key][1]
+        helpers = (build, _comparison, location)
+    imports, definitions = _dependencies(entry.source, *helpers)
+    if comparison:
+        imports.add("from PySide6.QtWidgets import QWidget, QHBoxLayout")
+        imports.add("from InstructionX_UIKit.charts import ChartWidget")
     if entry.mode=="3d":
         imports.add("from InstructionX_UIKit.charts.three import Chart3DWidget")
         create = "chart = Chart3DWidget()\nchart.set_option(option)"
@@ -129,21 +139,45 @@ def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, 
         args = ", ".join(repr(v) for v in values)
         create += f"\nchart.{method}({args})"
     parts.append(initial+create)
+    window = "chart"
+    if comparison:
+        window = "pair"
+        parts.append(f"""pair = QWidget()
+layout = QHBoxLayout(pair)
+layout.addWidget(chart, 3)
+detail = ChartWidget(pair)
+layout.addWidget(detail, 2)
+selected = {comparison[0]!r}
+phase = float({frame})
+
+
+def select_item(hit):
+    global selected
+    if hit:
+        selected = location({entry.key!r}, hit)
+        _comparison(chart, detail, {build.__name__}, phase, selected, reset=True)
+
+
+chart.item_clicked.connect(select_item)
+_comparison(chart, detail, {build.__name__}, phase, selected, reset=True)""")
     if runnable:
         if entry.mode=="linked":
             commit = 'a, b = (cfg["series"][0]["data"] for cfg in next_option)\n    return chart.set_data(a, b, revision=number)'
         elif entry.mode=="section":
             commit = 'return chart.set_data(next_option["data"], revision=number)'
         else:
+            result = "accepted = " if comparison else "return "
             commit = ('payload = {s["name"]: s["data"] for s in next_option["series"] if "data" in s}\n'
-                      '    return chart.submit_frame(payload, sequence=number, timestamp_ns=monotonic_ns())')
+                      f'    {result}chart.submit_frame(payload, sequence=number, timestamp_ns=monotonic_ns())')
             if entry.key=="timeline":
                 commit = ('period = next(c.current for c in chart.components if c.option_key == "timeline")\n'
                           '    next_option = next_option["options"][period]\n    '+commit)
+        if comparison:
+            commit += f"\n    return accepted and _comparison(chart, detail, {build.__name__}, phase, selected)"
         from ..cadence import PlaybackClock
         parts.append(getsource(PlaybackClock).rstrip())
-        parts.extend([f"""number = {frame}
-phase = float(number)
+        clock = f"number = {frame}" if comparison else f"number = {frame}\nphase = float(number)"
+        parts.extend([f"""{clock}
 
 
 def advance(elapsed=1/{rate}):
@@ -154,8 +188,8 @@ def advance(elapsed=1/{rate}):
     phase += 4 * elapsed
     next_option = {program.call(entry, "phase", edits)}
     {commit}""",f"""if __name__ == "__main__":
-    chart.setWindowTitle({entry.title!r})
-    chart.resize(960, 600)
+    {window}.setWindowTitle({entry.title!r})
+    {window}.resize(960, 600)
     class PreviewClock(PlaybackClock):
         def eventFilter(self, watched, event):
             if event.type() in (QEvent.Hide, QEvent.Close):
@@ -167,9 +201,9 @@ def advance(elapsed=1/{rate}):
                     self.stop()
             return False
 
-    timer = PreviewClock(chart, rate={rate})
+    timer = PreviewClock({window}, rate={rate})
     timer.tick.connect(advance)
-    chart.installEventFilter(timer)
-    chart.show()
+    {window}.installEventFilter(timer)
+    {window}.show()
     app.exec()"""])
     return "\n\n\n".join(parts)+"\n"

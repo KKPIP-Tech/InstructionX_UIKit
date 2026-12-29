@@ -776,6 +776,7 @@ class AtlasWindow(Paper):
                                 camera=camera,show_navigation=show_navigation,
                                 display=self.display.patch(),
                                 edits=self.player.export_edits(),
+                                comparison=(self._selected,) if self.comparison else (),
                                 choice=max(0,self.variant.currentIndex()),
                                 dark=ThemeManager.instance().effective_mode=="dark")
             self.editor.set_text(self._code)
