@@ -36,7 +36,8 @@ def hollow(path, up=True):
 def bar():
     return form(
         ("柱形", choice("布局", "@layout", ("并列", "grouped"), ("堆叠", "stacked"),
-                      ("横向", "horizontal"), ("横向堆叠", "stacked-horizontal")),
+                      ("横向", "horizontal"), ("横向堆叠", "stacked-horizontal"),
+                      hint="给两个季度设置相同的 stack 即可堆叠。横向布局会对调类目轴与数值轴。"),
          number("柱宽", ALL+"barWidth", .75, .1, 1., .05, hint="占用当前分组槽位的比例。"),
          number("圆角", ALL+"itemStyle.radius", 0., 0., 20., 1.)),
         ("标注", flag("柱内数值", ALL+"label.show"),
@@ -171,7 +172,7 @@ def heatmap():
 def parallel():
     return form(
         ("维度", choice("轴序", P+"axisOrder", ("原序", [0,1,2,3,4]), ("逆序", [4,3,2,1,0]),
-                      ("价格优先", [4,0,1,2,3])),
+                      ("价格优先", [4,0,1,2,3]), hint="按 parallelAxis 中的原始列号设置轴序。也可直接拖动轴名。"),
          choice("筛选", P+"axisFilters", ("不限", {}), ("高吞吐", {0:[78,100]}),
                 ("高能效", {1:[82,100]}), ("双条件", {0:[72,100],1:[65,100]})),
          choice("突出", P+"highlightAxis", ("关闭", None), ("吞吐", 0), ("稳定性", 3), ("价格", 4))),

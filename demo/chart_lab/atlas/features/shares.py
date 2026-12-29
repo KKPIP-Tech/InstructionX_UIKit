@@ -48,7 +48,8 @@ def radar():
         ("外观", width(P+"lineStyle.width", 2), alpha(P+"lineStyle.opacity", 1., "轮廓"),
          alpha(P+"areaStyle.opacity", .12, "填充")),
         ("参考区", choice("范围", "@reference", ("60–80", [60, 80]),
-                       ("70–90", [70, 90]), ("40–60", [40, 60]), ("关闭", None)),
+                       ("70–90", [70, 90]), ("40–60", [40, 60]), ("关闭", None),
+                       hint="indicator.reference 为每项指标设置参考区间。"),
          alpha(P+"referenceStyle.opacity", .13), color("色带", P+"referenceStyle.color", "text.secondary")),
     )
 
@@ -70,7 +71,8 @@ def gauge():
          color("指针", P+"pointer.color", "primary", when=pointer)),
         ("量程", number("下限", "@lower", 0, 0, 10), number("上限", "@upper", 100, 95, 150, 5),
          number("目标", P+"target", 75, 10, 95)),
-        ("阈值", choice("分区", "@bands", ("三档", 3), ("两档", 2), ("单色", 1)),
+        ("阈值", choice("分区", "@bands", ("三档", 3), ("两档", 2), ("单色", 1),
+                       hint="thresholds 模式按分界值绘制弧段，分区名称与颜色一起更新。"),
          number("分界一", "@first", 60, 15, 75, 5, when=(("@bands", 0, 1),)),
          number("分界二", "@second", 85, 80, 90, when=(("@bands", 0),))),
         ("色带", color("正常", "@normal", "success"), color("关注", "@caution", "warning", when=(("@bands", 0),)),

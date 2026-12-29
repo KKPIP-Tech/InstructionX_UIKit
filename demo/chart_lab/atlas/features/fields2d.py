@@ -183,9 +183,10 @@ def slopeField():
         arrows(P, 24., 16.),
         ("方向场", flag("显示箭头", P+"showHead"), flag("等长", P+"equalLength", True),
          color("颜色", P+"color", "primary")),
-        ("解曲线", width("@line_width", 2.), choice("线型", "@dash", ("实线", None),
-                                                 ("虚线", "dashed"), ("点线", "dotted")),
-         flag("标出测点", "@samples")),
+        ("解曲线", width("@line_width", 2., hint="解曲线共用 lineStyle.width，方向箭头可单独调节。"),
+         choice("线型", "@dash", ("实线", None),
+                ("虚线", "dashed"), ("点线", "dotted"), hint="用 lineStyle.type 切换解曲线线型。"),
+         flag("标出测点", "@samples", hint="用 showSymbol 显示每一条解曲线的采样点。")),
         ("起点", marker("series.5.symbol"), size("series.5.symbolSize", 8, "点径")),
     )
 
