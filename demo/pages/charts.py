@@ -40,7 +40,7 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.charts import ChartWidget
-from InstructionX_UIKit.components import Button, CheckBox
+from InstructionX_UIKit.components import Button, CheckBox, ComboBox
 from InstructionX_UIKit.theme import T, set_font, set_property
 
 from .common import Section, hint_label, make_page
@@ -141,7 +141,12 @@ class MultiChartWallDemo(QFrame):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setFrameShape(QFrame.Shape.StyledPanel)
+        from ..chart_lab.cadence import PlaybackClock
         self.charts: list[ChartWidget] = []
+        self._phase = 0.
+        self._playing = False
+        self.clock = PlaybackClock(self)
+        self.clock.tick.connect(self._tick)
 
         layout = QVBoxLayout(self)
         x, y = T("space.3"), T("space.2")
@@ -160,8 +165,15 @@ class MultiChartWallDemo(QFrame):
         actions.addWidget(title)
         actions.addWidget(self.status_label)
         actions.addStretch(1)
-        actions.addWidget(self.load_button)
-        actions.addWidget(self.clear_button)
+        self.play_button = Button("播放", size="sm", parent=self)
+        self.play_button.setEnabled(False)
+        self.play_button.clicked.connect(self._toggle)
+        self.rate = ComboBox(["60 Hz", "30 Hz"], size="sm", parent=self)
+        self.rate.setAccessibleName("同屏数据更新频率")
+        self.rate.setToolTip("设置 16 组数据每秒更新的目标次数。实际显示速度取决于设备。")
+        self.rate.currentIndexChanged.connect(self._rate)
+        for button in (self.play_button, self.rate, self.load_button, self.clear_button):
+            actions.addWidget(button)
         layout.addLayout(actions)
         self.host = QWidget(self)
         self.grid = QGridLayout(self.host)
@@ -169,28 +181,45 @@ class MultiChartWallDemo(QFrame):
         self.grid.setSpacing(T("space.1"))
         layout.addWidget(self.host, 1)
 
-    @staticmethod
-    def _option(index: int) -> dict:
-        """生成确定性的 Demo 序列，不把示例数据带入 Kit。"""
-        from math import sin
 
+        styles = QHBoxLayout()
+        styles.setSpacing(T("layout.inline.gap"))
+        self.smooth = CheckBox("平滑", checked=True, size="sm", parent=self)
+        self.fill = CheckBox("面积", checked=True, size="sm", parent=self)
+        self.endpoint = CheckBox("标出末点", size="sm", parent=self)
+        self.shared = CheckBox("统一量程", size="sm", parent=self)
+        for box in (self.smooth, self.fill, self.endpoint, self.shared):
+            styles.addWidget(box)
+            box.toggled.connect(self._style)
+        styles.addStretch()
+        layout.addLayout(styles)
+
+    @staticmethod
+    def _values(index, phase):
+        from math import sin
+        return [round(40 + index*2 + 6*sin(step*.28 + index + phase)
+                      + 4*sin(step*.61 + index*2 + phase*1.4)
+                      + (step*(index+3) % 17)/3, 1)
+                for step in range(48)]
+
+    def _option(self, index: int) -> dict:
+        """整屏共用一个数据时钟。固定量程，不随每帧极值伸缩。"""
         from InstructionX_UIKit.charts.templates import sparkline
-        values = [
-            round(40 + index*2 + 6*sin(step*.28 + index) + 4*sin(step*.61 + index*2)
-                  + (step*(index+3) % 17)/3, 1)
-            for step in range(48)
-        ]
+        limits = (28, 88) if self.shared.isChecked() else (28+index*2, 58+index*2)
         name = f"监控 {index+1:02d}"
-        option = sparkline(values, name=name, endpoint=False)
+        option = sparkline(self._values(index, self._phase), name=name,
+                           limits=limits, endpoint=self.endpoint.isChecked())
         option["title"] = {"text": name}
-        option["series"][0].update(smooth=True, areaStyle={"opacity": .12})
+        series = option["series"][0]
+        series["smooth"] = self.smooth.isChecked()
+        if self.fill.isChecked():
+            series["areaStyle"] = {"opacity": .12}
         return option
 
     def load_charts(self) -> None:
-        """惰性创建 4×4 图表，重复点击只刷新既有视图。"""
+        """惰性创建 4×4 图表。重复点击只刷新数据，不更换视口。"""
         if self.charts:
-            for index, chart in enumerate(self.charts):
-                chart.set_option(self._option(index))
+            self._tick(.5)
             self.status_label.setText("已刷新 16 图")
             return
         for index in range(16):
@@ -201,11 +230,60 @@ class MultiChartWallDemo(QFrame):
             self.charts.append(chart)
         for column in range(4):
             self.grid.setColumnStretch(column, 1)
+        self.play_button.setEnabled(True)
         self.status_label.setText("已加载 16 图")
         self.load_button.setText("刷新")
 
+    def _style(self):
+        for index, chart in enumerate(self.charts):
+            chart.set_option(self._option(index))
+
+    def _tick(self, elapsed):
+        self._phase += 2.*elapsed
+        endpoint = self.endpoint.isChecked()
+        for index, chart in enumerate(self.charts):
+            values = self._values(index, self._phase)
+            chart.set_stream_data(values)
+            if endpoint:
+                chart.set_stream_data([[len(values)-1, values[-1]]], series=1)
+
+    def _toggle(self):
+        self._playing = not self._playing
+        self.play_button.setText("暂停" if self._playing else "播放")
+        self._sync()
+
+    def _rate(self, index):
+        self.clock.set_rate((60, 30)[index])
+
+    def _sync(self):
+        if self._playing and self.charts and self.isVisible() and not self.window().isMinimized():
+            self.clock.start()
+        else:
+            self.clock.stop()
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.WindowStateChange and obj is self.window():
+            self._sync()
+        return super().eventFilter(obj, event)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.window().installEventFilter(self)
+        self._sync()
+
+    def hideEvent(self, event):
+        self.clock.stop()
+        if not event.spontaneous():
+            self.window().removeEventFilter(self)
+        super().hideEvent(event)
+
     def clear_charts(self) -> None:
         """释放同屏图表，保持重复加载可用。"""
+        self.clock.stop()
+        self._phase = 0.
+        self._playing = False
+        self.play_button.setEnabled(False)
+        self.play_button.setText("播放")
         while self.grid.count():
             item = self.grid.takeAt(0)
             widget = item.widget()
