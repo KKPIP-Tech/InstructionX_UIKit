@@ -185,5 +185,8 @@ def compare_item(player, hit):
         layer = player.config["series"][0]
         return [f"{label} {value/layer['total']:.2%}" for label, value in zip(layer["vertices"], hit["components"])]
     if key == "correlation" and "variables" in hit:
-        return [" × ".join(hit["variables"]), f"相关系数 {hit['value']:.5g}"]
+        name = " × ".join(hit["variables"])
+        if hit["value"] is None:
+            return [name, hit["display"], "无配对样本"]
+        return [name, f"相关系数 {hit['value']:.5g}"]
     return None

@@ -2,7 +2,7 @@
 """组合图的模板入参和各个基础图层的特性。"""
 
 from .cartesian import ALL, P, Q, alpha, size, width
-from .fields import choice, color, flag, form, number
+from .fields import choice, color, flag, form, number, text
 from .lines import gradient, curve, marker, stroke
 from .shares import angle
 
@@ -88,6 +88,8 @@ def qqPlot():
         ("分位数", choice("尾部", "@tails", ("5%", (.05, .95)), ("10%", (.1, .9)),
                        ("20%", (.2, .8)), ("不区分", (0., 1.))),
          marker("@tail_symbol", "diamond", title="尾部标记"), size("@symbol_size", 7, "点径")),
+        ("符号", marker("@middle", title="中间段"), color("尾部", "@tail_color", "success", when=(("@tails", 0, 1, 2),)),
+         color("描边色", Q+"itemStyle.borderColor", "success")),
         ("参考线", choice("斜率", "@reference", ("1", (1., 0.)), ("0.75", (.75, 0.)), ("1.25", (1.25, 0.))),
          width(P+"lineStyle.width", 2), stroke(P+"lineStyle.type", first="dashed")),
         ("样式", color("测点", Q+"itemStyle.color", "success"), alpha(Q+"itemStyle.opacity", .85),
@@ -100,6 +102,9 @@ def correlation():
         ("矩阵", flag("显示系数", P+"showLabel", True),
          number("小数位", "@precision", 2, 0, 6, when=((P+"showLabel", True),)),
          alpha(P+"opacity")),
+        ("缺测", flag("振动缺报", "@missing", hint="不提供振动数据，矩阵对应的行列没有可计算的系数。"),
+         text("缺测文字", P+"missingText", "–", 8, when=(("@missing", True),)),
+         color("缺测颜色", P+"colorScale.missingColor", "border", when=(("@missing", True),))),
         ("色阶", color("负相关", "@negative", "primary"), color("零相关", "@neutral", "bg.elevated"),
          color("正相关", "@positive", "danger")),
     )

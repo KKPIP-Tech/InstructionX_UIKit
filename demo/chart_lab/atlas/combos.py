@@ -95,13 +95,20 @@ def controlChart(frame, *, center=20., tolerance=.1, symbol_size=9):
     return opt
 
 
-def qqPlot(frame, *, reference=(1.,0.), tails=(.05,.95), tail_symbol="diamond", symbol_size=7.):
+def qqPlot(frame, *, reference=(1.,0.), tails=(.05,.95), tail_symbol="diamond", symbol_size=7.,
+           middle="circle", tail_color=None):
     """使用相同的分位位置配对样本和理论分位数，突出两端偏差。"""
     normal = NormalDist()
     x = np.array([normal.inv_cdf((i+.5)/80) for i in range(80)])
     y = np.sort(x+.055*x**3+.09*np.sin(x*5.+.26*frame))
-    return templates.qq_plot(np.column_stack((x,y)),name="残差",reference_name="参考线" if reference!=(1.,0.) else "标准正态",
+    opt = templates.qq_plot(np.column_stack((x,y)),name="残差",reference_name="参考线" if reference!=(1.,0.) else "标准正态",
                              reference=reference,tails=tails,tail_symbol=tail_symbol,symbol_size=symbol_size)
+    for item in opt["series"][1]["data"]:
+        if tails[0] < item["details"]["probability"] < tails[1]:
+            item["symbol"] = middle
+        elif tail_color:
+            item["color"] = tail_color
+    return opt
 
 
 def _signals(frame):
@@ -113,11 +120,12 @@ def _signals(frame):
     return names, np.array([a,a+b*.3,b,b*.83-a*.58,a+.85*np.sin(3.*x),-b+.58*np.cos(x)])
 
 
-def correlation(frame, *, precision=2, negative=None, neutral=None, positive=None):
+def correlation(frame, *, precision=2, negative=None, neutral=None, positive=None, missing=False):
     """六组设备指标按相同时间窗求相关系数，以零为色阶中心。"""
     names, samples = _signals(frame)
     coef = np.corrcoef(samples)
-    cells = [[i,j,float(coef[j,i])] for j in range(6) for i in range(6)]
+    cells = [[i, j, None if missing and 5 in (i, j) else float(coef[j,i])]
+             for j in range(6) for i in range(6)]
     colors = None
     if negative or neutral or positive:
         colors = (negative or theme.T("color.primary"),neutral or theme.T("color.bg.elevated"),
