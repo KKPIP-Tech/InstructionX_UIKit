@@ -35,6 +35,23 @@ class Readout(unittest.TestCase):
         self.w._tooltip_axis(p)
         return [v for _,_,v in self.w.tooltip._lines]
 
+    def test_legacy_tooltip(self):
+        calls = []
+
+        class HostTooltip(ch.Tooltip):
+            def show_at(self, pos, lines, marker_pos=None):
+                calls.append(marker_pos)
+                super().show_at(pos, lines, marker_pos)
+
+        tip = HostTooltip(self.w, dict(trigger="axis"))
+        self.w.tooltip = tip
+        self.assertEqual(self.read(1), ["42–56 kPa", "51 kPa"])
+        self.assertIsNotNone(calls[-1])
+        self.assertIsNotNone(tip.focus_dot())
+        tip.show_at(QPointF(20, 40), [(None, "序号", "1")])
+        self.assertIsNone(tip.focus_dot())
+        self.assertTrue(tip._crosshair)
+
     def test_example(self):
         w=self.w
         w.update_series("实测", {"lineStyle":{"width":2}})
