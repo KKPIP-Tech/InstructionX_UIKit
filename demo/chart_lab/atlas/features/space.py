@@ -123,6 +123,8 @@ def bar3D():
 
 def mesh3D():
     return form(
+        ("单元", choice("着色", "@cells", ("按顶点", False), ("按面", True)),
+         flag("面编号", "@named", hint="给每个三角面分配稳定的 F 编号，点选查看。")),
         ("网格", flag("边线", P+"showEdges", True), flag("线框", P+"wireframe"),
          flag("隐藏背线", P+"hiddenLine", when=((P+"wireframe", True),))),
         edges(.54), light(), palette(-.3, 1.05),

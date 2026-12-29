@@ -100,7 +100,7 @@ def voxel3D(frame):
                   colorScale=dict(min=0.,max=1.)))
 
 
-def deformation3D(frame):
+def deformation3D(frame, *, cells=False):
     """悬臂板的示意位移。保留未放大网格和同步的求解步号。"""
     x,y = np.meshgrid(np.linspace(0.,210.,25),np.linspace(-42.,42.,9))
     n = x.shape[1]
@@ -113,6 +113,8 @@ def deformation3D(frame):
     step = round(frame*1000)
     data = dict(nodes=points,elements=faces,U=delta,step=step,stressStep=step,
                 values=np.linalg.norm(delta,axis=1))
+    if cells:
+        data.update(location="cell", values=data["values"][faces].mean(axis=1))
     return _space(space.single("deformation3D",data,"位移",factor=28.,showOriginal=True,
                   showEdges=True,lineStyle=dict(opacity=.4),colorScale=dict(min=0,max=3.25,unit="mm")),
                   unit="mm",bounds=[[0.,-42.,-90.],[210.,42.,0.]])

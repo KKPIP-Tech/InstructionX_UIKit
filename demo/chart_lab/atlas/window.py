@@ -536,6 +536,8 @@ class AtlasWindow(Paper):
             for key,label in (("previousShare","相邻"),("totalShare","全程")):
                 v = info[key]
                 fields.append(f"{label} {v:.1%}" if v is not None else f"{label} —")
+        if self.entry.key == "mesh3D" and isinstance(info.get("id"), str):
+            fields.insert(1, "面 "+info["id"])
         if self.entry.spatial and "world" in info and raw is not info["world"]:
             fields.append("XYZ  "+_abbreviate(info.get("original",info["world"])))
         if self.entry.key=="themeRiver" and "total" in info:
@@ -552,14 +554,21 @@ class AtlasWindow(Paper):
             if self.entry.spatial:
                 if info.get("kind")=="brush3D":
                     items = info["items"]
+                    through = info.get("through", self.player.edits.get("brush3D.through", False))
                     if items:
                         ids = "、".join(str(item["id"]) for item in items[:5])
                         more = "…" if len(items)>5 else ""
-                        self._message(f"框选 {len(items)} 个可见点    ·    ID {ids}{more}    ·    帧 {self.player.sequence}")
+                        label = f"穿透框选 {len(items)} 个点" if through else f"框选 {len(items)} 个可见点"
+                        self._message(f"{label}    ·    ID {ids}{more}    ·    帧 {self.player.sequence}")
                     else:
-                        self._message("未选择测点    ·    按住 Alt 拖动，框选当前视角的可见点")
+                        action = "穿透框选测点" if through else "框选当前视角的可见点"
+                        self._message(f"未选择测点    ·    按住 Alt 拖动，{action}")
                 elif not info.get("items"):
-                    self._message("点击测点读值    ·    Alt 框选可见点")
+                    message = "点击测点读值"
+                    if self.player.edits.get("brush3D.enabled", True):
+                        action = "穿透框选" if self.player.edits.get("brush3D.through") else "框选可见点"
+                        message += "    ·    Alt "+action
+                    self._message(message)
                 return
             if info.get("kind")=="fixed":
                 self._message(f"节点 {info['nodeId']} 已固定    ·    重置可恢复布局")
