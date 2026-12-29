@@ -104,3 +104,97 @@ def volume3D():
          flag("跳过空块", P+"skipEmpty", True, hint="保留像素精度，跳过不贡献颜色的空间。")),
         palette(0, 1),
     )
+
+
+def voxel3D():
+    return form(
+        ("体素", number("间隙", P+"gap", 0., 0., .65, .05), flag("着色", P+"shading", True),
+         choice("密度", P+"threshold", ("全部", None), ("外壳", [.16,.4]), ("核心", [.52,1.]),
+                ("中间层", [.37,.72]))),
+        ("剖切", choice("切口", P+"excludeBoxes", ("前上方", None), ("无", []),
+                      ("右下方", [[[0,-6,-5],[6,6,0]]]), ("中心通孔", [[[-2,-2,-5],[2,2,5]]])),
+         choice("范围", P+"clipBox", ("完整", None), ("纵切", [[-6,-1,-5],[6,1,5]]),
+                ("横切", [[-6,-6,-1],[6,6,1]]), ("局部", [[-4,-4,-4],[4,4,4]]))),
+        ("网格", flag("边线", P+"showEdges", True), stroke(P+"lineStyle.type"),
+         width(P+"lineStyle.width", .85, when=((P+"showEdges", True),))),
+        ("描边", alpha(P+"lineStyle.opacity", .35, when=((P+"showEdges", True),)),
+         color("颜色", P+"lineStyle.color", "text.primary", when=((P+"showEdges", True),))),
+        palette(0, 1),
+    )
+
+
+def deformation3D():
+    original = ((P+"showOriginal", True),)
+    return form(
+        ("位移", number("放大系数", P+"factor", 28., 1., 32., 1.),
+         flag("变形网格", P+"showEdges", True), flag("仅线框", P+"wireframe")),
+        ("原始网格", flag("显示", P+"showOriginal", True),
+         stroke(P+"originalStyle.type", first="dashed"),
+         width(P+"originalStyle.width", 1., when=original)),
+        ("原始描边", alpha(P+"originalStyle.opacity", .35, when=original),
+         color("颜色", P+"originalStyle.color", "text.primary", when=original)),
+        edges(.4), light(), palette(0, 3.25),
+    )
+
+
+def ellipsoid(cov=False):
+    axis = ((P+"showAxes", True),)
+    return (
+        ("形状", number("标准差倍数" if cov else "缩放系数", "@factor", 2. if cov else 1.,
+                      .25, 3. if cov else 1.75, .05, when=(("@normalize", False),)),
+         flag("归一化", "@normalize", hint="统一最长半轴，比较各个椭球的形状。"),
+         number("采样数", P+"detail", 24 if cov else 14, 6, 32, 2)),
+        ("椭球", flag("表面", P+"showSurface", True), flag("着色", P+"shading", True, when=((P+"showSurface", True),)),
+         alpha(P+"opacity", .56 if cov else 1., when=((P+"showSurface", True),))),
+        ("主轴", flag("显示", P+"showAxes", True), width(P+"axisWidth", 2. if cov else 1.6, when=axis),
+         color("正值", P+"positiveColor", "success", when=axis),
+         number("判别阈值", P+"anisotropy", .025, .001, .45, .01, when=axis)),
+        ("截面", choice("朝向", P+"section", ("无", None),
+                      *((f"主轴 {i+1}", dict(id=0 if cov else 8,axis=i)) for i in range(3))),
+         flag("显示色标", "colorScale.show", True)),
+    )
+
+
+def tensor3D():
+    return form(
+        *ellipsoid(),
+        ("特征值", flag("引入负值", "@signed"),
+         color("负值轴", P+"negativeColor", "danger", when=(("@signed",True),(P+"showAxes",True)))),
+    )
+
+
+def uncertainty3D():
+    return form(
+        ("观测点", flag("显示点集", "@samples", True),
+         size(P+"pointSize", 5., "直径", when=(("@samples", True),))),
+        *ellipsoid(True),
+    )
+
+
+def network3D():
+    return form(
+        ("节点", size("@hub", 18., "中心直径", 5., 40.), size("@leaf", 10., "外围直径", 3., 26.),
+         flag("编号", P+"showLabel")),
+        ("关系", number("捆绑程度", P+"bundle", .36, 0., 1., .02), width(P+"edgeWidth", 1.65),
+         alpha(P+"edgeOpacity", .82), color("颜色", P+"edgeColor", "text.tertiary")),
+        ("分组", choice("折叠", P+"collapsedGroups", ("全部展开", None), ("第 1 组", [0]),
+                      ("第 2 组", [1]), ("第 3 组", [2]), ("全部折叠", [0,1,2])),
+         choice("聚焦节点", P+"focusId", ("无", None), ("0", 0), ("12", 12), ("24", 24)),
+         flag("高亮相邻", P+"highlightAdjacent", True, hint="点击节点，观察它的相邻节点和边。")),
+        ("节点配色", *(color(f"组 {i+1}", f"@group{i}", t)
+                     for i,t in enumerate(("primary","success","warning")))),
+    )
+
+
+def radiation3D():
+    db = (("@linear", False),)
+    return form(
+        ("增益", flag("线性幅度", "@linear"), number("下限 dB", "@floor", -32., -58., -10., 1., when=db),
+         number("上限 dB", "@ceiling", 0., -6., 6., 1., when=db)),
+        ("参考", flag("显示峰值", P+"showPeak", True), flag("参考球", P+"referenceSphere", True),
+         flag("方位截线", "@cut", True),
+         number("角度", "@angle", 90., 0., 355., 5., when=(("@cut", True),))),
+        ("网格", flag("边线", P+"showEdges"), stroke(P+"lineStyle.type")),
+        edges(), light(),
+        ("色阶", flag("显示色标", "colorScale.show", True), alpha(P+"opacity")),
+    )

@@ -24,9 +24,11 @@ def _matrix(key, data):
         return dict(voxels=cells[cells[:,2]>=3])
     if key=="uncertainty3D":
         # 修改第一组原始观测时同步修订其均值和无偏协方差。
-        return dict(blocks=[_block("observations",data["observations"],[(0,data["counts"][0]),(0,3)]),
-                            _block("means",data["means"],[(0,1),(0,3)]),
-                            _block("covariance",data["covariance"],[(0,1),(0,3),(0,3)])])
+        blocks = [_block("means",data["means"],[(0,1),(0,3)]),
+                  _block("covariance",data["covariance"],[(0,1),(0,3),(0,3)])]
+        if "observations" in data:
+            blocks.insert(0, _block("observations",data["observations"],[(0,data["counts"][0]),(0,3)]))
+        return dict(blocks=blocks)
     columns = {
         "scatter3D":("vertices",), "mesh3D":("vertices","values"), "parametric3D":("V","values"),
         "vectorField3D":("U",), "streamline3D":("vertices","values"),
