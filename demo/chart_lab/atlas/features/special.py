@@ -41,6 +41,7 @@ def renko():
     return form(
         ("砖形", number("砖高", P+"brickSize", 1., .25, 2., .25), number("反转砖数", P+"reversal", 2, 1, 4),
          flag("未完成砖", P+"includePartial", True)),
+        ("颜色", color("上涨", P+"upColor", "primary"), color("下跌", P+"downColor", "success")),
         ("网格", number("砖宽占比", P+"brickWidth", .86, .2, 1., .02),
          choice("锚点", P+"reference", ("首价", None), ("99.5 元", 99.5), ("100 元", 100.))),
     )
