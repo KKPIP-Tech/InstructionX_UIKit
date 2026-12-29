@@ -118,7 +118,7 @@ def deformation3D(frame):
                   unit="mm",bounds=[[0.,-42.,-90.],[210.,42.,0.]])
 
 
-def tensor3D(frame):
+def tensor3D(frame, *, signed=False, normalize=False, factor=1.):
     """六个独立分量在世界坐标中定义，正负主轴颜色分开。"""
     y,x = np.mgrid[-1.:1.:4j,-1.5:1.5:6j]
     p = np.stack([x,y,.24*np.cos(x*2.+y)],axis=-1).reshape(-1,3)
@@ -127,13 +127,16 @@ def tensor3D(frame):
     zero = np.zeros_like(x)
     elements = np.stack([.26*c*c+.083*s*s,.177*c*s,.026*np.sin(y+frame*.13),
                         .26*s*s+.083*c*c,zero,.092+.052*np.cos(x)],axis=-1)
+    if signed:
+        elements[::2,::2,5] *= -1.
     data = dict(P=p,tensors=elements.reshape(-1,6),order=["xx","xy","xz","yy","yz","zz"],
                 basis="world")
-    return _space(space.single("tensor3D",data,"主方向",detail=14,axisWidth=1.6),
+    return _space(space.single("tensor3D",data,"主方向",detail=14,axisWidth=1.6,
+                  **({"factor":.27,"normalize":True} if normalize else ({"factor":factor} if factor!=1. else {}))),
                   bounds=[[-1.8,-1.5,-.45],[1.8,1.5,.45]])
 
 
-def uncertainty3D(frame):
+def uncertainty3D(frame, *, samples=True, normalize=False, factor=2.):
     """同一批观测的均值、无偏协方差和样本数。椭球显示两倍标准差。"""
     rng = np.random.default_rng(71)
     means,cov,counts,observations = [],[],[],[]
@@ -144,31 +147,35 @@ def uncertainty3D(frame):
         cov.append(np.cov(p.T))
         observations.append(p)
         counts.append(len(p))
-    return _space(space.uncertainty(means,cov,counts=counts,observations=np.concatenate(observations),
-                       factor=2.,name="观测",detail=24,pointSize=5.,opacity=.56),
+    return _space(space.uncertainty(means,cov,counts=counts,observations=np.concatenate(observations) if samples else None,
+                       factor=.78 if normalize else factor,**({"normalize":True} if normalize else {}),
+                       name="观测",detail=24,pointSize=5.,opacity=.56),
                   bounds=[[-2.,-1.5,-1.5],[2.,1.5,1.5]])
 
 
-def network3D(frame):
+def network3D(frame, *, hub=18., leaf=10., group0=None, group1=None, group2=None):
     """位置由宿主锁定，随时间改变连接强度，点击节点检查相邻关系。"""
     rng = np.random.default_rng(45)
     nodes,edges = [],[]
     for j,center in enumerate(([-1.,.1,.68],[.15,-1.,-.35],[.78,.65,.32])):
         for i,point in enumerate(rng.normal(size=(12,3))*.3+center):
             key = j*12+i
-            nodes.append(dict(id=key,position=point,group=j,size=18. if i==0 else 10.))
+            nodes.append(dict(id=key,position=point,group=j,size=hub if i==0 else leaf))
             target = j*12 if i else (j+1)%3*12
             edges.append(dict(id=key,source=key,target=target,weight=2.1+1.85*np.sin(frame*.26+key)))
+    colors = {i:c for i,c in enumerate((group0,group1,group2)) if c is not None}
     return _space(space.single("network3D",dict(nodes=nodes,edges=edges),"网络",bundle=.36,
-                        edgeWidth=1.65,edgeOpacity=.82))
+                        edgeWidth=1.65,edgeOpacity=.82,**({"groupColors":colors} if colors else {})))
 
 
-def radiation3D(frame):
+def radiation3D(frame, *, linear=False, floor=-32., ceiling=0., cut=True, angle=90.):
     """多瓣方向图，单位为相对分贝。两极与重复方位共享同一读数。"""
     az = np.linspace(0.,360.,73)
     el = np.linspace(-90.,90.,35)
-    angle,height = np.meshgrid(np.radians(az),np.radians(el))
-    response = .05+.92*np.cos(height)**2*(.19+.81*np.cos(2.*angle+.17*frame)**4)
-    gain = 20.*np.log10(response)
-    return _space(space.radiation(az,el,gain,unit="dB",name="增益",mapping="dB",
-                  floor=-32.,ceiling=0.,azimuthCut=90.,referenceSphere=True))
+    theta,height = np.meshgrid(np.radians(az),np.radians(el))
+    response = .05+.92*np.cos(height)**2*(.19+.81*np.cos(2.*theta+.17*frame)**4)
+    gain = response if linear else 20.*np.log10(response)
+    return _space(space.radiation(az,el,gain,unit="" if linear else "dB",name="增益",
+                  mapping="linear" if linear else "dB",floor=0. if linear else floor,
+                  ceiling=1. if linear else ceiling,referenceSphere=True,
+                  **({"azimuthCut":angle} if cut else {})))
