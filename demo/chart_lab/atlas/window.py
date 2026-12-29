@@ -655,8 +655,12 @@ class AtlasWindow(Paper):
         ThemeManager.instance().toggle()
 
     def _on_theme(self,*_):
-        if self.tab.current()==2:
-            self._page(2)
+        if self.player and self.player.edits and (
+                self.player.entry.key in {"correlation", "visualMap", "graphic", "calendar"}
+                or "@gradient" in self.player.edits or "@levels" in self.player.edits):
+            self.player.configure(self.player.edits, self.display.patch() if self.embedded else None)
+        if self.tab.current() in (1,2):
+            self._page(self.tab.current())
         self.refresh.start()
 
     def _speed(self,index):
