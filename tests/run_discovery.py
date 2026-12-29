@@ -19,12 +19,14 @@ from tests.formal.protocol import VERSION, validate
 from tests.run_lean import executable, invoke, revision, write
 
 SOURCES = {
-    "Callbacks": ("commands.py", "shortcuts.py"),
-    "Publishing": ("persistence.py",),
+    "Callbacks": ("desktop/commands.py", "desktop/shortcuts.py"),
+    "Publishing": ("desktop/persistence.py",),
+    "Notification": ("charts/inbox.py", "charts/channel.py"),
 }
 LAWS = {
     "Callbacks": ("Subject.latest_and_close", "Subject.leak_persists"),
     "Publishing": ("Subject.cleanup_takes_other", "Subject.own_removal"),
+    "Notification": ("Subject.nested_delivery", "Subject.fresh_once"),
 }
 DEPTH = 6
 
@@ -90,7 +92,7 @@ def run_case(name, driver, lean, folder):
     base = ROOT / "tests" / "discovery"
     fragment = base / (name+".lean")
     files = [fragment, base / (name.lower()+".py"), driver, driver.with_name("InvariantSearch.lean")]
-    files.extend(ROOT / "InstructionX_UIKit" / "desktop" / p for p in SOURCES[name])
+    files.extend(ROOT / "InstructionX_UIKit" / p for p in SOURCES[name])
     digests = {p.name: digest(p) for p in files}
     write(folder / "inputs.json", digests)
     # 先保存无实际样本、无预设操作的搜索，之后才载入 Qt 或双线程回放。
@@ -108,6 +110,11 @@ def run_case(name, driver, lean, folder):
     for i, (observed, predicted) in enumerate(zip(states, witness["states"], strict=True)):
         if observed != predicted:
             raise AssertionError(f"第 {i} 步首次分歧。实测 {observed}，模型 {predicted}")
+    if name == "Notification":
+        fresh = adapter.observe(witness["events"], live=True)
+        write(folder / "real-timer.json", fresh)
+        if any(result[field] != fresh[field] for field in ("states", "applied", "stale")):
+            raise AssertionError("受控时钟与 Qt 定时器回放不符，须检查调度条件")
     if not adapter.violates(states[-1]) or any(map(adapter.violates, states[:-1])):
         raise AssertionError("实际效果不支持反例或其最短性")
     rows = []
@@ -178,7 +185,7 @@ def main(argv=None):
     except (OSError, ValueError, ImportError, subprocess.SubprocessError) as exc:
         info["errors"]["environment"] = str(exc)
         print(f"[配置] {exc}", file=sys.stderr)
-    # 这里只跟踪两条已有反证的模型。实现修复、范围改变或证据不全都需要重新建模。
+    # 这里只跟踪已有反证的模型。实现修复、范围改变或证据不全都需要重新建模。
     info["exit"] = 2 if info["errors"] or not info["models"] else 1
     write(out / "summary.json", info)
     return info["exit"]

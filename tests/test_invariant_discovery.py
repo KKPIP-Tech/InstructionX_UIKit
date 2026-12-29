@@ -17,7 +17,7 @@ if sys.platform == "win32":
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from tests import run_discovery
-from tests.discovery import callbacks, publishing
+from tests.discovery import callbacks, notification, publishing
 
 STRICT = __name__ == "__main__" and "--strict" in sys.argv
 
@@ -60,7 +60,7 @@ class DiscoveryProtocol(unittest.TestCase):
             printed = ["Subject."+line.split()[-1] for line in body.splitlines()
                        if line.startswith("#print axioms ")]
             self.assertCountEqual(laws, printed)
-        for adapter in (callbacks, publishing):
+        for adapter in (callbacks, notification, publishing):
             self.assertEqual(len(set(adapter.ACTIONS)), len(adapter.ACTIONS))
             self.assertTrue(adapter.samples())
         self.assertEqual(len(publishing.samples()), 20)
@@ -139,6 +139,39 @@ class Reentrant(unittest.TestCase):
     @outstanding
     def test_disabled_during_install(self):
         self.assertEqual(self.actual, self.expected, "通知中已停用的 B 无需再绑定")
+
+
+class ChannelControls(unittest.TestCase):
+    def test_silence_and_manual_recovery(self):
+        for events, expected in [
+            (["sample", "silence", "sample"], [[1, 1], [2, 2]]),
+            (["sample", "pause", "silence", "sample", "resume"], [[1, 1], [2, 2]]),
+            (["auto", "sample", "silence", "manual", "sample", "sample", "resume"],
+             [[1, 1], [2, 3]]),
+        ]:
+            with self.subTest(events=events):
+                result = notification.observe(events)
+                self.assertEqual(result["stale"], [True, False])
+                self.assertEqual(result["applied"], expected)
+                self.assertFalse(any(map(notification.violates, result["states"])))
+
+
+class RecoverySignal(unittest.TestCase):
+    def setUp(self):
+        result = notification.observe(["sample", "auto", "silence", "sample"])
+        self.assertEqual(result["stale"], [True, False])
+        self.assertFalse(any(map(notification.violates, result["states"][:-1])))
+        last = result["states"][-1]
+        self.assertEqual(last[:8], [2, 0, 2, 0, 0, 1, 1, 2])
+        self.assertEqual(last[9], 2)
+        self.actual = result["applied"]
+        self.expected = [[1, 1], [2, 2]]
+        self.assertIn(self.actual, (self.expected, [*self.expected, [2, 2]]))
+
+    @outstanding
+    def test_callback_count(self):
+        # 以按序号结算的宿主为判据。手册未单独承诺通知恰好一次，需和数据重复区分。
+        self.assertEqual(self.actual, self.expected, "同一应用状态在自动恢复时通知两次")
 
 
 class SaveControls(unittest.TestCase):
