@@ -27,8 +27,9 @@ def scalarField():
         temperature(), scale(10, 40),
         ("边界", flag("缺测区重算", P+"renormalize", hint="仅参考周围的有效样本。"),
          color("缺测", P+"colorScale.missingColor", "bg.muted")),
-        ("越界", color("低于下限", P+"colorScale.under", "primary"),
-         color("高于上限", P+"colorScale.over", "danger")),
+        ("越界", flag("模拟超限", "@excursions", hint="左上角出现低温区，中心偏右出现高温区。"),
+         color("低于下限", P+"colorScale.under", "primary", when=(("@excursions", True),)),
+         color("高于上限", P+"colorScale.over", "danger", when=(("@excursions", True),))),
     )
 
 
