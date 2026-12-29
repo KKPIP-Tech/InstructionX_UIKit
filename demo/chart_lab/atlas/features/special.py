@@ -70,6 +70,7 @@ def flame():
         ("下钻", choice("根调用", P+"rootPath", ("全部", []),
                       *((k, ["主循环", k]) for k in ("输入", "绘图", "布局"))),
          flag("点击下钻", P+"drillDown", True), number("文字下限", P+"minLabelWidth", 24, 8, 200, 4)),
+        ("路径导航", text("起点", P+"breadcrumb.rootLabel", "⌂", 8, when=((P+"rootPath", 1, 2, 3),))),
         ("缺失记录", flag("含缺失栈", "@missing"), text("缺失标注", P+"missingLabel", "∅", 8, when=(("@missing", True),))),
     )
 
@@ -83,4 +84,6 @@ def dendrogram():
          choice("标签", P+"labels", ("字母", list("ABCDEFGH")), ("序号", list("01234567")),
                 ("样本名", [f"样本 {n}" for n in range(1,9)]))),
         ("颜色", color("主干", P+"trunkColor", "text.secondary"), color("阈值", P+"cutColor", "warning")),
+        ("分支配色", color("第一组", "@branch_a", "primary"), color("第二组", "@branch_b", "success"),
+         color("第三组", "@branch_c", "warning"), color("第四组", "@branch_d", "danger")),
     )

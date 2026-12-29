@@ -78,9 +78,15 @@ def flame(frame, *, missing=False):
     return _one("flame","采样次数",rows)
 
 
-def dendrogram(frame):
+def dendrogram(frame, *, branch_a=None, branch_b=None, branch_c=None, branch_d=None):
     """叶节点 0 至 7。拖动阈值线可重新切分同一棵树。"""
     delta = .054*np.sin(frame*.2)
     data = [[0,1,.14+delta],[2,3,.19-delta],[4,5,.25+delta],[6,7,.31-delta],
             [8,9,.51+delta],[10,11,.72-delta],[12,13,.96]]
-    return _one("dendrogram","合并距离",data,labels=list("ABCDEFGH"),threshold=.6,lineWidth=2.5)
+    palette = {}
+    colors = (branch_a, branch_b, branch_c, branch_d)
+    if any(colors):
+        from InstructionX_UIKit.theme import T
+        tokens = ("primary", "success", "warning", "danger")
+        palette["branchColors"] = [c or T("color."+t) for c, t in zip(colors, tokens)]
+    return _one("dendrogram","合并距离",data,labels=list("ABCDEFGH"),threshold=.6,lineWidth=2.5,**palette)
