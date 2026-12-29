@@ -169,6 +169,8 @@ def windBarb():
     return form(
         ("风羽", size(P+"length", 36., "长度", 12., 56.), width(P+"width", 2.),
          choice("风速单位", "@unit", ("节", "kt"), ("m/s", "m/s"), ("km/h", "km/h"))),
+        ("报文", flag("观测时刻", "@reports", hint="按时间标灰过期的观测，并在站点原点添加斜线。"),
+         number("有效分钟", P+"maxAge", 8, 1, 15, when=(("@reports", True),))),
         ("测站", choice("最小间距", P+"density", ("全部", None), ("适中", 80.), ("稀疏", 140.)),
          color("颜色", P+"color", "primary"), number("风速系数", "@factor", 1., .1, 1.8, .1)),
     )
@@ -183,6 +185,10 @@ def particleTrace():
          number("断点间隔", P+"maxGap", .1, .02, .16, .01, hint="样本间隔 0.046 秒，低于它时不再连接相邻帧。")),
         ("颜色", color("头部", P+"lineStyle.color", "primary"), color("尾部", P+"ageColor", "text.secondary"),
          alpha(P+"lineStyle.opacity")),
+        ("时序", flag("乱序", "@delayed", hint="让 5 条采样迟到，最早的一条迟到 0.23 秒。"),
+         number("容忍秒数", P+"lateness", 0., 0., .3, .01, when=(("@delayed", True),),
+                hint="超过容忍时长的旧点丢弃。调至 0.24 秒可恢复全部采样。"),
+         flag("主动分段", "@split", hint="每个粒子在第 10 个采样前设置 breakBefore。")),
         ("线条", width(P+"lineStyle.width", 2), number("跳变上限", P+"maxJump", 1., .02, 1., .01)),
     )
 

@@ -97,6 +97,19 @@ def compare_item(player, hit):
     if key == "progressRing" and "target" in hit:
         ratio = "完成率未定义" if hit["percent"] is None else f"完成 {hit['percent']:.1f}%"
         return [hit["series"], f"实绩 {hit['value']:g}", f"目标 {hit['target']:g}", ratio]
+    if key == "windBarb" and "speedKnots" in hit:
+        from math import hypot
+        speed = hypot(*hit["value"])
+        info = [f"测站 {hit['id']}", "静风" if hit["calm"] else f"{speed:.4g} {hit['unit']}"]
+        if not hit["calm"] and hit["unit"] != "kt":
+            info.append(f"{hit['speedKnots']:.4g} kt")
+        if hit.get("time") is not None:
+            age = player.config["series"][0]["now"] - hit["time"]
+            info.extend((f"{age:g} 分钟前", "过期" if hit["stale"] else "有效"))
+        return info
+    if key == "particleTrace" and "particleId" in hit:
+        return [f"粒子 {hit['particleId']}", f"时刻 {hit['time']:.3f} s", f"距当前 {hit['age']:.3f} s",
+                "最新点" if hit["head"] else "轨迹", f"({hit['value'][0]:.4g}, {hit['value'][1]:.4g})"]
     if key == "windRose" and "direction" in hit:
         return [hit["direction"], hit["band"], f"{hit['value']:.2f}%", f"该方向合计 {hit['total']:.2f}%",
                 f"静风 {hit['calm']:g}%"]
