@@ -38,7 +38,7 @@ class Launcher(unittest.TestCase):
 
     def test_modes_and_isolation(self):
         os.environ.update(UIKIT_MEDICAL_SAMPLE_ROOT="host", UIKIT_SPATIAL_DATA="assets",
-                          UIKIT_ECG_REFERENCES="external", IX_CHART_KEYS="pie")
+                          UIKIT_ECG_REFERENCES="external", UIKIT_SPATIAL_REFERENCE="reference", IX_CHART_KEYS="pie")
         (self.scripts / "test_invariant_source.py").write_text("""import os
 from pathlib import Path
 assert 'IX_CHART_KEYS' not in os.environ
@@ -47,9 +47,11 @@ root = os.environ['UIKIT_MEDICAL_SAMPLE_ROOT']
 if root == 'host':
     assert os.environ['UIKIT_ECG_REFERENCES'] == 'external'
     assert os.environ['UIKIT_SPATIAL_DATA'] == 'assets'
+    assert os.environ['UIKIT_SPATIAL_REFERENCE'] == 'reference'
     print('使用宿主设置')
 else:
     assert 'UIKIT_ECG_REFERENCES' not in os.environ
+    assert 'UIKIT_SPATIAL_REFERENCE' not in os.environ
     assert os.environ['UIKIT_SPATIAL_DATA'] == root
     assert not list(Path(root).iterdir())
     print('空目录')
@@ -61,6 +63,9 @@ else:
         second = self.invoke(0, "--full", "--no-samples", "-j", "1")
         report = json.loads((second / "audit.json").read_bytes())
         self.assertEqual((report["total"], report["jobs"]), (2, 1))
+        self.assertIsNone(report["revision"])
+        self.assertIn("PySide6", report["environment"])
+        self.assertTrue(report["started_utc"].endswith("+00:00"))
         self.assertEqual(report["skipped"], {"tests/test_more.py": "需要窗口"})
         self.assertIn("空目录", (second / "wall.log").read_text(encoding="utf-8"))
         self.assertEqual(os.environ["UIKIT_MEDICAL_SAMPLE_ROOT"], "host")
@@ -76,6 +81,17 @@ else:
         self.assertEqual(raw["results"][0]["returncode"], 19)
         self.assertEqual(json.loads((output / "audit.json").read_bytes())["wall_exit"], 1)
         os.environ["UIKIT_WST_REQUIRE_LOCAL"] = "1"
+        self.invoke(2, "--no-samples")
+
+    def test_inputs_changed_during_execution(self):
+        test = self.scripts / "test_invariant_change.py"
+        test.write_text("print('完成')", encoding="utf-8")
+        with patch("tests.run_invariants.revision", side_effect=[{"commit": "A"}, {"commit": "B"}]):
+            directory = self.invoke(2)
+        self.assertTrue((directory / "summary.json").is_file())
+        self.assertFalse((directory / "audit.json").exists())
+        test.write_text("from pathlib import Path\nimport os\n"
+                        "(Path(os.environ['UIKIT_SPATIAL_DATA']) / 'wrong').touch()", encoding="utf-8")
         self.invoke(2, "--no-samples")
 
     def test_disallow_optimized_children(self):

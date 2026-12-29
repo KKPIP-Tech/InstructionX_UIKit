@@ -2,7 +2,7 @@
 """在离屏环境复用并行测试墙，按轮次保存原始日志、执行清单和独立核对结果。"""
 
 import argparse
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -18,6 +18,21 @@ from tests.wall_report import audit, expected_names, read_text
 WALL = ROOT / "tools" / "run_test_wall.py"
 
 
+def revision(root):
+    """源码包没有 Git 元数据时仍可测试。只记录当前版本及是否有未提交改动。"""
+    if not (root / ".git").exists():
+        return None
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=root, timeout=10, stderr=subprocess.DEVNULL,
+                                       encoding="utf-8", errors="replace").strip()
+
+    try:
+        return dict(commit=git("rev-parse", "HEAD"),
+                    dirty=bool(git("--no-optional-locks", "status", "--porcelain", "--untracked-files=normal")))
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
 def child_environment(no_samples, output):
     env = os.environ.copy()
     # 启动器覆盖整个声明范围，不让上一次图鉴单测的筛选或输出目录污染本轮。
@@ -31,7 +46,7 @@ def child_environment(no_samples, output):
         empty.mkdir()
         env.update(UIKIT_MEDICAL_SAMPLE_ROOT=str(empty), UIKIT_SPATIAL_DATA=str(empty))
         for key in ("UIKIT_VIDEO_REFERENCES", "UIKIT_WST_REFERENCES", "UIKIT_ECG_REFERENCES",
-                    "UIKIT_SPATIAL_WORKLOADS", "UIKIT_DCMTK"):
+                    "UIKIT_SPATIAL_WORKLOADS", "UIKIT_SPATIAL_REFERENCE", "UIKIT_DCMTK"):
             env.pop(key, None)
     return env
 
@@ -47,13 +62,21 @@ def run(args, root, output):
         command.extend(["--jobs", str(args.jobs)])
     if args.font_dir:
         command.extend(["--font-dir", args.font_dir])
+    started = datetime.now(timezone.utc).isoformat()
+    source = revision(root)
     print(f"按 {pattern} 执行 {len(expected)} 项，证据目录 {output}", flush=True)
     # 文件由子进程直接写入，避免不同终端的重定向转码。即使原脚本失败，也保留证据。
     with summary.open("xb") as stdout, log.open("xb") as stderr:
         status = subprocess.run(command, cwd=root, env=env, stdout=stdout, stderr=stderr).returncode
     payload = json.loads(read_text(summary))
-    report = audit(payload, read_text(log), expected=expected)
-    report.update(pattern=pattern, no_samples=args.no_samples, wall_exit=status,
+    text = read_text(log)
+    report = audit(payload, text, expected=expected)
+    if source != revision(root):
+        raise ValueError("测试期间 Git 版本或工作区状态发生变化，请用同一份源码重新验证")
+    if args.no_samples and any(Path(env["UIKIT_MEDICAL_SAMPLE_ROOT"]).iterdir()):
+        raise ValueError("测试写入了预留空目录，无法确认样本隔离")
+    report.update(started_utc=started, revision=source, environment=text.splitlines()[0],
+                  pattern=pattern, no_samples=args.no_samples, wall_exit=status,
                   python=sys.version.split()[0], platform=sys.platform, strict=args.strict,
                   jobs=payload["jobs"], elapsed_seconds=payload["elapsed_seconds"])
     (output / "audit.json").write_text(json.dumps(report, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")

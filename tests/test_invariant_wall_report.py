@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 
-from tests.wall_report import audit, main, read_text
+from tests.wall_report import audit, inspect_outputs, main, read_text
 from tools.run_test_wall import main as run_wall
 
 
@@ -89,13 +89,27 @@ unittest.main()
                 for broken in (text.replace("共 3 项", "共 4 项"), text.replace("[调度]", "[其他]")):
                     with self.assertRaisesRegex(ValueError, "调度清单"):
                         audit(payload, broken)
-        for changed in ({"jobs": 0}, {"failed": False}, {"total": 3.0}):
+        for changed in ({"jobs": 0}, {"failed": False}, {"total": 3.0}, {"elapsed_seconds": -1},
+                        {"elapsed_seconds": float("inf")}, {"elapsed_seconds": True}):
             with self.subTest(changed=changed), self.assertRaises(ValueError):
                 audit(dict(payload, **changed), log)
         for item in ({"duration_seconds": float("nan")}, {"returncode": False}, {"timed_out": 0}):
             row = dict(payload["results"][0], **item)
             with self.subTest(item=item), self.assertRaises(ValueError):
                 audit(dict(payload, results=[row, *payload["results"][1:]]), log)
+
+    def test_window_process_output(self):
+        row = dict(returncode=0, skip_reason=None)
+        messages = {"empty": "", "skipped": "Ran 2 tests in 0.1s\n\nOK (skipped=1)",
+                    "crashed": "Windows fatal exception: access violation",
+                    "worker": "Exception in thread producer:", "good": "[通过] 实窗"}
+        rows = dict.fromkeys(messages, row)
+        report = inspect_outputs(rows, messages)
+        self.assertEqual(set(report["issues"]), {"crashed", "worker"})
+        self.assertEqual(report["notices"], {"empty": {"silent": True}, "skipped": {"skipped": 1}})
+        for missing in ({}, {"unknown": ""}, {"good": "完成"}):
+            with self.assertRaises(ValueError):
+                inspect_outputs(rows, missing)
 
     def test_unverified_and_silent(self):
         self.execute({"silent": "", "mixed": "print('[通过] 小图')\nprint('[未验证] 大图')"}, 0)

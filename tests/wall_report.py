@@ -89,6 +89,9 @@ def validate_schedule(payload, rows, log):
         raise ValueError("调度统计须为非负整数")
     if not 1 <= payload["jobs"] <= len(rows):
         raise ValueError("并行数与任务数不符")
+    elapsed = payload["elapsed_seconds"]
+    if type(elapsed) not in (int, float) or not isfinite(elapsed) or elapsed < 0:
+        raise ValueError("调度总耗时无效")
     for name, row in rows.items():
         duration, reason = row["duration_seconds"], row["skip_reason"]
         if (not isinstance(name, str) or not name.strip()
@@ -113,6 +116,19 @@ def audit(payload, log, *, expected=None):
         extra = sorted(rows.keys() - expected)
         raise ValueError(f"执行范围不符，缺少 {len(missing)} 项 {missing[:3]}，多出 {len(extra)} 项 {extra[:3]}")
     logs = collect_logs(rows, log)
+    report = inspect_outputs(rows, logs)
+    failed, skipped = len(report["failed"]), len(report["skipped"])
+    if (failed, skipped, len(rows) - failed - skipped) != (
+        payload["failed"], payload["skipped"], payload["passed"]
+    ):
+        raise ValueError("逐项状态与统计不符")
+    return report
+
+
+def inspect_outputs(rows, logs):
+    """按进程核对原始输出。离屏调度与逐个实窗补测共用同一判据。"""
+    if not rows or rows.keys() != logs.keys():
+        raise ValueError("逐项输出为空或不完整")
     failures, skipped, notices, issues = [], {}, {}, {}
     unit = Counter()
     for name, row in rows.items():
@@ -161,10 +177,6 @@ def audit(payload, log, *, expected=None):
                 unit[kind] += count
                 info = notices.setdefault(name, {})
                 info[kind] = info.get(kind, 0) + count
-    if (len(failures), len(skipped), len(rows) - len(failures) - len(skipped)) != (
-        payload["failed"], payload["skipped"], payload["passed"]
-    ):
-        raise ValueError("逐项状态与统计不符")
     return dict(total=len(rows), failed=failures, skipped=skipped, unittest=dict(unit),
                 notices=notices, issues=issues)
 
