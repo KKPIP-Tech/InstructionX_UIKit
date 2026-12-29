@@ -152,26 +152,36 @@ def tensorField(frame, *, unit="MPa", limit=None, mixed=False, grid=False):
     return _series("tensorField","主应力",inputs,size=33,unit=unit,**scale)
 
 
-def windBarb(frame, *, unit="kt", factor=1.):
+def windBarb(frame, *, unit="kt", factor=1., reports=False):
     """模拟测站。输入为流向分量，风羽指向来向，保留一个静风站。"""
     y,x = np.mgrid[-2:3,-4:5]
     t = .5*x+.45*y+frame*.125
     speed = np.hypot(x,y)*15.*factor*{"kt":1., "m/s":1852./3600., "km/h":1.852}[unit]
     data = np.stack([x,y,speed*np.cos(t),speed*np.sin(t)],axis=-1)
-    opt = _series("windBarb","风速",data.reshape(-1,4),unit=unit,length=36,width=2.)
+    stations = data.reshape(-1, 4)
+    settings = {}
+    if reports:
+        # 每个站的观测距同一批次基准时刻 0 至 14 分钟。
+        stations = [dict(id=k, time=60-k%15, value=row.tolist()) for k, row in enumerate(stations)]
+        settings = dict(now=60, maxAge=8)
+    opt = _series("windBarb","风速",stations,unit=unit,length=36,width=2.,**settings)
     opt.update(xAxis=dict(min=-4.6,max=4.6),yAxis=dict(min=-2.6,max=2.6))
     return opt
 
 
-def particleTrace(frame):
+def particleTrace(frame, *, delayed=False, split=False):
     """标识不变的粒子沿涡旋运动，尾迹按采样时间先后排列。"""
     rows = []
     time = np.arange(21)*.046+frame*.08
     for i in range(52):
         radius = .15+.85*((i*17)%53)/53.
         angle = 2.4*i+time*(1.8-radius*.8)
-        for t,a in zip(time,angle):
-            rows.append([i,t,1.55*radius*np.cos(a),radius*np.sin(a)])
+        order = list(range(len(time)))
+        if delayed:
+            order[13:19] = [18,13,14,15,16,17]
+        for j in order:
+            row = [i, time[j], 1.55*radius*np.cos(angle[j]), radius*np.sin(angle[j])]
+            rows.append(dict(value=row, breakBefore=True) if split and j == 9 else row)
     opt = _series("particleTrace","粒子",rows,lifetime=1.,tailLength=21,headSize=6.,maxGap=.1)
     opt.update(xAxis=dict(min=-1.65,max=1.65),yAxis=dict(min=-1.1,max=1.1))
     return opt
