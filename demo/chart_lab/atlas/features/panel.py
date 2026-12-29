@@ -5,12 +5,31 @@ from math import ceil
 from decimal import Decimal
 
 from PySide6.QtCore import Qt, Signal, QSignalBlocker
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QStyle, QStyleOptionComboBox, QWidget
 
 from InstructionX_UIKit.components import CheckBox, ColorPicker, ComboBox, DoubleSpinBox, LineEdit, SpinBox
 from InstructionX_UIKit.theme import T, ThemeManager
 from ....manual.primitives import Link, label
 from .fields import activate, changes, paths
+
+
+class _Choice(ComboBox):
+    """为最长选项和当前样式的下拉箭头留足空间，包括换图后的分组名称。"""
+
+    def minimumSizeHint(self):
+        size = super().minimumSizeHint()
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        option.rect.setWidth(T("layout.sidebar.w"))
+        edit = self.style().subControlRect(QStyle.CC_ComboBox, option, QStyle.SC_ComboBoxEditField, self)
+        padding = option.rect.width()-edit.width()
+        metrics = self.fontMetrics()
+        text = max((metrics.horizontalAdvance(self.itemText(i)) for i in range(self.count())), default=0)
+        size.setWidth(max(size.width(), text+padding+T("space.1")))
+        return size
+
+    def sizeHint(self):
+        return super().sizeHint().expandedTo(self.minimumSizeHint())
 
 
 class _Cell(QWidget):
@@ -33,7 +52,7 @@ class _Cell(QWidget):
             widget.colorChanged.connect(self._color)
             ThemeManager.instance().theme_changed.connect(self._theme)
         elif field.choices:
-            widget = ComboBox([name for name, _ in field.choices], size="sm", parent=self)
+            widget = _Choice([name for name, _ in field.choices], size="sm", parent=self)
             widget.setCurrentIndex(value)
             widget.currentIndexChanged.connect(self._changed)
         elif field.bounds:
@@ -114,7 +133,8 @@ class FeatureBar(QWidget):
         self.browse = Link("特性", parent=self, symbol="settings", scale="md", height="space.6")
         self.browse.clicked.connect(self._browse)
         row.addWidget(self.browse)
-        self.selector = ComboBox(size="sm", parent=self)
+        self.selector = _Choice(size="sm", parent=self)
+        self.selector.setSizeAdjustPolicy(ComboBox.AdjustToContents)
         self.selector.setAccessibleName("图表特性分组")
         self.selector.setToolTip("切换下方特性分组，保留已调参数")
         self.selector.currentIndexChanged.connect(self._select)
@@ -196,6 +216,11 @@ class FeatureBar(QWidget):
 
     def _reflow(self, initial=False):
         width = self.width()
+        symbol = "settings" if width >= 2*T("layout.sidebar.w") else ""
+        if symbol != self.browse.symbol:
+            self.browse.symbol = symbol
+            self.browse.updateGeometry()
+            self.browse.update()
         reserved = T("layout.sidebar.w") - T("space.6")
         slot = reserved - T("space.16")
         count = max(1, min(4, (width - reserved) // slot))
