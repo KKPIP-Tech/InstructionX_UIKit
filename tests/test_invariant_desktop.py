@@ -81,6 +81,16 @@ class DesktopChecks(unittest.TestCase):
         with patch.object(desktop, "revision", return_value={"commit": "elsewhere"}):
             with self.assertRaisesRegex(ValueError, "不同版本"):
                 desktop.verify_run(base, self.root)
+        raw = (base / "wall.log").read_bytes()
+        (base / "wall.log").write_bytes(raw+b"\n")
+        with self.assertRaisesRegex(ValueError, "原始文件"):
+            desktop.verify_run(base, self.root)
+        (base / "wall.log").write_bytes(raw)
+        for change in (dict(no_samples=True), dict(jobs=99), dict(elapsed_seconds=12345.), dict(wall_exit=1)):
+            with self.subTest(change=change):
+                (base / "audit.json").write_text(json.dumps(dict(original, **change)), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "不一致"):
+                    desktop.verify_run(base, self.root)
         (base / "audit.json").write_text(json.dumps(dict(original, skipped={})), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "不一致"):
             desktop.verify_run(base, self.root)

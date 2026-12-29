@@ -3,6 +3,7 @@
 
 import argparse
 from datetime import datetime, timezone
+from hashlib import file_digest
 import json
 import os
 from pathlib import Path
@@ -31,6 +32,15 @@ def revision(root):
                     dirty=bool(git("--no-optional-locks", "status", "--porcelain", "--untracked-files=normal")))
     except (OSError, subprocess.SubprocessError):
         return None
+
+
+def evidence_id(directory):
+    """记录原始文件的摘要。即使只改动格式或换行，补测前也须重新核对。"""
+    values = {}
+    for name in ("summary.json", "wall.log"):
+        with (directory / name).open("rb") as stream:
+            values[name] = file_digest(stream, "sha256").hexdigest()
+    return values
 
 
 def child_environment(no_samples, output):
@@ -76,6 +86,7 @@ def run(args, root, output):
     if args.no_samples and any(Path(env["UIKIT_MEDICAL_SAMPLE_ROOT"]).iterdir()):
         raise ValueError("测试写入了预留空目录，无法确认样本隔离")
     report.update(started_utc=started, revision=source, environment=text.splitlines()[0],
+                  evidence=evidence_id(output),
                   pattern=pattern, no_samples=args.no_samples, wall_exit=status,
                   python=sys.version.split()[0], platform=sys.platform, strict=args.strict,
                   jobs=payload["jobs"], elapsed_seconds=payload["elapsed_seconds"])

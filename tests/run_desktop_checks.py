@@ -14,7 +14,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from tests.run_invariants import child_environment, revision
+from tests.run_invariants import child_environment, evidence_id, revision
 from tests.wall_report import audit, expected_names, inspect_outputs, read_text
 
 
@@ -81,6 +81,11 @@ def verify_run(base, root):
     if (saved["environment"] != env or not log.startswith(env) or saved["python"] != sys.version.split()[0]
             or saved["platform"] != sys.platform):
         raise ValueError("补测与离屏回归使用的环境不一致")
+    if (saved["evidence"] != evidence_id(base) or saved["jobs"] != summary["jobs"]
+            or saved["elapsed_seconds"] != summary["elapsed_seconds"]
+            or saved["wall_exit"] != int(bool(summary["failed"]))
+            or saved["no_samples"] is not (base / "empty").is_dir()):
+        raise ValueError("原始文件、调度信息或样本模式不一致")
     observed = audit(summary, log, expected=expected_names(root, "test_*.py"))
     if any(saved[key] != value for key, value in observed.items()):
         raise ValueError("核查报告与原始证据不一致")
@@ -168,6 +173,7 @@ def supplement(base, root, *, preview, uhd=False, spatial_samples=False):
         raise ValueError("补测向预留样本目录写入了文件")
     ok = [row["name"] for row in rows if row["passed"]]
     report = dict(started_utc=started, revision=offline["revision"], environment=offline["environment"],
+                  evidence=offline["evidence"], no_samples=offline["no_samples"],
                   platform="windows", uhd=uhd, spatial_samples=spatial_samples,
                   total=len(plan), passed=len(ok), failed=len(rows)-len(ok),
                   remaining=other, results=rows)
