@@ -22,6 +22,10 @@ SOURCES = {
     "Callbacks": ("commands.py", "shortcuts.py"),
     "Publishing": ("persistence.py",),
 }
+LAWS = {
+    "Callbacks": ("Subject.latest_and_close", "Subject.leak_persists"),
+    "Publishing": ("Subject.cleanup_takes_other", "Subject.own_removal"),
+}
 DEPTH = 6
 
 
@@ -55,6 +59,9 @@ def validate_witness(record, actions, *, prove):
 def search(driver, lean, fragment, folder, *, actual=None):
     args = [sys.executable, "-B", str(driver), str(fragment), "--lean", lean, "--depth", str(DEPTH),
             "--out", str(folder)]
+    laws = sorted(LAWS[fragment.stem])
+    for theorem in laws:
+        args.extend(["--require-theorem", theorem])
     args.extend(["--prove-bound"] if actual is None else ["--actual", str(actual)])
     process = subprocess.run(args, cwd=ROOT, capture_output=True, timeout=420)
     tag = "first" if actual is None else "reverse"
@@ -67,6 +74,8 @@ def search(driver, lean, fragment, folder, *, actual=None):
         raise ValueError("搜索命令状态或实际证据不匹配")
     if data.get("error") or data.get("exit") == 2:
         raise ValueError(f"工具无法核验，见 {directory} {data.get('error', '')}")
+    if data["required_theorems"] != laws or data["additional_audits"] != laws:
+        raise ValueError("请核对项目定理和实际公理清单")
     if (not data["lean"].startswith(f"Lean (version {VERSION},")
             or data["search"]["limits"]["depth"] != DEPTH):
         raise ValueError("工具链版本或搜索深度不一致")
@@ -119,7 +128,8 @@ def run_case(name, driver, lean, folder):
     if digests != {p.name: digest(p) for p in files}:
         raise ValueError("检查期间源码或搜索器发生变化")
     return dict(search=path, reverse=reverse, events=witness["events"], reproduced=True,
-                proof=first["proofs"], shorter_safe_through=first.get("proven_depth"),
+                proof=first["proofs"], laws=first["required_theorems"],
+                shorter_safe_through=first.get("proven_depth"),
                 attempts=first["search"]["attempts"], distinct=first["search"]["states"],
                 samples=len(rows), observations=sum(len(r["states"]) for r in rows),
                 violating_samples=sum(any(map(adapter.violates, r["states"])) for r in rows))

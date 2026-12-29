@@ -54,6 +54,12 @@ class DiscoveryProtocol(unittest.TestCase):
     def test_discovery_inputs(self):
         folder = Path(__file__).resolve().parent / "discovery"
         self.assertCountEqual(run_discovery.SOURCES, [p.stem for p in folder.glob("*.lean")])
+        self.assertEqual(run_discovery.SOURCES.keys(), run_discovery.LAWS.keys())
+        for model, laws in run_discovery.LAWS.items():
+            body = (folder/(model+".lean")).read_text(encoding="utf-8")
+            printed = ["Subject."+line.split()[-1] for line in body.splitlines()
+                       if line.startswith("#print axioms ")]
+            self.assertCountEqual(laws, printed)
         for adapter in (callbacks, publishing):
             self.assertEqual(len(set(adapter.ACTIONS)), len(adapter.ACTIONS))
             self.assertTrue(adapter.samples())
