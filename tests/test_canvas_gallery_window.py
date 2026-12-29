@@ -211,6 +211,49 @@ def exercise_live(window, page, massive, charts):
         massive.stop()
 
 
+def exercise_wall(window, reader, wall):
+    """滚动页和多视口之间切换时，首帧就要可见。采集同一张客户区图，排除标题变化。"""
+    def bodies():
+        frame = read_window_client(window)
+        ratio = frame.width() / window.width()
+        values = []
+        for chart in wall.charts:
+            origin = chart.mapTo(window, QPoint())
+            tile = frame.copy(round(origin.x() * ratio), round(origin.y() * ratio),
+                              round(chart.width() * ratio), round(chart.height() * ratio))
+            h, w = tile.height(), tile.width()
+            pixels = np.frombuffer(tile.constBits(), np.uint8).reshape(h, w, 4)
+            values.append(pixels[h // 3:-h // 7, w // 9:-w // 9, :3].astype(np.int16))
+        assert len(values) == 16
+        return values
+
+    for rate in (0, 1):
+        wall.rate.setCurrentIndex(rate)
+        wall.endpoint.setChecked(bool(rate))
+        QTest.qWait(180)
+        before = bodies()
+        start = wall._phase
+        wall.play_button.click()
+        wait_for_worker(lambda: wall._phase > start + .6, "同屏图表更新")
+        wall.play_button.click()
+        QTest.qWait(180)
+        for i, (left, right) in enumerate(zip(before, bodies(), strict=True)):
+            moved = np.count_nonzero((np.abs(left - right) > 8).any(axis=2))
+            assert moved > 12, (i, moved, "播放后曲线未更新")
+        assert not wall.clock.isActive()
+    wall.clear_button.click()
+    QTest.qWait(120)
+    assert not wall.charts and not wall.findChildren(ChartWidget)
+    wall.load_button.click()
+    QTest.qWait(350)
+    inspect_rows(window, reader.wall_page, wall.charts, "同屏清空后重载")
+    reader.directory.massive.click()
+    QTest.qWait(280)
+    reader.directory.wall.click()
+    QTest.qWait(350)
+    inspect_rows(window, reader.wall_page, wall.charts, "从巨量数据返回同屏")
+
+
 def exercise(window):
     """由 main.py 创建应用、设置主题、显示窗口并进入正常事件循环。"""
     counts = Counter()
@@ -311,6 +354,8 @@ def exercise(window):
             reader.directory.wall.click()
             wall = reader.wall_page.findChild(MultiChartWallDemo)
             assert len(wall.charts) == 16
+            QTest.qWait(350)
+            inspect_rows(window, reader.wall_page, wall.charts, "未手动刷新时的同屏首帧")
             wall.load_button.click()
             QTest.qWait(750)
             assert len(wall.charts) == 16
@@ -320,6 +365,7 @@ def exercise(window):
             assert reader.wall_page.horizontalScrollBar().maximum() == 0
             assert reader.wall_page.verticalScrollBar().maximum() == 0
             inspect_rows(window, reader.wall_page, wall.charts, "窄窗十六图")
+            exercise_wall(window, reader, wall)
             wall.clear_button.click()
             QTest.qWait(120)
             assert not wall.charts and not wall.findChildren(ChartWidget)
