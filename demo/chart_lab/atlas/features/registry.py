@@ -10,4 +10,7 @@ def options(entry):
     if 63 <= entry.number <= 71:
         from . import cartesian
         return getattr(cartesian, entry.key)()
+    if 72 <= entry.number <= 75:
+        from . import shares
+        return getattr(shares, entry.key)()
     return {}
