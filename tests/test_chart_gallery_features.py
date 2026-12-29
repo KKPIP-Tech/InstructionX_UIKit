@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from PySide6.QtCore import Qt, QEvent
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QWidget
 from PySide6.QtGui import QColor
 from PySide6.QtTest import QTest
 from shiboken6 import delete
@@ -20,6 +20,7 @@ from InstructionX_UIKit.theme import T, ThemeManager
 from demo.chart_lab.atlas.browse import search, matching_field
 from demo.chart_lab.atlas.catalog import ENTRIES, resolve
 from demo.chart_lab.atlas.features.registry import options
+from demo.chart_lab.atlas.features.panel import FeatureBar
 from demo.chart_lab.atlas.features.fields import activate, changes, paths
 from demo.chart_lab.atlas.features import program
 from demo.chart_lab.atlas.player import Player
@@ -84,6 +85,59 @@ class FeatureContracts(unittest.TestCase):
                         self.assertTrue(f.describe(raw))
                 with self.assertRaises(ValueError):
                     changes(fields, {"非法路径": 1})
+
+    def test_all_control_signals(self):
+        # 只挂载特性栏。实际图表与独立代码另测，避免为每一项重复绘制整个视口。
+        parent = QWidget()
+        self.addCleanup(delete, parent)
+        parent.setAttribute(Qt.WA_ShowWithoutActivating)
+        parent.resize(820, 86)
+        bar = FeatureBar(parent)
+        bar.resize(parent.width(), bar.sizeHint().height())
+        parent.show()
+        emitted = []
+        bar.changed.connect(emitted.append)
+        for entry in ENTRIES:
+            bar.bind(options(entry))
+            fields = controls(entry)
+            for key, field in fields.items():
+                with self.subTest(key=entry.key, path=key):
+                    bar.focus_option(key, focus=False)
+                    flush()
+                    editor = bar.cells[key].control
+                    self.assertTrue(editor.isVisible() and editor.isEnabled())
+                    raw = alternative(field)
+                    if field.token:
+                        raw = QColor(raw).name()
+                    expected = {}
+                    activate(fields, expected, key, raw)
+                    emitted.clear()
+                    if field.choices:
+                        editor.setCurrentIndex(raw)
+                    elif field.bounds:
+                        editor.setValue(raw)
+                    elif field.token:
+                        editor.set_color(raw)
+                    elif field.limit:
+                        editor.setText(raw)
+                        editor.editingFinished.emit()
+                    else:
+                        editor.click()
+                    self.assertEqual(bar.values, expected)
+                    self.assertEqual(emitted, [changes(fields, expected)])
+                    bar.restore_all()
+                    self.assertFalse(bar.values)
+                    self.assertEqual(emitted[-1], {})
+                    if field.token:
+                        self.assertEqual(editor.color(), QColor(T(field.token)))
+                    elif field.choices:
+                        self.assertEqual(editor.currentIndex(), field.initial())
+                    elif field.bounds:
+                        self.assertEqual(editor.value(), field.initial())
+                    elif field.limit:
+                        self.assertEqual(editor.text(), field.initial())
+                    else:
+                        self.assertEqual(editor.isChecked(), field.initial())
 
     def test_assembled_options(self):
         # 每图覆盖一个多项组合。让脚本独立重建数据，避免同一可变对象让比较失去意义。
