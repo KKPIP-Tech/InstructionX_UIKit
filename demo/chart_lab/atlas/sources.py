@@ -54,7 +54,7 @@ def _dependencies(function, *helpers):
 
 
 def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, camera=None, choice=0,
-           show_navigation=None, display=None, edits=None, comparison=()):
+           show_navigation=None, display=None, edits=None, comparison=(), selected=()):
     """最小版生成示例输入和创建语句。独立版另带应用、主题、更新与生命周期。"""
     entry = resolve(entry)
     edits = edits or {}
@@ -138,6 +138,8 @@ def source(entry, *, runnable=False, frame=0, dark=False, preset=None, rate=60, 
     for method, values in program.commands(edits):
         args = ", ".join(repr(v) for v in values)
         create += f"\nchart.{method}({args})"
+    for index in selected:
+        create += f"\nchart.set_series_selected({int(index)})"
     parts.append(initial+create)
     window = "chart"
     if comparison:

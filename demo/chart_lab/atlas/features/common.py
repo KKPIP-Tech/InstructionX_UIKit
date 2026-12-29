@@ -21,6 +21,34 @@ _BRUSHES = frozenset("""
 """.split())
 
 
+def _interaction(key):
+    """用各系列实际支持的样式比较悬停、选中和弱化。"""
+    if key == "rangeArea":
+        layers = {"series.0.": ("areaStyle.opacity", .5, .8),
+                  "series.1.": ("lineStyle.width", 4., 6.)}
+    elif key == "boxplot":
+        layers = {"series.0.": ("medianLineStyle.width", 5., 7.)}
+    elif key in {"bar", "rangeBar", "scatter", "effectScatter", "candlestick", "histogram", "heatmap", "map"}:
+        layers = {"series.*.": ("itemStyle.borderWidth", 3., 5.)}
+    elif key == "lines":
+        layers = {"series.0.": ("lineStyle.width", 4., 6.)}
+    else:
+        return ()
+
+    def toggle(title, state, n, hint):
+        patch = {path+state+"."+spec[0]: spec[n] for path, spec in layers.items()}
+        return choice(title, "$"+state, ("关闭", {}), ("开启", patch), hint=hint)
+
+    hover = toggle("悬停强调", "emphasis", 1, "移入时突出整组数据，移出后恢复。")
+    pick = toggle("点击选中", "select", 2, "单击选中系列，再次单击取消。选中优先于悬停。")
+    if key in {"rangeArea", "rangeBar", "bar", "scatter"}:
+        shade = ({"series.0.blur.areaStyle.opacity": .07, "series.1.blur.lineStyle.opacity": .2}
+                 if key == "rangeArea" else {"series.*.blur.itemStyle.opacity": .15})
+        return ("交互状态", hover, pick,
+                choice("其余系列", "$blur", ("保持", {}), ("弱化", shade), hint="指向或选中一组数据，比较其他系列。"))
+    return ("交互状态", hover, pick)
+
+
 def common(entry):
     key = entry.key
     groups = []
@@ -60,4 +88,6 @@ def common(entry):
                               ("自动", None), ("逗号", "，"), ("竖线", " | "), ("至", " 至 ")))
     if readout:
         groups.append(("悬停读数", *readout))
+    if states := _interaction(key):
+        groups.append(states)
     return form(*groups)
