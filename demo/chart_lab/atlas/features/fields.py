@@ -16,6 +16,7 @@ class Field:
     default: Any = None
     hint: str = ""
     requires: tuple = ()
+    token: str = ""
 
     def value(self, raw):
         if self.choices:
@@ -26,6 +27,9 @@ class Field:
         return 0 if self.choices else self.default
 
     def accepts(self, raw):
+        if self.token:
+            from PySide6.QtGui import QColor
+            return raw is None or isinstance(raw, str) and QColor.isValidColorName(raw)
         if self.choices:
             return type(raw) is int and 0 <= raw < len(self.choices)
         if self.bounds:
@@ -39,6 +43,10 @@ class Field:
 
 def choice(title, path, *choices, hint="", when=()):
     return Field(title, path, tuple(choices), hint=hint, requires=when)
+
+
+def color(title, path, token, *, when=()):
+    return Field(title, path, token="color."+token, requires=when)
 
 
 def flag(title, path, default=False, *, hint="", when=()):

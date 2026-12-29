@@ -1,0 +1,10 @@
+# -*- coding: utf-8 -*-
+"""按图表条目加载图下特性。目录浏览不创建其他条目的选项控件。"""
+
+from .lines import line
+
+
+def options(entry):
+    if entry.key == "line":
+        return line()
+    return {}
