@@ -49,7 +49,7 @@ class _Cell(QWidget):
             widget = CheckBox(field.title, checked=value, size="sm", parent=self)
             widget.toggled.connect(self._changed)
         widget.setAccessibleName(field.title)
-        info = "、".join(k.removeprefix("@") for k in paths(field))
+        info = "、".join(paths(field))
         self.hint = (field.hint+"\n" if field.hint else "")+info
         self.control = widget
         row.addWidget(widget, 1)
@@ -151,6 +151,7 @@ class FeatureBar(QWidget):
             self.index = FeatureIndex(self)
             self.index.picked.connect(self.focus_option)
             self.index.cleared.connect(self.restore)
+            self.index.reset.connect(self.restore_all)
         self.index.browse(self.browse, self.groups, self.fields, self.values)
 
     def focus_option(self, key):
@@ -159,6 +160,12 @@ class FeatureBar(QWidget):
                 self.selector.setCurrentIndex(index)
                 self.cells[key].control.setFocus(Qt.ShortcutFocusReason)
                 return
+
+    def restore_all(self):
+        if self.values:
+            self.values.clear()
+            self._sync()
+            self.changed.emit({})
 
     def restore(self, key):
         if key in self.values:
