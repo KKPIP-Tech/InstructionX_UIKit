@@ -39,14 +39,14 @@ def scalarField(frame):
 
 
 def contour(frame):
-    """等温线。每隔两级加粗，标签读取指定等值级别。"""
+    """等温线。默认每隔两级加粗，标签读取指定等值级别。"""
     t,_ = _grid(frame)
     return _series("contour","等温线",t,levels=list(range(12,40,2)),majorEvery=2,
                    label=dict(show=True),majorLineStyle=dict(width=2.4),colorScale=_scale())
 
 
 def filledContour(frame):
-    """八个温区共用有序边界，连续读数保留小数位。"""
+    """初始八个温区共用有序边界，连续读数保留小数位。"""
     t,_ = _grid(frame)
     return templates.filled_contour(t,[10,14,18,22,26,30,34,38,42],name="温区",
                                 color_scale=dict(min=10,max=42,unit="°C",show=True),
@@ -69,9 +69,12 @@ def meshField(frame):
                    colorScale=dict(min=40.,max=180.,unit="MPa",show=True))
 
 
-def vectorField(frame):
+def vectorField(frame, *, calm=False):
     """网格化速度分量，箭头长度、方向和颜色采用同一组向量。"""
     _,v = _grid(frame,23)
+    if calm:
+        x, y = np.meshgrid(v["x"], v["y"])
+        v["values"][x*x+y*y < .12] = 0.
     return _series("vectorField","流速",v,density=24,length=26.,
                    colorScale=dict(min=0,max=2.2,unit="m/s",show=True))
 
@@ -96,22 +99,31 @@ def lic(frame):
     return templates.lic(v,name="速度",seed=45,radius=7,contrast=2.85,length=22.,density=64.)
 
 
-def tensorField(frame):
+def tensorField(frame, *, unit="MPa", limit=None, mixed=False):
     """给定三个独立分量，分别观察主轴旋转和局部应力幅值。"""
     y,x = np.mgrid[-1:1:9j,-1.7:1.7:16j]
     theta = x*1.08+y+frame*.14
     s,c = np.sin(theta),np.cos(theta)
     data = np.stack([x,y,2*c*c-.52*s*s,2.52*c*s,2*s*s-.52*c*c],axis=-1)
-    return _series("tensorField","主应力",data.reshape(-1,5),size=33,unit="MPa")
+    factor = {"MPa":1., "kPa":1.e3, "Pa":1.e6}[unit]
+    if mixed:
+        # 靠近中心的测点两特征值更接近，便于在调容差时观察退化区。
+        minor = 1.98 - np.minimum(2.5, 1.5*(x*x+y*y))
+        data[...,2] = 2*c*c+minor*s*s
+        data[...,3] = (2.-minor)*c*s
+        data[...,4] = 2*s*s+minor*c*c
+    data[...,2:] *= factor
+    scale = {"scaleMax":limit*factor} if limit else {}
+    return _series("tensorField","主应力",data.reshape(-1,5),size=33,unit=unit,**scale)
 
 
-def windBarb(frame):
+def windBarb(frame, *, unit="kt", factor=1.):
     """模拟测站。输入为流向分量，风羽指向来向，保留一个静风站。"""
     y,x = np.mgrid[-2:3,-4:5]
     t = .5*x+.45*y+frame*.125
-    speed = np.hypot(x,y)*15.
+    speed = np.hypot(x,y)*15.*factor*{"kt":1., "m/s":1852./3600., "km/h":1.852}[unit]
     data = np.stack([x,y,speed*np.cos(t),speed*np.sin(t)],axis=-1)
-    opt = _series("windBarb","风速",data.reshape(-1,4),unit="kt",length=36,width=2.)
+    opt = _series("windBarb","风速",data.reshape(-1,4),unit=unit,length=36,width=2.)
     opt.update(xAxis=dict(min=-4.6,max=4.6),yAxis=dict(min=-2.6,max=2.6))
     return opt
 
@@ -137,7 +149,7 @@ def fieldSlice(frame):
                 distance_unit="m",color_scale=_scale())
 
 
-def slopeField(frame):
+def slopeField(frame, *, line_width=None, dash=None, samples=False):
     """方向场和四个初值对应的解析解，方程为 y′ = a cos(x) − 0.5 y。"""
     y,x = np.mgrid[-2:2:15j,0:7:29j]
     a = 1.+.4*np.sin(frame*.14)
@@ -148,6 +160,13 @@ def slopeField(frame):
     solutions = [np.column_stack([t,y0+(v-y0[0])*np.exp(-.5*t)]) for v in start]
     opt = templates.slope_field(data,solutions,initial=[[0.,v] for v in start],name="斜率",
                             names=[f"初值 {v:g}" for v in start])
+    for series in opt["series"][1:-1]:
+        if line_width is not None:
+            series["lineStyle"]["width"] = line_width
+        if dash:
+            series["lineStyle"]["type"] = dash
+        if samples:
+            series["showSymbol"] = True
     opt["series"][-1]["name"] = "起点"
     opt.update(xAxis=dict(type="value",min=0,max=7),yAxis=dict(min=-2.2,max=2.2))
     return opt

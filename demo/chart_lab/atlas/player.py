@@ -73,7 +73,10 @@ class Player:
                 option["path"] = section["path"]
             view.set_path(option["path"], step=option["step"])
             view.field_chart.update_series(0, {"colorScale": option["color_scale"]})
-            view.profile_chart.update_series(0, {"lineStyle": option.get("line_style", {"width": 2.})})
+            # update_series 深合并样式。切回默认值时同时清除上一轮的线型和透明度。
+            style = dict(width=2., type="solid", opacity=1.)
+            style.update(option.get("line_style", {}))
+            view.profile_chart.update_series(0, {"lineStyle": style})
         elif self.entry.spatial:
             camera = self.widget.camera
             option["camera"] = dict(camera.snapshot(), sensitivity=camera.sensitivity)
@@ -106,6 +109,14 @@ class Player:
         self._inputs = args
         self.config = option
         self.edits = edits
+
+    def export_edits(self):
+        """沿用手动拖动后的真实剖线。已恢复默认的样式不写入代码。"""
+        if self.entry.mode == "section":
+            section = self.widget.section()
+            if section is not None:
+                return dict(self.edits, path=section["path"].tolist())
+        return self.edits
 
     def _submit(self, config, seq, local):
         key = self.entry.key
