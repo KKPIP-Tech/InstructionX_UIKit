@@ -63,7 +63,7 @@ _ALIASES = {
     "histogram": "分箱 频数分布", "spectrogram": "频谱 频谱图 FFT 声谱", "gantt": "项目 进度",
     "flame": "性能 调用栈", "statusTimeline": "状态时序 泳道", "eventRaster": "事件时间线",
     "hexbin": "蜂窝 六边形分箱", "upset": "交集", "marimekko": "马赛克",
-    "line": "曲线 趋势 时序", "bar": "条形图 堆叠柱 横向柱", "pie": "圆环 扇形 donut",
+    "line": "曲线 趋势 时序 阶梯线", "bar": "条形图 堆叠柱 横向柱", "pie": "圆环 扇形 donut",
     "treemap": "树状矩形", "candlestick": "蜡烛 股票 k线 k-line", "priceVolume": "蜡烛 成交量 k线",
     "boxplot": "箱须图 箱型图", "sankey": "流量图", "graph": "网络拓扑", "lines": "航线图",
     "parallel": "多维", "correlation": "相关系数", "stem": "采样 脉冲", "smith": "阻抗",
@@ -88,6 +88,33 @@ def _tokens(entry):
     return names, fields
 
 
+@lru_cache(maxsize=len(ENTRIES))
+def _features(entry):
+    """只缓存检索词。搜索时不实例化其它图表、示例数据和控件。"""
+    from .features.registry import options
+    from .features.fields import paths
+    result = []
+    for key, (group, field) in options(entry).items():
+        terms = (group, field.title, field.hint, *paths(field), *(name for name, _ in field.choices))
+        result.append((key, tuple(_normalize(v) for v in terms)))
+    return tuple(result)
+
+
+def matching_field(entry, query):
+    """用户搜的是配置名时，在图下同步显示对应分组。"""
+    terms = tuple(word for word in map(_normalize, query.split()) if word and not word.isdecimal())
+    if not terms:
+        return None
+    names, _ = _tokens(entry)
+    terms = tuple(w for w in terms if all(w not in name for name in names))
+    if not terms:
+        return None
+    def score(values):
+        return sum(2 if word in values else int(any(word in v for v in values)) for word in terms)
+    best, path = max(((score(values), key) for key, values in _features(entry)), key=lambda pair: pair[0])
+    return path if best else None
+
+
 def search(query="", topic=""):
     """支持分类内多关键词匹配。英文大小写、标点和编号前导零不影响定位。"""
     entries = BY_TOPIC[topic].entries if topic else ORDER
@@ -101,12 +128,16 @@ def search(query="", topic=""):
         for token in parts:
             if token.isdecimal() and token.lstrip('0')==str(entry.number):
                 continue
+            if token.isdecimal():
+                break
             if token in names:
                 continue
             if any(token in name for name in names):
                 score += 1
             elif any(token in field for field in fields):
                 score += 2
+            elif any(token in value for _, fields in _features(entry) for value in fields):
+                score += 3
             else:
                 break
         else:

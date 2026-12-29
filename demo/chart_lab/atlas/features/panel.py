@@ -154,11 +154,12 @@ class FeatureBar(QWidget):
             self.index.reset.connect(self.restore_all)
         self.index.browse(self.browse, self.groups, self.fields, self.values)
 
-    def focus_option(self, key):
+    def focus_option(self, key, *, focus=True):
         for index, page in enumerate(self.pages):
             if key in page:
                 self.selector.setCurrentIndex(index)
-                self.cells[key].control.setFocus(Qt.ShortcutFocusReason)
+                if focus:
+                    self.cells[key].control.setFocus(Qt.ShortcutFocusReason)
                 return
 
     def shortcut(self, values):

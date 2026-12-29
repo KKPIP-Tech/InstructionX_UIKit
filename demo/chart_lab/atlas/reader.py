@@ -8,7 +8,7 @@ from InstructionX_UIKit.theme import T, set_property
 from ...manual.primitives import Link, column, label
 from ...manual.showcase import examples
 from ..window import Launchers, SCENES
-from .browse import BY_TOPIC, OWNER
+from .browse import BY_TOPIC, OWNER, matching_field
 from .catalog import BY_KEY
 
 
@@ -127,6 +127,8 @@ class Reader(QWidget):
             else:
                 self.panel.select(key)
             target = self.panel
+            if field := matching_field(target.entry, self.directory.search.text()):
+                target.features.focus_option(field, focus=False)
         elif route == "example/all":
             if self.compare is None:
                 from ...pages.charts import create_comparison_page
