@@ -15,10 +15,12 @@ from datetime import datetime
 import os
 import json
 import numpy as np
-from PySide6.QtCore import QEvent, Qt, QPointF
+from PySide6.QtCore import QEvent, QPointF
 from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
-from demo.chart_lab.atlas.catalog import ENTRIES
+from demo.chart_lab.atlas.catalog import BY_KEY
+from tests._chart_selection import expected_views, selected_keys
+from tests.perf.qt_workspace import passive, dispose
 from demo.chart_lab.atlas.window import AtlasWindow
 from InstructionX_UIKit.charts.anchors import point,slots
 from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
@@ -68,20 +70,21 @@ def ready(window):
 class Recovery(unittest.TestCase):
     def test_views(self):
         native = APP.platformName() not in ("minimal","offscreen")
-        keys = set(os.getenv("IX_RECOVERY_KEYS","").split())
+        keys = selected_keys(variable="IX_RECOVERY_KEYS")
         out = Path(os.environ.get("IX_CHART_EVIDENCE",ROOT/"temp"/"charts"/datetime.now().strftime("%m%d-%H%M%S-%f")))
         out.mkdir(parents=True,exist_ok=True)
         w = AtlasWindow()
-        w.setAttribute(Qt.WA_ShowWithoutActivating)
+        passive(w)
         w.resize(1180,752)
         w.show()
-        self.addCleanup(w.close)
+        self.addCleanup(dispose, w)
         with checked_callbacks(), (out/"recovery.jsonl").open("w",encoding="utf8") as log:
-            for entry in ENTRIES:
-                if keys and entry.key not in keys:
-                    continue
+            for key in keys:
+                entry = BY_KEY[key]
                 with self.subTest(entry=entry.key):
                     w.select(entry)
+                    self.assertEqual(w.entry.key, key)
+                    self.assertEqual(len(w.player.views), expected_views(key))
                     APP.sendPostedEvents(None,QEvent.DeferredDelete)
                     if native:
                         wait_for_scene(lambda:ready(w),entry.key,timeout_ms=5000)
@@ -101,6 +104,7 @@ class Recovery(unittest.TestCase):
                     if native:
                         wait_for_scene(lambda:ready(w),entry.key,timeout_ms=5000)
                         QTest.qWait(70)
+                    self.assertEqual(len(w.player.views), len(old))
                     for i,v in enumerate(w.player.views):
                         with self.subTest(panel=i):
                             row = dict(id=entry.key,number=entry.number,panel=i,platform=APP.platformName())

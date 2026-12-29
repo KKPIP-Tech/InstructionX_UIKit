@@ -32,8 +32,10 @@ class ChartSelection(unittest.TestCase):
     def test_subset_order_and_independent_motion_filter(self):
         os.environ["IX_CHART_KEYS"] = "pie\tline"
         os.environ["IX_MOTION_KEYS"] = "surface3D"
+        os.environ["IX_RECOVERY_KEYS"] = "all"
         self.assertEqual(selection.selected_keys(), ("pie", "line"))
         self.assertEqual(selection.selected_keys(variable="IX_MOTION_KEYS"), ("surface3D",))
+        self.assertEqual(selection.selected_keys(variable="IX_RECOVERY_KEYS"), tuple(e.key for e in ENTRIES))
 
     def test_reject_empty_unknown_and_duplicates(self):
         for request in ("", "  ", "typo", "line missing", "all pie", "pie pie"):
