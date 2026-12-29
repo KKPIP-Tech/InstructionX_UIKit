@@ -16,7 +16,7 @@ def rangeArea():
          color("颜色", P+"lineStyle.color", "primary")),
         ("实测", curve(Q), width(Q+"lineStyle.width", 2.4), flag("标出测点", Q+"showSymbol")),
         ("对照", flag("预期区间", "!visible.预期区间", True), flag("实测", "!visible.实测", True),
-         color("实测", Q+"color", "success")),
+         color("实测颜色", Q+"color", "success")),
     )
 
 
@@ -142,8 +142,8 @@ def bullet():
 
 def hexbin():
     return form(
-        ("蜂窝", size(P+"radius", 13, "边长", 3., 40.), width(P+"itemStyle.borderWidth", .8, "边框", 0.),
-         color("边框", P+"itemStyle.borderColor", "bg.elevated")),
+        ("蜂窝", size(P+"radius", 13, "边长", 3., 40.), width(P+"itemStyle.borderWidth", .8, "线宽", 0.),
+         color("边框色", P+"itemStyle.borderColor", "bg.elevated")),
         ("色阶", choice("映射", "$scale", ("线性", {}), ("分段", {P+"colorScale.type":"piecewise",
                       P+"colorScale.levels":[2., 8., 16., 30.]})),
          flag("显示色标", P+"colorScale.show", True), alpha(P+"opacity")),

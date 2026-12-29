@@ -27,6 +27,17 @@ class Field:
     def initial(self):
         return 0 if self.choices else self.default
 
+    def describe(self, raw):
+        if self.choices:
+            return self.choices[raw][0]
+        if self.token:
+            return raw or "随主题"
+        if self.limit:
+            return raw.strip().replace("\n", " ") or "空文本"
+        if self.bounds:
+            return f"{raw:g}"
+        return "开启" if raw else "关闭"
+
     def accepts(self, raw):
         if self.limit:
             return isinstance(raw, str) and len(raw) <= self.limit
@@ -41,7 +52,8 @@ class Field:
         return type(raw) is bool
 
     def active(self, values, fields):
-        return all(values.get(key, fields[key].initial()) in allowed for key, *allowed in self.requires)
+        return all(values.get(key, fields[key].initial()) in allowed and fields[key].active(values, fields)
+                   for key, *allowed in self.requires)
 
 
 def choice(title, path, *choices, hint="", when=()):
@@ -91,7 +103,13 @@ def activate(fields, values, key, raw):
 def paths(field):
     if field.path.startswith("$"):
         return tuple(dict.fromkeys(key for _, patch in field.choices for key in patch))
-    return (field.path,)
+    if field.path.startswith("!visible."):
+        return ("set_series_visible("+field.path.partition(".")[2]+")",)
+    if field.path == "!brush":
+        return ("set_brush_range",)
+    if field.path.startswith("~"):
+        return (field.path[1:],)
+    return (field.path.removeprefix("@"),)
 
 
 def changes(fields, values):

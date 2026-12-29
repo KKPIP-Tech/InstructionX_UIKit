@@ -2,7 +2,7 @@
 """当前图表的特性索引。只搜索本条目的公开参数，不创建额外图表。"""
 
 from PySide6.QtCore import QEvent, Qt, QSize, Signal
-from PySide6.QtWidgets import QListWidget, QListWidgetItem, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QListWidget, QListWidgetItem, QWidget
 
 from InstructionX_UIKit.components import CheckBox, LineEdit, Popover
 from InstructionX_UIKit.theme import T, set_font
@@ -13,6 +13,7 @@ from .fields import paths
 class FeatureIndex(Popover):
     picked = Signal(str)
     cleared = Signal(str)
+    reset = Signal()
 
     def __init__(self, parent):
         super().__init__("图表特性", parent=parent)
@@ -33,7 +34,15 @@ class FeatureIndex(Popover):
         self.details = label(content, "", "sm", role="secondary")
         body.addWidget(self.details)
         self.clear = Link("恢复此项", parent=content, scale="md", height="space.6")
-        body.addWidget(self.clear, 0, Qt.AlignLeft)
+        self.reset_all = Link("恢复全部", parent=content, scale="md", height="space.6")
+        self.jump = Link("调节此项", parent=content, scale="md", height="space.6", after="nav-arrow-right")
+        actions = QHBoxLayout()
+        actions.setSpacing(T("space.3"))
+        actions.addWidget(self.clear)
+        actions.addWidget(self.reset_all)
+        actions.addStretch()
+        actions.addWidget(self.jump)
+        body.addLayout(actions)
         self.set_content(content)
         self._fields = {}
         self._values = {}
@@ -41,7 +50,8 @@ class FeatureIndex(Popover):
         self.search.installEventFilter(self)
         self.search.returnPressed.connect(self._enter)
         self.modified.toggled.connect(self._filter)
-        self.items.itemClicked.connect(self._pick)
+        self.jump.clicked.connect(self._enter)
+        self.reset_all.clicked.connect(self._reset)
         self.items.itemActivated.connect(self._pick)
         self.items.currentItemChanged.connect(self._describe)
         self.clear.clicked.connect(self._restore)
@@ -57,7 +67,11 @@ class FeatureIndex(Popover):
 
     def _filter(self, *_):
         query = self.search.text().strip().casefold().split()
+        selected = self.items.currentItem()
+        keep = selected.data(Qt.UserRole) if selected else None
         self.items.clear()
+        self.reset_all.setEnabled(bool(self._values))
+        row = 0
         for group, keys in self._groups.items():
             for key in keys:
                 if self.modified.isChecked() and key not in self._values:
@@ -68,19 +82,23 @@ class FeatureIndex(Popover):
                 keywords = f"{group} {field.title} {field.hint} {targets} {options}".casefold()
                 if any(term not in keywords for term in query):
                     continue
-                title = f"{group}  /  {field.title}"
+                value = field.describe(self._values.get(key,field.initial()))
+                title = f"{group}  /  {field.title}    {value}"
                 if key in self._values:
-                    title += "    已修改"
+                    title += "    已修改" if field.active(self._values,self._fields) else "    暂未启用"
+                if key == keep:
+                    row = self.items.count()
                 entry = QListWidgetItem(title, self.items)
                 entry.setData(Qt.UserRole, key)
-                entry.setToolTip(targets)
+                entry.setToolTip(title+"\n"+targets)
                 entry.setSizeHint(QSize(0, T("layout.nav.row_h")))
-        self.items.setCurrentRow(0)
+        self.items.setCurrentRow(row)
         self._describe(self.items.currentItem())
 
     def _describe(self, current, *_):
         key = current.data(Qt.UserRole) if current else ""
         self.clear.setEnabled(key in self._values)
+        self.jump.setEnabled(current is not None)
         if current:
             info = "、".join(paths(self._fields[key]))
         else:
@@ -105,6 +123,10 @@ class FeatureIndex(Popover):
             key = item.data(Qt.UserRole)
             self.hide()
             self.picked.emit(key)
+
+    def _reset(self):
+        self.reset.emit()
+        self._filter()
 
     def _restore(self):
         item = self.items.currentItem()
