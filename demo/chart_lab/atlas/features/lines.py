@@ -42,7 +42,7 @@ def line():
                 ("自动", {p+"showSymbol": "auto"}),
                 ("仅末值", {p+"endLabel.show": True}),
                 hint="端点标注绑定首尾原始行。自动模式在可见点超过 512 时省略点符号。"),
-         choice("线型", s+"type", ("随预设", None), ("实线", "solid"), ("虚线", "dashed"), ("点线", "dotted"))),
+         stroke(s+"type")),
         ("线条", number("线宽", s+"width", 2.6, 0., 9., .2),
          number("不透明度", s+"opacity", 1., .1, 1., .05),
          choice("线帽", s+"cap", ("圆头", "round"), ("平头", "butt"), ("方头", "square")),
