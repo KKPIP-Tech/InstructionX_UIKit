@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit import charts as ch
 from InstructionX_UIKit.theme import ThemeManager
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QPainterPath
 APP = QApplication.instance() or QApplication([])
 ThemeManager.instance().apply(APP)
 
@@ -49,6 +49,24 @@ class Presets(unittest.TestCase):
         for i, r in enumerate(entries):
             self.assertTrue(self.v.legend.rect.contains(r))
             self.assertTrue(all(not r.intersects(other) for other in entries[i+1:]))
+
+    def test_canvas_gradient_offsets_and_ownership(self):
+        from InstructionX_UIKit.charts.primitives import Ramp
+        path = QPainterPath()
+        path.addRect(1, 2, 40, 80)
+        stops = tuple((step, QColor(10, 40, 100, alpha))
+                      for step, alpha in ((0., 255), (.17, 173), (.65, 55), (1., 0)))
+        style = Ramp(stops).brush(path, True)
+        first = style.build()
+        second = style.build()
+        self.assertIsNot(first, second)
+        self.assertEqual((style.start, style.end), (path.boundingRect().topLeft(),
+                                                  path.boundingRect().bottomLeft()))
+        for gradient in (first, second):
+            self.assertEqual(len(gradient.stops()), len(stops))
+            for actual, (position, color) in zip(gradient.stops(), stops):
+                self.assertAlmostEqual(actual.position, position)
+                self.assertEqual(actual.color, color)
 
     def test_gradient(self):
         opt = {"animation": False, "series": [
