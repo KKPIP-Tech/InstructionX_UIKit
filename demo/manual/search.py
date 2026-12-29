@@ -43,6 +43,16 @@ def _symbols():
         if key=="charts":
             from ..chart_lab.atlas.catalog import ENTRIES
             from ..chart_lab.atlas.browse import TOPICS, aliases
+            from ..chart_lab.window import SCENES
+            for kind, title, words in (
+                ("massive", "巨量数据与实时流", ("巨量", "巨量数据", "海量数据", "百万点", "500 万点", "图表实时流", "性能演示")),
+                ("wall", "16 图同屏", ("16 图", "十六图同屏", "多图同屏", "图表墙")),
+            ):
+                names = tuple(normalized(s) for s in (title, *words))
+                records.append((names, "performance/"+kind, "性能演示 · "+title))
+            for name, (group, title, _) in SCENES.items():
+                names = tuple(normalized(s) for s in (title, group+"工作台", "图表工作台"+group))
+                records.append((names, "scene/"+name, "图表工作台 · "+title))
             # 标识与标题优先。例如 scatter 是二维系列，也是 scatter3D 的检索词。
             for item in ENTRIES:
                 names = tuple(normalized(s) for s in (item.key,item.title,"charts."+item.key,
