@@ -810,7 +810,12 @@ class AtlasWindow(Paper):
             period = 0
             if self.entry.key == "timeline":
                 period = next(c.current for c in self.player.widget.components if c.option_key == "timeline")
+            category_brush = False
+            if self._brush_domain:
+                coord = self.player.widget.primary_coord()
+                category_brush = any(axis.type == "category" for axis in (coord.x_axis, coord.y_axis))
             self._code = source(self.entry,runnable=full,preset=self.player.preset,rate=self.clock.rate,
+                                brush=self._brush_domain, category_brush=category_brush,
                                 frame=self.player.number, period=period,
                                 camera=camera,show_navigation=show_navigation,
                                 display=self.display.patch(),
