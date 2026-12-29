@@ -24,6 +24,7 @@ from InstructionX_UIKit import (
     UndoRedoCommand, UndoRedoManager, WorkspaceLayout,
 )
 from InstructionX_UIKit.code_editor import CodeEditor
+from tests._layout_interleaving import overlapping_writes
 from tests.perf.qt_window_check import checked_callbacks
 from tests.perf.qt_workspace import dispose
 
@@ -135,6 +136,8 @@ def search_limit(*, lines=False):
 CASES = {
     "history_limit": (shrink_history, (False, 2), (True, 1)),
     "adjacent_file": (neighbor, None, b"unrelated"),
+    "overlapping_saves": (lambda: overlapping_writes(same_path=True),
+                          ("乙", "源文件已消失", "乙"), ("甲", "成功", "乙")),
     "equivalent_shortcuts": (equivalent_shortcuts, (2, False, False), (0, True, True)),
     "boolean_version": (lambda: load_version("true"), (1, False), (None, True)),
     "fractional_version": (lambda: load_version("1.5"), (1, False), (None, True)),

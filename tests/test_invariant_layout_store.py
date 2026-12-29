@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from InstructionX_UIKit import LayoutPersistence, PanelPlacement, WorkspaceLayout
+from tests._layout_interleaving import overlapping_writes
 
 
 class AtomicSave(unittest.TestCase):
@@ -72,6 +73,9 @@ class AtomicSave(unittest.TestCase):
                     self.assertEqual(current.active_panel, "工具")
                     self.assertEqual(current.panel("工具").floating_geometry, (-780, 100, 610, 325))
                     self.assertEqual(current.split_tree, {"方向": "上下", "sizes": [3, 1]})
+
+    def test_overlapping_independent_targets(self):
+        self.assertEqual(overlapping_writes(same_path=False), ("甲", "成功", "乙"))
 
     def test_partial_write(self):
         write = Path.write_text
