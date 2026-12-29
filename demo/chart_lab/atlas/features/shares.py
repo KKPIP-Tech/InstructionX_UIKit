@@ -1,0 +1,91 @@
+# -*- coding: utf-8 -*-
+"""占比、转化、能力对照和表盘。数据行内的选项由宿主在每次读数时生成。"""
+
+from .cartesian import P, alpha, size, width
+from .fields import choice, color, flag, form, number
+from .lines import marker
+
+
+def angle(path=P+"startAngle", initial=0, title="起始角"):
+    return number(title, path, initial, -180, 355, 5)
+
+
+def pie():
+    outside = ((P+"label.position", 2), (P+"label.show", True))
+    guide = outside+((P+"labelLine.show", True),)
+    return form(
+        ("扇区", choice("形状", P+"radius", ("圆环", ["54%", "90%"]), ("实心", [0, "90%"]),
+                      ("宽环", ["30%", "90%"]), ("细环", ["78%", "90%"])),
+         number("间隔角", P+"padAngle", 1.35, 0., 12., .25), angle()),
+        ("汇总", choice("小扇区", "$small", ("保留", {}),
+                      *((f"低于 {n}%", {P+"minPercent": n, P+"otherLabel": "其他"}) for n in (15, 18, 20)),
+                      hint="合并后悬停可读合计，原始数据仍可在数据表中查看。"),
+         flag("显示合计", P+"totalLabel.show", True, when=((P+"radius", 0, 2, 3),)),
+         alpha(P+"itemStyle.opacity")),
+        ("标签", flag("显示标签", P+"label.show", True),
+         choice("位置", P+"label.position", ("侧栏", "side"), ("内部", "inside"),
+                ("外部", "outside"), ("居中", "center"), when=((P+"label.show", True),)),
+         flag("引导线", P+"labelLine.show", True, when=outside)),
+        ("引导线", size(P+"labelLine.length", 12, "长度", 0., 40., when=guide),
+         width(P+"labelLine.width", 1, when=guide), color("颜色", P+"labelLine.color", "text.secondary", when=guide)),
+        ("车间配色", *(color(title, f"@color_{i}", token)
+                       for i, (title, token) in enumerate(zip(
+                           ("一车间", "二车间", "三车间", "仓储", "办公"),
+                           ("primary", "success", "warning", "danger", "text.secondary"))))),
+    )
+
+
+def radar():
+    return form(
+        ("网格", choice("轮廓", P+"shape", ("多边形", "polygon"), ("圆形", "circle")),
+         number("等分数", P+"splitNumber", 5, 1, 12), flag("组别", P+"showGroups", True)),
+        ("测点", marker("@previous", title="上季度"), marker("@current", "diamond", title="本季度"),
+         size(P+"symbolSize", 7, "点径", 0., 20.)),
+        ("外观", width(P+"lineStyle.width", 2), alpha(P+"lineStyle.opacity", 1., "轮廓"),
+         alpha(P+"areaStyle.opacity", .12, "填充")),
+        ("参考区", choice("范围", "@reference", ("60–80", [60, 80]),
+                       ("70–90", [70, 90]), ("40–60", [40, 60]), ("关闭", None)),
+         alpha(P+"referenceStyle.opacity", .13), color("色带", P+"referenceStyle.color", "text.secondary")),
+    )
+
+
+def gauge():
+    pointer = ((P+"pointer.show", True),)
+    progress = ((P+"progress.show", True),)
+    return form(
+        ("表盘", choice("弧度", "$arc", ("270°", {}), ("180°", {P+"startAngle": 180, P+"endAngle": 0}),
+                      ("240°", {P+"startAngle": 210, P+"endAngle": -30}),
+                      ("300°", {P+"startAngle": 240, P+"endAngle": -60})),
+         number("主刻度", P+"splitNumber", 5, 1, 20),
+         choice("半径", P+"radius", ("96%", "96%"), ("85%", "85%"), ("70%", "70%"))),
+        ("指针", flag("显示指针", P+"pointer.show", True),
+         choice("长度", P+"pointer.length", ("64%", "64%"), ("40%", "40%"), ("85%", "85%"), when=pointer),
+         size(P+"pointer.width", 9, "宽度", when=pointer)),
+        ("轴心", flag("显示轴心", P+"anchor.show", True),
+         size(P+"anchor.size", 14, "直径", when=((P+"anchor.show", True),)),
+         color("指针", P+"pointer.color", "primary", when=pointer)),
+        ("阈值", size(P+"axisLine.lineStyle.width", 16, "带宽", 1., 36.),
+         choice("分区", "$bands", ("标准", {}), ("两档", {
+             P+"axisLine.lineStyle.color": [(.75, "color.success"), (1., "color.danger")],
+             P+"bandLabels": ["常规  0–75%", "高负载  75–100%"]}),
+             ("单色", {P+"axisLine.lineStyle.color": [(1., "color.success")],
+                       P+"bandLabels": ["负载  0–100%"]})),
+         number("目标", P+"target", 75, 0, 100)),
+        ("目标线", width(P+"targetStyle.width", 2.5), color("颜色", P+"targetStyle.color", "text.primary"),
+         flag("悬停读峰值", "@peak", True, hint="开关会改变表盘提示中的滚动峰值。")),
+        ("进度", flag("显示进度", P+"progress.show"),
+         width(P+"progress.width", 4, high=12., when=progress), color("颜色", P+"progress.color", "primary", when=progress)),
+        ("读数", flag("显示名称", P+"title.show", True), flag("显示数值", P+"detail.show", True),
+         color("数值", P+"detail.color", "text.primary", when=((P+"detail.show", True),))),
+    )
+
+
+def funnel():
+    return form(
+        ("转化", choice("基数", P+"denominator", ("上一步", "previous"), ("首步", "first")),
+         size(P+"gap", 5, "间距", 0., 18.), number("最小宽度", P+"minSize", 0., 0., 1., .05)),
+        ("标签", flag("显示标签", P+"label.show", True),
+         choice("位置", P+"label.position", ("外部", "outside"), ("内部", "inside"), when=((P+"label.show", True),)),
+         flag("转化率", P+"label.showRate", True, when=((P+"label.show", True),))),
+        ("填充", alpha(P+"itemStyle.opacity")),
+    )

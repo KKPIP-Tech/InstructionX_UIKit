@@ -143,28 +143,35 @@ def _parts(names,frame):
     return [dict(name=name,value=round(270.+155.*np.sin(i+frame*.21))) for i,name in enumerate(names)]
 
 
-def pie(frame):
+def pie(frame, *, color_0=None, color_1=None, color_2=None, color_3=None, color_4=None):
     """车间用电按同一时刻汇总。点选扇区或右侧分类，查看用电量和占比。"""
-    return _one("pie","用电量",_parts(["一车间","二车间","三车间","仓储","办公"],frame),
+    data = _parts(["一车间","二车间","三车间","仓储","办公"],frame)
+    for row, color in zip(data, (color_0,color_1,color_2,color_3,color_4)):
+        if color is not None:
+            row["color"] = color
+    return _one("pie","用电量",data,
                 chartMode="sectors",radius=["54%","90%"],padAngle=1.35,unit="kWh",
                 totalLabel=dict(show=True,text="总用电量"),label=dict(show=True,position="side"))
 
 
-def radar(frame):
+def radar(frame, *, previous="circle", current="diamond", reference=(60, 80)):
     """六项评分均为百分制。指向一条轴可对照两个季度，灰色带是参考区间。"""
-    indicators = [dict(name=v,max=100,unit="分",reference=[60,80]) for v in ("质量","交期","服务","产能","价格","响应")]
-    current = [round(79+16*np.sin(i+frame*.22),2) for i in range(6)]
-    rows = [dict(name="上季度",value=[63,86,70,91,75,68],symbol="circle"),
-            dict(name="本季度",value=current,symbol="diamond")]
+    band = dict(reference=list(reference)) if reference else {}
+    indicators = [dict(name=v,max=100,unit="分",**band) for v in ("质量","交期","服务","产能","价格","响应")]
+    scores = [round(79+16*np.sin(i+frame*.22),2) for i in range(6)]
+    rows = [dict(name="上季度",value=[63,86,70,91,75,68],symbol=previous),
+            dict(name="本季度",value=scores,symbol=current)]
     return _one("radar","评估",rows,indicator=indicators,shape="polygon",splitNumber=5,
                 chartMode="compare",areaStyle=dict(opacity=.12),lineStyle=dict(width=2.))
 
 
-def gauge(frame):
+def gauge(frame, *, peak=True):
     """刻线标记目标负载。指向表盘，比较当前读数和最近一段时间内的峰值。"""
     times = frame-np.linspace(0.,18.,91)
     values = 53.+31.*np.sin(times*.14)+8.*np.cos(times*.43)
-    reading = dict(name="当前负载",value=round(float(values[0]),2),peak=round(float(values.max()),2))
+    reading = dict(name="当前负载",value=round(float(values[0]),2))
+    if peak:
+        reading["peak"] = round(float(values.max()),2)
     return _one("gauge","处理器",[reading],min=0,max=100,
                 pointer=dict(show=True,length="64%"),anchor=dict(show=True),
                 chartMode="thresholds",unit="%",target=75,peakLabel="峰值",targetLabel="目标",
