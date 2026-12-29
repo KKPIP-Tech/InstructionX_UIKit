@@ -33,6 +33,7 @@ from demo.manual.overview import _TopicRow
 from demo.pages import NEW_COMPONENTS
 from tests.perf.qt_window_check import checked_callbacks
 from tests.medical_inputs import complete, ecg_files, make_ecg, sample_root
+from tests._sample_roots import demo_sample_roots
 
 
 TITLES = {
@@ -322,5 +323,5 @@ def main():
 
 
 if __name__ == "__main__":
-    with checked_callbacks():
+    with demo_sample_roots(), checked_callbacks():
         main()

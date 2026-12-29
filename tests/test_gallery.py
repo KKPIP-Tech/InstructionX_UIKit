@@ -45,6 +45,7 @@ app = QApplication.instance() or QApplication(sys.argv)
 from InstructionX_UIKit.theme import ThemeManager  # noqa: E402
 from demo.main_window import MainWindow  # noqa: E402
 from tests.perf.qt_window_check import gui_thread_gc  # noqa: E402
+from tests._sample_roots import demo_sample_roots  # noqa: E402
 
 
 def pump(ms):
@@ -114,6 +115,7 @@ def shot_page(win, key, suffix=""):
         raise AssertionError(f"{key}: 截图过小疑似空白 {path.stat().st_size}B")
 
 
+@demo_sample_roots()
 @gui_thread_gc()
 def main() -> int:
     print("Demo 自测开始（offscreen，遍历导航树全部页面）")

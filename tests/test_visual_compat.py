@@ -26,6 +26,7 @@ from InstructionX_UIKit.layouts.chat_conversation import ChatConversation
 from InstructionX_UIKit.theme import ThemeManager, build_qss
 from demo.main_window import MainWindow
 from tests.perf.qt_window_check import gui_thread_gc, wait_for_scene, wait_for_worker
+from tests._sample_roots import demo_sample_roots
 
 app = QApplication.instance() or QApplication(sys.argv)
 _RULE = 'QWidget[role="code"] QLabel { background-color: transparent; }'
@@ -130,6 +131,7 @@ def _close(window):
     app.processEvents()
 
 
+@demo_sample_roots()
 @gui_thread_gc()
 def main():
     parser = argparse.ArgumentParser()

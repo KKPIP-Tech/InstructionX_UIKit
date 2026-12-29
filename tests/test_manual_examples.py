@@ -23,6 +23,7 @@ from demo.brand import BrandMark, window_icon
 from demo.manual.examples import lessons
 from demo.pages import NAV
 from tests.perf.qt_window_check import checked_callbacks
+from tests.medical_inputs import sample_root
 
 
 def check_brand():
@@ -61,7 +62,10 @@ def check_example(key, lesson):
     # 只运行版本库自带的示例，Demo 运行时不求值代码文本。
     namespace = {"__name__": "copied_sample"}
     exec(compile(program, f"<示例 {key}>", "exec"), namespace)
-    view = namespace[key]()
+    options = {}
+    if key.startswith("medical_") and "UIKIT_MEDICAL_SAMPLE_ROOT" in os.environ:
+        options["root"] = sample_root()
+    view = namespace[key](**options)
     host = namespace["_frame"](view) if lesson.framed else view
     try:
         assert isinstance(view, QWidget), key
