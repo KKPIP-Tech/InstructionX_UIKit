@@ -14,7 +14,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from InstructionX_UIKit.charts import ChartWidget
-from tests.perf.legacy_typography import check_historical_typography
+from tests.perf.legacy_typography import check_historical_typography, local_baseline
 from InstructionX_UIKit.theme import ThemeManager
 
 _FAILURES = []
@@ -104,14 +104,37 @@ def _():
     chart.close()
 
 
+def check_segments(chart, image, dpr):
+    """在实际成图上检查 [1, 2, None, 4]。两次重绘同样漏线也要失败。"""
+    renderer = chart.series_renderers[0]
+    coord = chart.coord_for(renderer.opt)
+    rgb = renderer.color().getRgb()[:3]
+
+    def has_ink(x):
+        point = (coord.map_point(x, x + 1) * dpr).toPoint()
+        for px in range(point.x() - 2, point.x() + 3):
+            for py in range(point.y() - 2, point.y() + 3):
+                assert image.valid(px, py), (x, point, image.size())
+                actual = image.pixelColor(px, py).getRgb()[:3]
+                if max(abs(a - b) for a, b in zip(actual, rgb)) <= 40:
+                    return True
+        return False
+
+    for x in (.25, .5, .75):
+        assert has_ink(x), f"第一段折线缺失 {x}"
+    for x in (1.5, 2, 2.5):
+        assert not has_ink(x), f"错误跨越空值连线 {x}"
+
+
 @check("稳定完成态像素基线")
 def _():
     chart = make_chart()
     chart.show()
-    QTest.qWait(160)
+    assert QTest.qWaitForWindowExposed(chart, 3000), "折线窗口未显示"
     app.processEvents()
     captured = chart.grab().toImage()
     dpr = chart.devicePixelRatioF()
+    check_segments(chart, captured, dpr)
     # 用与视口相同的像素格式混合抗锯齿边缘，再统一通道顺序逐像素比较。
     # 直接向非预乘的 RGBA8888 绘制会引入不同的舍入结果。
     reference = QImage(round(chart.width() * dpr), round(chart.height() * dpr),
@@ -124,9 +147,10 @@ def _():
     image = captured.convertToFormat(QImage.Format_RGBA8888)
     reference = reference.convertToFormat(QImage.Format_RGBA8888)
     assert image == reference, "完成态图像与同 DPR 的 QPainter 参考不一致"
-    path = ROOT / "tests" / "shots" / "perf" / "line_stable_before.png"
+    path = local_baseline(ROOT / "tests" / "shots" / "perf" / "line_stable_before.png")
     if _HISTORICAL and path.exists():
         baseline = QImage(str(path))
+        assert not baseline.isNull(), f"不能读取折线基线 {path}"
         if baseline.devicePixelRatioF() == dpr:
             assert image == baseline.convertToFormat(QImage.Format_RGBA8888), (
                 "完成态图像与优化前不一致")

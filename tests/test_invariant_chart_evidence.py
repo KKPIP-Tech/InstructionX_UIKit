@@ -94,6 +94,22 @@ class ChartEvidence(unittest.TestCase):
 
 
 class ClientPixels(unittest.TestCase):
+    def test_local_baselines_do_not_cross_platforms(self):
+        from tests.perf.legacy_typography import local_baseline
+
+        for name in ("line_stable_before.png", "animation_resources_baseline",
+                     "animation_misans_baseline"):
+            old = Path("shots") / name
+            with self.subTest(name=name):
+                self.assertEqual(local_baseline(old, platform="win32"), old)
+                linux = local_baseline(old, platform="linux")
+                darwin = local_baseline(old, platform="darwin")
+                self.assertEqual(len({old, linux, darwin}), 3)
+                self.assertEqual(linux.parent, old.parent)
+                self.assertEqual(linux.suffix, old.suffix)
+                self.assertEqual(linux.stem, old.stem + "_linux")
+                self.assertEqual(local_baseline(old), local_baseline(old, platform=sys.platform))
+
     def test_empty_flat_transparent_or_wrong_size(self):
         from PySide6.QtCore import QSize
         from PySide6.QtGui import QColor
