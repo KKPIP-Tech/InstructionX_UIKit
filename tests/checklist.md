@@ -1,5 +1,7 @@
 # 需求完整性与功能验收核对表
 
+> 下表保留各阶段的历史核对记录。日常回归、无样本全量检查、严格复现和原生窗口补测见[不变量与回归测试](invariants.md)。验收时以对应版本的实测证据为准。
+
 ## 组件与布局
 
 - [x] 13 个布局预设：top_nav_bar、holy_grail、card_grid、single_column、sidebar_layout、master_detail、split_panel、dashboard_grid、hero_section、centered_container、waterfall、media_left_right、chat_conversation。

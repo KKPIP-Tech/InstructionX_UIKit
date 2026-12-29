@@ -1,0 +1,107 @@
+# 不变量与回归测试
+
+在 `uniform_test` 分支的仓库根目录运行。沿用 Python 3.14、PySide6 6.12.0 和当前虚拟环境。脚本独立启动，无需下载交接包、安装额外依赖或访问在线服务。
+
+## 选择检查范围
+
+| 用途 | Windows PowerShell 命令 | 判断依据 |
+| --- | --- | --- |
+| 快速检查 | `& .venv\Scripts\python.exe tests/run_invariants.py` | 执行 `test_invariant_*.py`，按可用逻辑核心数并行 |
+| 无样本的全量回归 | `& .venv\Scripts\python.exe tests/run_invariants.py --full --no-samples` | 全部独立脚本，医疗与空间样本使用空目录 |
+| 复用本机样本 | `& .venv\Scripts\python.exe tests/run_invariants.py --full` | 已有完整输入按原读取流程检查，缺件按各脚本的约定走小型测试输入 |
+| 不接受任何跳过或已知失败 | `& .venv\Scripts\python.exe tests/run_invariants.py --strict` | 同一快速范围，已知失败、整项或内部跳过、未验证和静默退出均令命令失败 |
+| 重放未修复问题 | `& .venv\Scripts\python.exe tests/test_invariant_known.py --strict` | 取消预期失败标记，另做 20,001 次实际替换并验证一次撤销 |
+| 单独调查一次换源 | `& .venv\Scripts\python.exe tests/test_invariant_source_orders.py SourceOrders.test_orders` | 出错时查看组件名和完整事件次序 |
+
+Linux 可换用 `.venv/bin/python`，按当前环境设置 `QT_QPA_FONTDIR`，或传入 `--font-dir`。已有 CI 入口仍是 [tools/run_test_wall.py](../tools/run_test_wall.py)。新入口调用同一个并行运行器并独立核查结果。不会触发远程任务。仅局部复测需要控制并发时使用 `-j 1` 等参数。不要设置 `PYTHONOPTIMIZE` 或使用 `-O`，它们会移除原有脚本中的断言。
+
+默认以离屏插件执行，每次在 `temp/invariant-runs/` 下创建独立目录。入口不继承图鉴筛选、图鉴证据目录及 `UIKIT_REAL`。使用 `--no-samples` 时只调整子进程环境，解除可选的影片、ECG、WS/T、DCMTK 和空间负载路径。如已明确要求机构变体或独立分割读取器，请另开一次有样本运行。已有图像、输入和用户环境不需要移动。具体格式见[医疗测试说明](medical-inputs.md)。
+
+## 阅读证据
+
+- `summary.json` 来自原运行器，记录脚本任务、独立退出码、超时和整项跳过。同一份 `test_visual_compat.py` 的亮暗主题是两个任务。
+- `wall.log` 保留调度、启动、输出、超时和结束记录。子进程并行启动，按实际完成顺序写入输出块。
+- `audit.json` 交叉核对发现清单、调度总数、任务名称、耗时、返回值和超时。检查 `issues`、`failed`、`skipped` 和 `notices`。若执行中断或日志破损，原始文件仍保留，核对文件可能没有生成。
+- `unittest.ran` 仅统计日志明确报告的用例方法，包含跳过和预期失败。一个方法可以检查许多参数组合，也可以有多个跳过的子用例。手写 `check`、`case` 和裸断言不按方法估算，不把脚本数或循环数当作项目总用例数。
+- 返回值 0 表示当前模式未发现新增失败。1 表示脚本失败、日志暴露静默异常，或严格模式遇到未覆盖项目。2 表示配置、证据或执行范围错误。没有任何输出也会列入提醒。通过不代表所有外部条件已经满足。
+- 将日志带到相同检出版本，可用 `python tests/wall_report.py 路径/summary.json 路径/wall.log --expect-pattern "test_*.py" --strict` 复核。专项换成 `"test_invariant_*.py"`。去掉 `--expect-pattern` 仅核对两份证据自身的一致性。支持 UTF-8、带 BOM 的 UTF-8 和 UTF-16。
+
+## 重要判据
+
+| 测试入口 | 输入和观察结果 |
+| --- | --- |
+| [接口快照](test_api_compat.py)与[破坏性对照](test_invariant_api.py) | 使用固定的 949b728 快照，核对 248 个导出项、函数及方法签名、信号、属性、基类和明确的可选扩展。用进程内临时替身验证改名、隐藏导出与错误类型能被识别。 |
+| [撤销历史](test_invariant_history.py)与[文件写入](test_invariant_layout_store.py) | 三种容量、五种操作、每条四步，共 1,875 条路径。每步对照独立的完整版本序列。用临时目录重读实际字节，检查写半途失败、替换受阻、重试和面板隔离。 |
+| [换源](test_invariant_source_orders.py)与[后台投递](test_invariant_worker.py) | A → B → A 的三次选择顺序固定，每个回复只能在本次请求后出现。15 种可行次序加 1 种已入队未消费的情形，分别在图表、视频、空间和波形执行。核对实际内容、版本和销毁后的拒收。 |
+| [图表采样](test_invariant_chart_data.py)与[收件箱](test_invariant_chart_inbox.py) | 由原始点反向求像素列，比较极值、原始索引与顺序。八点输入全部 128 种批次切分乘六种容量。五包在两种模式下的 240 条顺序，与最长连续前缀对照。 |
+| [数据模型](test_invariant_data_model.py)与[蓝图](test_invariant_blueprint.py) | Qt 模型检查器、代理映射、持久索引、选中记录身份以及批量异常后的重试。蓝图混选删除覆盖四个节点和四条边的 256 个子集，核对撤销后序列化结果。 |
+| [输入](test_invariant_actions.py)、[编辑器](test_invariant_editor.py)与[命令](test_invariant_commands.py) | 长按 0、799、800、801 毫秒及取消，输入法预编辑、重复键、工具换绑。以 UTF-16 位置核对组合字符和扩展汉字的 63 组多光标操作。真实按键只发往测试控件。 |
+| [调用链与任务流](test_invariant_progress.py)、[布局](test_invariant_responsive.py)与[语言](test_invariant_locale.py) | 手算叶子费用和词元，交叉检查分批追加与拒绝重试。跨四个断点反复改变三类布局，检查控件几何、顺序、选区与释放。换父级和语言后核对读屏名称及宿主草稿。 |
+| [时间与回执](test_invariant_media_time.py)和[仪表](test_invariant_intents.py) | 保留有理数帧时钟，覆盖倒播、冻结、不等间隔取帧、144 种媒体回执交错和 360 种调谐应答次序。核对旧请求、同步确认和会话切换。 |
+| [缩略图](test_medical_series.py)、[标注](test_medical_annotation.py)与[回送](test_medical_reply.py) | 控制真实线程池，先确认新图进入缓存再放行旧图。面积极值、均值和标准差对照合成原图切片。销毁后由仍存活的接收者发尾标记，证明界面已处理排队事件。 |
+
+### 新增用例时
+
+1. 写明宿主输入和公开承诺。先验证正常输入确实改变了可观察结果，再检查错误输入没有污染后续状态。
+2. 选独立判据。优先重读输出、核对源像素、用小数据朴素计算或版本快照，不把同一生产函数调用两次当作期望值。
+3. 只枚举真实可能的事件。报告最短失败前缀、初始值、可复现次序和搜索上限。超时用于限制等待，成功由真实信号、像素、版本或状态决定。
+4. 工作线程异常要传回测试线程，可使用 [in_worker](./_worker.py)。它不处理 GUI 事件，仅用于不需要界面线程应答的生产者。Qt 回调使用 [checked_callbacks](perf/qt_window_check.py)。在清理路径放行屏障、等待工作结束、释放控件。
+5. 对脚本项、子用例和实际输入组合分别计数。涉及窗口或设备的回归，用原生脚本另行核验。不要以离屏耗时、提交信号或一次桌面运行代替 4K 帧率验收。
+
+## 已复现的反例
+
+[严格重放脚本](test_invariant_known.py)以首次复现的具体结果限制日常运行中的 `expectedFailure`。探测操作在 `setUp` 中完成，其他异常和不同错误形态都会令常规运行失败。若实现已符合期望，`unexpected success` 会要求维护者确认修复。修复后把原场景移至对应的普通回归，保留输入、对照和期望值。不要直接改写旧快照或放宽断言。
+
+| 用例（省略 test_） | 最小条件 | 当前观察与要保护的行为 |
+| --- | --- | --- |
+| `adjacent_file` | 在临时目录预建 `work.json.tmp`，再保存 `work.json` | 无关文件被移走。保存或明确拒绝时都应保留原字节。 |
+| `overlapping_saves` | [两个线程](./_layout_interleaving.py)到达同路径替换边界，先放行甲并重读，再放行乙 | 甲返回成功却已发布乙，乙替换时源文件消失。当前调度要求两次各自发布。如果未来改为串行或显式拒绝并发，应重审调度前提，并继续验证未成功者的内容不会冒充成功者发布。 |
+| `history_limit` | 执行甲乙，撤销一次，容量从 3 改为 1，再撤销 | 可重做数为 2，超过上限 1。 |
+| `equivalent_shortcuts` | 两个命令分别绑定 `Ctrl+Shift+K` 与 `Shift+Ctrl+K` | Qt 确认按键等价，管理器却启用了两条且未报告冲突。 |
+| `boolean_version`、`fractional_version` | 版本号为 `true` 或 `1.5` | 均按版本 1 无诊断加载。测试按版本号应为整数的约束要求拒绝，两项需与兼容性约定一并确认。 |
+| `migration_future` | 旧版本 0 的迁移回调返回高于当前的版本 | 被重标为当前版本。测试要求拒绝未知版本并保留诊断。 |
+| `overflow_version`、`overflow_panel` | 版本或浮动面板位置含 `1e999` | 转整数时溢出。文件版本有误时应返回诊断，面板有误时应保留正常邻项。 |
+| `search_lines`、`search_count` | 首行 2,000 个命中加第二行 1 个，或共 20,001 个命中 | 行集合丢掉第二行，命中总数停在 20,000。 |
+| `full_edit_and_undo` | 仅严格重放，执行 20,001 处替换后撤销 | 仍剩一个旧字符。应全部替换，且一次撤销可还原全文。 |
+
+这里分别记录输入和断言。多个场景可以来自同一原因。手动检查特定反例时，例如运行 `python tests/test_invariant_known.py --strict Outstanding.test_overlapping_saves`。单独运行严格脚本当前会返回非零，原始断言和实际差异应保留。
+
+## Windows 实窗补测
+
+全量离屏命令首行会打印证据目录。保持相同的提交、工作区状态、Python、系统和 Qt 环境，把该目录传给[补测入口](run_desktop_checks.py)。建议在干净检出上执行，运行期间不要改动代码。目录名按实际输出填写。
+
+```powershell
+$py = ".venv\Scripts\python.exe"
+$run = "temp/invariant-runs/本次目录名"
+& $py tests/run_desktop_checks.py $run --list
+& $py tests/run_desktop_checks.py $run
+```
+
+预览会复核原始记录，不创建窗口。实际运行只选择已登记且本轮有跳过或提醒的桌面脚本，额外检查图表悬停与重连。蓝图拖动和三个 Mermaid 脚本启用 `--client`。实窗顺序执行，子进程独立保存 `process.log` 和 `result.json`，七组图表逐条检查[覆盖范围与截图](./_chart_evidence.py)。用新建的 `desktop-*/desktop.json` 查看本轮的失败和 `remaining`，不要把结果直接加到原始通过数上。客户区取样与 Qt 事件注入不能证明物理鼠标或显示器实际呈现的效果。
+
+## 数据与页面
+
+- [样本目录检查](test_invariant_sample_roots.py)同时核对空目录和指定目录。页面验证与使用手册也必须尊重这些路径。用 [test_visual_compat.py](test_visual_compat.py) 的 `--pages` 选页时，[导航检查](test_invariant_pages.py)要求名称都存在、非空且不重复，并检查切换后实际显示的页面。
+- [空间分页](test_invariant_spatial.py)生成两个编号不连续的测站，合计 65,544 点，核对跨块行号、换站后身份和取消。已有本机公开数据时，把 `UIKIT_SPATIAL_DATA` 指向空间数据根目录，分别执行 `python tests/test_spatial_data.py --full` 和 `python tests/test_spatial_gallery.py --full`。两次全读分别遍历测站和 PLY 文件。允许使用本地 `.spatial-cache`，不要提交缓存。只跑默认命令会标记尚未读取的部分。
+- 在 Windows 图形会话另跑 `python tests/test_spatial_gallery_demo.py --desktop` 和 `python tests/test_spatial_wall.py --desktop --out temp/本次新目录`。展墙会逐件检查同一帧的可见像素。没有对应输入时保留生成样本的检查，并标记缺少的公开数据。
+- 常规展墙测试采用 GUI 线程回收。要单独诊断自动回收下的重复开窗，可把 `UIKIT_SPATIAL_DATA` 指向空目录，在独立进程执行 `python -X faulthandler tests/test_spatial_wall.py --desktop --cycles 8 --natural-gc`。该场景曾出现异常退出，保留日志、退出码和最近一轮窗口序号。一次未触发不能证明问题已修复。
+
+## 原生图表和缩放
+
+在 Windows 图形桌面、仓库根目录另开 PowerShell 会话执行。窗口有机会被遮挡，采集时不要移动测试窗口。原生采集按脚本顺序进行，避免多个窗口抢占同一客户区。以下命令用完整图鉴检查首帧、恢复、悬停、主窗口分类入口和每张图的一项参数变化。
+
+```powershell
+$py = ".venv\Scripts\python.exe"
+$env:QT_QPA_PLATFORM = "windows"
+$env:IX_CHART_KEYS = "all"
+$env:IX_RECOVERY_KEYS = "all"
+$env:IX_CHART_EVIDENCE = Join-Path $PWD ("temp/charts-" + [guid]::NewGuid().ToString("N"))
+foreach ($name in "atlas_native", "atlas_recovery", "atlas_hover", "gallery_native", "gallery_features_native") {
+    & $py "tests/test_chart_$name.py"
+    if ($LASTEXITCODE -ne 0) { throw "图表检查失败 $name" }
+}
+```
+
+`IX_CHART_KEYS` 和 `IX_RECOVERY_KEYS` 也可用空格分隔的图名。未设置时主窗口采用默认抽查，图鉴遍历全部。显式空值、重复、混用 `all` 和图名或含拼写错误都会失败。双视口示例要检查两张图。动画节拍另用 `test_chart_atlas_motion.py`，保留默认 11 个示例的 30 和 60 两档或通过 `IX_MOTION_KEYS` 选择。动作脚本验证更新与绘制提交，不给出外部显示器实显结论。
+
+检查高分屏可在独立离屏会话依次设置 `QT_SCALE_FACTOR` 为 `1`、`1.25`、`1.5`、`1.75`、`2`，每档单独运行 `tests/test_fix_f2.py` 和 `tests/test_fix_inputs.py`。以日志实际 DPR 为准。截图写入固定路径，跨档不要并发写同一截图。历史对照工件缺失时仍检查当前字宽、墨迹、气泡填色和箭头接缝，单独标记缺少的对照。缩放仿真不能代表跨物理屏幕拖动。

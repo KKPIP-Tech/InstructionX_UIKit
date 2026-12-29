@@ -32,3 +32,17 @@ try {
 ```
 
 `test_medical_adaptive_inputs.py` 还会分别验证目录不存在、缺件、同尺寸坏文件和无权限。使用真实数据时，Demo 原有的校验缓存仍保留在被忽略的本地目录。请勿提交任何原件、解码缓存或测试截图。
+
+## 独立原件与外部读回
+
+这些检查使用本机已有的测试资料或工具。只对当前进程设置相应路径。日常无数据运行无需获取它们，也不会自动下载。为避免误用其他数据，请先核对各脚本规定的文件名、内容和校验值。
+
+| 环境变量 | 目录与核验范围 |
+| --- | --- |
+| `UIKIT_WST_REFERENCES` | [检验目录](test_medical_wst_catalog.py)读取 `references.json`，核对 11 组附录。机构变体独立计数。如需强制核对本地变体，另设 `UIKIT_WST_REQUIRE_LOCAL=1`，缺失时应失败。 |
+| `UIKIT_ECG_REFERENCES` | [心电对照](test_medical_scp.py)检查 `Example.dcm`、`Example.scp` 和 `Example.xml` 的校验值、导联与逐点结果。 |
+| `UIKIT_VIDEO_REFERENCES` | [外部影片](test_medical_dicom_video.py)使用 `clip4.1.mp4`、`clip4.2.mp4`、`clip5.1.mp4`，对照规定的颜色与时序。设 `UIKIT_VIDEO_REQUIRED=1` 时，[解码检查](test_medical_video_reader.py)要求相应编解码能力。 |
+| `UIKIT_DCMTK` | 指向含 `dcm2json` 的工具目录，分别运行 [SR](test_medical_sr_output.py)、[SEG](test_medical_seg_output.py) 和 [GSPS](test_medical_gsps_output.py) 回读。 |
+| `UIKIT_SEG_READER` | 与 `UIKIT_DCMTK` 配合，指定含独立分割读片器的目录，见[构建说明](fixtures/dicom-reader/README.md)。 |
+
+各脚本可以单独运行，也可配置好环境后执行 `python tests/run_invariants.py --full`。在日志中区分生成输入、本机原件和独立工具读回。单项通过不能补齐没有提供的原件、硬件或机构变体。
