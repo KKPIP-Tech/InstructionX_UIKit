@@ -365,7 +365,7 @@ def _():
                         f"before/after 无差异: before={before_w} after={after_w}")
             print(f"  后缀墨迹宽度: before={before_w}px -> after={after_w}px")
     else:
-        print(f"  提示: 缺少修复前工件 {before_path.name}，跳过 before/after 对比")
+        print(f"[跳过] 缺少修复前工件 {before_path.name}，仅核对当前后缀宽度与截图")
     for mode in ("light", "dark"):
         p = SHOTS / f"fixf2_lineedit_{mode}_after.png"
         assert_true(p.exists() and p.stat().st_size > 1024,

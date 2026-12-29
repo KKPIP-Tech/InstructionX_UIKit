@@ -192,7 +192,7 @@ rejects(lambda:open_dicom_video(video(h264),token,verified_geometry=1),"video.ge
 print("通过视频传输语法、时间、颜色、片段、尺度授权和禁止跨用途")
 folder = os.environ.get("UIKIT_VIDEO_REFERENCES")
 if not folder:
-    print("未配置独立视频样本，跳过外部像素核对")
+    print("[跳过] 未配置独立视频样本，未核对外部影片像素")
     raise SystemExit(0)
 for uid,level,mod in (("102","4.1","US"),("104","4.2","ES"),("107","5.1","US")):
     raw = (Path(folder)/("clip"+level+".mp4")).read_bytes()
