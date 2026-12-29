@@ -166,5 +166,104 @@ class Gestures(unittest.TestCase):
                 self.assertEqual(changed, enabled)
 
 
+class ConditionalData(unittest.TestCase):
+    def test_field_sampling(self):
+        for key in ("fieldOverlay", "lic", "tensorField", "vectorField", "slopeField", "eventRaster"):
+            with self.subTest(chart=key), preview(key, 720, 426) as player:
+                for path, field in controls(player.entry).items():
+                    if not path.endswith(("interpolation", "hitRadius", "renormalize")):
+                        continue
+                    with self.subTest(path=path):
+                        index = int(path.split(".")[1])
+                        results = []
+                        choices = (0, 1) if field.choices else field.bounds[:2] if field.bounds else (False, True)
+                        for raw in choices:
+                            layer = configure(player, {path: raw})
+                            if key == "eventRaster":
+                                # 找一个避开相邻事件、恰好在脉冲旁边五个逻辑像素的位置。
+                                if not results:
+                                    points = (h["pos"]+QPointF(5, 0) for _, h in layer._hits)
+                                    pos = next(p for p in points if layer._geometry.plot.contains(p)
+                                               and not layer.hit_test(p))
+                                results.append(layer.hit_test(pos))
+                            else:
+                                series = player.config["series"][index]["name"]
+                                x, y = ((.24, .1) if field.choices else (.06, .03)
+                                        if field.bounds else (.45, .35))
+                                results.append(player.widget.probe(x, y, series=series))
+                        first, last = results
+                        if field.choices:
+                            self.assertFalse(np.allclose(first["value"], last["value"]))
+                        else:
+                            self.assertIsNone(first)
+                            self.assertIsNotNone(last)
+
+    def test_same_values(self):
+        # 切换输入形式，图上频数和张量采样数量应保持一致。
+        with preview("histogram") as player:
+            layer = configure(player, {})
+            bins = list(layer._bins)
+            samples = configure(player, {"@mode": 1})
+            self.assertGreater(len(samples.opt["data"]), len(bins))
+            self.assertEqual(samples._bins, bins)
+        with preview("tensorField") as player:
+            count = len(configure(player, {}).opt["data"])
+            grid = configure(player, {"@grid": True}).opt["data"]
+            self.assertEqual(len(grid["x"])*len(grid["y"]), count)
+        with preview("statusTimeline") as player:
+            count = len(configure(player, {}).opt["data"])
+            split = configure(player, {"@split": True})
+            self.assertEqual(len(split.opt["data"]), 2*count)
+
+    def test_calendar(self):
+        with preview("calendar", 640, 402) as player:
+            def bands(enabled):
+                layer = configure(player, {"calendar.range": 3, "calendar.wrap": enabled})
+                return player.widget.coord_for(layer.opt)._bands
+            self.assertEqual(bands(False), 1)
+            self.assertGreater(bands(True), 1)
+
+    def test_clocks(self):
+        with preview("timeline") as player:
+            key = "timeline.playInterval"
+            for ms in controls(player.entry)[key].bounds[:2]:
+                configure(player, {key: ms})
+                self.assertEqual(player.widget._timeline_timer.interval(), ms)
+        for key, effect in (("lines", "trailEffect"), ("effectScatter", "rippleEffect")):
+            with self.subTest(chart=key), preview(key) as player:
+                path = "series.0."+effect+".period"
+                self.assertIsNone(getattr(configure(player, {}), "_timer", None))
+                for period in controls(player.entry)[path].bounds[:2]:
+                    layer = configure(player, {path: period})
+                    self.assertTrue(layer._timer.isActive())
+                    before = layer._phase
+                    layer._tick()
+                    self.assertAlmostEqual((layer._phase-before) % 1, layer._timer.interval()/1000/period)
+
+    def test_lighting_and_face_ids(self):
+        for key in ("mesh3D", "deformation3D"):
+            with self.subTest(chart=key), preview(key) as player:
+                def colors(enabled):
+                    # 用背光验证双面光照。正面光照下两种设置可以产生完全相同的画面。
+                    view = configure(player, {"series.0.light": 3, "series.0.doubleSided": enabled})
+                    return [batch.colors.copy() for batch in view._objects[0].batches]
+                self.assertTrue(any(np.any(a != b) for a, b in zip(colors(False), colors(True), strict=True)))
+                if key == "mesh3D":
+                    point, hit = next(candidates(configure(player, {})))
+                    named = configure(player, {"@named": True}).item_at(point)
+                    self.assertEqual(named["id"], f"F{hit['id']+1}")
+
+    def test_empty_blocks(self):
+        with preview("volume3D", 410, 310) as player:
+            def diagnostics(enabled):
+                # 块边长需要先开启剪枝。最后再关开关，验证原始体素仍然完整。
+                view = configure(player, {"series.0.brickSize": 2, "series.0.skipEmpty": enabled})
+                return view.diagnostics()["volume"][0]
+            off, on = diagnostics(False), diagnostics(True)
+            self.assertEqual((off["bricks"], on["bricks"]), (1, 216))
+            self.assertGreater(on["emptyBricks"], 0)
+            self.assertEqual(off["requiredBytes"], on["requiredBytes"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
