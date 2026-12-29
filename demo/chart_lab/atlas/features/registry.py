@@ -16,4 +16,7 @@ def options(entry):
     if 76 <= entry.number <= 82:
         from . import networks
         return getattr(networks, entry.key)()
+    if 83 <= entry.number <= 94:
+        from . import combos
+        return getattr(combos, entry.key)()
     return {}
