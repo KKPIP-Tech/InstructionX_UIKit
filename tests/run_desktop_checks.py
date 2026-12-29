@@ -34,17 +34,33 @@ mermaid_live_vector mermaid_standalone_real mermaid_webengine_real page_switch_r
 rhi_blueprint_input rhi_startup viewport_activity
 """.split())
 CLIENT = {"blueprint_drag_native", "mermaid_live_vector", "mermaid_standalone_real", "mermaid_webengine_real"}
+REAL = {"chart_parent_paint", "scene_graph_chart"}
+WINDOWS = frozenset("""
+demo_component_workbench spatial_coexist spatial_compute spatial_footprint spatial_guides spatial_hints
+spatial_mesh spatial_paging spatial_palette spatial_planes spatial_submission spatial_sync spatial_timeline
+spatial_trail spatial_transfer spatial_viewport
+""".split())
+UHD = {"spatial_lod_pixels"}
+READ_ALL = {"spatial_data", "spatial_gallery"}
+EXHIBITS = {"spatial_wall", "spatial_gallery_demo"}
 EXTRA = {"chart_atlas_hover", "chart_atlas_recovery"}
+DESKTOP = DESKTOP | WINDOWS | REAL
 
 
 def script(name):
     return f"tests/test_{name}.py"
 
 
-def make_plan(report):
+def make_plan(report, *, uhd=False, spatial_samples=False):
     """整项跳过和内部跳过都要查看。未识别的项目单列，不能当作已补测。"""
     candidates = set(report["skipped"]) | set(report["notices"])
-    selected = {name for name in DESKTOP if script(name) in candidates}
+    if spatial_samples and report["no_samples"]:
+        raise ValueError("无样本回归不能用于真实数据验收，请选择有样本的全量目录")
+    available = DESKTOP | (UHD if uhd else set()) | (READ_ALL | EXHIBITS if spatial_samples else set())
+    selected = {name for name in available if script(name) in candidates}
+    if spatial_samples:
+        # 即使只找到一件藏品、首件已经读完，也要执行独立的逐件核对。
+        selected |= READ_ALL | EXHIBITS
     excluded = sorted(candidates - {script(name) for name in selected})
     if not selected:
         raise ValueError("未找到可补测的桌面脚本")
@@ -72,26 +88,38 @@ def verify_run(base, root):
 
 
 def run_one(name, root, output, env, *, timeout=360):
-    if name not in DESKTOP | EXTRA:
+    if name not in DESKTOP | EXTRA | UHD | READ_ALL | EXHIBITS:
         raise ValueError("未知的实窗任务")
     program = root / script(name)
     if program.resolve().parent != (root / "tests").resolve() or not program.is_file():
         raise ValueError(f"实窗脚本路径错误 {name}")
     folder = output / name
     folder.mkdir()
-    args = ["--client"] if name in CLIENT else []
+    args = []
+    if name in CLIENT:
+        args.append("--client")
+    if name in WINDOWS | UHD | EXHIBITS:
+        args.append("--desktop")
+    if name in READ_ALL:
+        args.append("--full")
+    if name == "spatial_wall":
+        args.extend(["--out", str(folder)])
     command = [sys.executable, "-X", "faulthandler", "-u", str(program), *args]
     started = time.monotonic()
     log = folder / "process.log"
     timed_out = False
     with TemporaryDirectory() as tmp, log.open("xb") as stream:
         child = dict(env, TEMP=tmp, TMP=tmp, TMPDIR=tmp, IX_CHART_EVIDENCE=str(folder))
+        if name in REAL:
+            child["UIKIT_REAL"] = "1"
+        else:
+            child.pop("UIKIT_REAL", None)
         try:
             code = subprocess.run(command, cwd=root, env=child, stdout=stream, stderr=subprocess.STDOUT,
                                   timeout=timeout).returncode
         except subprocess.TimeoutExpired:
             code, timed_out = 124, True
-    row = dict(name=script(name), arguments=args, returncode=code, timed_out=timed_out,
+    row = dict(name=script(name), arguments=args, real=name in REAL, returncode=code, timed_out=timed_out,
                skip_reason=None, seconds=round(time.monotonic()-started, 3))
     text = log.read_bytes().decode("utf-8", errors="replace").replace("\r\n", "\n")
     detail = inspect_outputs({row["name"]: row}, {row["name"]: text})
@@ -108,9 +136,9 @@ def run_one(name, root, output, env, *, timeout=360):
     return row
 
 
-def supplement(base, root, *, preview):
+def supplement(base, root, *, preview, uhd=False, spatial_samples=False):
     offline = verify_run(base, root)
-    plan, other = make_plan(offline)
+    plan, other = make_plan(offline, uhd=uhd, spatial_samples=spatial_samples)
     print(f"实窗复测 {len(plan)-len(EXTRA)} 个脚本，增加悬停与重连，其他提醒 {len(other)} 项")
     if preview:
         print("任务", *plan)
@@ -130,7 +158,7 @@ def supplement(base, root, *, preview):
     rows = []
     for index, name in enumerate(plan, 1):
         print(f"[{index}/{len(plan)}] {name}", flush=True)
-        result = run_one(name, root, out, env)
+        result = run_one(name, root, out, env, timeout=840 if name in EXHIBITS | READ_ALL else 360)
         rows.append(result)
         if not result["passed"]:
             print(f"[失败] {name}，请查看该目录中的 result.json 与 process.log", flush=True)
@@ -140,7 +168,8 @@ def supplement(base, root, *, preview):
         raise ValueError("补测向预留样本目录写入了文件")
     ok = [row["name"] for row in rows if row["passed"]]
     report = dict(started_utc=started, revision=offline["revision"], environment=offline["environment"],
-                  platform="windows", total=len(plan), passed=len(ok), failed=len(rows)-len(ok),
+                  platform="windows", uhd=uhd, spatial_samples=spatial_samples,
+                  total=len(plan), passed=len(ok), failed=len(rows)-len(ok),
                   remaining=other, results=rows)
     (out / "desktop.json").write_text(json.dumps(report, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
     print(f"补测完成 {len(ok)}/{len(plan)}，原始结果与其余分项仍保留")
@@ -151,9 +180,12 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="全量离屏回归生成的证据目录")
     parser.add_argument("--list", action="store_true", help="只核对并列出补测清单，不打开窗口")
+    parser.add_argument("--uhd", action="store_true", help="另需物理 3840×2160 屏幕，逐像素核对点云细化")
+    parser.add_argument("--spatial-samples", action="store_true", help="另需本地测站与多份 PLY，逐站全读并核对展墙")
     args = parser.parse_args(argv)
     try:
-        return supplement(args.directory.resolve(strict=True), ROOT, preview=args.list)
+        return supplement(args.directory.resolve(strict=True), ROOT, preview=args.list,
+                          uhd=args.uhd, spatial_samples=args.spatial_samples)
     except (OSError, KeyError, ValueError, TypeError, OverflowError) as error:
         print(f"补测配置或证据无法核对，{error}", file=sys.stderr)
         return 2

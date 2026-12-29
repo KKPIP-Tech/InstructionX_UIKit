@@ -46,6 +46,31 @@ class DesktopChecks(unittest.TestCase):
         with self.assertRaises(ValueError):
             desktop.run_one("../other", self.root, self.root, self.env)
 
+    def test_explicit_devices_and_inputs(self):
+        items = desktop.REAL | desktop.WINDOWS | desktop.UHD | desktop.READ_ALL | desktop.EXHIBITS
+        self.assertTrue(all((ROOT / desktop.script(n)).is_file() for n in items))
+        report = dict(skipped={}, notices={desktop.script(n): {"partial": ["复测"]} for n in items},
+                      no_samples=True)
+        ordinary, remaining = desktop.make_plan(report)
+        self.assertEqual(set(ordinary), desktop.REAL | desktop.WINDOWS | desktop.EXTRA)
+        self.assertEqual(set(remaining), {desktop.script(n) for n in items - set(ordinary)})
+        with self.assertRaisesRegex(ValueError, "无样本"):
+            desktop.make_plan(report, spatial_samples=True)
+        tasks, other = desktop.make_plan(dict(report, no_samples=False), uhd=True, spatial_samples=True)
+        self.assertEqual(set(tasks), items | desktop.EXTRA)
+        self.assertFalse(other)
+        self.env["UIKIT_REAL"] = "stale"
+        for name, args in (("scene_graph_chart", []), ("spatial_guides", ["--desktop"]),
+                           ("spatial_lod_pixels", ["--desktop"]), ("spatial_gallery", ["--full"]),
+                           ("spatial_wall", ["--desktop", "--out", str(self.root / "spatial_wall")])):
+            real = "1" if name == "scene_graph_chart" else None
+            self.save(name, f"import os,sys\nassert sys.argv[1:] == {args!r}\n"
+                            f"assert os.environ.get('UIKIT_REAL') == {real!r}\nprint('确认')\n")
+            row = desktop.run_one(name, self.root, self.root, self.env)
+            self.assertTrue(row["passed"], name)
+            self.assertEqual(row["real"], real is not None)
+        self.assertEqual(self.env["UIKIT_REAL"], "stale")
+
     def test_proofs_and_switches(self):
         self.save("blueprint_drag_native", "print('[跳过] 需要真实窗口')")
         with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
