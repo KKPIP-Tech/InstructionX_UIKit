@@ -24,6 +24,7 @@ class Player:
     def __init__(self, entry, parent=None, preset=None, *, frame=0):
         self.entry = resolve(entry)
         self.number = frame
+        self.partial = False
         self.sequence = 0
         self.generation = 1
         self.source = self.entry.source
@@ -122,6 +123,7 @@ class Player:
         self._inputs = args
         self.config = option
         self.edits = edits
+        self.partial = False
 
     def export_edits(self):
         """沿用手动拖动后的真实剖线。已恢复默认的样式不写入代码。"""
@@ -174,6 +176,7 @@ class Player:
         if not self._submit(config,seq,local):
             return False
         self.number,self.sequence = number,seq
+        self.partial = local
         return True
 
     def reconnect(self):
