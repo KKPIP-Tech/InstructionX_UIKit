@@ -42,6 +42,10 @@ def check(name):
 def passive_canvas(graph):
     canvas = BlueprintCanvas(graph)
     passive(canvas)
+    if app.platformName() == "xcb":
+        # 部分 X11 窗口管理器仍会激活无焦点窗口。在平移中被并行脚本夺走
+        # 激活状态会合法地中断手势。测试窗口独立映射，失焦分支定向发送。
+        canvas.setWindowFlag(Qt.X11BypassWindowManagerHint)
     return canvas
 
 
@@ -681,6 +685,10 @@ def _():
             direct = pixels()
         finally:
             del scene.draw
+        compare_pixels(cached, direct)
+        return cached
+
+    def compare_pixels(cached, direct):
         delta = np.abs(cached.astype(np.int16) - direct.astype(np.int16))
         error = delta[:, :, :3].max(axis=2)
         assert error.mean() < 2.5 and (error > 60).mean() < 0.01, (
@@ -719,17 +727,37 @@ def _():
             send_pan(QEvent.MouseButtonPress, start)
             send_pan(QEvent.MouseMove, move)
             assert canvas._zooming and canvas._gesture_deferred
+            assert (canvas._panning if button == Qt.MiddleButton else canvas._rpan)
             wait_for_scene(lambda: not canvas._zooming, "平移中缩放计时器到期")
             wait_for_draw("缩放结束后保留平移")
-            assert canvas._gesture_deferred and viewport._component_scene.key.panning
+            assert canvas._gesture_deferred and viewport._component_scene.key.panning, (
+                button, canvas._panning, canvas._rpan, canvas._ui_active, canvas._offset)
             assert canvas._offset == origin + (move - start)
             assert viewport._component_scene.image is not None
-            compare()
+            held = compare()
             send_pan(QEvent.MouseButtonRelease, end)
             wait_for_draw("在最终释放点结束平移")
             assert canvas._offset == origin + (end - start)
             assert not (canvas._panning or canvas._rpan or canvas._gesture_deferred)
             assert canvas._canvas_pan_nodes is None
+
+            # 同样的缩放、按住与移动顺序，此时明确令窗口失焦。
+            # 计时器必须停止，位置保留在最后的移动点，迟到的松手不能再次落位。
+            canvas.fit_view()
+            send_pan(QEvent.MouseButtonPress, start)
+            send_pan(QEvent.MouseMove, move)
+            assert canvas._zooming and canvas._gesture_deferred
+            assert canvas._offset == origin + (move - start)
+            QApplication.sendEvent(canvas, QEvent(QEvent.WindowDeactivate))
+            assert not (canvas._zooming or canvas._zoom_settle.isActive())
+            assert not (canvas._panning or canvas._rpan or canvas._gesture_deferred)
+            assert canvas._rpress is None and canvas._canvas_pan_nodes is None
+            send_pan(QEvent.MouseButtonRelease, end)
+            wait_for_draw("失焦后不重放未提交的释放点")
+            assert canvas._offset == origin + (move - start)
+            assert not viewport._component_scene.key.panning
+            assert viewport._drag_canvas is viewport._drag_image is viewport._drag_source is None
+            compare_pixels(held, pixels())
         canvas._offset = QPointF(origin)
         canvas._update_view()
         wait_for_draw("交叠手势后恢复原视图")
