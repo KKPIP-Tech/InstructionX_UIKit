@@ -28,7 +28,7 @@ def annotation(chart, pos):
         hit = component.hit_test(pos)
         if hit:
             r = component._renderer()
-            chart.tooltip.show_at(pos, item_lines(chart, r, hit), marker_pos=hit["pos"], active_row=0)
+            chart.tooltip._show_hover(pos, item_lines(chart, r, hit), marker_pos=hit["pos"], active_row=0)
             return True
     for component in reversed(chart._components):
         if type(component) is not MarkLineComponent or not component._visible():
@@ -83,7 +83,7 @@ def annotation(chart, pos):
         if actual and isinstance(actual.get("value"), Real) and isinstance(hit["value"], Real):
             diff = float(actual["value"])-float(hit["value"])
             rows.append((None, "Δ", ("+" if diff > 0 else "") + render(diff, config)))
-        chart.tooltip.show_at(pos, rows, marker_pos=marker, active_row=active)
+        chart.tooltip._show_hover(pos, rows, marker_pos=marker, active_row=active)
         return True
     return False
 
@@ -112,7 +112,7 @@ def area(chart, pos):
                         name = " · ".join(filter(None, (r.name, str(c.x_axis.categories[i]))))
                 rows.append((swatch(r, sample), name, value_text(chart, r, sample)))
             rows.append((None, hit["label"], " – ".join(map(str, hit["bounds"]))))
-            chart.tooltip.show_at(pos, rows, marker_pos=marker, active_row=active)
+            chart.tooltip._show_hover(pos, rows, marker_pos=marker, active_row=active)
             return
 
 
@@ -139,7 +139,7 @@ def _panel(chart, pos, text, color=None):
                 n = lo
             rows.append((color if not rows else None, "", part[:n]))
             part = part[n:]
-    chart.tooltip.show_at(pos, rows, crosshair=False)
+    chart.tooltip._show_hover(pos, rows, crosshair=False)
     return True
 
 

@@ -86,7 +86,7 @@ class Hover(Tooltip):
         q = w.projection()
         hit = pick(w._visible(),q,pos,w._frames.display_versions(),with_color=True)
         if hit is not None:
-            self.show_at(pos, _lines(w,hit), marker_pos=w.project(hit["world"]), active_row=0)
+            self._show_hover(pos, _lines(w,hit), marker_pos=w.project(hit["world"]), active_row=0)
             w._overlay.update()
         elif self.active:
             self.hide()
