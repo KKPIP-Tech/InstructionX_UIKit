@@ -27,17 +27,19 @@ def smith(frame, *, reference=50., unit="Hz"):
     return templates.smith(rows,reference=reference,name="负载",highlight=128,frequency_unit=unit)
 
 
-def bode(frame, *, cutoff=1000., order=1, unwrap=True, limits=None, phase_unit="°", show_cutoff=True):
+def bode(frame, *, cutoff=1000., order=1, unwrap=True, limits=None, phase_unit="°", show_cutoff=True, linear=False):
     """低通滤波器在同一组正频点上的幅值与相位，滚轮联动两个视窗。"""
     freq = np.geomspace(10.,100000.,240)
     gain = 1.+.25*np.sin(.26*frame)
     response = gain/(1.+1j*freq/cutoff)**order
-    rows = np.column_stack((freq,20*np.log10(abs(response)),np.angle(response,deg=phase_unit=="°")))
+    amplitude = abs(response) if linear else 20*np.log10(abs(response))
+    rows = np.column_stack((freq,amplitude,np.angle(response,deg=phase_unit=="°")))
     return templates.bode(rows,names=("幅值","相位"),cutoff=cutoff if show_cutoff else None,
-                          limits=limits,unwrap=unwrap,phase_unit=phase_unit)
+                          limits=limits,unwrap=unwrap,phase_unit=phase_unit,magnitude_unit="倍" if linear else "dB")
 
 
-def nyquist(frame, *, conjugate=True, critical=(-1.,0.), interval=88., aspect=1., show_direction=True, line_width=2.):
+def nyquist(frame, *, conjugate=True, critical=(-1.,0.), interval=88., aspect=1., show_direction=True,
+            line_width=2., endpoints=False, symbol="cross", size=13., tint=None, border=None, outline=1.):
     """二阶系统的复频响。实虚轴同尺度，箭头指向扫频方向。"""
     freq = np.geomspace(.02,25.,220)
     zeta = .28+.13*np.sin(.26*frame)
@@ -48,7 +50,15 @@ def nyquist(frame, *, conjugate=True, critical=(-1.,0.), interval=88., aspect=1.
     if conjugate:
         opt["series"][1]["name"] = "负频率"
     for layer in opt["series"]:
+        if layer["type"] == "scatter":
+            layer.update(symbol=symbol, symbolSize=size, itemStyle={"borderWidth": outline})
+            if border:
+                layer["itemStyle"]["borderColor"] = border
+            if tint:
+                layer["accentColor"] = tint
         if layer["type"] == "line":
+            if endpoints:
+                layer["endpoints"] = True
             if not show_direction:
                 layer["direction"] = False
             if line_width != 2.:
@@ -69,12 +79,14 @@ def phasePortrait(frame, *, tail=None, until=None, origin=True):
     return opt
 
 
-def stem(frame, *, baseline=0., show_gaps=True):
+def stem(frame, *, baseline=0., show_gaps=True, interval=1.):
     """离散电压序列保留漏采间隔。用方向键逐样本回查。"""
     t = np.arange(60)
     y = np.cos(.59*t+frame*.22)*np.exp(-.035*t)
-    rows = [[i,float(v)] for i,v in enumerate(y) if i not in (18,19,20,44)]
-    opt = templates.stem(rows,name="电压",width=2.,size=8.,baseline=baseline,show_gaps=show_gaps)
+    rows = [[i*interval,float(v)] for i,v in enumerate(y) if i not in (18,19,20,44)]
+    opt = templates.stem(rows,name="电压",width=2.,size=8.,baseline=baseline,show_gaps=show_gaps,interval=interval)
+    if interval != 1.:
+        opt["xAxis"] = dict(type="value", name="ms")
     opt["series"][1]["name"] = "采样点"
     opt["yAxis"] = dict(name="V",min=-1.1,max=1.1)
     return opt
@@ -91,7 +103,7 @@ def ecdf(frame, *, guides=(40.,80.,120.), resolution=5.):
     return opt
 
 
-def blandAltman(frame, *, limits=(-6.,8.8), marker="diamond", labels=("下界","均差","上界")):
+def blandAltman(frame, *, limits=(-6.,8.8), marker="diamond", labels=("下界","均差","上界"), inside="circle"):
     """成对转速读数的平均值与差值。三条参考线为本例给定的界限和均差。"""
     rng = np.random.default_rng(47)
     rpm = np.linspace(660.,2100.,84)
@@ -100,6 +112,9 @@ def blandAltman(frame, *, limits=(-6.,8.8), marker="diamond", labels=("下界","
     error += 1.4-error.mean()
     opt = templates.bland_altman(np.column_stack((rpm+error,rpm)),center=1.4,limits=limits,
                                   labels=labels,name="转速差",outlier_symbol=marker)
+    for row in opt["series"][0]["data"]:
+        if not row["accent"]:
+            row["symbol"] = inside
     opt["yAxis"] = dict(min=-14,max=16,name="r/min")
     return opt
 
