@@ -1414,6 +1414,10 @@ class _MassiveControls(QFrame):
         ], _LIVE_WINDOW, demo._on_window, key="window")
         window.setAccessibleName("滚动窗口")
         layout.addWidget(self.stream)
+        from ..chart_lab.atlas.features.signal import SignalFeatures
+        self.features = SignalFeatures(self)
+        self.features.changed.connect(demo._signal_style)
+        layout.addWidget(self.features)
         self.controls = {"points": spin, "window": window, "live": self.live, "threaded": self.threaded}
         self.live.toggled.connect(self._mode)
         self.live.toggled.connect(demo._on_live)
@@ -1426,11 +1430,13 @@ class _MassiveControls(QFrame):
         self.presets.setVisible(not live)
         self.threaded.setVisible(not live)
         self.stream.setVisible(live)
+        self.features.select(live)
 
     def _choose(self):
         self.controls["points"].setValue(self.sizes[self.sender()])
 
     def reset(self):
+        self.features.reset()
         self.threaded.setChecked(True)
         self.points.reset()
         self.live.setChecked(False)
@@ -1516,6 +1522,17 @@ class MassiveDataDemo(QWidget):
         QApplication.instance().aboutToQuit.connect(self.stop)
 
     # -- 参数回调 ----------------------------------------------------------
+    def _signal_style(self, _edits):
+        """调节绘制参数不重新生成数据，也不重启采集。"""
+        if self._plot.currentWidget() is not self.chart:
+            return
+        if not self.chart.update_series(0, self.panel.features.style_patch()):
+            return
+        if self._sess is None and self._ys is not None:
+            self.chart.set_view_range(*self.panel.features.interval(len(self._ys)))
+            self._benchmark_pending = True
+            self._schedule_benchmark()
+
     def _on_points(self, value) -> None:
         self._n = int(value)
         self._rebuild()
@@ -1615,12 +1632,9 @@ class MassiveDataDemo(QWidget):
             "type": "line",
             "name": "传感器信号",
             "data": ys,
-            "lineStyle": {"width": 1.2},
-            "showSymbol": False,
+            **self.panel.features.style_patch(),
         }
-        # 采样配置一律走引擎默认（视口像素宽 × 2 的 minmax 下限）：本演示不再
-        # 提供「关闭采样」档位——百万点全分辨率既无可分辨的视觉收益，实测还会
-        # 让单帧从毫秒级涨到秒级并令事件循环失去响应（Windows 判定 AppHang）。
+        # 只调节引擎支持的采样触发阈值，保留像素列极值与原始下标。
         option = {
             "title": {"text": f"巨量数据 · {n:,} 点"},
             # 单系列无需图例：去掉它可为绘图区腾出高度（长信号图更需要纵向空间）
@@ -1633,6 +1647,9 @@ class MassiveDataDemo(QWidget):
         }
         t0 = time.perf_counter()
         self.chart.set_option(option)
+        first, last = self.panel.features.interval(n)
+        if (first, last) != (0, n-1):
+            self.chart.set_view_range(first, last)
         self.chart.anim.stop()
         self.chart.anim.set_progress(1.0)
         set_ms = (time.perf_counter() - t0) * 1000.0
@@ -1747,8 +1764,10 @@ class MassiveDataDemo(QWidget):
         cpu = res["cpu_ms"]
         reference = f"{cpu:.2f} ms" if cpu is not None else "—"
         source = "后台生成" if self._threaded_used else "数据生成"
+        first, last = self.panel.features.interval(n)
+        span = f"   ·   视窗 {first:,}–{last:,}" if last-first+1 < n else ""
         self.readout.set_rows(
-            [(f"数据点数 {n:,}", ""), (f"采样后绘制点数 {res['points']:,}", ""),
+            [(f"数据点数 {n:,}"+span, ""), (f"采样后绘制点数 {res['points']:,}", ""),
              (f"{source} {self._gen_ms:.1f} ms", ""), (f"配置 {self._last_set_ms:.1f} ms", "")],
             [(f"QPainter 参考最短 {reference}", ""),
              (f"参考预算 {res['budget_ms']:.1f} ms", ""),
@@ -1820,7 +1839,7 @@ class MassiveDataDemo(QWidget):
             # ±5 叠加 + 噪声），留一点余量。
             "yAxis": {"type": "value", "min": -58, "max": 58},
             "series": [{"type": "line", "name": "传感器信号", "data": [],
-                        "showSymbol": False, "lineStyle": {"width": 1.2}}],
+                        **self.panel.features.style_patch()}],
         })
         self.chart.anim.stop()
         self.chart.anim.set_progress(1.0)
