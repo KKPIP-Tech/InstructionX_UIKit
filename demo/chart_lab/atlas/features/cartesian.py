@@ -68,14 +68,24 @@ def pictorialBar():
 
 
 def scatter():
+    assigned = ((ALL+"colorScale", 0),)
+    mapped = ((ALL+"colorScale", 1, 2, 3, 4, 5, 6),)
+    seconds = dict(dimension=1, min=12, max=38, unit="s")
+    diameter = dict(dimension=2, min=6, max=17, unit="px")
     return form(
         ("散点", marker(P+"symbol", title="模具 A"), marker(Q+"symbol", "diamond", title="模具 B"),
          symbol_range(ALL+"symbolSize")),
         ("外观", alpha(ALL+"itemStyle.opacity", .76), width(ALL+"itemStyle.borderWidth", 1., "描边", 0.),
          color("边框", ALL+"itemStyle.borderColor", "text.secondary")),
-        ("颜色", color("模具 A", P+"color", "primary"), color("模具 B", Q+"color", "success"),
-         choice("映射", ALL+"colorScale", ("按系列", None), ("按测值", {"dimension":1}),
-                ("按点径", {"dimension":2}))),
+        ("颜色", color("模具 A", P+"color", "primary", when=assigned),
+         color("模具 B", Q+"color", "success", when=assigned)),
+        ("色阶", choice("映射", ALL+"colorScale", ("按系列", None), ("按测值", seconds),
+                      ("按点径", diameter), ("测值分段", dict(seconds, type="piecewise", levels=[20,24,28])),
+                      ("点径分段", dict(diameter, type="piecewise", levels=[9,12,15])),
+                      ("测值发散", dict(seconds, type="diverging", center=25)),
+                      ("点径发散", dict(diameter, type="diverging", center=11.5)),
+                      hint="以相同量程对比两组样本。点径取原始第三列，不受显示大小影响。"),
+         flag("显示色标", ALL+"colorScale.show", when=mapped)),
     )
 
 
@@ -89,7 +99,13 @@ def effectScatter():
          choice("范围", r+"indices", ("告警组", [0,1,3,4,7]), ("首个点", [0]), ("全部", None), ("关闭", []))),
         ("测点", marker(P+"symbol"), size(P+"symbolSize", 15, "点径"), alpha(P+"itemStyle.opacity", .76)),
         ("描边", width(P+"itemStyle.borderWidth", 1., low=0.),
-         color("填充", P+"color", "primary"), color("轮廓", P+"itemStyle.borderColor", "primary")),
+         color("填充", P+"color", "primary", when=((P+"colorScale", 0),)),
+         color("轮廓", P+"itemStyle.borderColor", "primary")),
+        ("色阶", choice("按高度", P+"colorScale", ("关闭", None),
+                      ("连续", dict(dimension=1, min=0, max=75, unit="m")),
+                      ("分段", dict(dimension=1, type="piecewise", levels=[25,50], min=0, max=75, unit="m")),
+                      ("发散", dict(dimension=1, type="diverging", center=37.5, min=0, max=75, unit="m"))),
+         flag("显示色标", P+"colorScale.show", when=((P+"colorScale", 1, 2, 3),))),
     )
 
 
@@ -102,6 +118,7 @@ def candlestick():
          width(P+"lowerWickWidth", 1.6, "下影线", 0.), alpha(P+"itemStyle.opacity")),
         ("配色", color("上涨", P+"colorUp", "danger"), color("下跌", P+"colorDown", "success"),
          number("小数位", P+"valueFormat.precision", 2, 0, 5)),
+        ("轮廓", color("影线与边框", P+"itemStyle.borderColor", "text.primary")),
     )
 
 
