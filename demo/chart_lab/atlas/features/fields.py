@@ -51,7 +51,17 @@ class Field:
                     and (type(self.default) is float or type(raw) is int))
         return type(raw) is bool
 
+    def outline(self, fields):
+        if self.path.endswith(".borderColor"):
+            width = self.path.removesuffix("Color")+"Width"
+            if width in fields and fields[width].bounds[0] == 0:
+                return width
+        return None
+
     def active(self, values, fields):
+        if width := self.outline(fields):
+            if values.get(width, fields[width].initial()) == 0:
+                return False
         return all(values.get(key, fields[key].initial()) in allowed and fields[key].active(values, fields)
                    for key, *allowed in self.requires)
 
@@ -91,6 +101,9 @@ def activate(fields, values, key, raw):
     """调节子选项时联动启用必要的父选项。主动关闭父项不会丢掉原值。"""
     if not fields[key].accepts(raw):
         raise ValueError(f"不支持的特性 {key}")
+    if width := fields[key].outline(fields):
+        if raw is not None and values.get(width, fields[width].initial()) == 0:
+            activate(fields, values, width, fields[width].initial() or 1.)
     for parent, *allowed in fields[key].requires:
         current = values.get(parent, fields[parent].initial())
         activate(fields, values, parent, current if current in allowed else allowed[0])

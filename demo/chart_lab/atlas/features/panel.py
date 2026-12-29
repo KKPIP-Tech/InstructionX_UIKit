@@ -61,11 +61,16 @@ class _Cell(QWidget):
         field = self.field
         value = values.get(field.path, field.initial())
         hint = self.hint
+        if width := field.outline(fields):
+            if values.get(width, fields[width].initial()) == 0:
+                hint = "选择颜色时将自动显示描边。\n"+hint
         for key, *allowed in field.requires:
             parent = fields[key]
             if values.get(key, parent.initial()) not in allowed:
                 title = parent.choices[allowed[0]][0] if parent.choices else ("开启" if allowed[0] else "关闭")
                 hint = f"调节时将把“{parent.title}”切换为“{title}”\n"+hint
+        if value != field.initial() and not field.active(values, fields):
+            hint = "当前设置暂未启用。\n"+hint
         self.setToolTip(hint)
         self.control.setToolTip(hint)
         self.control.setAccessibleDescription(hint)
