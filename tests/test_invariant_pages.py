@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 if sys.platform == "win32":
@@ -24,6 +25,31 @@ from tests.perf.qt_workspace import dispose, passive
 
 APP = QApplication.instance() or QApplication([])
 ThemeManager.instance().apply(APP)
+
+
+class WindowCapture(unittest.TestCase):
+    def test_stale_then_current_wrong_and_stalled(self):
+        from PySide6.QtCore import QSize
+        from PySide6.QtGui import QImage
+        from tests.perf import native_screen as screen
+
+        window = SimpleNamespace(size=lambda: QSize(128, 96), devicePixelRatioF=lambda: 1.25)
+        expected = QImage(160, 120, QImage.Format_RGBA8888)
+        expected.fill(0)
+        pending = screen._PendingClientSize("旧尺寸")
+        with patch.object(screen, "read_window_client", side_effect=[pending, expected]) as read:
+            self.assertIs(screen.read_settled_client(window), expected)
+            self.assertEqual(read.call_count, 2)
+        with patch.object(screen, "read_window_client", side_effect=pending) as read:
+            with self.assertRaisesRegex(AssertionError, "等待窗口尺寸同步.*旧尺寸"):
+                screen.read_settled_client(window, timeout_ms=0)
+            self.assertEqual(read.call_count, 1)
+        for fault in (QImage(), expected.copy(0, 0, 159, 120), RuntimeError("读取失败")):
+            with (self.subTest(fault=fault),
+                  patch.object(screen, "read_window_client", side_effect=[fault, expected]) as read):
+                with self.assertRaisesRegex(RuntimeError, "客户区尺寸|读取失败"):
+                    screen.read_settled_client(window)
+                self.assertEqual(read.call_count, 1)
 
 
 class Navigation(unittest.TestCase):

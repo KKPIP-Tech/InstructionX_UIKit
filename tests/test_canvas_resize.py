@@ -11,12 +11,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests" / "perf"))
 os.environ.pop("QT_QPA_PLATFORM", None)
-os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.theme import ThemeManager
+from tests.perf.qt_window_check import checked_callbacks, grab_canvas
 from tests.perf.qt_workspace import passive
 
 _FAILURES = []
@@ -27,7 +29,8 @@ ThemeManager.instance().apply(app)
 def check(name):
     def decorate(function):
         try:
-            function()
+            with checked_callbacks():
+                function()
             print(f"  [通过] {name}")
         except Exception:
             _FAILURES.append(name)
@@ -83,17 +86,7 @@ def forbid_resize_grab(viewport):
 
 
 def grab_async(viewport):
-    result = {}
-
-    def captured(image):
-        result["image"] = image.copy()
-
-    viewport.grab_canvas(captured)
-    for _index in range(500):
-        if "image" in result:
-            return result["image"]
-        pump(2)
-    raise AssertionError("Canvas 异步回读超时")
+    return grab_canvas(viewport, timeout_ms=1000)
 
 
 @check("Canvas 图表连续缩放直接渲染且动画与数据不中断")
@@ -226,7 +219,10 @@ def _():
         # 0.5 秒仍是短测，但足以让移动和缩放阶段观察到真实变化。
         results = measure_case(app, "complex", 0.5, ROOT, output, AudioProbe(False),
                                functional_only=True)
-        assert len(results) == 4
+        assert [item["phase"] for item in results] == ["static", "move", "resize", "recover"]
+        for item in results:
+            image = QImage(str(output / f"complex_{item['phase']}.png"))
+            assert not image.isNull() and list(image.size().toTuple()) == item["pixel_size"], item
         assert all(item["interaction_ok"] for item in results)
         assert all(not item["performance_gate_pass"] and not item["resources"] for item in results)
     finally:

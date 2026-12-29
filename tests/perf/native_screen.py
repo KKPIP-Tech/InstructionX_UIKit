@@ -44,6 +44,10 @@ def grab_native_window(window):
     return result.copy()
 
 
+class _PendingClientSize(RuntimeError):
+    """Qt 的 resize 已返回，X11 仍在显示上一次尺寸。"""
+
+
 def _read_xcb_client(window):
     """直接读本进程的 X11 窗口。根窗口不含合成后的客户区时，grabWindow 可能只返回纯黑。"""
     from PySide6.QtGui import QGuiApplication
@@ -77,13 +81,38 @@ def _read_xcb_client(window):
     data = bind("xcb_get_image_data", pointer, pointer)
     free = ctypes.CDLL(None).free
     free.argtypes, free.restype = [pointer], None
+
+    class Geometry(ctypes.Structure):
+        _fields_ = [("type", ctypes.c_uint8), ("depth", ctypes.c_uint8),
+                    ("sequence", ctypes.c_uint16), ("length", word), ("root", word),
+                    ("x", ctypes.c_int16), ("y", ctypes.c_int16),
+                    ("width", ctypes.c_uint16), ("height", ctypes.c_uint16)]
+
+    get_geometry = bind("xcb_get_geometry", Cookie, pointer, word)
+    geometry_reply = bind("xcb_get_geometry_reply", ctypes.POINTER(Geometry),
+                          pointer, Cookie, ctypes.POINTER(pointer))
+    xid = int(window.winId())
+    error = pointer()
+    geometry = geometry_reply(connection, get_geometry(connection, xid), ctypes.byref(error))
+    try:
+        if error or not geometry:
+            raise RuntimeError("X11 无法查询测试窗口尺寸")
+        actual = geometry.contents.width, geometry.contents.height
+        # 放大时提前读会得到 BadMatch，缩小时提前读可能得到旧画面的左上角。
+        if actual != (width, height):
+            raise _PendingClientSize(f"请求 {width}×{height}，X11 实际 {actual[0]}×{actual[1]}")
+    finally:
+        free(geometry)
+        free(error)
+
     error = pointer()
     # ZPixmap 带全部颜色平面。当前测试仅支持每像素四字节的本机真彩色画面。
-    cookie = request(connection, 2, int(window.winId()), 0, 0, width, height, 0xffffffff)
+    cookie = request(connection, 2, xid, 0, 0, width, height, 0xffffffff)
     response = reply(connection, cookie, ctypes.byref(error))
     try:
         if error or not response:
-            raise RuntimeError("X11 无法读取测试窗口客户区")
+            code = ctypes.string_at(error, 2)[1] if error else None
+            raise RuntimeError(f"X11 无法读取测试窗口客户区，错误码 {code}，尺寸 {width}×{height}")
         depth = ctypes.string_at(response, 2)[1]
         size = length(response)
         if depth not in (24, 32) or size != width * height * 4 or not data(response):
@@ -94,6 +123,36 @@ def _read_xcb_client(window):
     finally:
         free(response)
         free(error)
+
+
+def read_settled_client(window, timeout_ms=3000):
+    """在测试主动调整大小后，等指定的物理尺寸真正生效，拒绝旧画面与截断图。"""
+    from tests.perf.qt_window_check import wait_for_scene
+
+    expected = window.size() * window.devicePixelRatioF()
+    captured = None
+    detail = ""
+
+    def ready():
+        nonlocal captured, detail
+        current = window.size() * window.devicePixelRatioF()
+        if current != expected:
+            detail = f"当前 Qt 尺寸 {current.toTuple()}"
+            return False
+        try:
+            captured = read_window_client(window)
+        except _PendingClientSize as exc:
+            detail = str(exc)
+            return False
+        if captured.isNull() or captured.size() != expected:
+            raise RuntimeError(f"客户区尺寸 {captured.size().toTuple()}，期望 {expected.toTuple()}")
+        return True
+
+    try:
+        wait_for_scene(ready, "窗口尺寸同步", timeout_ms)
+    except AssertionError as exc:
+        raise AssertionError(f"{exc}，目标 {expected.toTuple()}，{detail}") from exc
+    return captured
 
 
 def read_window_client(window):
