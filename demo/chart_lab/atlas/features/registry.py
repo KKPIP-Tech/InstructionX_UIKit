@@ -31,4 +31,7 @@ def options(entry):
     if 38 <= entry.number <= 54:
         from . import analysis
         return getattr(analysis, entry.key)()
+    if 55 <= entry.number <= 61:
+        from . import special
+        return getattr(special, entry.key)()
     return {}
