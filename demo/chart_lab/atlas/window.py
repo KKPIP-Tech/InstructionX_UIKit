@@ -62,6 +62,7 @@ class AtlasWindow(Paper):
             self.setWindowTitle("图表图鉴 · InstructionX UIKit")
             self.setAttribute(Qt.WA_DeleteOnClose)
         self.player = self.editor = self.comparison = None
+        self._applying_brush = False
         self._playing = False
         self._in_tick = False
         self._code = ""
@@ -427,6 +428,7 @@ class AtlasWindow(Paper):
         self.preset.setCurrentIndex(other.preset.currentIndex())
         self.adjust.setChecked(other.adjust.isChecked())
         self.display.restore(other.display.patch())
+        self._brush_domain = None
         self.features.copy_values(other.features)
         self._features(dict(other.player.edits))
         if (index := other.variant.currentIndex()) >= 0:
@@ -458,9 +460,12 @@ class AtlasWindow(Paper):
                     name = series.get("name")
                     if name and view.is_series_visible(name) != source_view.is_series_visible(name):
                         view.set_series_visible(name, source_view.is_series_visible(name))
+        self._brush_domain = other._brush_domain
+        self._restore_brush()
         self._sync()
 
     def _load(self,entry, *, frame=0):
+        self._brush_domain = None
         self.clock.stop()
         self.records.release()
         self._close_pair()
@@ -689,6 +694,13 @@ class AtlasWindow(Paper):
                         message += "    ·    Alt "+action
                     self._message(message)
                 return
+            if "domain" in info and info.get("primary") and self.entry.mode == "2d":
+                self._brush_domain = info["domain"]
+                # 拖动或单击清空后，旧的预选不再代表图上的选区。
+                preset = self.player.edits.get("!brush")
+                if preset and preset != self._brush_domain and not self._applying_brush:
+                    self.features.shortcut({"!brush": 0})
+                    self.player.edits.pop("!brush")
             if info.get("kind")=="fixed":
                 self._message(f"节点 {info['nodeId']} 已固定    ·    重置可恢复布局")
                 return
@@ -799,7 +811,7 @@ class AtlasWindow(Paper):
         if self.player and self.player.edits and (
                 self.player.entry.key in {"correlation", "visualMap", "graphic", "calendar", "voxel3D"}
                 or "@gradient" in self.player.edits or "@levels" in self.player.edits):
-            self.player.configure(self.player.edits, self.display.patch())
+            self._configure(self.player.edits)
         if self.tab.current() in (1,2):
             self._page(self.tab.current())
         self.refresh.start()
@@ -858,9 +870,37 @@ class AtlasWindow(Paper):
     def _reconnect(self):
         self._change(reconnect=True)
 
+    def _restore_brush(self):
+        if self._brush_domain is None:
+            return
+        # 保留拖动产生的浮点类目边界，和 ChartLink 同步两个视口时的坐标约定相同。
+        from InstructionX_UIKit.charts.selection import select
+        if not select(self.player.widget, *self._brush_domain, origin=None, linked=True):
+            self._brush_domain = None
+            self._message("选区已清除")
+
+    def _configure(self, edits):
+        previous = self.player.edits
+        domain = self._brush_domain
+        if (previous.get("!brush") != edits.get("!brush")
+                or (domain and any(k.startswith("@") and previous.get(k) != edits.get(k)
+                                   for k in previous.keys() | edits.keys()))):
+            domain = None
+        self._applying_brush = True
+        try:
+            self.player.configure(edits, self.display.patch())
+        finally:
+            self._applying_brush = False
+        if domain is not None:
+            self._brush_domain = domain
+            self._restore_brush()
+        elif "!brush" not in edits and self._brush_domain is not None:
+            self._brush_domain = None
+            self._message("选区已清除")
+
     def _features(self, edits):
         previous = self.player.edits
-        self.player.configure(edits, self.display.patch())
+        self._configure(edits)
         if self.comparison:
             if self.entry.key == "waterfall3D" and previous.get("@selected") != edits.get("@selected"):
                 self._selected = edits.get("@selected", -1)
@@ -880,6 +920,7 @@ class AtlasWindow(Paper):
     def _display_changed(self, patch):
         for view in self.player.views:
             view.update_option(patch)
+        self._restore_brush()
         self.refresh.start()
 
     def _restyle(self,index):
@@ -888,6 +929,7 @@ class AtlasWindow(Paper):
             for n,view in enumerate(self.player.views):
                 preset = self.player.preset or self.player.presets[n]
                 view.update_option({"chartStyle":dict(preset=preset)})
+            self._restore_brush()
             self.refresh.start()
 
     def _reset(self):
@@ -900,13 +942,14 @@ class AtlasWindow(Paper):
         edits = self.features.shortcut(feature_values(key, index, self.features.fields))
         if self.player.edits:
             # 叠加在自定义配置上的快捷选择必须保留其余选项。
-            self.player.configure(edits, self.display.patch())
+            self._configure(edits)
         else:
             # 仅快速切换样式时沿用原路径和数据版本。
             target, patch = variant(key, index)
             self.player.widget.update_series(target, patch)
             if key == "bar":
                 self.player.widget.update_series(0, patch)
+            self._restore_brush()
         self.refresh.start()
 
     def _camera_state(self,*_):
