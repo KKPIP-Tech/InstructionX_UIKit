@@ -51,6 +51,22 @@ class DiscoveryProtocol(unittest.TestCase):
             with self.subTest(change=changed), self.assertRaises(ValueError):
                 check(dict(base, **changed), actions, prove=True)
 
+    def test_repair_rejects_unproved_result(self):
+        actions = ("add", "reset")
+        base = dict(exit=0, search=dict(labels=list(actions), trace=[], status="bounded_clear"),
+                    differences=[], additional_audits=["Subject.safe"])
+        check = run_discovery.validate_repaired
+        check(base, actions)
+        for changed in [
+            dict(exit=False), dict(exit=1), dict(exit=2), dict(additional_audits=[]),
+            dict(differences=[dict(step=2)]),
+            dict(search=dict(base["search"], status="inconclusive")),
+            dict(search=dict(base["search"], labels=["reset", "add"])),
+            dict(search=dict(base["search"], trace=[1])),
+        ]:
+            with self.subTest(change=changed), self.assertRaises(ValueError):
+                check(dict(base, **changed), actions)
+
     def test_discovery_inputs(self):
         folder = Path(__file__).resolve().parent / "discovery"
         self.assertCountEqual(run_discovery.SOURCES, [p.stem for p in folder.glob("*.lean")])
@@ -60,6 +76,13 @@ class DiscoveryProtocol(unittest.TestCase):
             printed = ["Subject."+line.split()[-1] for line in body.splitlines()
                        if line.startswith("#print axioms ")]
             self.assertCountEqual(laws, printed)
+        repairs = folder / "repaired"
+        self.assertCountEqual(run_discovery.REPAIRS, [p.stem for p in repairs.glob("*.lean")])
+        for model, laws in run_discovery.REPAIRS.items():
+            body = (repairs/(model+".lean")).read_text(encoding="utf-8")
+            self.assertIn("theorem safe : Safe model", body)
+            self.assertCountEqual(laws, ["Subject."+line.split()[-1] for line in body.splitlines()
+                                         if line.startswith("#print axioms ")])
         for adapter in (callbacks, notification, publishing):
             self.assertEqual(len(set(adapter.ACTIONS)), len(adapter.ACTIONS))
             self.assertTrue(adapter.samples())
@@ -183,6 +206,19 @@ class SaveControls(unittest.TestCase):
                 self.assertEqual(result["final"], [3, 3, 0, final_owner, 1, 1, 0])
                 self.assertFalse(any(map(publishing.violates, result["states"])))
 
+    def test_all_interleavings(self):
+        for label, events in publishing.samples().items():
+            with self.subTest(label=label):
+                states = publishing.observe(events)["states"]
+                target, counts = 3, [0, 0]
+                for event, row in zip(events, states[1:], strict=True):
+                    idx = publishing.ACTIONS.index(event)
+                    counts[idx] += 1
+                    if counts[idx] == 2:
+                        target = idx+1
+                    staged = sum(i+1 for i, n in enumerate(counts) if n == 1)
+                    self.assertEqual(row, [*counts, staged, target, *(int(n >= 2) for n in counts), 0])
+
     def test_infeasible_schedule(self):
         with self.assertRaisesRegex(ValueError, "三个阶段"):
             publishing.observe(["nextA"] * 4)
@@ -190,7 +226,7 @@ class SaveControls(unittest.TestCase):
 
 class SaveCleanup(unittest.TestCase):
     def setUp(self):
-        results, known, wanted = [], [], []
+        results, wanted = [], []
         for first, second in [(1, 2), (2, 1)]:
             a, b = (publishing.ACTIONS[i-1] for i in (first, second))
             result = publishing.observe([a, a, b, a])
@@ -205,12 +241,9 @@ class SaveCleanup(unittest.TestCase):
             outcome = result["final"]
             self.assertEqual(outcome[:3], [3, 3, 0])
             results.append((cleaned[2], cleaned[-1], outcome[3], outcome[first+3], outcome[second+3]))
-            known.append((0, 1, first, 1, 2))
             wanted.append((second, 0, second, 1, 1))
-        self.assertIn(results, (known, wanted), "保存结果与已知形态不同，需重新检查")
         self.actual, self.expected = results, wanted
 
-    @outstanding
     def test_pending_write_survives(self):
         self.assertEqual(self.actual, self.expected, "已发布的一方不应在清理时删掉另一方的暂存内容")
 

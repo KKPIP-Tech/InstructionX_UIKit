@@ -86,9 +86,11 @@ def _run(target, events):
 
     def read():
         staged = [p for p in target.parent.iterdir() if p != target]
-        if len(staged) > 1:
-            raise AssertionError("目录已支持多个暂存项，需更新模型并重验隔离")
-        return [*phase, contents(staged[0]) if staged else 0, contents(target),
+        owners = sorted(contents(p) for p in staged)
+        if owners != [i+1 for i, state in enumerate(phase) if state == 1]:
+            raise AssertionError(f"暂存内容与仍在等待替换的调用不符 {owners}，阶段 {phase}")
+        # 甲、乙独占两位。两份同时存在时掩码为 3。
+        return [*phase, sum(owners), contents(target),
                 *status, int(removed_other)]
 
     states = [read()]
@@ -115,7 +117,7 @@ def _run(target, events):
                     raise AssertionError("系统替换与保存返回的结果不一致")
                 phase[index], status[index] = boundary, code
                 row = read()
-                if boundary == 3 and states[-1][2] == 2 - index and row[2] == 0:
+                if boundary == 3 and states[-1][2] & (2 - index) and not row[2] & (2 - index):
                     removed_other = True
                     row[-1] = 1
                 states.append(row)

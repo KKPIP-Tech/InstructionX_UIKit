@@ -28,6 +28,9 @@ LAWS = {
     "Publishing": ("Subject.cleanup_takes_other", "Subject.own_removal"),
     "Notification": ("Subject.nested_delivery", "Subject.fresh_once"),
 }
+REPAIRS = {
+    "Publishing": ("Subject.publication", "Subject.advance_owns", "Subject.isolated", "Subject.safe"),
+}
 DEPTH = 6
 
 
@@ -61,7 +64,7 @@ def validate_witness(record, actions, *, prove):
 def search(driver, lean, fragment, folder, *, actual=None):
     args = [sys.executable, "-B", str(driver), str(fragment), "--lean", lean, "--depth", str(DEPTH),
             "--out", str(folder)]
-    laws = sorted(LAWS[fragment.stem])
+    laws = sorted((REPAIRS if fragment.parent.name == "repaired" else LAWS)[fragment.stem])
     for theorem in laws:
         args.extend(["--require-theorem", theorem])
     args.extend(["--prove-bound"] if actual is None else ["--actual", str(actual)])
@@ -87,13 +90,26 @@ def search(driver, lean, fragment, folder, *, actual=None):
     return directory.name, data
 
 
+def validate_repaired(record, actions):
+    search = record["search"]
+    if (type(record["exit"]) is not int or record["exit"] != 0
+            or search["status"] != "bounded_clear" or search["trace"] != []
+            or search["labels"] != list(actions) or record["differences"]
+            or "Subject.safe" not in record["additional_audits"]):
+        raise ValueError("修复模型缺少安全证明、发现反例或与实际操作不符")
+
+
 def run_case(name, driver, lean, folder):
     folder.mkdir()
     base = ROOT / "tests" / "discovery"
     fragment = base / (name+".lean")
     files = [fragment, base / (name.lower()+".py"), driver, driver.with_name("InvariantSearch.lean")]
     files.extend(ROOT / "InstructionX_UIKit" / p for p in SOURCES[name])
-    digests = {p.name: digest(p) for p in files}
+    fixed = name in REPAIRS
+    current = base / "repaired" / fragment.name if fixed else fragment
+    if fixed:
+        files.append(current)
+    digests = {str(p): digest(p) for p in files}
     write(folder / "inputs.json", digests)
     # 先保存无实际样本、无预设操作的搜索，之后才载入 Qt 或双线程回放。
     path, first = search(driver, lean, fragment, folder)
@@ -108,33 +124,43 @@ def run_case(name, driver, lean, folder):
     if len(states) != len(witness["states"]):
         raise AssertionError("未能实际回放全部操作")
     for i, (observed, predicted) in enumerate(zip(states, witness["states"], strict=True)):
-        if observed != predicted:
+        if fixed and i == len(states) - 1:
+            if observed == predicted or adapter.violates(observed) or not adapter.violates(predicted):
+                raise AssertionError("原反例在当前实现未得到明确修复")
+        elif observed != predicted:
             raise AssertionError(f"第 {i} 步首次分歧。实测 {observed}，模型 {predicted}")
     if name == "Notification":
         fresh = adapter.observe(witness["events"], live=True)
         write(folder / "real-timer.json", fresh)
         if any(result[field] != fresh[field] for field in ("states", "applied", "stale")):
             raise AssertionError("受控时钟与 Qt 定时器回放不符，须检查调度条件")
-    if not adapter.violates(states[-1]) or any(map(adapter.violates, states[:-1])):
+    if any(map(adapter.violates, states[:-1])) or (not fixed and not adapter.violates(states[-1])):
         raise AssertionError("实际效果不支持反例或其最短性")
     rows = []
+    if fixed:
+        rows.append(dict(name="旧模型最短反例", events=witness["events"], states=states))
     for key, events in adapter.samples().items():
         real = adapter.observe(events)
         validate(real["states"])
         rows.append(dict(name=key, events=events, states=real["states"]))
     actual = folder / "observed.json"
     write(actual, rows)
-    reverse, record = search(driver, lean, fragment, folder, actual=actual)
-    if validate_witness(record, adapter.ACTIONS, prove=False) != witness:
+    reverse, record = search(driver, lean, current, folder, actual=actual)
+    if fixed:
+        validate_repaired(record, adapter.ACTIONS)
+        if any(adapter.violates(s) for r in rows for s in r["states"]):
+            raise AssertionError("实际操作违反独立判据")
+    elif validate_witness(record, adapter.ACTIONS, prove=False) != witness:
         raise ValueError("检查真实输入时产生不同的候选")
     if (not rows or record["actual_count"] != len(rows)
             or json.loads((folder/reverse/"actual.json").read_bytes()) != rows):
         raise ValueError("实际样本缺失或被预筛")
     if record["differences"]:
         raise AssertionError(f"实际操作与模型首次分歧 {record['differences'][0]}")
-    if digests != {p.name: digest(p) for p in files}:
+    if digests != {str(p): digest(p) for p in files}:
         raise ValueError("检查期间源码或搜索器发生变化")
-    return dict(search=path, reverse=reverse, events=witness["events"], reproduced=True,
+    return dict(search=path, reverse=reverse, events=witness["events"], reproduced=not fixed,
+                current_laws=record["additional_audits"], current_search=record["search"]["status"],
                 proof=first["proofs"], laws=first["required_theorems"],
                 shorter_safe_through=first.get("proven_depth"),
                 attempts=first["search"]["attempts"], distinct=first["search"]["states"],
@@ -173,7 +199,8 @@ def main(argv=None):
             try:
                 case = run_case(name, driver, lean, out / name)
                 info["models"][name] = case
-                print(f"{name} 实际复现 {case['events']}。反向核对 {case['samples']} 条，"
+                state = "仍复现" if case["reproduced"] else "已修复"
+                print(f"{name} {state} {case['events']}。反向核对 {case['samples']} 条，"
                       f"共 {case['observations']} 个状态", flush=True)
             except Exception as exc:
                 info["errors"][name] = f"{type(exc).__name__} {exc}"
@@ -185,8 +212,8 @@ def main(argv=None):
     except (OSError, ValueError, ImportError, subprocess.SubprocessError) as exc:
         info["errors"]["environment"] = str(exc)
         print(f"[配置] {exc}", file=sys.stderr)
-    # 这里只跟踪已有反证的模型。实现修复、范围改变或证据不全都需要重新建模。
-    info["exit"] = 2 if info["errors"] or not info["models"] else 1
+    open_case = any(row["reproduced"] for row in info["models"].values())
+    info["exit"] = 2 if info["errors"] or not info["models"] else int(open_case)
     write(out / "summary.json", info)
     return info["exit"]
 
