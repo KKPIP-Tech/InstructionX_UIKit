@@ -660,6 +660,7 @@ class CodeEditor(QWidget):
         self._gutter.refresh()
         self._minimap.update()
         self._update_bracket_colors()
+        self._refresh_search_view()
 
     def _refresh_text_style(self) -> None:
         """文本区实例级 QSS：主题令牌底色 / 前景 / 字体 / 选区色。
@@ -951,6 +952,7 @@ class CodeEditor(QWidget):
         self._text.setLineWrapMode(
             QPlainTextEdit.WidgetWidth if on else QPlainTextEdit.NoWrap)
         self._update_bracket_colors()
+        self._refresh_search_view()
 
     def set_minimap_visible(self, on: bool) -> None:
         self._minimap.setVisible(bool(on))
@@ -1577,6 +1579,7 @@ class CodeEditor(QWidget):
         self._search_matches = []
         self._search_index = -1
         self._search_revision = None
+        self._search_ascii = True
 
     def find_update(self) -> None:
         """按浮条输入索引全文的非空命中，并为视口重新生成高亮。"""
@@ -1587,7 +1590,8 @@ class CodeEditor(QWidget):
             doc = self._text.document()
             self._search_revision = doc.revision()
             text = self.text()
-            wide = _NON_BMP.search(text) is not None
+            self._search_ascii = text.isascii()
+            wide = not self._search_ascii and _NON_BMP.search(text) is not None
             previous = extra = next_block = 0
             for match in rx.finditer(text):
                 start, end = match.span()
@@ -1629,6 +1633,57 @@ class CodeEditor(QWidget):
                 self._search_revision == self._text.document().revision()):
             self._show_search_matches()
 
+    def _search_slices(self, block, top, lo, hi):
+        """限制特别长的段落。Qt 的最后一块含文末留白，不能拿块底去命中测试。"""
+        layout = block.layout()
+        if hi - lo <= _SEARCH_WINDOW or not layout.lineCount():
+            yield lo, hi
+            return
+        area = self._text
+        origin = block.position()
+        starts, ends = self._search_starts, self._search_ends
+        if layout.lineCount() > 1:
+            # 自动折行后从首末可见排版行取完整逻辑区间，包含双向文本与跨行命中。
+            lines = range(layout.lineCount())
+            first = bisect_right(lines, -top, key=lambda i: layout.lineAt(i).y()) - 1
+            last = bisect_left(lines, area.viewport().height() - top, key=lambda i: layout.lineAt(i).y())
+            start = layout.lineAt(max(0, first)).textStart()
+            stop = layout.lineAt(last).textStart() if last < len(lines) else block.length()
+            lo = bisect_left(ends, origin + start, lo, hi)
+            hi = bisect_right(starts, origin + stop, lo, hi)
+            yield lo, hi
+            return
+
+        line = layout.lineAt(0)
+        x = -area.contentOffset().x()
+        left = line.xToCursor(x)
+        right = line.xToCursor(x + area.viewport().width())
+        if self._search_ascii:
+            yield (bisect_left(ends, origin + min(left, right), lo, hi),
+                   bisect_right(starts, origin + max(left, right), lo, hi))
+            return
+        # 混排时视觉上的左右端点不一定是逻辑位置的最小值和最大值。
+        # 沿排版顺序收集可见光标，跳过处可能相隔数万字符，不能直接取外包区间。
+        positions = {left, right}
+        pos = left
+        while pos != right:
+            pos = layout.rightCursorPosition(pos)
+            if pos in positions:
+                break
+            positions.add(pos)
+        # 方向切换点可共用一个视觉插入位，两侧各保留一个字符。
+        first = last = None
+        for pos in sorted(positions):
+            if last is not None and pos > last + 1:
+                yield (bisect_left(ends, origin + first - 1, lo, hi),
+                       bisect_right(starts, origin + last + 1, lo, hi))
+                first = None
+            if first is None:
+                first = pos
+            last = pos
+        yield (bisect_left(ends, origin + first - 1, lo, hi),
+               bisect_right(starts, origin + last + 1, lo, hi))
+
     def _show_search_matches(self) -> None:
         starts, ends = self._search_starts, self._search_ends
         if len(starts) <= _SEARCH_WINDOW:
@@ -1637,25 +1692,17 @@ class CodeEditor(QWidget):
             # 只将可见行交给 Qt。特别长的单行按水平滚动位置再次定位。
             ranges = []
             area = self._text
-            width = area.viewport().width()
-            for block, top, height in area._visible_blocks():
+            for block, top, _height in area._visible_blocks():
                 lo = bisect_right(ends, block.position())
                 hi = bisect_left(starts, block.position() + block.length())
-                if hi - lo > _SEARCH_WINDOW:
-                    y = max(0, int(top))
-                    left = area.cursorForPosition(QPoint(0, y)).position()
-                    right = area.cursorForPosition(
-                        QPoint(width, min(area.viewport().height() - 1, int(top + height - 1)))
-                    ).position()
-                    lo = max(lo, bisect_left(ends, min(left, right)))
-                    hi = min(hi, bisect_right(starts, max(left, right)))
-                for i in range(lo, hi):
-                    left, right = self._match_at(i)
-                    if ranges and left <= ranges[-1][1]:
-                        # 仅合并高亮底色，保留独立的定位、替换和当前项。
-                        ranges[-1] = (ranges[-1][0], right)
-                    else:
-                        ranges.append((left, right))
+                for begin, end in self._search_slices(block, top, lo, hi):
+                    for i in range(begin, end):
+                        left, right = self._match_at(i)
+                        if ranges and left <= ranges[-1][1]:
+                            # 仅合并高亮底色，保留独立的定位、替换和当前项。
+                            ranges[-1] = (ranges[-1][0], right)
+                        else:
+                            ranges.append((left, right))
         self._search_matches = ranges
         current = self._match_at(self._search_index) if self._search_index >= 0 else None
         self._regions.set_search_matches(ranges, current)
@@ -1904,6 +1951,7 @@ class CodeEditor(QWidget):
                     b.setVisible(False)
         self._gutter.update()
         self._update_bracket_colors()
+        self._refresh_search_view()
 
     def fold_points(self) -> dict:
         """可折叠起始行 ``{起始行: 结束行}``（1-based，结束行含）。"""
@@ -1967,6 +2015,7 @@ class CodeEditor(QWidget):
         self._gutter.update()
         self._minimap.schedule_refresh()
         self._update_bracket_colors()
+        self._refresh_search_view()
 
     # ------------------------------------------------------------------
     # 缩进选择区（Tab / Shift+Tab）
