@@ -1,6 +1,6 @@
 # 不变量与回归测试
 
-在 `uniform_test` 分支的仓库根目录运行。沿用 Python 3.14、PySide6 6.12.0 和当前虚拟环境。脚本独立启动，无需下载交接包、安装额外依赖或访问在线服务。
+在 `uniform_test` 分支的仓库根目录运行。沿用 Python 3.14、PySide6 6.12.0 和当前虚拟环境。日常回归独立启动，无需下载交接包或访问在线服务。另有[形式化核验](formal/README.md)使用本机 Lean 4.24.0，需单独运行。
 
 ## 选择检查范围
 
@@ -10,7 +10,7 @@
 | 无样本的全量回归 | `& .venv\Scripts\python.exe tests/run_invariants.py --full --no-samples` | 全部独立脚本，医疗与空间样本使用空目录 |
 | 复用本机样本 | `& .venv\Scripts\python.exe tests/run_invariants.py --full` | 已有完整输入按原读取流程检查，缺件按各脚本的约定走小型测试输入 |
 | 不接受任何跳过或已知失败 | `& .venv\Scripts\python.exe tests/run_invariants.py --strict` | 同一快速范围，已知失败、整项或内部跳过、未验证和静默退出均令命令失败 |
-| 重放未修复问题 | `& .venv\Scripts\python.exe tests/test_invariant_known.py --strict` | 取消预期失败标记，另做 20,001 次实际替换并验证一次撤销 |
+| 重放修复前的输入 | `& .venv\Scripts\python.exe tests/test_invariant_known.py --strict` | 12 个常规断言，含 20,001 次替换和一次撤销 |
 | 单独调查一次换源 | `& .venv\Scripts\python.exe tests/test_invariant_source_orders.py SourceOrders.test_orders` | 出错时查看组件名和完整事件次序 |
 
 Linux 可换用 `.venv/bin/python`，按当前环境设置 `QT_QPA_FONTDIR`，或传入 `--font-dir`。全量回归以 `offscreen` 作为默认平台，历史 Canvas 脚本仍有自行选择桌面平台的情况。无显示器的 Linux 按已有工作流使用 `xvfb-run -a` 提供显示环境。已有 CI 入口仍是 [tools/run_test_wall.py](../tools/run_test_wall.py)。新入口调用同一个并行运行器并独立核查结果。不会触发远程任务。仅局部复测需要控制并发时使用 `-j 1` 等参数。不要设置 `PYTHONOPTIMIZE` 或使用 `-O`，它们会移除原有脚本中的断言。
@@ -48,27 +48,25 @@ Linux 可换用 `.venv/bin/python`，按当前环境设置 `QT_QPA_FONTDIR`，�
 
 1. 写明宿主输入和公开承诺。先验证正常输入确实改变了可观察结果，再检查错误输入没有污染后续状态。
 2. 选独立判据。优先重读输出、核对源像素、用小数据朴素计算或版本快照，不把同一生产函数调用两次当作期望值。
-3. 只枚举真实可能的事件。报告最短失败前缀、初始值、可复现次序和搜索上限。超时用于限制等待，成功由真实信号、像素、版本或状态决定。
+3. 区分实际可达的事件与模型假设。把原生输入独立送回模型，保留模型拒绝的真实操作。人工构造的非法组合单独作为对照。报告最短失败前缀、初始值、可复现次序和搜索上限。超时用于限制等待，成功由真实信号、像素、版本或状态决定。
 4. 工作线程异常要传回测试线程，可使用 [in_worker](./_worker.py)。它不处理 GUI 事件，仅用于不需要界面线程应答的生产者。Qt 回调使用 [checked_callbacks](perf/qt_window_check.py)。在清理路径放行屏障、等待工作结束、释放控件。
 5. 对脚本项、子用例和实际输入组合分别计数。涉及窗口或设备的回归，用原生脚本另行核验。不要以离屏耗时、提交信号或一次桌面运行代替 4K 帧率验收。
 
-## 已复现的反例
+## 从反例到常规回归
 
-[严格重放脚本](test_invariant_known.py)以首次复现的具体结果限制日常运行中的 `expectedFailure`。探测操作在 `setUp` 中完成，其他异常和不同错误形态都会令常规运行失败。若实现已符合期望，`unexpected success` 会要求维护者确认修复。修复后把原场景移至对应的普通回归，保留输入、对照和期望值。不要直接改写旧快照或放宽断言。
+[原始反例入口](test_invariant_known.py)保留 12 个普通断言，包括 20,001 次替换后一次撤销。运行时无需添加任何选项，旧命令中的 `--strict` 仍可使用。要定位单个问题，可以执行 `python tests/test_invariant_known.py Outstanding.test_overlapping_saves`。测试直接检查公开行为，不使用 `expectedFailure` 豁免原故障。
 
-| 用例（省略 test_） | 最小条件 | 当前观察与要保护的行为 |
-| --- | --- | --- |
-| `adjacent_file` | 在临时目录预建 `work.json.tmp`，再保存 `work.json` | 无关文件被移走。保存或明确拒绝时都应保留原字节。 |
-| `overlapping_saves` | [两个线程](./_layout_interleaving.py)到达同路径替换边界，先放行甲并重读，再放行乙 | 甲返回成功却已发布乙，乙替换时源文件消失。当前调度要求两次各自发布。如果未来改为串行或显式拒绝并发，应重审调度前提，并继续验证未成功者的内容不会冒充成功者发布。 |
-| `history_limit` | 执行甲乙，撤销一次，容量从 3 改为 1，再撤销 | 可重做数为 2，超过上限 1。 |
-| `equivalent_shortcuts` | 两个命令分别绑定 `Ctrl+Shift+K` 与 `Shift+Ctrl+K` | Qt 确认按键等价，管理器却启用了两条且未报告冲突。 |
-| `boolean_version`、`fractional_version` | 版本号为 `true` 或 `1.5` | 均按版本 1 无诊断加载。测试按版本号应为整数的约束要求拒绝，两项需与兼容性约定一并确认。 |
-| `migration_future` | 旧版本 0 的迁移回调返回高于当前的版本 | 被重标为当前版本。测试要求拒绝未知版本并保留诊断。 |
-| `overflow_version`、`overflow_panel` | 版本或浮动面板位置含 `1e999` | 转整数时溢出。文件版本有误时应返回诊断，面板有误时应保留正常邻项。 |
-| `search_lines`、`search_count` | 首行 2,000 个命中加第二行 1 个，或共 20,001 个命中 | 行集合丢掉第二行，命中总数停在 20,000。 |
-| `full_edit_and_undo` | 仅严格重放，执行 20,001 处替换后撤销 | 仍剩一个旧字符。应全部替换，且一次撤销可还原全文。 |
+| 用例（省略 test_） | 原始输入与当前要求 |
+| --- | --- |
+| `adjacent_file` | 先建 `work.json.tmp`，保存 `work.json` 时保留相邻文件的全部字节。 |
+| `overlapping_saves` | 让[两位写入者](./_layout_interleaving.py)同时到达替换边界，依次放行并读回。成功返回的写入者只能发布自己的内容，清理不得删除另一位仍在使用的文件。 |
+| `history_limit` | 执行两次、撤销一次、容量从 3 变为 1、再撤销。各栈分别保留最近的记录。另有 270 组改变容量和方向的回放，丢弃的记录不能在扩容后复活。 |
+| `equivalent_shortcuts` | `Ctrl+Shift+K` 和 `Shift+Ctrl+K` 经 Qt 解析后等价。报告冲突、停用双方，解除冲突后恢复可用者。 |
+| `boolean_version`、`fractional_version`、`overflow_version` | 对 `true`、`1.5`、`1e999` 返回可检查的版本诊断，同时保留原有整数字符串和整数值兼容路径。 |
+| `migration_future`、`overflow_panel` | 迁移回调越过支持的版本须拒绝。单个面板坐标溢出则隔离该面板，保留相邻有效内容。 |
+| `search_lines`、`search_count`、`full_edit_and_undo` | 核对第 2,001 个命中所在行、全文总数、所有替换和单次撤销。另按真实光标定位检查文末留白、折行、双向文字及横移后可见的命中。 |
 
-这里分别记录输入和断言。多个场景可以来自同一原因。手动检查特定反例时，例如运行 `python tests/test_invariant_known.py --strict Outstanding.test_overlapping_saves`。单独运行严格脚本当前会返回非零，原始断言和实际差异应保留。
+[主动搜索回放](test_invariant_discovery.py)另查添加快捷键的信号内禁用命令、两个写入者交错清理和断流回调同步恢复。直接运行 `python tests/test_invariant_discovery.py --strict` 还会等待 Qt 的真实定时器。完整搜索、修复证明、双向回放及负对照见 [Lean 模型与反例](formal/README.md)。这三项可以在没有外部数据的环境中执行。
 
 ## Windows 实窗补测
 
