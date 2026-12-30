@@ -209,4 +209,4 @@ if "UIKIT_DCMTK" in os.environ:
             assert val(text,"00700004")==unit and np.allclose(val(text,"00700014",False),pts)
         print("独立 DCMTK 呈现状态语义检查及两种锚点回读通过")
 else:
-    print("未指定 UIKIT_DCMTK，未执行独立回读")
+    print("[跳过] 未指定 UIKIT_DCMTK，未独立回读 GSPS")

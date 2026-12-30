@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""RHI 图表默认后端、像素几何、透明清理与生命周期回归。"""
+"""分别执行图表离屏参考与显式 RHI 的像素几何、透明清理和生命周期回归。"""
 
 import os
 import sys
@@ -7,7 +7,8 @@ import traceback
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-if os.environ.get("UIKIT_REAL"):
+REAL = bool(os.environ.get("UIKIT_REAL"))
+if REAL:
     os.environ.pop("QT_QPA_PLATFORM", None)
     os.environ.pop("QSG_RHI_BACKEND", None)
     os.environ["UIKIT_CHART_BACKEND"] = "rhi"
@@ -26,16 +27,25 @@ from InstructionX_UIKit.charts.scene_snapshot import build_scene_snapshot
 from InstructionX_UIKit.theme import ThemeManager
 from event_scenario import run_event_scenario
 from tests.perf.backend_policy import verify_rhi
+from tests.perf.qt_workspace import passive
+from tests.perf.qt_window_check import checked_callbacks
 
 app = QApplication.instance() or QApplication(sys.argv)
 ThemeManager.instance().apply(app)
 _FAILURES = []
 
 
-def check(name):
+def check(name, *, native=None):
     def decorate(function):
+        if native is True and not REAL:
+            print(f"[跳过] {name}，需要 UIKIT_REAL=1 和图形桌面")
+            return
+        if native is False and REAL:
+            # 这是已经执行离屏参考之后的实窗补测，无需重复软件视口。
+            return
         try:
-            function()
+            with checked_callbacks():
+                function()
             print(f"  [通过] {name}")
         except Exception:
             _FAILURES.append(name)
@@ -47,6 +57,8 @@ def check(name):
 def make_chart():
     values = np.sin(np.arange(1000, dtype=np.float64) * 0.02)
     chart = ChartWidget()
+    if REAL:
+        passive(chart)
     chart.set_option({
         "animation": False,
         "xAxis": {"type": "value"},
@@ -83,10 +95,8 @@ def wait_for(predicate, timeout_ms=2000):
         elapsed += 20
 
 
-@check("offscreen 使用同一绘制体的软件验证视口")
+@check("offscreen 使用同一绘制体的软件验证视口", native=False)
 def _():
-    if os.environ.get("UIKIT_REAL"):
-        return
     chart, _values = make_chart()
     assert type(chart._viewport).__name__ == "_RasterViewport"
     chart.show()
@@ -95,27 +105,21 @@ def _():
     chart.close()
 
 
-@check("全部 option 的 RHI 快照与最终图像一致")
+@check("全部 option 的 RHI 快照与最终图像一致", native=False)
 def _():
-    if os.environ.get("UIKIT_REAL"):
-        return
     chart, _values = make_chart()
-    snapshot = build_scene_snapshot(chart, 1.0)
+    snapshot = build_scene_snapshot(chart, chart.devicePixelRatioF())
     assert snapshot.image.convertToFormat(QImage.Format_RGBA8888) == reference(chart)
     chart.close()
 
 
-@check("真实 RHI 曲线几何与透明节点恢复")
+@check("真实 RHI 曲线几何与透明节点恢复", native=True)
 def _():
-    if not os.environ.get("UIKIT_REAL"):
-        return
 
     def scenario():
         chart, values = make_chart()
         chart.move(80, 60)
         chart.show()
-        chart.raise_()
-        chart.activateWindow()
         viewport = chart._viewport
         frames = []
         viewport._view.frameSwapped.connect(lambda: frames.append(1))
@@ -147,13 +151,17 @@ def _():
         assert not misses, misses
         output = ROOT / "tests" / "shots"
         output.mkdir(exist_ok=True)
-        image.save(str(output / "rhi_scene_chart.png"))
+        assert image.save(str(output / "rhi_scene_chart.png"))
 
         first = viewport._scene._node
+        swapped = len(frames)
         viewport._scene.clear()
-        yield 100
+        yield from wait_for(lambda: len(frames) > swapped and viewport._scene._blank_texture is not None)
         assert viewport._scene._node is first
         assert viewport._scene._texture_key is None
+        empty = viewport.grabFramebuffer().convertToFormat(QImage.Format_RGBA8888)
+        assert empty.size() == image.size()
+        assert not np.frombuffer(empty.constBits(), np.uint8)[3::4].any(), "清空帧仍有不透明像素"
         previous_frames = len(frames)
         viewport._scene.sync(chart, chart.devicePixelRatioF())
         yield from wait_for(
@@ -164,6 +172,7 @@ def _():
         assert viewport._scene._texture_key is not None
         restored = viewport.grabFramebuffer().convertToFormat(QImage.Format_RGBA8888)
         assert restored.size() == expected.size() and restored == expected
+        print(f"[通过] {api.name} 清空与重绘，{restored.width()}×{restored.height()} 物理像素")
         chart.close()
         chart.deleteLater()
         app.sendPostedEvents(None, QEvent.DeferredDelete)
@@ -172,14 +181,12 @@ def _():
     assert run_event_scenario(app, scenario()) == 0
 
 
-@check("RHI 视口反复创建销毁无悬空对象")
+@check("RHI 视口反复创建销毁无悬空对象", native=True)
 def _():
-    if not os.environ.get("UIKIT_REAL"):
-        return
     from shiboken6 import isValid
 
     def scenario():
-        for _index in range(8):
+        for index in range(8):
             chart, _values = make_chart()
             chart.show()
             viewport = chart._viewport
@@ -193,7 +200,8 @@ def _():
             app.sendPostedEvents(None, QEvent.DeferredDelete)
             app.processEvents()
             yield 0
-            assert not isValid(chart)
+            assert not isValid(chart), index
+            print(f"[进度] 完成 RHI 视口回收 {index + 1}/8")
 
     assert run_event_scenario(app, scenario()) == 0
 

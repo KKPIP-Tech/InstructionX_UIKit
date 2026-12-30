@@ -54,7 +54,7 @@ def main():
     print("[通过] 断网、空目录、ZIP、测站、全量、坏文件与取消")
     paths = sources(Path(os.getenv("UIKIT_SPATIAL_DATA", DATA)))
     if not paths:
-        print("[通过] 无外部激光数据，已完成离线验证")
+        print("[跳过] 未找到本地激光测站，未核对外部点云")
     for p in paths:
         s = read_sequence(p)
         assert s.count > 0 and len(s.positions) == len(s.scans) == len(s.times) > 0
@@ -65,6 +65,8 @@ def main():
             full = read_sequence(p, full=True)
             assert full.scans == s.scans and full.count >= len(full.scans)
             print(f"[通过] 逐站完整读取 {full.count:,} 点")
+        else:
+            print("[跳过] 外部点云仅核对总图与首站，使用 --full 逐站读取")
 
 
 if __name__ == "__main__":

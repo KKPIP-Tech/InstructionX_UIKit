@@ -5,7 +5,6 @@ import os
 import sys
 import traceback
 from pathlib import Path
-from threading import Thread
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 if sys.platform == "win32":
@@ -17,6 +16,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from shiboken6 import isValid
 
+from tests._worker import in_worker
 from InstructionX_UIKit.code_editor import (
     CodeEditor, HighlightEngine, HighlightRule, LanguageProvider,
     completion_languages, completion_provider_for, language_for_file,
@@ -192,9 +192,7 @@ def validation():
         except RuntimeError:
             rejected.append(True)
 
-    thread = Thread(target=worker)
-    thread.start()
-    thread.join()
+    in_worker(worker)
     assert rejected == [True] and language_provider_for("rules") == service
 
 

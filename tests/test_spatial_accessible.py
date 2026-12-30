@@ -99,7 +99,7 @@ def main():
                 values = inspect_window(root)
                 hit = next((item for item in values["nodes"] if item["name"] == title), None)
                 assert hit and hit["enabled"] and hit["focusable"] and not hit["offscreen"], values
-                assert "unit" in hit["description"] and "13.000" in hit["description"], hit
+                assert hit["description"] == desc, (hit, desc)
                 observed.append(hit)
         print(f"[通过] 中英文、双主题与三种密度，DPR {v.devicePixelRatioF():g}，"
               f"Qt 无障碍读数和选择保留，系统接口核对 {len(observed)} 组")
@@ -112,4 +112,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from tests.perf.qt_window_check import checked_callbacks
+
+    with checked_callbacks():
+        main()
+    if "--desktop" not in sys.argv:
+        print("[跳过] 核对 Windows 系统无障碍信息需要 --desktop")

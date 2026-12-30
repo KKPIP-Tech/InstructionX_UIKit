@@ -187,4 +187,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from tests.perf.qt_window_check import checked_callbacks
+
+    with checked_callbacks():
+        main()
+    if "--desktop" not in sys.argv:
+        print("[跳过] 核对空间细化的物理 4K 像素需要 --desktop")

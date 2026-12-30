@@ -215,7 +215,8 @@ def _():
         hover(viewport, first["rect"].center())
         assert chart.tooltip.active and viewport._tooltip_scene is not None
         assert viewport._static_scene is cached
-        assert any(command[0] == "text" and command[1] == "热度: 0"
+        assert chart.tooltip._lines == [(QColor(first["color"]), "一, 上", "0")], chart.tooltip._lines
+        assert any(command[0] == "text" and command[1] == "一, 上: 0"
                    for command in viewport._tooltip_scene.commands), chart.tooltip._lines
         assert_matches(viewport, chart, "grid_tooltip")
         chart.update_option({
@@ -293,7 +294,8 @@ def _():
         hover(viewport, cell["rect"].center())
         assert chart.tooltip.active
         assert coord.date_at(cell["rect"].center()).isoformat() == "2026-02-14"
-        assert any(command[0] == "text" and command[1] == "提交: 8"
+        assert chart.tooltip._lines == [(QColor(cell["color"]), "2026-02-14", "8")], chart.tooltip._lines
+        assert any(command[0] == "text" and command[1] == "2026-02-14: 8"
                    for command in viewport._tooltip_scene.commands), chart.tooltip._lines
         day_rect = coord.cell_rect("2026-02-14").adjusted(0.5, 0.5, -0.5, -0.5)
         assert any(command[0] == "stroke" and command[3] == 1.4
@@ -323,7 +325,7 @@ def _():
         assert_matches(viewport, chart, "calendar_wrapped")
         hover(viewport, coord.map_point("2026-12-31"))
         assert chart.tooltip.active and any(
-            cmd[0] == "text" and cmd[1] == "提交: 6"
+            cmd[0] == "text" and cmd[1] == "2026-12-31: 6"
             for cmd in viewport._tooltip_scene.commands), chart.tooltip._lines
     finally:
         dispose(chart)

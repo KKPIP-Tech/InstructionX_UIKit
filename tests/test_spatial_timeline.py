@@ -25,9 +25,40 @@ from test_spatial_data import fixtures
 from test_spatial_demo import ready
 from test_spatial_gallery_demo import until
 from test_spatial_robot import fixture
+from tests.perf.qt_workspace import dispose, expose, passive
+from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
 
 
-def marks():
+def compare_refresh(actual, fresh, replay, area, dpr):
+    """同一裁剪重画须完全一致。整幅参考仅允许在裁剪边界产生一级 RGB 舍入。"""
+    assert actual.size() == fresh.size() and not actual.isNull()
+    assert actual == replay, "从完整帧按相同区域重绘后出现不同像素"
+    if actual == fresh:
+        return 0
+    from PySide6.QtGui import QImage
+
+    def rgba(image):
+        q = image.convertToFormat(QImage.Format_RGBA8888)
+        return np.frombuffer(q.constBits(), np.uint8).reshape(q.height(), q.width(), 4).astype(np.int16)
+
+    diff = np.abs(rgba(actual) - rgba(fresh))
+    y, x = np.where(diff.any(axis=2))
+    assert not diff[:, :, 3].any() and diff.max() == 1, ("局部刷新具有实质色差", int(diff.max()))
+    assert dpr != int(dpr), "整数倍率必须完全相同"
+    edge = np.zeros(len(x), dtype=bool)
+    for box in area:
+        l, t, w, h = box.getRect()
+        # 只允许裁剪区域内最外侧的一行或一列。游标内部、旧位置和未绘区域仍须逐像素相同。
+        # QRect 的正半像素向上舍入，与 Python 的偶数舍入不同。
+        left, top = int(l * dpr + .5), int(t * dpr + .5)
+        right, bottom = int((l + w) * dpr + .5) - 1, int((t + h) * dpr + .5) - 1
+        edge |= (((x == left) | (x == right)) & (y >= top) & (y <= bottom))
+        edge |= (((y == top) | (y == bottom)) & (x >= left) & (x <= right))
+    assert len(x) and edge.all(), ("重绘边界以外像素发生变化", int((~edge).sum()))
+    return len(x)
+
+
+def marks(screen=None):
     from InstructionX_UIKit.components import ReplayTimeline
     from PySide6.QtCore import QRect
     from PySide6.QtGui import QImage, QPainter, QRegion
@@ -35,9 +66,11 @@ def marks():
 
     class Probe(ReplayTimeline):
         last = None
+        paints = 0
 
         def paintEvent(self, event):
             self.last = event.region()
+            self.paints += 1
             super().paintEvent(event)
 
     view = Probe()
@@ -45,20 +78,36 @@ def marks():
     view.resize(915, 249)
     payload = dict(duration=120, rate=1., paused=False, tracks=("A", "B"), markers=(4., 32., 55.))
     view.set_data(dict(payload, cursor=1.))
-    view.show()
-    QTest.qWait(75)
+    if screen is not None:
+        passive(view)
+        expose(view, screen, 915, 249)
+    else:
+        view.show()
+    wait_for_scene(lambda: view.paints > 0, "时间轴首帧")
+    rounded = 0
     before = None
     for t in (1.13, 1.26, 1.55, 1.64, 2.4, 30.99, 31.21, 31.39):
+        prior = view.paints
         view.set_data(dict(payload, cursor=t))
-        QTest.qWait(30)
+        wait_for_scene(lambda: view.paints > prior, f"游标 {t}")
         if t in (1.55, 1.64):
             assert view.last.boundingRect().width() < 44, view.last.boundingRect()
-        if "--desktop" in sys.argv:
+        if screen is not None:
+            area = view.last
             actual = read_window_client(view)
+            if before is not None:
+                assert actual != before, ("游标没有改变画面", t)
+            before = actual
+            prior = view.paints
             view.update()
-            QTest.qWait(35)
+            wait_for_scene(lambda: view.paints > prior, "时间轴完整参考")
             fresh = read_window_client(view)
-            assert actual == fresh, ("游标局部刷新有残影", t)
+            prior = view.paints
+            view.update(area)
+            wait_for_scene(lambda: view.paints > prior, "时间轴局部重放")
+            assert view.last == area, ("重放区域不同", view.last, area)
+            replay = read_window_client(view)
+            rounded += compare_refresh(actual, fresh, replay, area, view.devicePixelRatioF())
         else:
             size = view.size()
             clip = view.last
@@ -72,22 +121,27 @@ def marks():
                     p.drawImage(0, 0, current)
                 assert before == current
             before = current
+    prior = view.paints
     view.set_data(dict(payload, cursor=31.40, gaps=(dict(track="A", start=1., end=30.),)))
-    QTest.qWait(30)
+    wait_for_scene(lambda: view.paints > prior, "时间轴断流")
     assert view.last.boundingRect().contains(QRect(0, 0, view.width(), 120))
-    view.close()
-    view.deleteLater()
-    QTest.qWait(25)
+    print(f"[通过] DPR {view.devicePixelRatioF():g}，八次移动，整图对照边界舍入 {rounded} 个像素")
+    dispose(view)
 
 
 def main():
     app = QApplication.instance() or QApplication([])
-    marks()
+    if "--desktop" in sys.argv:
+        for index in range(len(app.screens())):
+            marks(app.screens()[index])
+    else:
+        marks()
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         fixtures(root)
         fixture(root/FILE)
         board = SpatialWorkbench(root=root)
+        board.setAttribute(Qt.WA_ShowWithoutActivating)
         board.resize(1320, 940)
         board.show()
         ready(app, board)
@@ -134,11 +188,12 @@ def main():
         assert board.view.frame.stamp_ns == 2_000_000_000
         board.assets.setCurrentIndex(2)
         assert tracks.isHidden() and not board.track_toggle.isVisible()
-        board.close()
-        board.deleteLater()
-        QTest.qWait(10)
+        dispose(board)
     print("[通过] 多轨定位、断流缺口、机器人帧步进、倍速、跟随和失效回执")
 
 
 if __name__ == "__main__":
-    main()
+    with checked_callbacks():
+        main()
+    if "--desktop" not in sys.argv:
+        print("[跳过] 逐屏核对游标局部重绘的客户区像素需要 --desktop")

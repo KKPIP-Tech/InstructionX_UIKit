@@ -23,7 +23,7 @@ from InstructionX_UIKit.components import DataMap, ProjectedScene
 from demo.instruments.scene_provider import SceneProvider
 from demo.manual.examples.instruments import head_up_display, synthetic_vision_view
 from tests.perf.qt_window_check import checked_callbacks
-from tests.perf.qt_workspace import dispose, passive
+from tests.perf.qt_workspace import distinct_screen_indices, dispose, expose, passive
 from tests.test_instrument_echo_native import _client, pixels
 
 
@@ -56,7 +56,7 @@ def _read(w):
     return arr.view(np.uint8).reshape(*arr.shape, 4)[:, :, :3].copy()
 
 
-def check_refresh(app, build):
+def check_refresh(app, build, screen_index=0):
     """连续发布时对照完整前景，避免旧指引、矢量、单位或配准说明残留。"""
     w = build()
     head_up = build is head_up_display
@@ -65,10 +65,7 @@ def check_refresh(app, build):
     passive(w)
     w.setWindowFlag(Qt.FramelessWindowHint)
     w.setWindowFlag(Qt.WindowStaysOnBottomHint)
-    w.setScreen(app.primaryScreen())
-    w.resize(1041, 609)
-    w.show()
-    assert QTest.qWaitForWindowExposed(w, 4000)
+    expose(w, app.screens()[screen_index], 1041, 609)
     QTest.qWait(160)
     assert scene._viewport and scene._painted_key
     partial = False
@@ -118,7 +115,20 @@ def check_refresh(app, build):
     print("[通过]", build.__name__, "合并输入、局部重绘与完整前景像素一致")
 
 
-def verify(app, build):
+def check_frame_edges(actual, reference, dpr, step):
+    """窄屏和再次显示时逐边找整行、整列的留白。整体差异小也可能裁掉一条边。"""
+    # 平视面板的外框 3 加上视景的内部留边 2。避开外框圆角和中部标注。
+    edge = round(5*dpr)
+    delta = abs(actual.astype(np.int16)-reference).max(axis=2)
+    for name, side in (("上", delta), ("右", delta[:, ::-1].T), ("下", delta[::-1]), ("左", delta.T)):
+        bands = side[edge-1:edge+3, 2*edge:-2*edge]
+        # 与整幅对照同用 40 的明显差异判据。任何一行都有至少九成像素不应发生明显变化。
+        wrong = (bands > 40).mean(axis=1)
+        assert np.all(wrong < .1), (step, dpr, name, wrong)
+
+
+def verify(app, build, screen_index=0):
+    dpr = app.screens()[screen_index].devicePixelRatio()
     references = {}
     poses = ((3, 0), (-2, 19), (7, -22), (0, 70), (-72, -112), (71, 135), (0, 0))
     for backend in ("raster", "auto"):
@@ -131,10 +141,7 @@ def verify(app, build):
         passive(w)
         w.setWindowFlag(Qt.FramelessWindowHint)
         w.setWindowFlag(Qt.WindowStaysOnBottomHint)
-        w.setScreen(app.primaryScreen())
-        w.resize(953, 554)
-        w.show()
-        assert QTest.qWaitForWindowExposed(w, 4000)
+        expose(w, app.screens()[screen_index], 953, 554)
         QTest.qWait(140)
         viewport = scene._viewport
 
@@ -179,6 +186,7 @@ def verify(app, build):
             elif viewport:
                 viewport._fail("模拟设备失效")
             actual = _read(w)
+            assert w.devicePixelRatioF() == dpr, (build.__name__, n, w.devicePixelRatioF(), dpr)
             aligned = n not in (7, 8, 11)
             assert scene.is_registered() == aligned, (build, n, scene.surface_status())
             if backend == "raster":
@@ -193,13 +201,15 @@ def verify(app, build):
                     assert isinstance(scene._surface, ProjectedScene) and viewport.painted_scene is scene._surface
                 else:
                     assert viewport.painted_scene is None
+            if head_up and n in (5, 6, 12, 13):
+                check_frame_edges(actual, references[n], dpr, n)
             diff = abs(actual.astype(int)-references[n]).max(axis=2)
             assert diff.mean() < 1.5 and (diff > 40).mean() < .01, (
                 build.__name__, n, diff.mean(), diff.max(), (diff > 40).mean())
             if n == 14 and sys.platform == "win32":
                 assert not np.any(diff), "恢复软件绘制后与原始软件帧不一致"
         dispose(w)
-    print("[通过]", build.__name__, "旋转、窄窗切换、图源替换、配准错误、隐藏与设备恢复")
+    print("[通过]", build.__name__, "缩放", dpr, "旋转、窄窗切换、图源替换、配准错误、隐藏与设备恢复")
 
 
 def verify_full_size(app, build):
@@ -210,17 +220,15 @@ def verify_full_size(app, build):
     passive(w)
     w.setWindowFlag(Qt.FramelessWindowHint)
     w.setWindowFlag(Qt.WindowStaysOnBottomHint)
-    w.setScreen(app.primaryScreen())
-    dpr = w.devicePixelRatioF()
+    dpr = app.primaryScreen().devicePixelRatio()
     large = round(2120/dpr), round(1160/dpr)
     if any(a > b for a, b in zip(large, app.primaryScreen().size().toTuple())):
         dispose(w)
         print("[未验证]", build.__name__, "当前屏幕无法放入大视口")
         return
     try:
-        w.resize(*large)
-        w.show()
-        assert QTest.qWaitForWindowExposed(w, 4000)
+        expose(w, app.primaryScreen(), *large)
+        assert w.devicePixelRatioF() == dpr and scene._large_surface(), (scene.size(), dpr)
         QTest.qWait(150)
         for i, (pitch, roll) in enumerate(((8, -4), (2, 18), (72, 128), (3, 4), (9, -30))):
             w.resize(*((728, 452) if i == 3 else large))
@@ -257,9 +265,9 @@ if __name__ == "__main__":
         app = QApplication([])
         app.setQuitOnLastWindowClosed(False)
         ThemeManager.instance().apply(app)
-        verify(app, synthetic_vision_view)
-        verify(app, head_up_display)
-        check_refresh(app, synthetic_vision_view)
-        check_refresh(app, head_up_display)
+        for index in distinct_screen_indices(app):
+            for example in (synthetic_vision_view, head_up_display):
+                verify(app, example, index)
+                check_refresh(app, example, index)
         verify_full_size(app, synthetic_vision_view)
         verify_full_size(app, head_up_display)

@@ -244,7 +244,7 @@ class Overview(Document):
         for heading, names in (
             ("入门与主题", ("tokens", "basic_widgets")),
             ("常用组件", ("actions", "inputs", "navigation", "display", "feedback", "overlays")),
-            ("数据与高级组件", ("data_views", "advanced", "flight_instruments", "medical")),
+            ("数据与高级组件", ("data_views", "advanced", "advanced_media", "flight_instruments", "medical")),
             ("布局与动画", ("layouts", "anim_property", "anim_painted")),
             ("桌面与集成", ("workspaces", "desktop")),
         ):
@@ -291,7 +291,7 @@ class TopicIndex(Document):
             rows = _Rows(self.paper, [
                 (t.key, t.name or t.title, t.summary, "", t.title if t.name else "")
                 for t in items
-            ], paired=group.key in {"advanced", "flight_instruments"})
+            ], paired=group.key in {"advanced", "advanced_media", "flight_instruments"})
             rows.requested.connect(self.navigate_requested)
             self.body.addWidget(rows)
         if group.key == "flight_instruments":
@@ -307,9 +307,17 @@ class TopicIndex(Document):
             entries = examples(topic.key)
             if topic.key == "charts" and entries:
                 self.body.addWidget(Rule(self.paper))
-                caption = f"图表示例（{len(entries)}）"
+                from ..chart_lab.atlas.browse import TOPICS, ORDER
+                caption = f"图表示例（{len(ORDER)}）"
                 self.locations["examples/charts"] = caption
                 self.section(caption)
+                rows = _Rows(self.paper, [
+                    ("charts#category/" + item.key, item.title, item.description, "", f"{len(item.numbers)} 项")
+                    for item in TOPICS
+                ], paired=True)
+                rows.requested.connect(self.navigate_requested)
+                self.body.addWidget(rows)
+                self.section(f"基础图表参数演示（{len(entries)}）")
             for heading in dict.fromkeys(item.group for item in entries):
                 self.section(heading)
                 rows = _Rows(self.paper, [

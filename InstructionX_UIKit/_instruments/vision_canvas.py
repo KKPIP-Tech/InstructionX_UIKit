@@ -58,7 +58,8 @@ class SceneSurface(QCanvasPainterWidget):
             if scene is not None:
                 area = QRectF(owner.rect()).adjusted(2, 2, -2, -2)
                 face = owner._layout_scene()[0]
-                painter.setClipRect(area.intersected(face))
+                if not owner._frame_in_foreground(face):
+                    painter.setClipRect(area.intersected(face))
                 painter.translate(face.topLeft())
                 painter.setFillStyle(QColor(scene.background))
                 painter.fillRect(0, 0, face.width(), face.height())

@@ -53,6 +53,21 @@ def render_reference(chart, size, fmt=QImage.Format_ARGB32_Premultiplied):
     return reference.convertToFormat(QImage.Format_RGBA8888)
 
 
+def canvas_reference(chart, size):
+    """Canvas 把逻辑视口映射至完整设备像素范围。按相同范围直接绘制矢量参考。"""
+    reference = QImage(size, QImage.Format_RGBA8888)
+    dpr = chart.devicePixelRatioF()
+    reference.setDevicePixelRatio(dpr)
+    reference.fill(0)
+    # 静态和系列缓存按名义 DPR 生成，回贴位图时会丢掉小于一个像素的缩放。
+    with (patch.object(chart, "_static_pixmap", return_value=None),
+          patch.object(chart, "_series_cacheable", return_value=False),
+          QPainter(reference) as painter):
+        painter.scale(size.width()/(chart.width()*dpr), size.height()/(chart.height()*dpr))
+        chart._paint_contents(painter)
+    return reference
+
+
 def historical_images(chart, images, x, y, *, snapshot=False):
     """只在历史对照中画出旧的 4000 刻度，旧文件和摘要原样保留。"""
     axis = chart._coords[0].x_axis
@@ -99,6 +114,20 @@ def main():
     parser.add_argument("--capture-baseline", action="store_true")
     args = parser.parse_args()
     suffix = "real" if os.environ.get("UIKIT_REAL") else "offscreen"
+    if suffix == "offscreen":
+        check_window(args, suffix)
+        return
+    from tests.perf.qt_window_check import checked_callbacks
+    from tests.perf.qt_workspace import distinct_screen_indices
+    with checked_callbacks():
+        if args.capture_baseline:
+            check_window(args, suffix, app.primaryScreen())
+        else:
+            for index in distinct_screen_indices(app):
+                check_window(args, suffix, app.screens()[index])
+
+
+def check_window(args, suffix, screen=None):
     host = QWidget()
     if suffix == "real":
         from tests.perf.qt_workspace import passive
@@ -118,9 +147,28 @@ def main():
     progress.setRange(0, 100)
     layout.addWidget(chart, 1)
     layout.addWidget(progress)
-    host.resize(800, 500)
-    host.show()
-    pump(180)
+    submitted = None
+    if screen is not None:
+        from PySide6.QtTest import QSignalSpy
+        from tests.perf.qt_workspace import expose
+        from tests.perf.qt_window_check import wait_for_scene
+
+        view = chart._viewport
+        signal = getattr(view, "frameSubmitted", None)
+        submitted = QSignalSpy(signal) if signal is not None else None
+        expose(host, screen, 800, 500)
+        if submitted is not None:
+            wait_for_scene(lambda: submitted.count() and view.paint_times and view.sync_times and
+                           view._prepared_size == view.size() == chart.size(), "图表按最终尺寸完成绘制", 10000)
+        else:
+            # 显式快照后端没有直接 Canvas 的提交信号。
+            pump(180)
+        assert host.devicePixelRatioF() == chart.devicePixelRatioF() == screen.devicePixelRatio()
+        print("  屏幕", screen.name(), "缩放", chart.devicePixelRatioF(), "图表", chart.size().toTuple())
+    else:
+        host.resize(800, 500)
+        host.show()
+        pump(180)
     images = {
         "chart": chart.grab().toImage().convertToFormat(QImage.Format_RGBA8888),
         "host": host.grab().toImage().convertToFormat(QImage.Format_RGBA8888),
@@ -137,8 +185,27 @@ def main():
     assert actual == canvas.copy(QRect(crop.topLeft() * dpr, crop.size() * dpr))
     metrics = chart._perf_snapshot()
     assert (metrics["physical_width"], metrics["physical_height"]) == canvas.size().toTuple()
-    region = images["host"].copy(x, y, canvas.width(), canvas.height())
-    assert np.array_equal(rgba(region), rgba(canvas)), "父控件合成与实际子视口不同"
+    fractional = (chart.width()*dpr, chart.height()*dpr) != canvas.size().toTuple()
+    if suffix == "real" and submitted is not None and fractional:
+        from PySide6.QtWidgets import QRhiWidget
+        frame = QRhiWidget.grabFramebuffer(view).convertToFormat(canvas.format())
+        assert np.array_equal(rgba(frame), rgba(canvas)), "子视口抓图不等于原始帧缓冲"
+        # 单独抓取按尺寸取整，父窗口将整幅纹理画入逻辑矩形，起点和终点分别取整。
+        # 用原始子图独立合成，并严格逐像素核对实际覆盖范围，不搜索偏移或增加容差。
+        expected = QImage(images["host"].size(), canvas.format())
+        expected.setDevicePixelRatio(dpr)
+        expected.fill(0)
+        with QPainter(expected) as painter:
+            painter.drawImage(chart.geometry(), canvas)
+        bottom = (chart.pos()+QPoint(chart.width(), chart.height())) * dpr
+        bounds = QRect(x, y, bottom.x()-x, bottom.y()-y)
+        region = images["host"].copy(bounds)
+        composed = expected.copy(bounds)
+    else:
+        region = images["host"].copy(x, y, canvas.width(), canvas.height())
+        composed = canvas
+    assert np.array_equal(rgba(region), rgba(composed)), (
+        "父控件合成与实际子视口不同", dpr, chart.geometry(), region.size(), canvas.size())
     legacy, reference = historical_images(chart, images, x, y, snapshot=suffix == "real")
     if suffix == "offscreen":
         assert np.array_equal(rgba(reference), rgba(canvas)), "子视口与同 DPR 参考绘制不同"
@@ -153,6 +220,8 @@ def main():
         # 真实窗口的历史 PNG 使用软件绘制器。当前 Canvas 另与同 DPR 参考核对。
         if _HISTORICAL and sys.platform == "win32" and dpr == 1.5:
             compare_files(legacy, suffix, required=not args.capture_baseline)
+        if submitted is not None and fractional:
+            reference = canvas_reference(chart, canvas.size())
         delta = np.max(abs(rgba(canvas).astype(np.int16) - rgba(reference)), axis=2)
         print(f"  实际视口与软件参考的平均通道差 {delta.mean():.3f}，"
               f"明显差异占比 {np.mean(delta > 30):.4%}")
@@ -182,10 +251,11 @@ def main():
     host.repaint()
     pump(100)
     assert len(calls) <= 1, f"一次普通更新触发 {len(calls)} 次完整内容绘制"
-    host.close()
-    host.deleteLater()
-    app.processEvents()
-    print("  [通过] 普通更新不重复绘制且最终像素一致")
+    from tests.perf.qt_workspace import dispose
+    dispose(host)
+    print(f"  [通过] {suffix} 普通更新不重复绘制且最终像素一致")
+    if suffix == "offscreen" and not _HISTORICAL:
+        print("[跳过] 实际图表视口与软件参考的对照需要 UIKIT_REAL=1 和图形桌面")
 
 
 if __name__ == "__main__":

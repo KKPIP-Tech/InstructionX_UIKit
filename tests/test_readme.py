@@ -48,6 +48,9 @@ def check_links(name, text, counterpart, lang):
     assert counterpart in targets, f"{name} 缺少语言切换入口"
     spatial_guide = "docs/SpatialView.en.md" if lang == "en" else "docs/SpatialView.md"
     assert spatial_guide in targets, f"{name} 缺少对应语言的空间视图手册"
+    media = "docs/MEDIA.en.md" if lang == "en" else "docs/MEDIA.md"
+    shot = "#try-one-shot" if lang == "en" else "#拿一段镜头试试"
+    assert {media, media + shot} <= set(targets), f"{name} 缺少本语言的媒体手册或工作台教程"
     shared = set()
     for target in targets:
         if target.startswith("https://"):
@@ -58,6 +61,11 @@ def check_links(name, text, counterpart, lang):
         path = check_local_link(ROOT / name, target)
         if path == spatial_guide:
             shared.add(target.replace(spatial_guide, "docs/SpatialView.md"))
+        elif path in {"docs/MEDIA.md", "docs/MEDIA.en.md"}:
+            # 先对本语言的完整相对链接逐条查验，再把两个对应的章节 ID 视作同一个入口。
+            assert path == media, (name, target)
+            shared.add("docs/MEDIA.md#拿一段镜头试试" if target == media + shot
+                       else target.replace(media, "docs/MEDIA.md"))
         elif path:
             shared.add(target.replace(f"switch_{lang}_", "switch_"))
     return shared

@@ -32,6 +32,7 @@ def main():
         assert np.isfinite(lines).all() and 0 < len(lines) < 1024
     assert shader("grid.vert").isValid() and shader("grid.frag").isValid()
     view = SpatialView()
+    view.setAttribute(Qt.WA_ShowWithoutActivating)
     view.resize(610, 420)
     view.set_scene(SpatialScene(clouds=(CloudBlock.from_xyz("a", [[0, 0, 0]]),)))
     view.show()
@@ -67,4 +68,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from tests.perf.qt_window_check import checked_callbacks
+
+    with checked_callbacks():
+        main()
+    if "--desktop" not in sys.argv:
+        print("[跳过] 使用实际图形设备核对空间视图需要 --desktop")

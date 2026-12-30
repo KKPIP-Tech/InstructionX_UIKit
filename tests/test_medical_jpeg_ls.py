@@ -140,4 +140,6 @@ for family in ("t16", "t8c0", "t8c1", "t8c2", "t8nd"):
             target = np.frombuffer((external/"t16e3.pgm").read_bytes().split(b"\n", 3)[-1], ">u2")
             assert np.array_equal(actual, target)
         verified += 1
-print(f"外部合规样本核对 {verified} / 10，其余未提供")
+print(f"外部合规样本核对 {verified} / 10")
+if verified < 10:
+    print(f"[跳过] 缺少 {10-verified} 组 JPEG-LS 码流或参考像素")

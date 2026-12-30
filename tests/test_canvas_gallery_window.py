@@ -26,7 +26,7 @@ from InstructionX_UIKit.charts.canvas_map import CanvasComponentsChartViewport  
 from InstructionX_UIKit.charts.canvas_viewport import CanvasLineViewport  # noqa: E402
 from InstructionX_UIKit.theme import ThemeManager  # noqa: E402
 from demo.pages.charts import ChartDemoCard, MassiveDataDemo, MultiChartWallDemo  # noqa: E402
-from tests.perf.native_screen import read_window_client  # noqa: E402
+from tests.perf.native_screen import read_composed_client  # noqa: E402
 from tests.perf.qt_frame_probe import position_window  # noqa: E402
 from tests.perf.qt_window_check import checked_callbacks, wait_for_scene, wait_for_worker  # noqa: E402
 from tests.perf.qt_workspace import dispose, passive  # noqa: E402
@@ -74,7 +74,7 @@ def inspect_rows(window, page, charts, stage):
             previous = top
             page.verticalScrollBar().setValue(top - (page.viewport().height() - chart.height()) // 2)
             QTest.qWait(85)
-            image = read_window_client(window)
+            image = read_composed_client(window)
             ratio = image.width() / window.width()
         title = getattr(chart.parentWidget(), "title_text", type(chart.parentWidget()).__name__)
         identity = (stage, index, title)
@@ -211,6 +211,49 @@ def exercise_live(window, page, massive, charts):
         massive.stop()
 
 
+def exercise_wall(window, reader, wall):
+    """滚动页和多视口之间切换时，首帧就要可见。采集同一张客户区图，排除标题变化。"""
+    def bodies():
+        frame = read_composed_client(window)
+        ratio = frame.width() / window.width()
+        values = []
+        for chart in wall.charts:
+            origin = chart.mapTo(window, QPoint())
+            tile = frame.copy(round(origin.x() * ratio), round(origin.y() * ratio),
+                              round(chart.width() * ratio), round(chart.height() * ratio))
+            h, w = tile.height(), tile.width()
+            pixels = np.frombuffer(tile.constBits(), np.uint8).reshape(h, w, 4)
+            values.append(pixels[h // 3:-h // 7, w // 9:-w // 9, :3].astype(np.int16))
+        assert len(values) == 16
+        return values
+
+    for rate in (0, 1):
+        wall.rate.setCurrentIndex(rate)
+        wall.endpoint.setChecked(bool(rate))
+        QTest.qWait(180)
+        before = bodies()
+        start = wall._phase
+        wall.play_button.click()
+        wait_for_worker(lambda: wall._phase > start + .6, "同屏图表更新")
+        wall.play_button.click()
+        QTest.qWait(180)
+        for i, (left, right) in enumerate(zip(before, bodies(), strict=True)):
+            moved = np.count_nonzero((np.abs(left - right) > 8).any(axis=2))
+            assert moved > 12, (i, moved, "播放后曲线未更新")
+        assert not wall.clock.isActive()
+    wall.clear_button.click()
+    QTest.qWait(120)
+    assert not wall.charts and not wall.findChildren(ChartWidget)
+    wall.load_button.click()
+    QTest.qWait(350)
+    inspect_rows(window, reader.wall_page, wall.charts, "同屏清空后重载")
+    reader.directory.massive.click()
+    QTest.qWait(280)
+    reader.directory.wall.click()
+    QTest.qWait(350)
+    inspect_rows(window, reader.wall_page, wall.charts, "从巨量数据返回同屏")
+
+
 def exercise(window):
     """由 main.py 创建应用、设置主题、显示窗口并进入正常事件循环。"""
     counts = Counter()
@@ -240,21 +283,43 @@ def exercise(window):
         with patch.object(CanvasComponentsChartViewport, "paint", observe):
             click_page(window, "charts")
             page = window._page_cache["charts"]
-            charts = page.findChildren(ChartWidget)
-            assert len(charts) == 28
+            reader = page.gallery.reader
+            first = reader.panel.player.widget
+            assert page.findChildren(ChartWidget) == [first]
+            wait_for_scene(lambda: first.capabilities()["canvasActive"] and counts[id(first)],
+                           "首张图使用直接视口")
+            assert reader.massive is None and reader.wall is None
+            page.gallery.directory.massive.click()
             massive = page.findChild(MassiveDataDemo)
             assert massive._loading.isVisible() and not massive.chart.isVisible()
             assert massive._worker is not None
-            # 不等待事件循环完成首帧，立即切页。父控件与视口都会收到停用通知。
-            assert any(chart.anim.is_running() for chart in charts)
             click_page(window, "tokens")
-            assert all(not c.anim.is_running() for c in charts)
+            assert not massive.chart._ui_active and not first._ui_active
             QTest.qWait(60)
             click_page(window, "charts")
             wait_for_worker(lambda: massive._ys is not None and massive._worker is None
                             and massive.chart.isVisible(),
                             "切回后巨量曲线入图")
-            # 异步完成时巨量图位于滚动区之外，平台可以推迟为其分配图形资源。
+            wait_for_scene(lambda: massive._res is not None and massive.chart._viewport._activity._submitted,
+                           "首次曲线读数与画面提交")
+            inspect_rows(window, reader.massive_page, [massive.chart], "首次后台生成曲线")
+            assert massive._threaded_used and len(massive._ys) == 1_500_000
+            assert massive._plot.geometry().bottom() < massive.panel.geometry().top()
+            assert massive.rect().contains(massive._plot.geometry())
+            sampled = massive.chart._perf_snapshot()["screen_points"]
+            assert massive._res["points"] == sampled and 0 < sampled < massive._n
+            assert f"采样后绘制点数 {sampled:,}" in massive.readout.text()
+            window.navigate("charts#example/all")
+            page = reader.compare
+            charts = page.findChildren(ChartWidget)
+            assert len(charts) == 27
+            # 不等待动画完成便切出，恢复时逐行检查同屏对照中的视口。
+            assert any(chart.anim.is_running() for chart in charts)
+            click_page(window, "tokens")
+            assert all(not c.anim.is_running() for c in charts)
+            QTest.qWait(60)
+            click_page(window, "charts")
+            assert reader.compare.isVisible()
             # 等待场景同步后把尚未绘制的图带入客户区，仅由 Qt 的实际呈现触发首帧。
             for chart in charts:
                 if not counts[id(chart)]:
@@ -264,16 +329,10 @@ def exercise(window):
                     if view.visibleRegion().isEmpty():
                         page.ensureWidgetVisible(chart)
                     wait_for_scene(lambda: counts[id(chart)] > 0, "图表进入视口后的首帧")
-            assert massive._threaded_used and len(massive._ys) == 1_500_000
-            assert massive._plot.geometry().bottom() < massive.panel.geometry().top()
-            assert massive.rect().contains(massive._plot.geometry())
             assert all(counts[id(c)] > 0 for c in charts)
             inspect_rows(window, page, charts, "快速离开后返回")
             exercise_timeline(page, charts)
             QTest.qWait(250)
-            sampled = massive.chart._perf_snapshot()["screen_points"]
-            assert massive._res["points"] == sampled and 0 < sampled < massive._n
-            assert f"采样后绘制点数 {sampled:,}" in massive.readout.text()
             click_page(window, "tokens")
             ThemeManager.instance().toggle()
             QTest.qWait(100)
@@ -282,23 +341,42 @@ def exercise(window):
             window.resize(1100, 860)
             QTest.qWait(350)
             inspect_rows(window, page, charts, "隐藏时换肤并切换单列")
-            QTest.qWait(250)
+            reader.directory.massive.click()
+            QTest.qWait(400)
+            inspect_rows(window, reader.massive_page, [massive.chart], "窄屏重新采样")
             resized = massive.chart._perf_snapshot()["screen_points"]
             assert 0 < resized != sampled and resized == massive._res["points"]
             assert f"采样后绘制点数 {resized:,}" in massive.readout.text()
             assert massive._plot.geometry().bottom() < massive.panel.geometry().top()
-            wall = page.findChild(MultiChartWallDemo)
+            window.navigate("charts#example/all")
             window.resize(1440, 900)
             QTest.qWait(250)
             exercise_controls(window, page, charts)
+            reader.directory.wall.click()
+            wall = reader.wall_page.findChild(MultiChartWallDemo)
+            assert len(wall.charts) == 16
+            QTest.qWait(350)
+            inspect_rows(window, reader.wall_page, wall.charts, "未手动刷新时的同屏首帧")
             wall.load_button.click()
             QTest.qWait(750)
             assert len(wall.charts) == 16
-            inspect_rows(window, page, wall.charts, "同屏图表")
+            inspect_rows(window, reader.wall_page, wall.charts, "同屏图表")
+            window.resize(1080, 680)
+            QTest.qWait(400)
+            assert reader.wall_page.horizontalScrollBar().maximum() == 0
+            assert reader.wall_page.verticalScrollBar().maximum() == 0
+            inspect_rows(window, reader.wall_page, wall.charts, "窄窗十六图")
+            exercise_wall(window, reader, wall)
             wall.clear_button.click()
             QTest.qWait(120)
-            assert not wall.charts and len(page.findChildren(ChartWidget)) == 28
-            exercise_live(window, page, massive, charts)
+            assert not wall.charts and not wall.findChildren(ChartWidget)
+            window.resize(1440, 900)
+            reader.directory.massive.click()
+            QTest.qWait(400)
+            exercise_live(window, reader.massive_page, massive, [massive.chart])
+            window.navigate("charts#example/all")
+            QTest.qWait(350)
+            inspect_rows(window, page, charts, "还原后返回参数对照")
             assert not invalid, ("图表绘制时无数据或尺寸过期", invalid[:8])
             print(f"[通过] 检查 {sum(counts.values())} 次绘制，首帧、布局和换肤均有对应场景")
     finally:

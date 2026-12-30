@@ -150,7 +150,8 @@ def case_host(case, source):
 def measure_case(app, case, phase_seconds, source, output, audio, *, functional_only=False):
     import numpy as np
     from PySide6.QtCore import QTimer
-    from native_screen import grab_native_window, read_window_client
+    from native_screen import grab_native_window, read_settled_client
+    from tests._canvas_checks import window_pixels
     from tests.perf.qt_workspace import passive
 
     host, charts, series_data, blueprint, chat = case_host(case, source)
@@ -294,7 +295,10 @@ def measure_case(app, case, phase_seconds, source, output, audio, *, functional_
         phase_result["qt_active"] = host.isActiveWindow()
         if functional_only:
             phase_result["capture_policy"] = "非激活测试窗口客户区，仅检查功能"
-            image = read_window_client(host)
+            image = read_settled_client(host)
+            if case == "complex":
+                window_pixels(image, geometry_after.size() * host.devicePixelRatioF())
+            phase_result["pixel_size"] = list(image.size().toTuple())
         else:
             phase_result["capture_policy"] = "置顶测试宿主，屏幕合成图像"
             image = grab_native_window(host.windowHandle())

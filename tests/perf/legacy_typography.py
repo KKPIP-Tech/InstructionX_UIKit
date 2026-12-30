@@ -8,6 +8,14 @@ import sys
 _FLAG = "--uikit-system-font-reference"
 
 
+def local_baseline(path: Path, *, platform=None) -> Path:
+    """旧的无后缀文件来自 Windows。共享检出目录时，各平台分别查找额外对照。"""
+    system = sys.platform if platform is None else platform
+    if system == "win32":
+        return path
+    return path.with_stem(f"{path.stem}_{system}")
+
+
 def _system_font(px, weight=None):
     """取自 5faa914 的应用及坐标轴字形设置。"""
     from PySide6.QtGui import QFont

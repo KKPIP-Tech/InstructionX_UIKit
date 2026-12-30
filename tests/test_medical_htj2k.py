@@ -85,7 +85,7 @@ from io import BytesIO
 from PIL import Image, features
 
 if not features.check("jpg_2000"):
-    print("当前安装缺少 JPEG 2000 插件，未验证")
+    print("[跳过] 当前安装缺少 JPEG 2000 插件")
     raise SystemExit(0)
 
 
@@ -145,7 +145,8 @@ from unittest.mock import patch
 with patch.object(features, 'version', return_value="2.4.0"):
     rejects(lambda: pixels(scan([v201], "201")), "dicom.no_decoder")
 if tuple(map(int, features.version("jpg_2000").split(".")[:2])) < (2, 5):
-    print("当前插件无 HTJ2K 支持，仅验证缺解码器路径")
+    print("通过 缺解码器路径")
+    print("[跳过] 当前插件无 HTJ2K 支持，未验证解码像素")
     raise SystemExit(0)
 
 x, y = np.indices((16,16), dtype=np.uint8)[::-1]

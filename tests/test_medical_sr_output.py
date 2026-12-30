@@ -194,4 +194,4 @@ if "UIKIT_DCMTK" in os.environ:
         assert val(raw,"0040A491")=="PARTIAL" and val(raw,"0040A493")=="UNVERIFIED"
         print("独立 SR XML 和 DICOM JSON 回读数值原文、跟踪、双引用和端点通过")
 else:
-    print("未指定 UIKIT_DCMTK，未执行独立回读")
+    print("[跳过] 未指定 UIKIT_DCMTK，未独立回读 SR")

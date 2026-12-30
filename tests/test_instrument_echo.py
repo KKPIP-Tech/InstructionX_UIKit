@@ -48,6 +48,32 @@ def check_sonar_pixels():
     print("[通过] 三类声呐共用栅格的 80 组全像素及掩码对照")
 
 
+def check_sonar_edges():
+    """非整数缩放下，开启抗锯齿也不能混入相邻像素或削弱最后一列、最后一行。"""
+    from PySide6.QtCore import QRect
+    from InstructionX_UIKit._instruments.sonar import Section
+
+    values = np.array([[4]], dtype=np.int8)
+    base = ink("bg.base").rgba()
+    for dpr in (1., 1.25, 1.5, 1.75, 2.):
+        for x, y, width, height in ((13, 48, 873, 393), (21, 48, 862, 393),
+                                    (3, 3, 408, 290), (3, 2, 1, 1)):
+            part = Section(QRect(x, y, width, height), values,
+                           np.zeros(width, dtype=int), np.zeros(height, dtype=int))
+            image = QImage(x+width+2, y+height+2, QImage.Format_RGB32)
+            image.setDevicePixelRatio(dpr)
+            image.fill(base)
+            with QPainter(image) as p:
+                p.setRenderHint(QPainter.Antialiasing)
+                part.paint(p, dpr)
+                assert p.testRenderHint(QPainter.Antialiasing)
+            actual = np.frombuffer(image.constBits(), np.uint32).reshape(image.height(), image.width())
+            expected = np.full_like(actual, base)
+            expected[y:y+height, x:x+width] = ink(part.palette[4]).rgba()
+            assert np.array_equal(actual, expected), (dpr, part.rect, np.count_nonzero(actual != expected))
+    print("[通过] 五档缩放、非零位置与单像素声呐边缘的精确对照")
+
+
 def check_sonar_pick():
     """按设备像素中心反查时深、前视与两舷矩阵。包括非等距轴和单侧缺失。"""
     from datetime import datetime, timedelta, timezone
@@ -106,6 +132,7 @@ def check_sonar_pick():
 def main():
     app = QApplication([])
     check_sonar_pixels()
+    check_sonar_edges()
     check_sonar_pick()
     frame = EchoGrid([[0, 1], [2, 3], [4, 0]], [[True, True]] * 3)
     for vertical in (False, True):

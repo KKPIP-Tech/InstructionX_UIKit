@@ -13,7 +13,7 @@ from .canvas_interactions import (
     interactive_component_key,
     is_interactive_component,
 )
-from .canvas_paths import line_path, path_from_qpainter
+from .canvas_paths import line_path
 from .canvas_static import _text
 from .components import GraphicComponent, MarkAreaComponent, MarkLineComponent, MarkPointComponent
 
@@ -39,8 +39,8 @@ def native_component_key(chart):
             geometry = tuple(repr(getattr(component, name, None))
                              for name in ("_marks", "_lines", "_areas", "elements", "rect"))
             result.append((id(component), repr(getattr(component, "opt", None)),
-                           repr(component.series_opt)
-                           if hasattr(component, "series_opt") else None,
+                           # 几何、颜色和可见性已覆盖所有绘制输入，不把整批原始行转成字符串。
+                           id(renderer) if renderer is not None else None,
                            geometry, renderer.visible if renderer is not None else None,
                            color.getRgb()))
     return tuple(result)
@@ -58,7 +58,11 @@ def _dashed(commands, start, end, color):
     stroker.setWidth(1.4)
     stroker.setCapStyle(Qt.SquareCap)
     stroker.setDashPattern(Qt.DashLine)
-    commands.append(("fill", path_from_qpainter(stroker.createStroke(source)), QColor(color)))
+    dashed = stroker.createStroke(source)
+    count = dashed.elementCount()
+    path = QCanvasPath(count,count*2)
+    path.addPath(dashed)
+    commands.append(("fill",path,QColor(color)))
 
 
 def _mark_label(commands, item, font):

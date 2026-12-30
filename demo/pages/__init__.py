@@ -26,6 +26,7 @@ from . import (
     inputs,
     layouts,
     line_primitive,
+    media,
     medical,
     showcase_workbench,
     spatial_view,
@@ -41,6 +42,7 @@ EXP_SUFFIX = "（EXP）"
 #: 相对 dev 新增的公开界面类。只标记独立示例，避免把组合工作台重复计数。
 NEW_COMPONENTS = {
     **INSTRUMENT_CLASSES,
+    **media.CLASSES,
     "dot_flow": "DotFlow",
     "attachment_composer": "AttachmentComposer",
     "trace_waterfall": "TraceWaterfall",
@@ -195,6 +197,7 @@ NAV = [
         ("data_inspector", "DataInspector 属性检查器", data_views.create_inspector_page),
     ]),
     ("advanced", "高级组件", [page for _, _, pages in ADVANCED_SECTIONS for page in pages]),
+    ("advanced_media", "媒体组件" + EXP_SUFFIX, [page for _, _, pages in media.SECTIONS for page in pages]),
     ("flight_instruments", "飞行与航行仪表" + EXP_SUFFIX, [
         page for _, _, pages in INSTRUMENT_SECTIONS for page in pages
     ]),

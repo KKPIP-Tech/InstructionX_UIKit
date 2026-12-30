@@ -1,0 +1,67 @@
+#version 450
+// 每组处理 16×64 个已选样本。低位深直方图在组内合并，最后写入全局桶。
+// 同一列、颜色或亮度可被多组命中，所有累加均为无符号整数原子操作。
+layout(local_size_x=16, local_size_y=8) in;
+layout(std140, binding=0) uniform Layout {
+    uvec4 grid;     // 左右、上下样本数，代理区域宽度，采样间隔
+    uvec4 limits;   // 原始码值数，列数，密度桶数，平面间隔（32 位字）
+    uvec4 outputs;  // 波形、色度、RGB 起始桶与打包位数，未提供为零
+} spec;
+layout(std430, binding=1) readonly buffer Samples { uint codes[]; };
+layout(std430, binding=2) buffer Buckets { uint counts[]; };
+shared uint localHist[256];
+
+uint readCode(uint layer, uint index) {
+    uint bits = spec.outputs.w;
+    uint packSize = 32u / bits;
+    uint word = codes[layer * spec.limits.w + index / packSize];
+    return (word >> ((index % packSize) * bits)) & ((1u << bits) - 1u);
+}
+
+uint bucket(uint layer, uint index) {
+    return readCode(layer, index) * spec.limits.z / spec.limits.x;
+}
+
+void main() {
+    uint worker = gl_LocalInvocationIndex;
+    bool compact = spec.limits.x <= 256u;
+    if (compact) {
+        localHist[worker] = 0u;
+        localHist[worker+128u] = 0u;
+    }
+    barrier();
+    uint x = gl_GlobalInvocationID.x;
+    uint col = x * spec.grid.w * spec.limits.y / spec.grid.z;
+    uint first = gl_WorkGroupID.y * 64u + gl_LocalInvocationID.y;
+    for (uint k = 0u; k < 8u; ++k) {
+        uint y = first + 8u*k;
+        if (x >= spec.grid.x || y >= spec.grid.y) break;
+        uint index = y*spec.grid.x + x;
+        uint value = readCode(0u, index);
+        if (compact)
+            atomicAdd(localHist[value], 1u);
+        else
+            atomicAdd(counts[value], 1u);
+        uint row = value*spec.limits.z / spec.limits.x;
+        atomicAdd(counts[spec.outputs.x + row*spec.limits.y + col], 1u);
+        if (spec.outputs.y != 0u) {
+            uint u = bucket(1u, index);
+            uint v = bucket(2u, index);
+            atomicAdd(counts[spec.outputs.y + v*spec.limits.z + u], 1u);
+        }
+        if (spec.outputs.z != 0u) {
+            uint firstRGB = spec.outputs.y != 0u ? 3u : 1u;
+            for (uint ch = 0u; ch < 3u; ++ch) {
+                uint line = ch*spec.limits.z + bucket(firstRGB+ch, index);
+                atomicAdd(counts[spec.outputs.z + line*spec.limits.y + col], 1u);
+            }
+        }
+    }
+    barrier();
+    if (compact) {
+        for (uint i=worker; i<spec.limits.x; i+=128u) {
+            uint value = localHist[i];
+            if (value != 0u) atomicAdd(counts[i], value);
+        }
+    }
+}

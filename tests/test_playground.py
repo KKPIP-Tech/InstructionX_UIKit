@@ -359,13 +359,17 @@ def main() -> int:
 
     # -------------------------------------------- 图表（原生引擎页；详细断言见 test_charts_gallery.py）
     from InstructionX_UIKit.charts import ChartWidget
-    from demo.pages.charts import create_page as create_chart_page
+    from demo.pages.charts import create_page as create_chart_page, create_comparison_page
 
     chart_page = create_chart_page()
+    chart_page.resize(1280, 800)
+    chart_page.show()
 
     @case("图表页：原生引擎 ChartWidget ≥ 24 且无 QtCharts 依赖")
     def _():
-        widgets = chart_page.findChildren(ChartWidget)
+        assert len(chart_page.findChildren(ChartWidget)) == 1
+        comparison = create_comparison_page()
+        widgets = comparison.findChildren(ChartWidget)
         if len(widgets) < 24:
             raise AssertionError(f"ChartWidget {len(widgets)} < 24")
         pump(300)

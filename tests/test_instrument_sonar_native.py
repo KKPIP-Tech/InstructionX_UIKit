@@ -24,7 +24,7 @@ from InstructionX_UIKit._instruments.drawing import ink
 from demo.instruments.catalog import _ENTRIES
 from demo.manual.examples import lessons
 from tests.perf.qt_window_check import checked_callbacks
-from tests.perf.qt_workspace import dispose, passive
+from tests.perf.qt_workspace import distinct_screen_indices, dispose, expose, passive
 from tests.test_instrument_echo_native import _client, pixels
 
 
@@ -126,8 +126,9 @@ def steps(code, w):
     yield "软件回退"
 
 
-def check(app, code):
+def check(app, code, screen_index=0):
     references = []
+    dpr = app.screens()[screen_index].devicePixelRatio()
     for backend in ("raster", "auto"):
         ThemeManager.instance().set_mode("dark")
         with patch.dict(os.environ, UIKIT_INSTRUMENT_BACKEND=backend):
@@ -135,15 +136,13 @@ def check(app, code):
         passive(w)
         w.setWindowFlag(Qt.FramelessWindowHint)
         w.setWindowFlag(Qt.WindowStaysOnBottomHint)
-        w.setScreen(app.primaryScreen())
-        w.resize(923, 546)
-        w.show()
-        assert QTest.qWaitForWindowExposed(w, 4000)
+        expose(w, app.screens()[screen_index], 923, 546)
         QTest.qWait(140)
         surface = w._viewport
         for i, step in enumerate(steps(code, w)):
             QApplication.processEvents()
             QTest.qWait(70)
+            assert w.devicePixelRatioF() == dpr, (code, step, w.devicePixelRatioF(), dpr)
             if backend == "auto" and step not in ("软件回退", "切回趋势", "清空", "当前舷无数据"):
                 assert surface._state.uploaded is w._scan, (code, step)
             data = pixels(_client(w))
@@ -162,7 +161,7 @@ def check(app, code):
             diff = abs(frame.astype(np.int16)-references[i]).max(axis=2)
             assert diff.mean() < 1.5 and (diff > 40).mean() < .01, (code, step, diff.mean(), (diff > 40).mean())
         dispose(w)
-    print("[通过]", code, len(references), "组声呐设备像素、复合画面、冻结、清空、恢复和失效")
+    print("[通过]", code, "缩放", dpr, len(references), "组声呐设备像素、复合画面、冻结、清空、恢复和失效")
 
 
 if __name__ == "__main__":
@@ -170,5 +169,6 @@ if __name__ == "__main__":
         app = QApplication([])
         app.setQuitOnLastWindowClosed(False)
         ThemeManager.instance().apply(app)
-        for code in ("R21", "R22", "R23"):
-            check(app, code)
+        for index in distinct_screen_indices(app):
+            for code in ("R21", "R22", "R23"):
+                check(app, code, index)

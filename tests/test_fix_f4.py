@@ -471,7 +471,7 @@ def _settle(width):
 @check("图表页实例化：4 个 ResponsiveCardGrid + 综合演示卡")
 def _():
     global PAGE
-    PAGE = charts_page.create_page()
+    PAGE = charts_page.create_comparison_page()
     PAGE.resize(1400, 900)
     PAGE.show()  # offscreen：隐藏控件不激活布局，必须 show
     app.processEvents()

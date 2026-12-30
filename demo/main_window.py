@@ -302,7 +302,11 @@ class MainWindow(QMainWindow):
         self._stack.setCurrentWidget(page)
         self._current = page_key
         self._location = location
-        self._remember(page_key + ("#" + location if location else ""))
+        # 图表页首次即有预览。记住实际图名，后退到首项时才能还原那张图。
+        anchor = location
+        if page_key == "charts" and not anchor and hasattr(page, "gallery"):
+            anchor = page.gallery.directory.route
+        self._remember(page_key + ("#" + anchor if anchor else ""))
         title = self._path.show_path(page_key)
         self.setWindowTitle(f"{title} · InstructionX UIKit")
         self._sidebar.set_active(page_key)

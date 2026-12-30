@@ -22,7 +22,8 @@ from InstructionX_UIKit._instruments.drawing import ink
 from InstructionX_UIKit._instruments.echo import EchoGrid, PolarView
 from InstructionX_UIKit._instruments.echo_rhi import EchoLayer, EchoSurface
 from tests.instrument_page import check_focus_frame
-from tests.perf.qt_workspace import dispose, passive
+from tests.perf.qt_workspace import dispose, expose, passive
+from tests.perf.qt_frame_probe import position_window
 from tests.perf.qt_window_check import checked_callbacks
 
 
@@ -70,14 +71,13 @@ def check_projection(app):
     passive(w)
     w.setWindowFlag(Qt.FramelessWindowHint)
     w.setWindowFlag(Qt.WindowStaysOnBottomHint)
-    w.setScreen(app.primaryScreen())
-    w.resize(523, 377)
+    position_window(w, app.primaryScreen(), 523, 377)
     surface = EchoSurface(w)
     failures = []
     surface.failed.connect(failures.append)
     surface.setGeometry(w.rect())
-    w.show()
-    assert QTest.qWaitForWindowExposed(w, 4000)
+    expose(w, app.primaryScreen(), 523, 377)
+    assert surface.geometry() == w.rect()
     QTest.qWait(150)
     rng = np.random.default_rng(314)
     cases = ((161, 104, False, False, 0), (7, 3, False, True, 90),
@@ -112,8 +112,8 @@ def check_projection(app):
 
 def _client(w):
     if sys.platform == "win32":
-        from tests.perf.native_screen import read_window_client
-        return read_window_client(w)
+        from tests.perf.native_screen import read_composed_client
+        return read_composed_client(w)
     return w.grab().toImage()
 
 
@@ -134,10 +134,7 @@ def check_integration(app):
             passive(w)
             w.setWindowFlag(Qt.FramelessWindowHint)
             w.setWindowFlag(Qt.WindowStaysOnBottomHint)
-            w.setScreen(app.primaryScreen())
-            w.resize(910, 536)
-            w.show()
-            assert QTest.qWaitForWindowExposed(w, 4000)
+            expose(w, app.primaryScreen(), 910, 536)
             view = w if code.startswith("R") else w.instrument("radar")
             surface = view._viewport
             assert (surface is None) == (backend == "raster")
@@ -201,10 +198,7 @@ def check_navigation(app):
         passive(w)
         w.setWindowFlag(Qt.FramelessWindowHint)
         w.setWindowFlag(Qt.WindowStaysOnBottomHint)
-        w.setScreen(app.primaryScreen())
-        w.resize(947, 511)
-        w.show()
-        assert QTest.qWaitForWindowExposed(w, 4000)
+        expose(w, app.primaryScreen(), 947, 511)
         view = w.instrument("map_data")
         base = w.frame()
         for step in range(11):
@@ -271,12 +265,10 @@ def check_turning(app):
     w.setFocusPolicy(Qt.NoFocus)
     w.setWindowFlag(Qt.FramelessWindowHint)
     w.setWindowFlag(Qt.WindowStaysOnBottomHint)
-    w.setScreen(app.primaryScreen())
     w.resize(953, 554)
     data = EchoFrame(marine())
     w.set_echo_frame(data)
-    w.show()
-    assert QTest.qWaitForWindowExposed(w, 4000)
+    expose(w, app.primaryScreen(), 953, 554)
     QTest.qWait(140)
     counter = Inspect(w)
     w._foreground.installEventFilter(counter)
@@ -314,11 +306,9 @@ def check_target_motion(app):
     passive(w)
     w.setWindowFlag(Qt.FramelessWindowHint)
     w.setWindowFlag(Qt.WindowStaysOnBottomHint)
-    w.setScreen(app.primaryScreen())
     w.resize(1242, 679)
     data = w.frame()
-    w.show()
-    assert QTest.qWaitForWindowExposed(w, 4000)
+    expose(w, app.primaryScreen(), 1242, 679)
     QTest.qWait(150)
     view, chart = w.instrument("radar"), w.instrument("chart")
     fore = view._foreground
@@ -387,7 +377,6 @@ def check_latest(app):
         passive(w)
         w.setWindowFlag(Qt.FramelessWindowHint)
         w.setWindowFlag(Qt.WindowStaysOnBottomHint)
-        w.setScreen(app.primaryScreen())
         child = lessons()[_ENTRIES[code][0]].build()
         QVBoxLayout(w).addWidget(child)
         view = child.instrument("map_data") if code == "B04" else child
@@ -409,9 +398,7 @@ def check_latest(app):
             assert view._viewport._state.uploaded is radar._grid
             assert not view._viewport._sync.pending
 
-        w.resize(962, 552)
-        w.show()
-        assert QTest.qWaitForWindowExposed(w, 4000)
+        expose(w, app.primaryScreen(), 962, 552)
         count = Count(w)
         view._foreground.installEventFilter(count)
         send(data)
@@ -476,11 +463,12 @@ def check_large(app):
         view.setFocusPolicy(Qt.NoFocus)
         view.setWindowFlag(Qt.FramelessWindowHint)
         view.setWindowFlag(Qt.WindowStaysOnBottomHint)
-        view.setScreen(screen)
-        view.resize(width, height)
         try:
-            view.show()
-            assert QTest.qWaitForWindowExposed(view, 4000)
+            # 相邻窗口关闭后重新读取屏幕，防止沿用已失效的绑定对象。
+            expose(view, app.primaryScreen(), width, height)
+            assert view.devicePixelRatioF() == ratio and view._large_surface(), (
+                code, view.size(), view.devicePixelRatioF(), ratio)
+            print("  大视口", code, view.size().toTuple(), "缩放", ratio)
             view.set_echo_frame(data)
             view.set_cursor(12, 2.4)
             for i in (0, 1, 2):

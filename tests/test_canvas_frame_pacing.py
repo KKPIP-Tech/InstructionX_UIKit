@@ -10,7 +10,8 @@ import traceback
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 os.environ.pop("QT_QPA_PLATFORM", None)
-os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 os.environ["UIKIT_CHART_BACKEND"] = "canvas"
 os.environ["UIKIT_BLUEPRINT_BACKEND"] = "canvas"
 
@@ -20,8 +21,8 @@ from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph, Bluepr
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.blueprint.canvas_viewport import CanvasBlueprintViewport
 from InstructionX_UIKit.theme import ThemeManager
-from tests.perf.qt_window_check import wait_for_scene
-from tests.perf.qt_workspace import dispose, passive
+from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
+from tests.perf.qt_workspace import dispose, passive_render_window
 
 _FAILURES = []
 app = QApplication.instance() or QApplication(sys.argv)
@@ -31,7 +32,8 @@ ThemeManager.instance().apply(app)
 def check(name):
     def decorate(function):
         try:
-            function()
+            with checked_callbacks():
+                function()
             print(f"  [通过] {name}")
         except Exception:
             _FAILURES.append(name)
@@ -47,7 +49,7 @@ def _():
     node.pos = QPointF(80, 90)
     graph.add_node(node)
     canvas = BlueprintCanvas(graph)
-    passive(canvas)
+    passive_render_window(canvas)
     canvas.resize(900, 600)
     canvas.show()
     viewport = canvas._viewport
@@ -86,7 +88,7 @@ def _():
     node.pos = QPointF(50, 30)
     graph.add_node(node)
     window = QWidget()
-    passive(window)
+    passive_render_window(window)
     canvas = BlueprintCanvas(graph, window)
     QVBoxLayout(window).addWidget(canvas)
     window.resize(680, 420)
@@ -141,7 +143,7 @@ def _():
     node.pos = QPointF(80, 90)
     graph.add_node(node)
     canvas = BlueprintCanvas(graph)
-    passive(canvas)
+    passive_render_window(canvas)
     canvas.resize(900, 600)
     canvas.show()
     viewport = canvas._viewport
@@ -163,7 +165,7 @@ def _():
 @check("干净图表不重复同步而更新后下一帧必须同步")
 def _():
     chart = ChartWidget()
-    passive(chart)
+    passive_render_window(chart)
     chart.set_option({"animation": False, "xAxis": {"type": "value"},
                       "yAxis": {"type": "value"},
                       "series": [{"type": "line", "data": [0, 1, 0],
@@ -204,7 +206,7 @@ def _():
     from PySide6.QtTest import QTest
 
     for widget in (ChartWidget(), BlueprintCanvas(BlueprintGraph())):
-        passive(widget)
+        passive_render_window(widget)
         try:
             line = isinstance(widget, ChartWidget)
             widget.resize(680, 360)
@@ -254,7 +256,7 @@ def _():
     from PySide6.QtWidgets import QProgressBar, QVBoxLayout, QWidget
 
     window = QWidget()
-    passive(window)
+    passive_render_window(window)
     layout = QVBoxLayout(window)
     charts = [ChartWidget(window) for _ in range(2)]
     base = np.arange(20000) % 23
@@ -336,7 +338,7 @@ def _():
     from PySide6.QtWidgets import QVBoxLayout, QWidget
 
     window = QWidget()
-    passive(window)
+    passive_render_window(window)
     chart = ChartWidget(window)
     QVBoxLayout(window).addWidget(chart)
     chart.set_option({
@@ -400,7 +402,7 @@ def _():
         node.pos = QPointF(50 + i * 245, 75)
         graph.add_node(node)
     window = QWidget()
-    passive(window)
+    passive_render_window(window)
     canvas = BlueprintCanvas(graph)
     layout = QVBoxLayout(window)
     layout.addWidget(canvas)
@@ -497,12 +499,12 @@ def _():
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QProgressBar, QVBoxLayout, QWidget
 
-    from tests.perf.native_screen import read_window_client
+    from tests.perf.native_screen import read_settled_client
 
     windows = [QWidget(), QWidget()]
     steps = ((735, 616), (795, 672))
     for window in windows:
-        passive(window)
+        passive_render_window(window)
         window.resize(*steps[0])
         QVBoxLayout(window)
     first, second = windows
@@ -544,7 +546,7 @@ def _():
                        and not view._sync_dirty, f"折线值 {value} 的当前尺寸纹理提交")
         QTest.qWait(60)
         window = chart.window()
-        image = read_window_client(window)
+        image = read_settled_client(window)
         pixels = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), -1, 4)
         color = np.array(chart.series_renderers[0].color().getRgb()[:3])
         coord = chart.primary_coord()
@@ -644,7 +646,7 @@ def check_shared_resize(*, early=False, fixed=False):
             super().setGeometry(rect)
 
     host = QWidget()
-    passive(host)
+    passive_render_window(host)
     host.resize(842, 615)
     layout = EarlyLayout(host) if early else QVBoxLayout(host)
     chart = ChartWidget(host)

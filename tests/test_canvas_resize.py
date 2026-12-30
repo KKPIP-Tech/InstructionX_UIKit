@@ -11,12 +11,15 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests" / "perf"))
 os.environ.pop("QT_QPA_PLATFORM", None)
-os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 
+from PySide6.QtCore import QSize
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.theme import ThemeManager
+from tests.perf.qt_window_check import checked_callbacks, grab_canvas, wait_for_scene
 from tests.perf.qt_workspace import passive
 
 _FAILURES = []
@@ -27,7 +30,8 @@ ThemeManager.instance().apply(app)
 def check(name):
     def decorate(function):
         try:
-            function()
+            with checked_callbacks():
+                function()
             print(f"  [通过] {name}")
         except Exception:
             _FAILURES.append(name)
@@ -43,6 +47,34 @@ def pump(milliseconds):
         time.sleep(0.004)
 
 
+def wait_rendered(viewport, host_size, target_size=None):
+    """首次显示及请求缩放后，须等顶层、逻辑视口、绘制目标和实际提交一致。"""
+    host = viewport.window()
+
+    def ready():
+        target = viewport.renderTarget()
+        logical = viewport.size() if target_size is None else target_size
+        dpr = viewport.devicePixelRatioF()
+        return (host.windowHandle().isExposed() and host.size() == host_size
+                and viewport.isVisible() and viewport.size() == logical
+                and not logical.isEmpty() and target is not None
+                and target.pixelSize() == logical * dpr
+                and viewport._activity._target == (logical, dpr)
+                and viewport._activity._submitted
+                and not viewport._waiting_for_frame and not viewport._sync_dirty)
+
+    try:
+        wait_for_scene(ready, "目标尺寸的 Canvas 提交")
+    except AssertionError as exc:
+        target = viewport.renderTarget()
+        raise AssertionError((
+            type(viewport).__name__, host_size, host.size(), target_size, viewport.size(),
+            target.pixelSize() if target is not None else None, viewport.devicePixelRatioF(),
+            viewport._activity._target, viewport._activity._submitted,
+            viewport._waiting_for_frame, viewport._sync_dirty,
+        )) from exc
+
+
 def make_chart():
     chart = ChartWidget()
     passive(chart)
@@ -53,7 +85,7 @@ def make_chart():
     chart.anim.set_progress(1.0)
     chart.move(100, 100)
     chart.show()
-    app.processEvents()
+    wait_rendered(chart._viewport, QSize(800, 400), QSize(800, 400))
     return chart
 
 
@@ -65,7 +97,7 @@ def make_blueprint():
     page.resize(800, 500)
     page.move(100, 100)
     page.show()
-    pump(180)
+    wait_rendered(canvas._viewport, QSize(800, 500))
     assert canvas.isVisible() and not canvas._resize_preview.active
     return page, canvas
 
@@ -83,17 +115,10 @@ def forbid_resize_grab(viewport):
 
 
 def grab_async(viewport):
-    result = {}
-
-    def captured(image):
-        result["image"] = image.copy()
-
-    viewport.grab_canvas(captured)
-    for _index in range(500):
-        if "image" in result:
-            return result["image"]
-        pump(2)
-    raise AssertionError("Canvas 异步回读超时")
+    expected = viewport.size() * viewport.devicePixelRatioF()
+    image = grab_canvas(viewport, timeout_ms=1000)
+    assert image.size() == expected, (image.size(), expected)
+    return image
 
 
 @check("Canvas 图表连续缩放直接渲染且动画与数据不中断")
@@ -116,13 +141,13 @@ def _():
         chart.anim.stop()
         chart.anim.set_progress(1.0)
         viewport.grab = original_grab
-        pump(50)
+        wait_rendered(viewport, QSize(1000, 440), QSize(1000, 440))
         final = grab_async(viewport)
         os.environ["UIKIT_RESIZE_PREVIEW"] = "off"
         reference = make_chart()
-        reference.set_stream_data([2, 4, 1, 5, 3])
+        assert reference.set_stream_data([2, 4, 1, 5, 3])
         reference.resize(1000, 440)
-        pump(50)
+        wait_rendered(reference._viewport, QSize(1000, 440), QSize(1000, 440))
         expected = grab_async(reference._viewport)
         if final != expected:
             final.save(str(ROOT / "temp" / "canvas_resize_chart_final.png"))
@@ -166,13 +191,13 @@ def _():
         viewport.grab = original_grab
         page.resize(1232, 800)
         canvas.resize(1000, 540)
-        pump(50)
+        wait_rendered(viewport, QSize(1232, 800), QSize(1000, 540))
         final = grab_async(viewport)
         os.environ["UIKIT_RESIZE_PREVIEW"] = "off"
         reference, reference_canvas = make_blueprint()
         reference.resize(1232, 800)
         reference_canvas.resize(1000, 540)
-        pump(50)
+        wait_rendered(reference_canvas._viewport, QSize(1232, 800), QSize(1000, 540))
         expected = grab_async(reference_canvas._viewport)
         if final != expected:
             print("BLUEPRINT_SIZES", canvas.size(), viewport.size(), viewport._view.size(),
@@ -195,7 +220,6 @@ def _():
     os.environ["UIKIT_BLUEPRINT_BACKEND"] = "canvas"
     page, canvas = make_blueprint()
     try:
-        pump(100)
         for _index in range(3):
             direct = canvas._viewport.grab().toImage().convertToFormat(QImage.Format_RGBA8888)
             asynchronous = grab_async(canvas._viewport).convertToFormat(QImage.Format_RGBA8888)
@@ -226,7 +250,10 @@ def _():
         # 0.5 秒仍是短测，但足以让移动和缩放阶段观察到真实变化。
         results = measure_case(app, "complex", 0.5, ROOT, output, AudioProbe(False),
                                functional_only=True)
-        assert len(results) == 4
+        assert [item["phase"] for item in results] == ["static", "move", "resize", "recover"]
+        for item in results:
+            image = QImage(str(output / f"complex_{item['phase']}.png"))
+            assert not image.isNull() and list(image.size().toTuple()) == item["pixel_size"], item
         assert all(item["interaction_ok"] for item in results)
         assert all(not item["performance_gate_pass"] and not item["resources"] for item in results)
     finally:

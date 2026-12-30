@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from ..pages import ADVANCED_SECTIONS, NAV, PAGE_CLASSES
+from ..pages.media import SECTIONS as MEDIA_SECTIONS
 from ..instruments.catalog import INSTRUMENT_SECTIONS, related_keys
 from .examples import lessons
 
@@ -22,7 +23,7 @@ class Topic:
     @property
     def wide(self) -> bool:
         """画布、编辑器和布局需要完整的可用宽度，独立于所属分类。"""
-        return (self.group in {"medical", "flight_instruments", "desktop", "layouts", "anim_property", "anim_painted"}
+        return (self.group in {"advanced_media", "medical", "flight_instruments", "desktop", "layouts", "anim_property", "anim_painted"}
                 or self.key in {"blueprint", "charts", "spatial_view", "line_primitive", "code_editor",
                                 "diff_editor", "json_editor", "markdown_editor"})
 
@@ -60,6 +61,7 @@ _GROUPS = {
     "overlays": ("select-window", "使用对话框、抽屉、气泡提示与分步引导。"),
     "data_views": ("table-2-columns", "从列表到层级表格，筛选、编辑和检查结构化数据。"),
     "advanced": ("cube", "绘制图表、节点图与三维空间，编辑文档、组合输入，跟踪任务与调用链。"),
+    "advanced_media": ("video-camera", "查看视频帧、定位源像素，组合画面、时间和声音控件。"),
     "flight_instruments": ("airplane", "实验性仪表。切换实时模拟，观察仪表联动、数据失效与离线回放。"),
     "medical": ("healthcare", "实验性分类。查看公开心电数据的来源，用本地文件预览不同导联的波形。仅供开发验证。"),
     "layouts": ("layout-left", "按内容结构和可用宽度选择响应式布局。"),
@@ -90,6 +92,7 @@ _SPECIAL = {
     "code_editor": ("CodeEditor", "代码编辑"),
     "desktop_contributions": ("PageContribution", "桌面扩展"),
     "showcase_workbench": ("", "组合工作台"),
+    "media_workbench": ("", "媒体组合工作台"),
     "tooltip": ("set_tooltip", "工具提示"),
 }
 
@@ -125,8 +128,10 @@ def topics() -> dict[str, Topic]:
 
 def sections(group: Group):
     """为分类页和搜索提供相同的分区。普通分类直接按条目展示。"""
-    if group.key in {"advanced", "flight_instruments"}:
-        sections = ADVANCED_SECTIONS if group.key == "advanced" else INSTRUMENT_SECTIONS
+    organized = {"advanced": ADVANCED_SECTIONS, "advanced_media": MEDIA_SECTIONS,
+                 "flight_instruments": INSTRUMENT_SECTIONS}
+    if group.key in organized:
+        sections = organized[group.key]
         for key, title, pages in sections:
             yield key, title, tuple(topics()[page] for page, _, _ in pages)
     else:
@@ -182,4 +187,12 @@ _RELATED = {
     "markdown_editor": ("markdown_view", "code_editor", "diff_editor"),
     "workspace_view": ("tab_workspace", "bottom_panel", "dock_manager"),
     "showcase_workbench": ("workspace_view", "dock_manager", "desktop_contributions"),
+    "media_workbench": ("video_viewer", "media_timeline", "caption_editor"),
+    "video_viewer": ("media_workbench", "video_scopes", "color_inspector"),
+    "media_bin": ("media_workbench", "filmstrip", "media_timeline"),
+    "media_timeline": ("media_workbench", "audio_waveform", "keyframe_editor"),
+    "clip_inspector": ("media_workbench", "keyframe_editor", "effect_browser"),
+    "media_transport": ("media_workbench", "video_viewer", "media_timeline"),
+    "caption_editor": ("media_workbench", "media_timeline", "export_panel"),
+    "export_panel": ("media_workbench", "caption_editor", "channel_matrix"),
 }

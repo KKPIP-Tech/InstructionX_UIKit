@@ -20,6 +20,25 @@ def passive(window):
     window.setWindowFlag(Qt.WindowDoesNotAcceptFocus)
 
 
+def passive_render_window(window):
+    """隔离不应被抢焦中断或触发额外绘制的测试，不用于真实窗口管理手势。"""
+    passive(window)
+    if QApplication.platformName() == "xcb":
+        # 部分 X11 管理器仍会激活无焦点窗口，引发 WindowDeactivate 和二次曝光。
+        window.setWindowFlag(Qt.X11BypassWindowManagerHint)
+
+
+def distinct_screen_indices(app):
+    """每种屏幕缩放至少测一次。避免窗口销毁后继续持有失效的 QScreen 包装。"""
+    seen = set()
+    for index in range(len(app.screens())):
+        dpr = app.screens()[index].devicePixelRatio()
+        if dpr not in seen:
+            seen.add(dpr)
+            yield index
+    assert seen, "没有可用的图形桌面"
+
+
 def expose(window, screen, width, height):
     position_window(window, screen, width, height)
     window.show()

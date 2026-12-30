@@ -13,7 +13,8 @@ import traceback
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
+if sys.platform == "win32":
+    os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
@@ -23,7 +24,7 @@ from PySide6.QtWidgets import QApplication, QFrame, QLabel
 
 from InstructionX_UIKit.anim import CardTilt, FlipCard, ScrollStoryArea
 from InstructionX_UIKit.anim.property import _SnapshotOverlay, _grab_pixmap
-from tests.perf.legacy_typography import check_historical_typography
+from tests.perf.legacy_typography import check_historical_typography, local_baseline
 from InstructionX_UIKit.theme import ThemeManager, apply_shadow
 from tests.rgba_baseline import verify_windows_rgba
 
@@ -227,10 +228,10 @@ if __name__ == "__main__":
     app.sendPostedEvents(None, QEvent.DeferredDelete)
     try:
         name = "animation_resources_baseline" if _HISTORICAL else "animation_misans_baseline"
-        local = ROOT / "temp" / name
+        local = local_baseline(ROOT / "temp" / name)
         if not args.capture_baseline:
             verify_images(False, None)
-        if args.capture_baseline or args.baseline is not None or local.is_dir():
+        if args.capture_baseline or args.baseline is not None or local.exists():
             verify_images(args.capture_baseline, args.baseline or local)
     except Exception:
         _FAILURES.append("固定帧图像核对")

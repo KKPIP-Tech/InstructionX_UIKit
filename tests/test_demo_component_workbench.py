@@ -325,3 +325,4 @@ if __name__ == "__main__":
             check_desktop(app)
         else:
             check_manual()
+            print("[跳过] 实际多屏定位、浮动和图表、蓝图设备需要 --desktop")

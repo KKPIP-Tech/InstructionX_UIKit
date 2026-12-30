@@ -19,7 +19,7 @@ from InstructionX_UIKit.blueprint import BlueprintCanvas, BlueprintGraph, Bluepr
 from InstructionX_UIKit.blueprint.canvas_viewport import CanvasBlueprintViewport
 from InstructionX_UIKit.theme import ThemeManager
 from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
-from tests.perf.qt_workspace import passive, send_mouse
+from tests.perf.qt_workspace import dispose, passive_render_window, send_mouse
 
 _FAILURES = []
 app = QApplication.instance() or QApplication(sys.argv)
@@ -41,7 +41,7 @@ def check(name):
 
 def passive_canvas(graph):
     canvas = BlueprintCanvas(graph)
-    passive(canvas)
+    passive_render_window(canvas)
     return canvas
 
 
@@ -681,6 +681,10 @@ def _():
             direct = pixels()
         finally:
             del scene.draw
+        compare_pixels(cached, direct)
+        return cached
+
+    def compare_pixels(cached, direct):
         delta = np.abs(cached.astype(np.int16) - direct.astype(np.int16))
         error = delta[:, :, :3].max(axis=2)
         assert error.mean() < 2.5 and (error > 60).mean() < 0.01, (
@@ -719,17 +723,37 @@ def _():
             send_pan(QEvent.MouseButtonPress, start)
             send_pan(QEvent.MouseMove, move)
             assert canvas._zooming and canvas._gesture_deferred
+            assert (canvas._panning if button == Qt.MiddleButton else canvas._rpan)
             wait_for_scene(lambda: not canvas._zooming, "平移中缩放计时器到期")
             wait_for_draw("缩放结束后保留平移")
-            assert canvas._gesture_deferred and viewport._component_scene.key.panning
+            assert canvas._gesture_deferred and viewport._component_scene.key.panning, (
+                button, canvas._panning, canvas._rpan, canvas._ui_active, canvas._offset)
             assert canvas._offset == origin + (move - start)
             assert viewport._component_scene.image is not None
-            compare()
+            held = compare()
             send_pan(QEvent.MouseButtonRelease, end)
             wait_for_draw("在最终释放点结束平移")
             assert canvas._offset == origin + (end - start)
             assert not (canvas._panning or canvas._rpan or canvas._gesture_deferred)
             assert canvas._canvas_pan_nodes is None
+
+            # 同样的缩放、按住与移动顺序，此时明确令窗口失焦。
+            # 计时器必须停止，位置保留在最后的移动点，迟到的松手不能再次落位。
+            canvas.fit_view()
+            send_pan(QEvent.MouseButtonPress, start)
+            send_pan(QEvent.MouseMove, move)
+            assert canvas._zooming and canvas._gesture_deferred
+            assert canvas._offset == origin + (move - start)
+            QApplication.sendEvent(canvas, QEvent(QEvent.WindowDeactivate))
+            assert not (canvas._zooming or canvas._zoom_settle.isActive())
+            assert not (canvas._panning or canvas._rpan or canvas._gesture_deferred)
+            assert canvas._rpress is None and canvas._canvas_pan_nodes is None
+            send_pan(QEvent.MouseButtonRelease, end)
+            wait_for_draw("失焦后不重放未提交的释放点")
+            assert canvas._offset == origin + (move - start)
+            assert not viewport._component_scene.key.panning
+            assert viewport._drag_canvas is viewport._drag_image is viewport._drag_source is None
+            compare_pixels(held, pixels())
         canvas._offset = QPointF(origin)
         canvas._update_view()
         wait_for_draw("交叠手势后恢复原视图")
@@ -779,7 +803,7 @@ def _():
             start = QPoint(8, 8)
             send_mouse(viewport, QEvent.MouseButtonPress, viewport.mapToGlobal(start))
             send_mouse(viewport, QEvent.MouseMove, viewport.mapToGlobal(QPoint(280, 174)))
-            QTest.qWait(160)
+            wait_for_draw("框选开始")
             first = viewport._drag_source
             layer = viewport._drag_canvas
             assert first and layer and canvas._band is not None
@@ -788,20 +812,20 @@ def _():
             commands = viewport._static_scene.commands
             previous_overlay = viewport._overlay_scene
             send_mouse(viewport, QEvent.MouseMove, viewport.mapToGlobal(QPoint(384, 276)))
-            QTest.qWait(135)
+            wait_for_draw("仅更新框选末端")
             assert viewport._static_scene.commands is commands
             assert viewport._overlay_scene is not previous_overlay
             assert viewport._drag_source is first and viewport._drag_canvas is layer
             assert viewport._component_scene.key.band == repr(canvas._band)
             compare()
             graph.node("0").set_title(f"框选测试 {int(canceled)}")
-            QTest.qWait(135)
+            wait_for_draw("框选中改变节点标题")
             assert viewport._drag_source is not first
             compare()
             if canceled:
                 QTest.keyClick(canvas, Qt.Key_Escape)
             send_mouse(viewport, QEvent.MouseButtonRelease, viewport.mapToGlobal(QPoint(460, 277)))
-            QTest.qWait(165)
+            wait_for_draw("框选取消" if canceled else "框选释放")
             assert canvas._band is None and viewport._overlay_scene is None
             assert viewport._drag_canvas is viewport._drag_image is viewport._drag_source is None
             assert bool(canvas.selected_nodes()) != canceled
@@ -810,7 +834,7 @@ def _():
             press = canvas.scene_to_view(target.node.pos) + QPointF(8, 4)
             canvas._node_press(target, press, Qt.NoModifier)
             canvas._drag_to(press + QPointF(9, 2))
-            QTest.qWait(100)
+            wait_for_draw(f"第 {i} 轮开始拖动")
             layer = viewport._drag_canvas
             first = viewport._drag_source
             assert layer is not None and first is not None, (
@@ -820,11 +844,11 @@ def _():
             assert sum(c[0] == "translate" for c in first.commands) == 79
             assert sum(c[0] == "translate" for c in viewport._component_scene.commands) == 1
             canvas._drag_to(press + QPointF(13, 5))
-            QTest.qWait(75)
+            wait_for_draw(f"第 {i} 轮继续拖动")
             assert viewport._drag_canvas is layer and viewport._drag_source is first
             compare()
             graph.node("0").set_title(f"修改 {i}")
-            QTest.qWait(75)
+            wait_for_draw(f"第 {i} 轮静止节点变化")
             assert viewport._drag_source is not first
             assert any(c[0] == "text" and c[1] == f"修改 {i}"
                        for c in viewport._drag_source.commands)
@@ -839,7 +863,7 @@ def _():
             connection = viewport.frameSubmitted.connect(on_frame)
             if i in (0, 2):
                 canvas.resize(854 + i, 514 + i)
-                QTest.qWait(100)
+                wait_for_draw(f"第 {i} 轮拖动中调整尺寸")
                 assert viewport._drag_canvas is None
                 assert viewport._direct_drag is canvas._drag
                 compare()
@@ -853,9 +877,26 @@ def _():
                     assert graph.undo()
                 elif i == 5:
                     graph.node("1").set_title("落点提交前变化")
-            QTest.qWait(180)
-            viewport.disconnect(connection)
             final = canvas.scene_to_view(target.node.pos)
+
+            def submitted():
+                # 其他部件也能触发提交，最终场景还需经过 prePaint 才会释放纹理。
+                return (frames and not frames[-1][0] and final in frames[-1][1]
+                        and viewport._canvas_renderer._component_scene is viewport._component_scene
+                        and not viewport._settling and not viewport._sync_dirty
+                        and not viewport._sync_timer.isActive()
+                        and viewport._drag_canvas is None and viewport._direct_drag is None)
+
+            try:
+                wait_for_scene(submitted, f"第 {i} 轮提交最终坐标并释放拖动缓存")
+            except AssertionError as exc:
+                raise AssertionError((
+                    i, final, len(frames), frames[-1][0] if frames else None,
+                    viewport._sync_dirty, viewport._waiting_for_frame,
+                    viewport._drag_canvas is not None, viewport._direct_drag is not None,
+                )) from exc
+            finally:
+                viewport.disconnect(connection)
             assert frames and not frames[-1][0] and final in frames[-1][1], frames
             if i in (1, 3):
                 assert (True, [final]) in frames, "松手新位置或即时撤销应与静止节点层合成"
@@ -869,11 +910,10 @@ def _():
             assert viewport._drag_canvas is viewport._drag_image is viewport._drag_source is None
             assert viewport._direct_drag is None
             ThemeManager.instance().set_mode("dark" if i % 2 == 0 else "light")
-            QTest.qWait(80)
+            wait_for_draw(f"第 {i} 轮切换主题")
     finally:
         ThemeManager.instance().set_mode("light")
-        canvas.close()
-        QTest.qWait(65)
+        dispose(canvas)
 
 
 @check("拖动选区只在提交落点后通知，连续手势、切页与删除不重放过期 ID")

@@ -55,15 +55,24 @@ def main():
             gallery.gallery(paths, cancelled=lambda: True)
     print("[通过] PLY 列约定、朝向、透明度、尺度、取消、缺失及截断处理")
     paths = gallery.sources(Path(os.getenv("UIKIT_SPATIAL_DATA", DATA)))
-    if paths:
+    if not paths:
+        print("[跳过] 未找到本地 PLY，未核对公开藏品")
+    else:
         s = gallery.gallery(paths, cancelled=lambda: False)
+        assert set(s.paths) == {path.stem for path in paths}
+        assert set(s.index.by_id) == set(s.paths)
         count = 0
         for b in s.index.blocks if "--full" in sys.argv else s.index.blocks[:1]:
             block = s.read(b)
+            assert block.block_id == b.block_id and block.origin == b.origin
             assert len(block.centers) == b.count and block.degree == 0
             assert np.all(np.asarray(block.bounds[0]) >= b.bounds[0]), b.block_id
             assert np.all(np.asarray(block.bounds[1]) <= b.bounds[1]), b.block_id
-            count += b.count
+            count += len(block.centers)
+        if "--full" in sys.argv:
+            assert count == s.index.count
+        elif len(paths) > 1:
+            print("[跳过] 外部 PLY 仅解码首件，使用 --full 读取其余藏品")
         print(f"[通过] {len(paths)} 份公开文件，共 {s.index.count:,} 条索引，完整解码 {count:,} 个高斯")
 
 

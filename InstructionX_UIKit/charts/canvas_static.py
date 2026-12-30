@@ -13,7 +13,6 @@ from .axes import (
     GridCoord,
     PolarCoord,
     SingleAxisCoord,
-    _label_step,
     chart_font,
     format_value,
 )
@@ -37,7 +36,9 @@ class CanvasStaticScene:
             painter.setAntialias(1.0)
             for command in self.commands:
                 kind = command[0]
-                if kind == "fill_rect":
+                if kind == "clip_rect":
+                    painter.setClipRect(command[1])
+                elif kind == "fill_rect":
                     _kind, rect, color = command
                     painter.setFillStyle(color)
                     painter.fillRect(rect)
@@ -49,6 +50,10 @@ class CanvasStaticScene:
                 elif kind == "fill":
                     _kind, path, color = command
                     painter.setFillStyle(color)
+                    painter.fill(path)
+                elif kind == "gradient_fill":
+                    _kind, path, gradient = command
+                    painter.setFillStyle(gradient.build())
                     painter.fill(path)
                 elif kind == "fill_run":
                     _kind, paths, color = command
@@ -120,6 +125,10 @@ class CanvasStaticScene:
                     painter.setTextBaseline(baseline)
                     for label, bounds in labels:
                         painter.fillText(label, bounds)
+                elif kind == "field_plane":
+                    painter._chart_fields.draw(painter,command[1])
+                elif kind == "field_texture":
+                    painter._chart_images.draw(painter, command[1])
                 elif kind == "grid_pattern":
                     _kind, rect, path, ox, oy, step, color = command
                     renderer = getattr(self, "grid_renderer", None)
@@ -168,38 +177,56 @@ def _text(commands, text, rect, font, color, align, baseline):
 
 
 def _grid(commands, coord):
+    from .scales import label, tick_layout
+    from .styles import grid_color as resolve_grid
     font = coord.x_axis.label_font()
     fm = QFontMetricsF(font)
-    grid_color = QColor(T("color.border"))
+    grid_color = resolve_grid(coord.option)
     axis_color = QColor(T("color.border.strong"))
     text_color = QColor(T("color.text.secondary"))
     name_color = QColor(T("color.text.tertiary"))
     plot, rect = coord.plot, coord.rect
-    for tick, py in coord._y_ticks():
+    if getattr(coord, "_right_axis", False):
+        from .panels import right_labels
+        _line(commands, plot.bottomRight(), plot.topRight(), axis_color)
+        for text, box, y in right_labels(coord, fm):
+            if y is not None:
+                _line(commands, QPointF(plot.right(),y), QPointF(plot.right()+4,y), axis_color)
+            _text(commands, text, box, font, name_color if y is None else text_color,
+                  QCanvasPainter.TextAlign.Right if y is None else QCanvasPainter.TextAlign.Left,
+                  QCanvasPainter.TextBaseline.Middle)
+        return
+    for tick, py in coord._y_ticks(fm):
         _line(commands, QPointF(plot.left(), py), QPointF(plot.right(), py), grid_color)
-        _text(commands, format_value(tick),
+        _text(commands, label(coord.y_axis, tick),
               QRectF(rect.left(), py - fm.height() / 2,
                      max(8.0, plot.left() - rect.left() - 6), fm.height()),
               font, text_color, QCanvasPainter.TextAlign.Right,
               QCanvasPainter.TextBaseline.Middle)
     if coord.x_axis.type == "category":
-        cats = coord.x_axis.categories
-        step = _label_step(cats, plot.width(), fm)
-        for index, category in enumerate(cats):
-            px = coord.x_axis.map(index, plot.left(), plot.right(), local=True)
-            _line(commands, QPointF(px, plot.top()), QPointF(px, plot.bottom()), grid_color)
-            if index % step == 0:
+        from .styles import preset
+        # 稠密类目已按实际字宽排布，平行线彼此不相交，标签也位于绘图区之外。
+        # 仅合并显式预设的同色竖线，旧配置仍保留原始的命令次序。
+        path = None
+        if preset(coord.option) and len(coord.x_axis.categories) > max(1., plot.width()):
+            path = QCanvasPath()
+            commands.append(("stroke", path, grid_color, 1.))
+        for px, category in coord._category_ticks(fm, font):
+            if path is None:
+                _line(commands, QPointF(px, plot.top()), QPointF(px, plot.bottom()), grid_color)
+            else:
+                path.moveTo(px, plot.top())
+                path.lineTo(px, plot.bottom())
+            if category is not None:
                 _text(commands, category, QRectF(px - 40, plot.bottom() + 4, 80, fm.height()),
                       font, text_color, QCanvasPainter.TextAlign.Center,
                       QCanvasPainter.TextBaseline.Top)
     else:
-        for tick in coord.x_axis.ticks():
-            px = coord.x_axis.map(tick, plot.left(), plot.right())
+        for px, box, text in tick_layout(coord, fm):
             _line(commands, QPointF(px, plot.top()), QPointF(px, plot.bottom()), grid_color)
-            _text(commands, format_value(tick),
-                  QRectF(px - 40, plot.bottom() + 4, 80, fm.height()),
-                  font, text_color, QCanvasPainter.TextAlign.Center,
-                  QCanvasPainter.TextBaseline.Top)
+            if text is not None:
+                _text(commands, text, box, font, text_color, QCanvasPainter.TextAlign.Center,
+                      QCanvasPainter.TextBaseline.Top)
     _line(commands, plot.bottomLeft(), plot.bottomRight(), axis_color)
     _line(commands, plot.bottomLeft(), plot.topLeft(), axis_color)
     if coord.x_axis.name:
@@ -275,6 +302,7 @@ def _legend(commands, chart):
     if not legend.shown or not legend._item_rects:
         return
     font = chart_font(T("font.xs"))
+    fm = QFontMetricsF(font)
     for (name, fallback), rect in zip(legend._items, legend._item_rects):
         enabled = chart.is_series_visible(name)
         live = legend._item_color(name) if enabled else None
@@ -285,7 +313,7 @@ def _legend(commands, chart):
             else QColor(T("color.text.disabled"))
         box = QRectF(rect.left(), rect.center().y() - 4.5, 9, 9)
         commands.append(("round_rect", box, 2.0, swatch))
-        _text(commands, name, QRectF(box.right() + 5, rect.top(),
+        _text(commands, legend.label(name, rect, fm), QRectF(box.right() + 5, rect.top(),
                                      rect.width() - 14, rect.height()),
               font, text_color, QCanvasPainter.TextAlign.Left,
               QCanvasPainter.TextBaseline.Middle)
@@ -338,7 +366,9 @@ def build_static_scene(chart):
                  QColor(T("color.bg.base")))]
     for coord in chart.coords:
         if isinstance(coord, GridCoord):
-            _grid(commands, coord)
+            from .styles import preset
+            if not preset(coord.option) or (coord.option.get("grid") or {}).get("show", True):
+                _grid(commands, coord)
         elif isinstance(coord, PolarCoord):
             _polar(commands, coord)
         elif isinstance(coord, SingleAxisCoord):

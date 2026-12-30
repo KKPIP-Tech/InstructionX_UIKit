@@ -10,14 +10,10 @@ if sys.platform == "win32":
     os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import Qt
-from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
-import numpy as np
 
 from InstructionX_UIKit.components import SpatialView
 from tempfile import TemporaryDirectory
-from time import monotonic, sleep
 
 from demo.manual.catalog import topics
 from demo.manual.reference import import_line
@@ -25,13 +21,12 @@ from demo.manual.examples import lessons
 from demo.pages.spatial_data import DATA, sources
 from demo.pages.spatial_view import SpatialWorkbench
 from test_spatial_data import fixtures
+from tests.perf.qt_window_check import checked_callbacks, wait_for_worker
+from tests.perf.qt_workspace import dispose, passive
 
 
 def ready(app, board):
-    deadline = monotonic() + 90
-    while board._job is not None and monotonic() < deadline:
-        app.processEvents()
-        sleep(.01)
+    wait_for_worker(lambda: board._job is None, "空间工作台读取完成", 90000)
     assert board.sequence is not None, board.status.text()
     assert board.view.diagnostics()["points"] == board.sequence.count
     assert not board.view.grab().isNull()
@@ -49,6 +44,7 @@ def main():
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         board = SpatialWorkbench(root=root)
+        passive(board)
         board.resize(1050, 600)
         board.show()
         app.processEvents()
@@ -66,21 +62,21 @@ def main():
         assert board.view._tool == "ground"
         board.panel_btn.click()
         assert board.panel.isHidden()
-        board.hide()
-        board.deleteLater()
-        QTest.qWait(10)
+        dispose(board)
     root = Path(os.getenv("UIKIT_SPATIAL_DATA", DATA))
     if sources(root):
         board = SpatialWorkbench(root=root)
+        passive(board)
         board.resize(1080, 600)
         board.show()
         ready(app, board)
         print(f"[通过] 实际加载 {board.sequence.count:,} 点并读取最终图像")
-        board.hide()
-        board.deleteLater()
-        QTest.qWait(10)
+        dispose(board)
+    else:
+        print("[跳过] 未找到本地激光测站，未核对工作台中的公开点云")
     print("[通过] 高级组件、实验标记、空态、离线加载与手册导入")
 
 
 if __name__ == "__main__":
-    main()
+    with checked_callbacks():
+        main()

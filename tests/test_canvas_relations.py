@@ -212,12 +212,17 @@ def _():
                     and not any(node["rect"].contains(point) for node in renderer._nodes):
                 samples.append((band, point))
         assert samples
+        overlapped = False
         for band, point in samples:
-            expected = next(candidate for candidate in renderer._bands
-                            if candidate["path"].contains(point))
+            # Canvas 按列表顺序叠加。交叉处应选最后画出的流带，节点始终优先。
+            covering = [candidate for candidate in renderer._bands if candidate["path"].contains(point)]
+            overlapped |= len(covering) > 1
+            expected = covering[-1]
             hit = renderer.hit_test(point)
-            assert hit is not None and hit.get("source") == expected["source"] \
-                and hit.get("target") == expected["target"], (band, hit)
+            assert hit is not None, (band, point)
+            for field in ("source", "target", "value", "color"):
+                assert hit[field] == expected[field], (field, expected, hit)
+        assert overlapped, "样本需要覆盖流带交叉点"
         assert_matches(viewport, chart, "sankey", points)
         hover(viewport, points[0])
         assert chart.tooltip.active and viewport._tooltip_scene is not None

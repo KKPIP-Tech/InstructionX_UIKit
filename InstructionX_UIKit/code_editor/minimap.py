@@ -101,7 +101,7 @@ class MiniMap(QWidget):
         default_color = QColor(T("color.text.tertiary"))
         default_color.setAlpha(150)
         diag = self._editor.diagnostic_lines()
-        search = set(self._editor.search_match_lines())
+        search = set(self._editor._visible_search_lines(first + 1, last + 1))
         bps = self._editor.breakpoints()
 
         for i in range(first, last + 1):

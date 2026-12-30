@@ -44,7 +44,7 @@ class Paging:
         self._peak_pages = self._pressure = self._pressure_begin = self._pressure_duration = 0
         self._hotspots = ()
         self._plan = _EMPTY
-        self._planning = self._exhausted = False
+        self._plan_queued = self._planning = self._exhausted = False
         self._refine = None
 
     @property
@@ -65,7 +65,8 @@ class Paging:
                     visible=sum(index.by_id[k].count for k in plan.display),
                     target=sum(index.by_id[k].count for k in plan.target), index_version=index.version,
                     ready=len(self._ready), resident_bytes=used, peak_bytes=self._peak_pages,
-                    pending=len(self._wanted), display=plan.display, coarse=plan.coarse, holes=plan.holes,
+                    plan_pending=self._plan_queued or self._planning, pending=len(self._wanted),
+                    display=plan.display, coarse=plan.coarse, holes=plan.holes,
                     prefetch=len(plan.prefetch), prefetch_ready=sum(k in self._ready for k in plan.prefetch),
                     levels=tuple(sorted({index.levels[k] for k in plan.display})),
                     late=self._late, cancelled=self._cancelled, evictions=self._evictions,
@@ -98,6 +99,7 @@ class Paging:
 
     def _hide_pages(self):
         self._page_timer.stop()
+        self._plan_queued = False
         self._cancel_pages(tuple(self._wanted))
         self._cancel_refinement()
 
@@ -199,6 +201,8 @@ class Paging:
 
     def _schedule_pages(self):
         if self._index is not None and self._active and not self._resync:
+            # 超时检查也复用这个定时器，只有重新规划会使当前可见统计过期。
+            self._plan_queued = True
             self._page_timer.start(0)
 
     def _page_context(self):
@@ -238,6 +242,7 @@ class Paging:
         self._schedule_pages()
 
     def _plan_pages(self):
+        self._plan_queued = False
         if self._index is None or not self._active or self._resync:
             return
         if self._planning:

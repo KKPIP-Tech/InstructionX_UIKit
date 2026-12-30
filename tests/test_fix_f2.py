@@ -26,6 +26,7 @@ import sys
 import time
 import traceback
 from pathlib import Path
+from math import floor
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -43,6 +44,7 @@ _APP = QApplication.instance() or QApplication([])
 
 from InstructionX_UIKit.theme import T, ThemeManager  # noqa: E402
 from tests.ink_pixels import ink_bbox, line_edit_slot_bbox  # noqa: E402
+from tests.perf.qt_window_check import checked_callbacks  # noqa: E402
 
 ThemeManager.instance().apply(_APP)
 
@@ -52,7 +54,8 @@ def check(name):
 
     def deco(fn):
         try:
-            fn()
+            with checked_callbacks():
+                fn()
             print(f"  [通过] {name}")
         except Exception:
             _FAILURES.append(name)
@@ -213,7 +216,7 @@ def _():
         _APP.processEvents()
         settle(_APP, 250)  # 等待清除按钮淡入
         img = e.grab().toImage()
-        w = img.width()
+        dpr = img.devicePixelRatioF()
 
         suffix_btn = e._slot_button(e._suffix_action)
         clear_btn = e._slot_button(e._clear_action())
@@ -224,7 +227,7 @@ def _():
         assert_true(suffix_btn.x() < clear_btn.x() < eye_btn.x(),
                     f"{size} 槽位几何顺序错误: suffix@{suffix_btn.x()} "
                     f"clear@{clear_btn.x()} eye@{eye_btn.x()}")
-        assert_true(eye_btn.geometry().right() >= w - 30,
+        assert_true(eye_btn.geometry().right() >= e.width() - 30,
                     f"{size} 眼睛应位于最右槽位: {eye_btn.geometry()}")
 
         # 单独测量完整后缀，不能先按清除按钮边界截断，否则会掩盖重叠。
@@ -237,13 +240,13 @@ def _():
                     f"{size} 清除×与眼睛墨迹相交: {clr} vs {eye}")
         # 多字符后缀按真实字宽绘制（不再压入正方形图标）
         edge = {"sm": 12, "md": 16, "lg": 20}[size]
-        assert_true(suf[1] - suf[0] + 1 > edge,
+        assert_true(suf[1] - suf[0] + 1 > edge * dpr,
                     f"{size} 后缀墨迹宽 {suf[1] - suf[0] + 1}px，"
-                    f"疑似仍被压入 {edge}px 方形图标")
+                    f"疑似仍被压入 {edge*dpr:g}px 方形图标")
         # 后缀墨迹垂直居中（±1.5px）
         scy = (suf[2] + suf[3]) / 2.0
-        assert_true(abs(scy - (h - 1) / 2.0) <= 1.5,
-                    f"{size} 后缀墨迹纵向偏移 {scy - (h - 1) / 2.0:+.2f}px")
+        assert_true(abs(scy - (img.height() - 1) / 2.0) <= 1.5,
+                    f"{size} 后缀墨迹纵向偏移 {scy - (img.height() - 1) / 2.0:+.2f}px")
         e.close()
 
 
@@ -270,11 +273,11 @@ def _():
     assert_true(suffix_btn is not None and clear_btn is not None, "槽位按钮缺失")
     suf = _suffix_ink_bbox(e, img, tert)
     suf_x0, suf_x1 = suf[0], suf[1]
-    assert_true(suf_x1 - suf_x0 + 1 >= 30,
+    assert_true(suf_x1 - suf_x0 + 1 >= 30 * img.devicePixelRatioF(),
                 f"后缀墨迹簇过窄（疑似正文误判）: {suf_x1 - suf_x0 + 1}px")
     # 正文墨迹右缘不得进入后缀墨迹带。
     txt = _ink_bbox(img, dark, range(0, suf_x1 + 1),
-                    range(1, e.height() - 1), tol=60)
+                    range(1, img.height() - 1), tol=60)
     assert_true(txt is not None, "长后缀前应保留可见正文")
     assert_true(txt[1] < suf_x0,
                 f"正文与后缀墨迹相交: text_x1={txt[1]} suffix_x0={suf_x0}")
@@ -344,12 +347,19 @@ def _():
     suffix_left = (md_edit.x() + suffix_btn.x()
                    - int(md_edit._symbol_ink(".com").width()) - 8)
     suffix_right = md_edit.x() + clear_btn.x()
-    md_row_y = range(md_edit.y() + 1,
-                     md_edit.y() + md_edit.height() - 1)
-    suf = _ink_bbox(img, tert, range(suffix_left, suffix_right), md_row_y)
+    def suffix_bounds(image, scale):
+        cols = range(round(suffix_left*scale), round(suffix_right*scale))
+        rows = range(round((md_edit.y()+1)*scale), round((md_edit.y()+md_edit.height()-1)*scale))
+        assert_true(image.rect().contains(cols.start, rows.start)
+                    and image.rect().contains(cols.stop-1, rows.stop-1), "待测后缀不在截图内")
+        return _ink_bbox(image, tert, cols, rows)
+
+    dpr = img.devicePixelRatioF()
+    print(f"  设备缩放 {dpr:g}，截图 {img.width()} × {img.height()}")
+    suf = suffix_bounds(img, dpr)
     assert_true(suf is not None, "md 行后缀墨迹缺失")
     after_w = suf[1] - suf[0] + 1
-    assert_true(after_w > 20, f"修复后后缀墨迹宽 {after_w}px，疑似仍被压缩")
+    assert_true(after_w > 20*dpr, f"修复后后缀墨迹宽 {after_w}px，疑似仍被压缩")
 
     # 修复前工件（fixf2_*_before.png）为修复波次当时以旧代码人工生成的一次性
     # 历史产物，tests/shots/ 被 gitignore，全新检出必然缺失——缺失时跳过对比，
@@ -358,14 +368,18 @@ def _():
     if before_path.exists():
         from PySide6.QtGui import QImage
         before = QImage(str(before_path))
-        suf_b = _ink_bbox(before, tert, range(suffix_left, suffix_right), md_row_y)
-        if suf_b is not None:
-            before_w = suf_b[1] - suf_b[0] + 1
-            assert_true(after_w > before_w,
-                        f"before/after 无差异: before={before_w} after={after_w}")
-            print(f"  后缀墨迹宽度: before={before_w}px -> after={after_w}px")
+        assert_true(not before.isNull(), f"历史截图不可读 {before_path}")
+        # PNG 不保留 Qt 截图的 DPR。仅对相同逻辑尺寸的历史页面按宽度还原比例。
+        scale = before.width()/page.width()
+        assert_true(abs(page.height()*scale-before.height()) <= 1, "历史截图尺寸与当前页面不匹配")
+        suf_b = suffix_bounds(before, scale)
+        assert_true(suf_b is not None, "历史截图缺少可识别的后缀，无法比较")
+        before_w = suf_b[1] - suf_b[0] + 1
+        assert_true(after_w/dpr > before_w/scale,
+                    f"前后宽度无改善，原为 {before_w/scale:g}，现为 {after_w/dpr:g}")
+        print(f"  后缀逻辑宽度从 {before_w/scale:g} 增至 {after_w/dpr:g}")
     else:
-        print(f"  提示: 缺少修复前工件 {before_path.name}，跳过 before/after 对比")
+        print(f"[跳过] 缺少修复前工件 {before_path.name}，仅核对当前后缀宽度与截图")
     for mode in ("light", "dark"):
         p = SHOTS / f"fixf2_lineedit_{mode}_after.png"
         assert_true(p.exists() and p.stat().st_size > 1024,
@@ -400,10 +414,13 @@ def _():
                               else "color.border"))
             for placement in ("top", "bottom", "left", "right"):
                 host = QWidget()
-                host.resize(480, 360)
+                area = host.screen().availableGeometry()
+                host.resize(min(480, area.width()-16), min(360, area.height()-16))
                 anchor = QPushButton("anchor", host)
-                anchor.move(200, 160)
                 anchor.resize(90, 32)
+                # 四方位固定形态应从屏幕中央测量。离屏插件在 200% 时可用宽度只有 400。
+                host.move(area.center() - host.rect().center())
+                anchor.move(host.rect().center() - anchor.rect().center())
                 host.show()
                 settle(_APP, 100)
                 body = QLabel("")
@@ -446,16 +463,21 @@ def _():
                     axis = local.y()
                     edge = card.right() if placement == "left" else card.left()
                     step = 1 if placement == "left" else -1
-                axis = int(round(axis))
+                dpr = img.devicePixelRatioF()
+
+                def sample(x, y):
+                    # 坐标来自 QWidget 和卡体几何。按原始截图的像素网格取样，不缩放截图。
+                    i, j = floor(x*dpr), floor(y*dpr)
+                    assert_true(img.rect().contains(i, j), f"采样越界 {(i, j)}，缩放 {dpr}")
+                    return img.pixelColor(i, j)
 
                 def px(d, off=0):
                     if vertical:
-                        return img.pixelColor(axis + off, int(round(edge)) + d * step)
-                    return img.pixelColor(int(round(edge)) + d * step, axis + off)
+                        return sample(axis + off, edge + d * step)
+                    return sample(edge + d * step, axis + off)
 
                 # 卡体内部填充色（取右上角内测点，避开标题 / 正文文本）
-                inner = img.pixelColor(int(card.right()) - 8,
-                                       int(card.top()) + 8)
+                inner = sample(card.right() - 8, card.top() + 8)
                 assert_true(_near(inner, bg, 12) and inner.alpha() >= 250,
                             f"{placement}/{mode} 卡体填充色异常: {inner.name()}")
                 # 箭头尖端内（卡体边缘外 5px）填充色与主体一致

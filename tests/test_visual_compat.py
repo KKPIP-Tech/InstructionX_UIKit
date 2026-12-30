@@ -26,6 +26,8 @@ from InstructionX_UIKit.layouts.chat_conversation import ChatConversation
 from InstructionX_UIKit.theme import ThemeManager, build_qss
 from demo.main_window import MainWindow
 from tests.perf.qt_window_check import gui_thread_gc, wait_for_scene, wait_for_worker
+from tests._sample_roots import demo_sample_roots
+from tests._page_checks import close_renderers, current_page, page_keys, page_shard, run_page_process
 
 app = QApplication.instance() or QApplication(sys.argv)
 _RULE = 'QWidget[role="code"] QLabel { background-color: transparent; }'
@@ -43,7 +45,11 @@ def pump(ms):
 def _rgba(window, key):
     if key == "chat_conversation":
         _settle_chat(window)
-    return window.grab().toImage().convertToFormat(QImage.Format_RGBA8888)
+    current_page(window, key)
+    image = window.grab().toImage().convertToFormat(QImage.Format_RGBA8888)
+    if image.isNull() or image.width() < 4 or image.height() < 4:
+        raise AssertionError(f"{key} 抓取画面为空或尺寸异常")
+    return image
 
 
 def _settle_code(window):
@@ -130,14 +136,22 @@ def _close(window):
     app.processEvents()
 
 
+@demo_sample_roots()
 @gui_thread_gc()
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--settle", type=int, default=300)
-    parser.add_argument("--pages", nargs="*")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--pages", nargs="*")
+    selection.add_argument("--shard", nargs=2, type=int, metavar=("INDEX", "COUNT"),
+                           help="按导航顺序交错选页，编号从 1 开始，只接受单主题")
     parser.add_argument("--modes", nargs="+", choices=["light", "dark"],
                         default=["light", "dark"])
     args = parser.parse_args()
+    if len(args.modes) != len(set(args.modes)) or args.settle < 0:
+        parser.error("主题不可重复，等待时间不能为负")
+    if args.shard and len(args.modes) != 1:
+        parser.error("分组执行时每次只能选择一个主题")
     tm = ThemeManager.instance()
     tm.set_mode("light")
     tm.apply(app)
@@ -149,12 +163,11 @@ def main():
         raise AssertionError("无法建立删除规则前的 QSS 对照")
 
     navigation = MainWindow()
-    keys = [key for key, _title, _item in navigation.nav_leaves()]
-    _close(navigation)
-    if args.pages is not None:
-        keys = [key for key in keys if key in set(args.pages)]
-    if not keys:
-        raise AssertionError("没有需要对照的页面")
+    try:
+        catalog = page_keys(navigation.nav_leaves(), args.pages)
+        keys = page_shard(catalog, *args.shard) if args.shard else catalog
+    finally:
+        _close(navigation)
 
     compared = []
     mismatches = []
@@ -189,6 +202,8 @@ def main():
                     diagram = window.findChild(BallastFlowDiagram)
                     assert diagram is not None and diagram._pulse.isActive()
                     diagram._clock = lambda: 1.
+                if tm.mode != mode:
+                    raise AssertionError(f"{key} 主题未切换至 {mode}")
                 after = _rgba(window, key)
                 theme_module.build_qss = lambda _tokens: legacy
                 try:
@@ -217,15 +232,7 @@ def main():
     finally:
         if window is not None:
             _close(window)
-        from InstructionX_UIKit.components.math_render import MathRenderHub
-        from InstructionX_UIKit.mermaid import MermaidRenderHub
-        MathRenderHub.instance().shutdown(10)
-        hub = MermaidRenderHub.instance()
-        hub.shutdown()
-        if getattr(hub, "_page", None) is not None:
-            hub._page.deleteLater()
-            hub._page = None
-        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        close_renderers(app)
         tm.set_mode("light")
         app.processEvents()
     report = {
@@ -235,24 +242,29 @@ def main():
         "mismatches": mismatches,
         "pages": compared,
     }
-    # 测试墙按主题分开执行时，两组结果互不覆盖。直接执行仍输出合并报告。
+    # 测试墙的分组结果互不覆盖，直接运行的报告名保持不变。
     filename = f"result_{args.modes[0]}.json" if len(args.modes) == 1 else "result.json"
+    if args.shard:
+        index, count = args.shard
+        filename = f"result_{args.modes[0]}_{index}of{count}.json"
     (output / filename).write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    expected_count = len(keys) * len(args.modes)
-    if len(compared) != expected_count:
-        raise AssertionError(
-            f"必须比较全部 {expected_count} 个页面状态: {len(compared)}"
-        )
+    expected = {(key, mode) for key in keys for mode in args.modes}
+    actual = {(row["page"], row["mode"]) for row in compared}
+    if len(compared) != len(expected) or actual != expected:
+        raise AssertionError(f"页面状态缺失、重复或错误，缺少 {expected - actual}，额外 {actual - expected}")
     if mismatches:
         raise AssertionError(f"QSS 对照存在像素差异: {mismatches}")
-    print(f"  [通过] {len(compared)} 个页面状态的最终 RGBA 像素零差异")
+    if args.shard:
+        evidence = dict(catalog=catalog, pages=compared, settle_ms=args.settle)
+        print("[逐页对照] " + json.dumps(evidence, ensure_ascii=False), flush=True)
+    print(f"  [通过] {len(compared)} 个页面状态的最终 RGBA 像素零差异", flush=True)
     return 0
 
 
 if __name__ == "__main__":
     try:
-        raise SystemExit(main())
+        raise SystemExit(run_page_process(app, main))
     except Exception:
         traceback.print_exc()
         raise SystemExit(1)

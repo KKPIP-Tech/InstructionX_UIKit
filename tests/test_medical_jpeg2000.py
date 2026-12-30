@@ -85,7 +85,7 @@ from io import BytesIO
 from PIL import Image, features
 
 if not features.check("jpg_2000"):
-    print("当前安装缺少 JPEG 2000 插件，未验证")
+    print("[跳过] 当前安装缺少 JPEG 2000 插件")
     raise SystemExit(0)
 
 

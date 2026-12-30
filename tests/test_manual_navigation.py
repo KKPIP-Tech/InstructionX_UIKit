@@ -85,7 +85,11 @@ def check_advanced(w):
     page = w._stack._current
     assert w._current == advanced.route and w._path.title.text() == "高级组件"
     rows = {row.target: row for row in page.findChildren(_TopicRow)}
-    assert list(rows) == [t.key for t in advanced.topics] + [entry.route for entry in examples("charts")]
+    from demo.chart_lab.atlas.browse import TOPICS
+    categories = ["charts#category/" + item.key for item in TOPICS]
+    assert len(categories) == 12
+    assert list(rows) == ([t.key for t in advanced.topics] + categories
+                          + [entry.route for entry in examples("charts")])
     sidebar = w._sidebar
     cache = set(w._page_cache)
     for term, items in [

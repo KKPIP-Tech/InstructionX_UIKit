@@ -44,7 +44,10 @@ class Article(QObject):
         self._make_links()
         self.layout.addStretch(1)
         self.chooser = None
-        if entries := examples(key):
+        if key == "charts" and hasattr(page, "gallery"):
+            page.gallery.article = self
+            self.charts = self.chooser = page.gallery.reader
+        elif entries := examples(key):
             from .focus import Chooser
             self.chooser = Chooser(self, entries)
 
@@ -100,7 +103,8 @@ class Article(QObject):
         heading = label(self.root, "使用方法", "title.lg", "semibold")
         self.layout.addWidget(heading)
         self.anchors.append(("使用方法", heading))
-        self._code_link = self._tool("查看代码", "使用方法", "code")
+        caption = "基础用法" if self.key == "charts" else "查看代码"
+        self._code_link = self._tool(caption, "使用方法", "code")
         self.layout.addWidget(label(self.root, self.lesson.summary, "lg", wrap=True))
         self.sample = CodeSample(self.root, self.lesson, name=self.topic.label)
         self.layout.addWidget(self.sample)
@@ -178,7 +182,10 @@ class Article(QObject):
             self.positioned.emit(self._target)
 
     def locate(self, location):
-        if self.chooser and not location.startswith("example/"):
+        if hasattr(self, "charts"):
+            if not location or location.partition("/")[0] in {"atlas", "category", "example", "scene", "performance"}:
+                return self.page.gallery.locate(location)
+        elif self.chooser and not location.startswith("example/"):
             owner = location.removeprefix("api/").partition(".")[0]
             self.chooser.display(owner if owner in self.chooser.entries else "")
         if not location:

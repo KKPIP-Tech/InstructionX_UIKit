@@ -66,22 +66,42 @@ def _marker(commands, coord, pos):
 
 def build_tooltip_scene(chart):
     tooltip = chart.tooltip
+    commands = []
+    linked_keys = []
+    for linked in chart._links.markers(chart):
+        _dashed(commands, *linked)
+        a, b, color = linked
+        linked_keys.append((a.x(), a.y(), b.y(), color.getRgb()))
+    if getattr(chart, "_keyboard", None) and (mark := chart._keyboard.ring()):
+        point, color, radius = mark
+        path = QCanvasPath(2)
+        path.ellipse(QRectF(point.x()-radius, point.y()-radius, radius*2, radius*2))
+        commands.append(("stroke",path,color,2.))
+        linked_keys.append((point.x(),point.y(),radius,color.getRgb()))
+    linked_key = tuple(linked_keys) or None
     if not tooltip.shown or not tooltip.active:
-        return None
+        return CanvasTooltipScene(commands, linked_key, QRectF()) if commands else None
     pos = tooltip._pos
     marker = tooltip._marker_pos if tooltip._marker_pos is not None else pos
     shadow = shadow_key("sm")
     key = (
         chart.width(), chart.height(), ThemeManager.instance().effective_mode, shadow,
-        chart._label_revision,
-        pos.x(), pos.y(), marker.x(), marker.y(),
+        chart._label_revision, linked_key, tooltip._outline,
+        pos.x(), pos.y(), marker.x(), marker.y(), tooltip._active_row, tooltip._crosshair,
         tuple((color.getRgb() if color is not None else None, name, str(value))
               for color, name, value in tooltip._lines),
     )
-    commands = []
-    coord = chart.primary_coord()
-    if coord is not None:
+    coord = chart._coord_at(marker)
+    if tooltip._crosshair and coord is not None:
         _marker(commands, coord, marker)
+    if tooltip._outline is not None:
+        from .hover_scale import outlines
+        for path, color, width in outlines(tooltip):
+            commands.append(("stroke",path_from_qpainter(path),color,width))
+    if (focus := tooltip.focus_dot()) is not None:
+        pt, color = focus
+        for r, ink in ((5., QColor(T("color.bg.elevated"))), (3.5, color)):
+            commands.append(("fill_circle", QRectF(pt.x()-r,pt.y()-r,2*r,2*r), QColor(ink)))
     box, radius, font, lines = tooltip._layout()
     _box_shadow(commands, box, radius, shadow)
     commands.append(("round_rect_border", box, radius, QColor(T("color.bg.elevated")),

@@ -754,10 +754,12 @@ def _():
     img2 = grab_image(chart)
     assert_not_blank(img2, "lines 亮点帧")
     img2.save(str(SHOTS / "chart_lines.png"))
-    # 线段中点命中
+    # 二次曲线在 t=0.5 处沿法线偏移弯曲度的一半，空白弦中点不能命中。
     seg = r._segments[0]
-    mid = QPointF((seg["p0"].x() + seg["p1"].x()) / 2,
-                  (seg["p0"].y() + seg["p1"].y()) / 2)
+    chord = (seg["p0"] + seg["p1"]) / 2
+    delta = seg["p1"] - seg["p0"]
+    mid = chord + QPointF(-delta.y(), delta.x()) * .1
+    assert_true(r.hit_test(chord) is None, "弦中点误命中")
     hit = r.hit_test(mid)
     assert_true(hit is not None and hit["name"] == "L1", f"lines hit: {hit}")
     # 定时器生命周期：update_option 重建渲染器后旧定时器自毁

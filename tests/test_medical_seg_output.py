@@ -114,6 +114,12 @@ def val(item, tag, single=True):
 
 from base64 import b64decode
 reader = os.environ.get("UIKIT_DCMTK")
+if reader:
+    exe = Path(os.environ.get("UIKIT_SEG_READER", reader))/(
+        "seg-reader.exe" if sys.platform == "win32" else "seg-reader")
+    use_reader = exe.exists() or bool(os.environ.get("UIKIT_SEG_READER"))
+    if not use_reader:
+        print("[跳过] 未提供 seg-reader，仅执行 dcm2json 独立回读")
 for item in (mask("binary"), mask("fractional"), mask("label"), mask("label",wide=True),
              (mask("binary"),mask("binary",2))):
     masks = item if type(item)==tuple else (item,)
@@ -149,17 +155,15 @@ for item in (mask("binary"), mask("fractional"), mask("label"), mask("label",wid
                 source = val(val(fg,"00089124"),"00082112")
                 assert val(source,"00081155")==frames[0].ref.key and val(source,"00081160")==i%3+1
                 assert val(val(fg,"00209113"),"00200032",False) == [2,0,i%3]
-            exe = Path(os.environ.get("UIKIT_SEG_READER", reader))/(
-                "seg-reader.exe" if sys.platform == "win32" else "seg-reader")
             method = "dcm2json 字段和像素"
-            if exe.exists() or os.environ.get("UIKIT_SEG_READER"):
+            if use_reader:
                 samples, err = independent("seg-reader", path)
                 assert not err and np.array_equal(np.fromstring(samples, dtype=int, sep=" "), raw), err
                 method += " + " + ("dcmdata 标签平面" if masks[0].kind == "label" else "dcmseg 分帧")
             print("独立复读", method, masks[0].kind, len(raw), "个像素", bits, "位", len(masks), "组")
 if not reader:
     assert not os.environ.get("UIKIT_SEG_READER"), "指定独立读片器时还需提供 UIKIT_DCMTK"
-    print("未配置独立 DCMTK，仅核对本地读取")
+    print("[跳过] 未指定 UIKIT_DCMTK，未独立回读 SEG")
 original=write(mask("label"))
 doc=read_seg(read(original),token)
 old=doc.masks[0]

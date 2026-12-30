@@ -32,7 +32,7 @@ SHOTS = ROOT / "tests" / "shots"
 
 _FAILURES = []
 
-# 暗色主题重拍的代表页（>= 10，覆盖全部分类）
+# 暗色主题重拍的代表页。逐页亮暗对照另见 test_visual_compat.py。
 DARK_PAGES = [
     "tokens", "card_grid", "button", "table", "statistic", "alert",
     "steps", "anim_property", "anim_painted", "basic_widgets", "charts",
@@ -45,6 +45,8 @@ app = QApplication.instance() or QApplication(sys.argv)
 from InstructionX_UIKit.theme import ThemeManager  # noqa: E402
 from demo.main_window import MainWindow  # noqa: E402
 from tests.perf.qt_window_check import gui_thread_gc  # noqa: E402
+from tests._sample_roots import demo_sample_roots  # noqa: E402
+from tests._page_checks import close_renderers, current_page, page_keys, run_page_process  # noqa: E402
 
 
 def pump(ms):
@@ -90,22 +92,18 @@ def _assert_shot(pm, name):
             break
     if len(colors) < 2:
         raise AssertionError(f"{name}: 密集采样仅 {len(colors)} 种颜色，疑似空白")
-    if colors == {0xFF000000}:
-        raise AssertionError(f"{name}: 截图全黑")
     return img
 
 
-def grab_current(win):
+def grab_current(win, key):
     """截取当前页完整内容（滚动页取内部内容控件以覆盖全页）。"""
-    page = win._stack._current
-    if page is None:
-        raise AssertionError("当前无页面")
+    page = current_page(win, key)
     content = page.widget() if isinstance(page, QScrollArea) else page
     return content.grab()
 
 
 def shot_page(win, key, suffix=""):
-    pm = grab_current(win)
+    pm = grab_current(win, key)
     _assert_shot(pm, key)
     path = SHOTS / f"gallery_{key}{suffix}.png"
     if not pm.save(str(path)):
@@ -114,6 +112,7 @@ def shot_page(win, key, suffix=""):
         raise AssertionError(f"{key}: 截图过小疑似空白 {path.stat().st_size}B")
 
 
+@demo_sample_roots()
 @gui_thread_gc()
 def main() -> int:
     print("Demo 自测开始（offscreen，遍历导航树全部页面）")
@@ -130,6 +129,7 @@ def main() -> int:
     pump(200)
 
     leaves = win.nav_leaves()
+    page_keys(leaves, DARK_PAGES)
     print(f"导航树叶子页共 {len(leaves)} 个")
 
     # 1) 亮色：遍历每一页并截图
@@ -169,11 +169,11 @@ def main() -> int:
             # 亮色重拍
             tm.set_mode("light"); tm.apply(app)
             win.select_leaf(item); pump(110)
-            light = _assert_shot(grab_current(win), key + "·light")
+            light = _assert_shot(grab_current(win, key), key + "·light")
             # 暗色重拍
             tm.set_mode("dark"); tm.apply(app)
             win.select_leaf(item); pump(110)
-            dark = _assert_shot(grab_current(win), key + "·dark")
+            dark = _assert_shot(grab_current(win, key), key + "·dark")
             if light.size() == dark.size() and light == dark:
                 raise AssertionError(f"{key} 亮暗截图完全一致，主题未生效")
 
@@ -188,13 +188,7 @@ def main() -> int:
     win.close()
     win.deleteLater()
     app.sendPostedEvents(None, QEvent.DeferredDelete)
-    from InstructionX_UIKit.mermaid import MermaidRenderHub
-    hub = MermaidRenderHub.instance()
-    hub.shutdown()
-    if getattr(hub, "_page", None) is not None:
-        hub._page.deleteLater()
-        hub._page = None
-    app.sendPostedEvents(None, QEvent.DeferredDelete)
+    close_renderers(app)
     app.processEvents()
 
     print("-" * 64)
@@ -208,4 +202,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run_page_process(app, main))

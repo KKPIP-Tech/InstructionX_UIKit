@@ -98,6 +98,14 @@ def _ramp_color(colors, t):
     )
 
 
+def _curve_controls(points, i, k, start, stop):
+    """绘制和命中统一使用同一段 Catmull-Rom 控制点。"""
+    p0 = points[max(i - 1, start)]
+    p1, p2 = points[i], points[i + 1]
+    p3 = points[min(i + 2, stop - 1)]
+    return (p1 + (p2 - p0) * (k / 6.), p2 - (p3 - p1) * (k / 6.))
+
+
 def _smooth_path(points, smooth=0.5):
     """Catmull-Rom → 三次贝塞尔平滑路径。points: [QPointF]（≥2）。"""
     path = QPainterPath()
@@ -109,15 +117,7 @@ def _smooth_path(points, smooth=0.5):
         return path
     k = max(0.0, min(1.0, float(smooth)))
     for i in range(n - 1):
-        p0 = points[max(i - 1, 0)]
-        p1 = points[i]
-        p2 = points[i + 1]
-        p3 = points[min(i + 2, n - 1)]
-        c1 = QPointF(p1.x() + (p2.x() - p0.x()) * k / 6.0,
-                     p1.y() + (p2.y() - p0.y()) * k / 6.0)
-        c2 = QPointF(p2.x() - (p3.x() - p1.x()) * k / 6.0,
-                     p2.y() - (p3.y() - p1.y()) * k / 6.0)
-        path.cubicTo(c1, c2, p2)
+        path.cubicTo(*_curve_controls(points, i, k, 0, n), points[i+1])
     return path
 
 
@@ -151,7 +151,7 @@ def _axis_label(axis, x):
         all_cats = getattr(axis, "_all_categories", None) or []
         if 0 <= idx < len(all_cats):
             return all_cats[idx]
-    return format_value(x)
+    return axis.label(x) if hasattr(axis, "label") else format_value(x)
 
 
 def _category_point(data, axis, index):
@@ -163,14 +163,14 @@ def _category_point(data, axis, index):
         if 0 <= full < len(data):
             x, y = parse_data_point(data[full], full)
             if y is not None:
-                return x, y
+                return x, y, full
         return None
     if _np is not None and isinstance(data, _np.ndarray) and data.ndim == 2 \
             and data.shape[1] >= 2 and data.dtype.kind in "iuf":
         matches = _np.flatnonzero(_np.trunc(data[:, 0]) == full)
         if matches.size:
             i = int(matches[0])
-            return parse_data_point(data[i], i)
+            return (*parse_data_point(data[i], i), i)
         return None
     # 比较名称时直接取目标类别，避免每行都在完整类别表里查找一次。
     name = axis.categories[index] if axis.categories else None
@@ -180,9 +180,9 @@ def _category_point(data, axis, index):
             continue
         if isinstance(x, numbers.Real) and not isinstance(x, bool):
             if math.isfinite(x) and int(x) == full:
-                return x, y
+                return x, y, i
         elif str(x) == name and axis.local_index(x) == index:
-            return x, y
+            return x, y, i
     return None
 
 
@@ -218,18 +218,24 @@ class BarSeriesRenderer(SeriesRenderer):
         val_axis = coord.x_axis if self._horizontal else coord.y_axis
         self._plot = coord.plot
 
-        # 槽位：grid 内全部 bar 系列按 stack 名 / 自身序号分槽。
+        # 普通柱按 stack 分槽，象形柱始终各占一槽，不参与普通柱的堆叠。
+        def slot_key(opt, index):
+            if opt.get("type") == "bar" and opt.get("stack"):
+                return "stack", str(opt["stack"])
+            return "own", index
+
         # 自身定位优先用 core 注入的 ``_series_index``（对象语义，未命名 /
         # 内容相同系列不碰撞）；兜底回退字典相等扫描（手工构造路径）。
         slot_keys = []
         series_opts = self.chart._option_ref().get("series") or []
         for idx, s in enumerate(series_opts):
-            if not isinstance(s, dict) or str(s.get("type") or "") != "bar":
+            if not isinstance(s, dict) or s.get("type") not in ("bar", "pictorialBar"):
                 continue
             if s.get("coordinateSystem") not in (None, "cartesian2d", "grid"):
                 continue
-            key = ("stack", str(s.get("stack"))) if s.get("stack") \
-                else ("own", idx)
+            if hasattr(coord, "_panel") and self.chart.coord_for(s) is not coord:
+                continue
+            key = slot_key(s, idx)
             if key not in slot_keys:
                 slot_keys.append(key)
         my_index = getattr(self, "_series_index", None)
@@ -239,8 +245,7 @@ class BarSeriesRenderer(SeriesRenderer):
                 if isinstance(s, dict) and s == self.opt:
                     my_index = idx
                     break
-        my_key = ("stack", str(self.opt.get("stack"))) \
-            if self.opt.get("stack") else ("own", my_index)
+        my_key = slot_key(self.opt, my_index)
         slot_idx = slot_keys.index(my_key) if my_key in slot_keys else 0
         n_slots = max(1, len(slot_keys))
 
@@ -268,6 +273,9 @@ class BarSeriesRenderer(SeriesRenderer):
             if y is None:
                 continue
             v0 = (pos_bases if y >= 0 else neg_bases).get(i, 0.0)
+            if self.opt.get("centerGap") and self.chart._option.get("chartStyle"):
+                gap = self.opt["centerGap"] * .5
+                v0, y = (gap, y-gap) if y >= 0 else (-gap, y+gap)
             v1 = v0 + y
             center = cat_axis.map(x, c0, c1)
             slot_center = center - group_w / 2 + slot_w * (slot_idx + 0.5)
@@ -288,12 +296,20 @@ class BarSeriesRenderer(SeriesRenderer):
             self._bars.append({
                 "index": i, "rect": r, "v0": v0, "y": y, "prev_y": prev_y,
                 "row": cat_axis.local_index(x) if cat_axis.type == "category" else i,
-                "center": slot_center, "w": bar_w, "label": label,
+                "center": slot_center, "w": bar_w, "label": label, "endpoint": pb,
                 "radius": radius,
             })
 
     def _resolve_bar_width(self, slot_w):
-        bw = _to_float(self.opt.get("barWidth"), None)
+        value = self.opt.get("barWidth")
+        if isinstance(value,str) and value.endswith("%"):
+            from .styles import preset
+            if not preset(self.chart._option):
+                return max(2.,slot_w*.75)
+            pct = _to_float(value[:-1],None)
+            if pct is not None and 0<pct<=100:
+                return max(2.,slot_w*pct/100)
+        bw = _to_float(value, None)
         if bw is None:
             return max(2.0, slot_w * 0.75)
         if 0 < bw <= 1:
@@ -313,9 +329,11 @@ class BarSeriesRenderer(SeriesRenderer):
         for r in self.chart.series_renderers:
             if r is self:
                 break
-            if not isinstance(r, BarSeriesRenderer) or not r.visible:
+            if not isinstance(r, BarSeriesRenderer) or not r.visible or r.opt.get("type") != "bar":
                 continue
             if str(r.opt.get("stack") or "") != str(stack):
+                continue
+            if getattr(self.chart, "_panels", None) and self.chart.coord_for(r.opt) is not self.chart.coord_for(self.opt):
                 continue
             for i, item in enumerate(r.data()):
                 _, y = parse_data_point(item, i)
@@ -340,6 +358,8 @@ class BarSeriesRenderer(SeriesRenderer):
 
     def paint(self, p: QPainter, anim_t: float) -> None:
         if not self._bars:
+            return
+        if self._paint_styled(p,anim_t):
             return
         coord = self.chart.coord_for(self.opt)
         if not isinstance(coord, GridCoord):
@@ -372,25 +392,40 @@ class BarSeriesRenderer(SeriesRenderer):
 
     # -- 交互 -------------------------------------------------------------
     def hit_test(self, pos: QPointF):
+        match = self._bar_hit(pos)
+        return match[1] if match else None
+
+    def _bar_hit(self, pos):
+        """精确覆盖优先，容差只用于邻近留白。相叠的柱子按最后绘制的优先。"""
         if not self._plot.contains(pos):
             return None
-        for bar in self._bars:
-            r = bar["rect"].adjusted(-2, -2, 2, 2)
-            if r.contains(pos):
-                return {"name": bar["label"], "value": bar["y"],
-                        "series": self.name, "dataIndex": bar["index"]}
-        return None
+        nearest = None
+        distance = math.inf
+        for bar in reversed(self._bars):
+            rect = bar["rect"]
+            if rect.isEmpty() or not rect.adjusted(-2, -2, 2, 2).contains(pos):
+                continue
+            dx = max(0., rect.left()-pos.x(), pos.x()-rect.right())
+            dy = max(0., rect.top()-pos.y(), pos.y()-rect.bottom())
+            gap = dx*dx + dy*dy
+            if gap < distance:
+                distance, nearest = gap, bar
+                if not gap:
+                    break
+        if nearest is not None:
+            return distance, {"name": nearest["label"], "value": nearest["y"],
+                              "series": self.name, "dataIndex": nearest["index"]}
 
     def value_at_index(self, index: int):
         for bar in self._bars:
             if bar["row"] == index:
                 r = bar["rect"]
                 if self._horizontal:
-                    pos = QPointF(r.right() if bar["y"] >= 0 else r.left(), r.center().y())
+                    pos = QPointF(bar["endpoint"], r.center().y())
                 else:
-                    pos = QPointF(r.center().x(), r.top() if bar["y"] >= 0 else r.bottom())
-                return {"name": bar["label"], "value": bar["y"],
-                        "series": self.name, "pos": pos}
+                    pos = QPointF(r.center().x(), bar["endpoint"])
+                return {"name": bar["label"], "value": bar["y"], "rect": QRectF(r),
+                        "series": self.name, "pos": pos, "dataIndex": bar["index"]}
         return None
 
 
@@ -421,6 +456,60 @@ class PictorialBarSeriesRenderer(BarSeriesRenderer):
         v = _to_float(ss, 10.0)
         return max(2.0, v), max(2.0, v)
 
+    def _symbol_center(self, bar, pos=None):
+        """取最接近指针的实际符号中心。没有指针时取中间一格供键盘使用。"""
+        from .cartesian_style import enabled
+        sw, sh = self._symbol_size()
+        unit = sw if self._horizontal else sh
+        rect = bar["rect"]
+        total = rect.width() if self._horizontal else rect.height()
+        start = rect.left()+rect.right() if self._horizontal else rect.top()+rect.bottom()
+        start -= bar["endpoint"]
+        direction = 1 if bar["endpoint"] >= start else -1
+        repeat = self.opt.get("symbolRepeat")
+        styled = enabled(self)
+        if repeat:
+            n = max(1, int(total // unit) if repeat is True else int(_to_float(repeat, 1)))
+            if styled:
+                n = min(n, int(total)+1)
+            step = unit if repeat is True and not styled and total >= unit else total / n
+            at = (pos.x() if self._horizontal else pos.y()) if pos is not None else start+direction*total*.5
+            k = min(n-1, max(0, int((at-start)*direction / step))) if step else 0
+            offset = (k+.5)*step
+        else:
+            offset = total-min(unit,total)*.5 if styled else max(unit*.5,total-unit*.5)
+        along = start + direction * offset
+        return QPointF(along,bar["center"]) if self._horizontal else QPointF(bar["center"],along)
+
+    def _bar_hit(self, pos):
+        if not self._plot.contains(pos):
+            return None
+        sw, sh = self._symbol_size()
+        nearest = None
+        score = math.inf
+        for bar in reversed(self._bars):
+            rect = bar["rect"]
+            if rect.isEmpty():
+                continue
+            across = abs((pos.y() if self._horizontal else pos.x()) - bar["center"])
+            if across > (sh if self._horizontal else sw)*.5 + 2:
+                continue
+            center = self._symbol_center(bar, pos)
+            dx = max(0., abs(pos.x()-center.x())-sw*.5)
+            dy = max(0., abs(pos.y()-center.y())-sh*.5)
+            gap = dx*dx + dy*dy
+            # 保留既有的柱中线读数，但让符号间的留白优先交给下层真实图元。
+            if gap > 4 and not rect.contains(pos):
+                continue
+            if gap < score:
+                score = gap
+                nearest = {"name":bar["label"], "value":bar["y"], "series":self.name,
+                           "dataIndex":bar["index"], "pos":center}
+                if not gap:
+                    break
+        if nearest is not None:
+            return score, nearest
+
     def _draw_symbol(self, p, cx, cy, w, h):
         """以 (cx, cy) 为中心绘制一个小图形（w×h 外接框）。"""
         kind = str(self.opt.get("symbol") or "rect")
@@ -445,6 +534,8 @@ class PictorialBarSeriesRenderer(BarSeriesRenderer):
         if not isinstance(coord, GridCoord):
             return
         val_axis = coord.x_axis if self._horizontal else coord.y_axis
+        if self._paint_styled(p,anim_t):
+            return
         sw, sh = self._symbol_size()
         repeat = self.opt.get("symbolRepeat", False)
         p.save()
@@ -514,7 +605,7 @@ def _index_window(coord, n, xs):
         low = axis.window_offset()
         high = low + axis._band_count() - 1
     elif axis.type == "value":
-        low, high = axis.vmin, axis.vmax
+        low, high = sorted((axis.vmin, axis.vmax))
     else:
         return 0, n
     if not (math.isfinite(low) and math.isfinite(high) and low <= high):
@@ -543,7 +634,7 @@ class _XYSeriesRenderer(SeriesRenderer):
         if not n:
             return None
         axis = coord.x_axis
-        low, high = axis.vmin, axis.vmax
+        low, high = sorted((axis.vmin, axis.vmax))
         if isinstance(data, NumericBuffer) or getattr(data, "ndim", 0) == 1:
             first, end = _index_window(coord, n, None)
             if first >= end:
@@ -622,6 +713,7 @@ class LineSeriesRenderer(_XYSeriesRenderer):
         self._data_indices = None  # 采样位置到原数据下标，未采样时一一对应
         self._gpu_geometry = None
         self._gpu_entries = None
+        self._segmented_geometry = None
         # 保留 gpuDirect 选项的读取语义；渲染由平台 RHI 统一承载。
         self._gpu_direct = bool(opt.get("gpuDirect", False))
         #: 矢量映射首用自检状态（见 _map_sampled_fast 的护栏说明）
@@ -737,8 +829,20 @@ class LineSeriesRenderer(_XYSeriesRenderer):
             # 与逐点布局一致，保留包括裁剪区外在内的所有点，不按像素桶取极值。
             indices = _np.arange(len(data), dtype=_np.int64)
         else:
-            indices = self._line_indices(coord, raw, None, threshold, bucket_count(viewport_px))
+            indices = self._line_indices(coord, raw, None, threshold, bucket_count(viewport_px),
+                                         split_gaps=direct)
         values = _np.asarray(raw[indices], dtype=_np.float64)
+        if direct and not _np.isfinite(values).all():
+            valid = _np.isfinite(values)
+            # 断点保留在原始下标域。只向坐标轴提交有限值，绘制时再按段取连续切片。
+            if not valid.any():
+                return indices, values, (_np.full(len(values),_np.nan),_np.full(len(values),_np.nan))
+            finite = self._map_sampled_fast(coord, indices[valid], values[valid], as_points=False)
+            if finite is None:
+                return None
+            px,py = _np.full(len(values),_np.nan),_np.full(len(values),_np.nan)
+            px[valid],py[valid] = finite
+            return indices,values,(px,py)
         mapped = self._map_sampled_fast(coord, indices, values, as_points=False)
         if mapped is None:
             return None
@@ -754,20 +858,30 @@ class LineSeriesRenderer(_XYSeriesRenderer):
         self._entries = list(zip(indices.astype(_np.float64).tolist(), values.tolist()))
         return self._points
 
+    def _canvas_geometry(self):
+        return self._gpu_geometry if self._gpu_geometry is not None else self._segmented_geometry
+
     def _ensure_legacy_geometry(self):
-        geometry = self._gpu_geometry
+        geometry = self._canvas_geometry()
         if geometry is None:
             return
         indices, values = self._gpu_entries
         self._data_indices = indices
-        self._points = [QPointF(float(x), float(y)) for x, y in zip(*geometry)]
-        self._entries = list(zip(indices.astype(_np.float64).tolist(), values.tolist()))
+        self._points = [QPointF(float(x), float(y)) if math.isfinite(y) else None for x, y in zip(*geometry)]
+        self._entries = [(i, y if math.isfinite(y) else None)
+                         for i,y in zip(indices.astype(_np.float64).tolist(),values.tolist())]
+        self._segmented_geometry = None
         self._gpu_geometry = None
         self._gpu_entries = None
 
     # -- 布局 -------------------------------------------------------------
     def layout(self, rect: QRectF) -> None:
+        self._pick_stroke = None
         gpu_layout = getattr(getattr(self.chart, "_viewport", None), "layout_line", None)
+        if gpu_layout is not None and self.chart._option.get("chartStyle"):
+            from .cartesian_style import enabled
+            if enabled(self):
+                gpu_layout = None
         if gpu_layout is not None and gpu_layout(self, rect):
             return
         coord = self.chart.coord_for(self.opt)
@@ -863,7 +977,7 @@ class LineSeriesRenderer(_XYSeriesRenderer):
             ymax = float(y_axis.vmax)
         except (TypeError, ValueError):
             return None
-        if not (ymax > ymin):
+        if ymax == ymin or not (math.isfinite(ymax) and math.isfinite(ymin)):
             return None
         left, right = plot.left(), plot.right()
         bottom, top = plot.bottom(), plot.top()
@@ -876,10 +990,22 @@ class LineSeriesRenderer(_XYSeriesRenderer):
                 return None
             px = (right - left) / bands * (indices + 0.5) + left
         else:
-            if not (vmax > vmin):
+            if vmax == vmin or not (math.isfinite(vmax) and math.isfinite(vmin)):
                 return None
-            px = (ax - vmin) / (vmax - vmin) * (right - left) + left
-        py = (ay - ymin) / (ymax - ymin) * (top - bottom) + bottom
+            if getattr(x_axis, "logarithmic", False):
+                if _np.any(ax <= 0):
+                    return None
+                pos = (_np.log(ax) - math.log(vmin)) / (math.log(vmax) - math.log(vmin))
+                px = pos * (right - left) + left
+            else:
+                px = (ax - vmin) / (vmax - vmin) * (right - left) + left
+        if getattr(y_axis, "logarithmic", False):
+            if _np.any(ay <= 0):
+                return None
+            pos = (_np.log(ay) - math.log(ymin)) / (math.log(ymax) - math.log(ymin))
+            py = pos * (top - bottom) + bottom
+        else:
+            py = (ay - ymin) / (ymax - ymin) * (top - bottom) + bottom
         # 自检：首次使用时抽样比对矢量映射与逐点映射，一旦分歧即永久禁用。
         # 这条护栏的存在理由很实在——本快路径曾因「顺手对齐 int()」加了 trunc
         # 而与 map_point 的浮点语义不符，导致曲线整体偏移，但计数、非空等断言
@@ -979,7 +1105,8 @@ class LineSeriesRenderer(_XYSeriesRenderer):
         """面积填充基线（grid：0 值线收敛到 plot 内）。"""
         if isinstance(coord, GridCoord):
             ax = coord.y_axis
-            v = min(max(0.0, ax.vmin), ax.vmax) if ax.type == "value" else 0.0
+            lo, hi = sorted((ax.vmin, ax.vmax))
+            v = min(max(0.0, lo), hi) if ax.type == "value" else 0.0
             return ax.map(v, coord.plot.bottom(), coord.plot.top())
         return None
 
@@ -1006,6 +1133,8 @@ class LineSeriesRenderer(_XYSeriesRenderer):
 
     # -- 绘制 -------------------------------------------------------------
     def paint(self, p: QPainter, anim_t: float) -> None:
+        if self._paint_styled(p,anim_t):
+            return
         pts = self._animated_points(anim_t)
         valid = [pt for pt in pts if pt is not None]
         self._last_symbol_count = 0
@@ -1094,43 +1223,44 @@ class LineSeriesRenderer(_XYSeriesRenderer):
     # -- 交互 -------------------------------------------------------------
     def hit_test(self, pos: QPointF):
         coord = self.chart.coord_for(self.opt)
+        found = self._stroke_hit(pos, coord)
+        return found[1] if found else None
+
+    def _stroke_hit(self, pos, coord, *, axis=False):
+        from .stroke import Stroke
         plot = coord.plot if isinstance(coord, GridCoord) else None
         if plot is not None and not plot.contains(pos):
             return None
-        if self._gpu_geometry is not None:
-            # 直接 Canvas 更新时兼容点列可能仍属于上一帧，不要为悬停展开全部点。
-            px, py = self._gpu_geometry
-            if not len(px):
-                return None
-            distances = _np.hypot(px - pos.x(), py - pos.y())
-            if plot is not None:
-                # 为跨边界线段保留的相邻点本身不可见，不能遮住窗口内的命中。
-                outside = ((px < plot.left()) | (px > plot.right())
-                           | (py < plot.top()) | (py > plot.bottom()))
-                distances[outside] = _np.inf
-            # 与下方逐点比较的等距规则一致，后画的点优先。
-            best = len(px) - 1 - int(distances[::-1].argmin())
-            if distances[best] > 10.0:
-                return None
+        geometry = self._canvas_geometry()
+        source = geometry if geometry is not None else self._points
+        stroke = getattr(self, "_pick_stroke", None)
+        if stroke is None or stroke.source is not source:
+            step = self.opt.get("step")
+            stroke = self._pick_stroke = Stroke(
+                source, arrays=geometry is not None, smooth=self.opt.get("smooth", False),
+                step=step if step in ("start","middle","end") else None,
+                closed=getattr(coord, "kind", "") == "polar")
+        width = _to_float((self.opt.get("lineStyle") or {}).get("width"), 2.)
+        size = _to_float(self.opt.get("symbolSize"), 6.) if self.opt.get("showSymbol", True) else 0.
+        if width <= 0 and size <= 0:
+            return None
+        radius = max(10., width*.5, size*.5)
+        nearest = stroke.nearest(pos, plot, float("inf") if axis else radius,
+                                 line=width>0, with_anchor=True)
+        if nearest is None:
+            return None
+        distance, best, position = nearest
+        if geometry is not None:
             indices, values = self._gpu_entries
             index = int(indices[best])
-            return {"name": self.name, "value": float(values[best]),
-                    "series": self.name, "dataIndex": index, "x": index}
-        best = None
-        best_d = 10.0  # 命中半径 px
-        for i, pt in enumerate(self._points):
-            if pt is None:
-                continue
-            d = math.hypot(pt.x() - pos.x(), pt.y() - pos.y())
-            if d <= best_d and (plot is None or plot.contains(pt)):
-                best_d = d
-                best = i
-        if best is None:
-            return None
-        x, y = self._entries[best]
-        index = best if self._data_indices is None else int(self._data_indices[best])
-        return {"name": self.name, "value": y, "series": self.name,
-                "dataIndex": index, "x": x}
+            x, y = index, float(values[best])
+        else:
+            x, y = self._entries[best]
+            index = best if self._data_indices is None else int(self._data_indices[best])
+        if position is None:
+            position = QPointF(float(stroke.x[best]), float(stroke.y[best]))
+        return distance, {"name": self.name, "value": y, "series": self.name,
+                          "dataIndex": index, "x": x, "pos": position}
 
     def value_at_index(self, index: int):
         data = self.data_view()
@@ -1140,7 +1270,7 @@ class LineSeriesRenderer(_XYSeriesRenderer):
             point = _category_point(data, coord.x_axis, index)
             if point is None:
                 return None
-            x, y = point
+            x, y, idx = point
         else:
             idx = self._full_index(index)
             if not isinstance(idx, int) or not (0 <= idx < len(data)):
@@ -1155,7 +1285,8 @@ class LineSeriesRenderer(_XYSeriesRenderer):
                     else coord.map_point(x, y)
             except Exception:
                 pos = None
-        return {"name": self.name, "value": y, "series": self.name, "pos": pos}
+        return {"name": self.name, "value": y, "series": self.name, "pos": pos,
+                "x": x, "dataIndex": idx}
 
 
 # ---------------------------------------------------------------------------
@@ -1261,6 +1392,7 @@ class ScatterSeriesRenderer(_XYSeriesRenderer):
 
     def layout(self, rect: QRectF) -> None:
         self._dots = []
+        self._dot_index = self._scatter_scale = None
         self._aggregated = False
         coord = self.chart.coord_for(self.opt)
         if coord is None:
@@ -1276,7 +1408,9 @@ class ScatterSeriesRenderer(_XYSeriesRenderer):
             dots = self._large_dots(coord, rect, fixed)
             if dots is not None:
                 self._dots = dots
+                self._index_dots(coord)
                 return
+        self._single_offset = _to_float(self.opt.get("offset"), 0.) if single else 0.
         thirds = [self._third_dim(it) for it in self.data_view()]
         known = [t for t in thirds if t is not None]
         zmin = min(known) if known else 0.0
@@ -1289,18 +1423,29 @@ class ScatterSeriesRenderer(_XYSeriesRenderer):
                 pt = coord.map_point(y) if single else coord.map_point(x, y)
             except Exception:
                 continue
+            if single:
+                pt.setY(pt.y()+self._single_offset)
             r = self._symbol_radius(fixed, thirds[i], zmin, zmax)
             self._dots.append({"pt": pt, "r": r, "value": y,
                                "index": i, "x": x})
+        self._index_dots(coord)
         if single and self.visible:
             radius = max((d["r"] for d in self._dots), default=0.0)
             if isinstance(self, EffectScatterSeriesRenderer) and radius:
                 radius = max(3.0, radius) * self._scale
-            coord._reserve_symbol_radius(radius)
+            coord._reserve_symbol_radius(radius + abs(self._single_offset))
+
+    def _index_dots(self,coord):
+        from .styles import preset
+        if preset(self.chart._option) and isinstance(coord,GridCoord):
+            from .cartesian_style import DotIndex
+            from .extensions import native
+            if native(self.opt.get("type")):
+                self._dot_index = DotIndex(self,coord)
 
     # -- 绘制 -------------------------------------------------------------
     def paint(self, p: QPainter, anim_t: float) -> None:
-        if not self._dots:
+        if not self._dots or self._paint_styled(p,anim_t):
             return
         p.save()
         coord = self.chart.coord_for(self.opt)
@@ -1338,15 +1483,23 @@ class ScatterSeriesRenderer(_XYSeriesRenderer):
     def hit_test(self, pos: QPointF):
         best = None
         best_d = 1e9
-        for d in self._dots:
+        index = getattr(self,"_dot_index",None)
+        coord = self.chart.coord_for(self.opt)
+        if (index or isinstance(coord, GridCoord)) and not coord.plot.contains(pos):
+            return None
+        for d in index.near(pos) if index else self._dots:
+            if d["r"] <= 0 or "color" in d and not d["color"].alpha():
+                continue
             dist = math.hypot(d["pt"].x() - pos.x(), d["pt"].y() - pos.y())
-            if dist <= max(d["r"], 4.0) + 3 and dist < best_d:
+            if dist <= max(d["r"], 4.0) + 3 and (dist < best_d or (
+                    best and dist==best_d and d["index"]<best["index"])):
                 best_d = dist
                 best = d
         if best is None:
             return None
         return {"name": self.name, "value": best["value"],
-                "series": self.name, "dataIndex": best["index"], "x": best["x"]}
+                "series": self.name, "dataIndex": best["index"], "x": best["x"],
+                "pos": QPointF(best["pt"]), "color": best.get("color")}
 
     def value_at_index(self, index: int):
         coord = self.chart.coord_for(self.opt)
@@ -1354,14 +1507,15 @@ class ScatterSeriesRenderer(_XYSeriesRenderer):
             point = _category_point(self.data_view(), coord.x_axis, index)
             if point is None:
                 return None
-            x, y = point
+            x, y, idx = point
             return {"name": self.name, "value": y, "series": self.name,
-                    "pos": coord.map_point(x, y)}
+                    "pos": coord.map_point(x, y), "dataIndex": idx, "x": x}
         idx = self._full_index(index)
         for d in self._dots:
             if d["index"] == idx:
                 return {"name": self.name, "value": d["value"],
-                        "series": self.name, "pos": d["pt"]}
+                        "series": self.name, "pos": d["pt"], "x": d["x"], "dataIndex": idx,
+                        "color": d.get("color")}
         return None
 
 
@@ -1387,7 +1541,11 @@ class EffectScatterSeriesRenderer(_AnimatedSeries, ScatterSeriesRenderer):
         ripple = self.opt.get("rippleEffect") or {}
         self._period = max(0.2, _to_float(ripple.get("period"), 3.0))
         self._scale = max(1.2, _to_float(ripple.get("scale"), 2.6))
-        self._create_effect_timer(self._TICK_MS)
+        from .routes import data_clock
+        from .styles import preset
+        static = bool(preset(chart._option)) and ripple.get("static",False)
+        if not static and not data_clock(chart,ripple):
+            self._create_effect_timer(self._TICK_MS)
 
     def _tick(self):
         """推进涟漪相位并请求重绘（测试可手动调用）。"""
@@ -1395,6 +1553,8 @@ class EffectScatterSeriesRenderer(_AnimatedSeries, ScatterSeriesRenderer):
         self.chart.update()
 
     def paint(self, p: QPainter, anim_t: float) -> None:
+        if self._paint_styled(p,anim_t):
+            return
         super().paint(p, anim_t)
         if not self._dots:
             return
@@ -1442,6 +1602,11 @@ class CandlestickSeriesRenderer(SeriesRenderer):
         if band <= 0:
             band = coord.plot.width() / max(1, len(self.data()))
         w = _to_float(self.opt.get("barWidth"), None)
+        from .cartesian_style import enabled
+        if enabled(self):
+            from .financial import layout_candles
+            layout_candles(self,coord)
+            return
         w = max(3.0, min(w, band * 0.9)) if w else min(band * 0.6, 24.0)
         prev = self.prev_data if isinstance(self.prev_data, list) else None
         for i, item in enumerate(self.data()):
@@ -1475,6 +1640,8 @@ class CandlestickSeriesRenderer(SeriesRenderer):
             return
         coord = self.chart.coord_for(self.opt)
         if not isinstance(coord, GridCoord):
+            return
+        if self._paint_styled(p,anim_t):
             return
         ax = coord.y_axis
         up, down = self._up_color(), self._down_color()
@@ -1517,18 +1684,13 @@ class CandlestickSeriesRenderer(SeriesRenderer):
         coord = self.chart.coord_for(self.opt)
         if not isinstance(coord, GridCoord):
             return None
-        ax = coord.y_axis
-        for it in self._items:
-            yl = ax.map(it["low"], coord.plot.bottom(), coord.plot.top())
-            yh = ax.map(it["high"], coord.plot.bottom(), coord.plot.top())
-            if abs(pos.x() - it["cx"]) <= max(it["w"] / 2, 4.0) + 2 \
-                    and yh - 3 <= pos.y() <= yl + 3:
-                return {"name": _axis_label(coord.x_axis, it["x"]),
-                        "value": [it["open"], it["close"], it["low"], it["high"]],
-                        "series": self.name, "dataIndex": it["index"]}
-        return None
+        from .financial import hit_candle
+        return hit_candle(self, coord, pos)
 
     def value_at_index(self, index: int):
+        if hasattr(self,"_quote_groups"):
+            from .financial import lookup
+            return lookup(self,index)
         coord = self.chart.coord_for(self.opt)
         idx = self._full_index(index)  # dataZoom 窗口偏移换算
         for it in self._items:
@@ -1539,8 +1701,8 @@ class CandlestickSeriesRenderer(SeriesRenderer):
                                           coord.plot.top())
                     pos = QPointF(it["cx"], yc)
                 return {"name": _axis_label(coord.x_axis, it["x"]),
-                        "value": it["close"],
-                        "series": self.name, "pos": pos}
+                        "value": it["close"], "up": it["close"]>=it["open"],
+                        "series": self.name, "pos": pos, "dataIndex": it["index"]}
         return None
 
 
@@ -1569,20 +1731,34 @@ class BoxplotSeriesRenderer(SeriesRenderer):
             band = coord.plot.width() / max(1, len(self.data()))
         w = _to_float(self.opt.get("barWidth"), None)
         w = max(4.0, min(w, band * 0.9)) if w else min(band * 0.5, 28.0)
-        for i, item in enumerate(self.data()):
+        from .cartesian_style import enabled
+        self._box_style = enabled(self)
+        data = self.data_view()
+        start,stop = 0,len(data)
+        if self._box_style:
+            from .financial import _window
+            start,stop,_ = _window(coord,len(data))
+        for i in range(start,stop):
+            item = data[i]
             nums = _datum_list(item)
             if not nums or len(nums) < 5:
                 continue
             x = i  # 五元数组不含类别，按下标对位 xAxis 类别
             cx = coord.x_axis.map(x, coord.plot.left(), coord.plot.right())
+            if self.opt.get("bandOffset") is not None and self.chart._option.get("chartStyle"):
+                cx += band * _to_float(self.opt["bandOffset"], 0.)
             self._items.append({"cx": cx, "w": w, "vals": nums[:5],
                                 "x": x, "index": i})
+            if self._box_style:
+                self._items[-1]["meta"] = item if isinstance(item,dict) else {}
 
     def paint(self, p: QPainter, anim_t: float) -> None:
         if not self._items:
             return
         coord = self.chart.coord_for(self.opt)
         if not isinstance(coord, GridCoord):
+            return
+        if self._paint_styled(p,anim_t):
             return
         ax = coord.y_axis
         color = self.color()
@@ -1623,21 +1799,17 @@ class BoxplotSeriesRenderer(SeriesRenderer):
         coord = self.chart.coord_for(self.opt)
         if not isinstance(coord, GridCoord):
             return None
-        ax = coord.y_axis
-        for it in self._items:
-            y_min = ax.map(it["vals"][0], coord.plot.bottom(), coord.plot.top())
-            y_max = ax.map(it["vals"][4], coord.plot.bottom(), coord.plot.top())
-            if abs(pos.x() - it["cx"]) <= it["w"] / 2 + 3 \
-                    and y_max - 3 <= pos.y() <= y_min + 3:
-                return {"name": format_value(it["x"]), "value": it["vals"],
-                        "series": self.name, "dataIndex": it["index"]}
-        return None
+        from .boxes import hit
+        return hit(self, coord, pos)
 
     def value_at_index(self, index: int):
         coord = self.chart.coord_for(self.opt)
         idx = self._full_index(index)  # dataZoom 窗口偏移换算
         for it in self._items:
             if it["index"] == idx:
+                if getattr(self,"_box_style",False):
+                    from .boxes import info
+                    return info(self,coord,it)
                 pos = None
                 if isinstance(coord, GridCoord):
                     y_med = coord.y_axis.map(it["vals"][2], coord.plot.bottom(),
@@ -1673,9 +1845,10 @@ class HeatmapSeriesRenderer(SeriesRenderer):
 
     # -- 数据 -------------------------------------------------------------
     def _parse_items(self):
-        """→ [(x, y, value)]（日历模式 y 为 None，x 为日期）。"""
+        """同时记录过滤前的下标，以便从格子取回同一份原始值。"""
         out = []
-        for item in self.data():
+        self._cell_indices = []
+        for index,item in enumerate(self.data()):
             v = item.get("value") if isinstance(item, dict) else item
             if not isinstance(v, (list, tuple)) or len(v) < 2:
                 continue
@@ -1683,12 +1856,14 @@ class HeatmapSeriesRenderer(SeriesRenderer):
                 val = _to_float(v[1], None)
                 if val is not None:
                     out.append((v[0], None, val))
+                    self._cell_indices.append(index)
             else:
                 if len(v) < 3:
                     continue
                 val = _to_float(v[2], None)
                 if val is not None:
                     out.append((v[0], v[1], val))
+                    self._cell_indices.append(index)
         return out
 
     def _colors_and_range(self, items):
@@ -1715,14 +1890,20 @@ class HeatmapSeriesRenderer(SeriesRenderer):
     # -- 布局 -------------------------------------------------------------
     def layout(self, rect: QRectF) -> None:
         self._cells = []
+        self._heat_index = None
         coord = self.chart.coord_for(self.opt)
         self._calendar = isinstance(coord, CalendarCoord)
+        from .cartesian_style import enabled
+        if enabled(self) and isinstance(coord,(CalendarCoord,GridCoord)):
+            from .cells import heat
+            heat(self,coord,rect)
+            return
         items = self._parse_items()
         if not items or coord is None:
             return
         colors, vmin, vmax = self._colors_and_range(items)
         span = vmax - vmin
-        for x, y, val in items:
+        for index,(x, y, val) in zip(self._cell_indices,items):
             t = 0.5 if span == 0 else (val - vmin) / span
             color = _ramp_color(colors, t)
             if self._calendar:
@@ -1741,12 +1922,12 @@ class HeatmapSeriesRenderer(SeriesRenderer):
                 label = f"{_axis_label(coord.x_axis, x)}, {_axis_label(coord.y_axis, y)}"
                 cell = QRectF(px - bw / 2 + 1, py - bh / 2 + 1,
                               bw - 2, bh - 2)
-            self._cells.append({"rect": cell, "value": val,
+            self._cells.append({"rect": cell, "value": val, "index": index,
                                 "label": label, "color": color})
 
     # -- 绘制 -------------------------------------------------------------
     def paint(self, p: QPainter, anim_t: float) -> None:
-        if not self._cells:
+        if self._paint_styled(p,anim_t) or not self._cells:
             return
         p.save()
         coord = self.chart.coord_for(self.opt)
@@ -1766,10 +1947,29 @@ class HeatmapSeriesRenderer(SeriesRenderer):
 
     # -- 交互 -------------------------------------------------------------
     def hit_test(self, pos: QPointF):
-        for cell in self._cells:
+        if hasattr(self,"_cell_rows"):
+            from .cells import info
+            if self._cell_rect.contains(pos):
+                for cell in reversed(self._cells):
+                    if cell["rect"].contains(pos):
+                        return info(self,cell)
+            return None
+        coord = self.chart.coord_for(self.opt)
+        if isinstance(coord, GridCoord) and not coord.plot.contains(pos):
+            return None
+        # 无效项和日历范围外日期已经过滤。以绘制时保留的源行号反查，重叠时取最上层。
+        if len(self._cells)>=512 and not self._calendar:
+            from .heat_tiles import Index
+            if self._heat_index is None:
+                self._heat_index = Index(self._cells)
+            candidates = self._heat_index.candidates(pos)
+        else:
+            candidates = reversed(self._cells)
+        for cell in candidates:
             if cell["rect"].adjusted(-1, -1, 1, 1).contains(pos):
                 return {"name": cell["label"], "value": cell["value"],
-                        "series": self.name}
+                        "series": self.name, "dataIndex": cell["index"],
+                        "pos": cell["rect"].center(), "color": QColor(cell["color"])}
         return None
 
 
@@ -2005,8 +2205,11 @@ class ThemeRiverSeriesRenderer(SeriesRenderer):
                 y1 = y0 + v * scale
                 top.append(QPointF(xs[i], y0))
                 bot.append(QPointF(xs[i], y1))
+            shape = _smooth_path(top)
+            shape.connectPath(_smooth_path(bot).toReversed())
+            shape.closeSubpath()
             self._streams.append({"name": name, "top": top, "bot": bot,
-                                  "color_idx": k})
+                                  "color_idx": k, "shape": shape})
 
     # -- 绘制 -------------------------------------------------------------
     def paint(self, p: QPainter, anim_t: float) -> None:
@@ -2079,14 +2282,14 @@ class ThemeRiverSeriesRenderer(SeriesRenderer):
                 best_i = i
         if best_i is None or best_dx > self._area.width() / n:
             return None
-        for s in self._streams:
-            y0 = s["top"][best_i].y()
-            y1 = s["bot"][best_i].y()
-            if min(y0, y1) - 2 <= pos.y() <= max(y0, y1) + 2 and y1 > y0:
+        palette = self.chart.palette()
+        for s in reversed(self._streams):
+            if s["shape"].contains(pos) and (s["name"], self._times[best_i]) in self._matrix:
                 return {"name": s["name"],
                         "value": self._matrix.get((s["name"],
                                                    self._times[best_i]), 0.0),
                         "series": self.name,
+                        "color": QColor(palette[s["color_idx"] % len(palette)]),
                         "x": self._times[best_i]}
         return None
 

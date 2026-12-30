@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from unittest import TestCase
 
 from PySide6.QtWidgets import QApplication, QLabel, QWidget
 
@@ -131,9 +132,16 @@ def main() -> int:
         hidden_widget = NodeWidget(
             hidden, host, owner=owner, visual_registry=registry
         )
-        broken_widget = NodeWidget(
-            broken, host, owner=owner, visual_registry=registry
-        )
+        # 只捕获预期的工厂异常，其他警告或回调异常仍须暴露。
+        with TestCase().assertLogs(NodeWidget.__module__, level="WARNING") as captured:
+            broken_widget = NodeWidget(
+                broken, host, owner=owner, visual_registry=registry
+            )
+        assert len(captured.records) == 1
+        warning = captured.records[0]
+        assert broken_id in warning.getMessage() and warning.levelname == "WARNING"
+        assert warning.exc_info and warning.exc_info[0] is RuntimeError
+        assert str(warning.exc_info[1]) == "demo visual failure"
         assert hidden_widget._body is None
         assert broken_widget._body is None
         assert hidden_widget._visual_widget is None
