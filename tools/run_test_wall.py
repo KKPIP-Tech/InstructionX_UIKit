@@ -12,6 +12,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -65,6 +66,36 @@ def _jobs(jobs: int | None, fail_fast: bool) -> int:
     return jobs or os.process_cpu_count() or os.cpu_count() or 1
 
 
+def stop_test_process(process: subprocess.Popen) -> None:
+    """只回收当前脚本及其后代，避免启动器退出后仍有工作进程持有管道或文件。"""
+    if os.name == "posix":
+        # 与两处启动时的 start_new_session 配对。即使组长已退出，后代仍可能持有管道。
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    elif os.name == "nt" and process.poll() is None:
+        # Windows 虚拟环境的 python.exe 可能只是启动器。保留句柄并按本次 PID 结束进程树。
+        tool = Path(os.environ["SystemRoot"]) / "System32" / "taskkill.exe"
+        try:
+            stopped = subprocess.run(
+                [str(tool), "/PID", str(process.pid), "/T", "/F"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                creationflags=subprocess.CREATE_NO_WINDOW, timeout=10,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            process.kill()
+            process.wait()
+            raise
+        if stopped.returncode and process.poll() is None:
+            process.kill()
+            process.wait()
+            raise RuntimeError(f"无法完整回收测试进程树 {process.pid}，退出码 {stopped.returncode}")
+    elif process.poll() is None:
+        process.kill()
+    process.wait()
+
+
 def _collect(
     process: subprocess.Popen[str], name: str, started: float, timeout: float | None,
 ) -> tuple[TestResult, str]:
@@ -75,7 +106,7 @@ def _collect(
         stdout, stderr = process.communicate(timeout=remaining)
     except subprocess.TimeoutExpired:
         timed_out = True
-        process.kill()
+        stop_test_process(process)
         stdout, stderr = process.communicate()
     code = 124 if timed_out else process.returncode
     reason = None
@@ -146,7 +177,8 @@ def run_test_wall(
                     started = time.monotonic()
                     process = subprocess.Popen(
                         [sys.executable, "-X", "faulthandler", "-u", str(test_path), *arguments],
-                        cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                        cwd=root, env=env, start_new_session=os.name == "posix",
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                         text=True, encoding="utf-8", errors="replace",
                     )
                     future = pool.submit(_collect, process, name, started, timeout_seconds)
@@ -172,7 +204,7 @@ def run_test_wall(
             # 用户中断或调度失败时，先停止仍在运行的子进程，再等线程回收管道。
             for _, process in running.values():
                 if process.poll() is None:
-                    process.kill()
+                    stop_test_process(process)
     return [results[i] for i in range(len(cases))]
 
 
