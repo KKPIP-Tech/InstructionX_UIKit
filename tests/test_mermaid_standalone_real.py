@@ -81,6 +81,10 @@ def main():
         if web is not None:
             assert not isValid(web), "独立窗口的 WebEngine 子控件仍未释放"
         print("[验收] 独立窗口及 WebEngine 子控件已释放", flush=True)
+        # 此入口独占 QApplication，在解释器清理 Python 对象之前结束 WebEngine。
+        app.shutdown()
+        assert not isValid(app) and QApplication.instance() is None, "独立应用仍在运行"
+        print("[验收] 独立应用已关闭", flush=True)
     return 0 if code == 0 and state["done"] and state["ok"] else 1
 
 

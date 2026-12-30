@@ -80,7 +80,8 @@ class DesktopChecks(unittest.TestCase):
         self.assertCountEqual(shared + exclusive, plan)
         self.assertLessEqual({"demo_component_workbench", "spatial_timeline", "canvas_gallery_window",
                               "chart_atlas_motion", "loading_window_activity", "spatial_lod_pixels",
-                              "spatial_wall", "spatial_gallery_demo", "viewport_activity"}, set(exclusive))
+                              "spatial_wall", "spatial_gallery_demo", "viewport_activity",
+                              "mermaid_standalone_real"}, set(exclusive))
         self.assertEqual(desktop.schedule(plan, 1), ([], plan))
         self.assertEqual(desktop.schedule(["future"], 4), ([], ["future"]))
         for items, jobs in (([], 3), (plan, 0), (plan, -1), (plan + plan, 4)):
