@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -45,7 +46,16 @@ class LayoutPersistence:
         try:
             with stream:
                 stream.write(payload + "\n")
-            os.replace(temporary, target)
+            # Windows 短时读锁可能在句柄关闭后才释放。只重试系统明确
+            # 返回的拒绝访问或共享冲突，不删除原件，也不重复序列化。
+            for delay in (0.001, 0.003, 0.008, None):
+                try:
+                    os.replace(temporary, target)
+                    break
+                except PermissionError as exc:
+                    if delay is None or getattr(exc, "winerror", None) not in (5, 32, 33):
+                        raise
+                    time.sleep(delay)
         except BaseException:
             temporary.unlink(missing_ok=True)
             raise
