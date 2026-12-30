@@ -29,6 +29,8 @@ LAWS = {
     "Notification": ("Subject.nested_delivery", "Subject.fresh_once"),
 }
 REPAIRS = {
+    "Notification": ("Subject.idempotent", "Subject.nested_once", "Subject.pause_ok",
+                     "Subject.silence_ok", "Subject.incoming_ok", "Subject.safe"),
     "Callbacks": ("Subject.after_close", "Subject.installed", "Subject.notify_clean",
                   "Subject.after_refresh", "Subject.safe"),
     "Publishing": ("Subject.publication", "Subject.advance_owns", "Subject.isolated", "Subject.safe"),
@@ -107,10 +109,8 @@ def run_case(name, driver, lean, folder):
     fragment = base / (name+".lean")
     files = [fragment, base / (name.lower()+".py"), driver, driver.with_name("InvariantSearch.lean")]
     files.extend(ROOT / "InstructionX_UIKit" / p for p in SOURCES[name])
-    fixed = name in REPAIRS
-    current = base / "repaired" / fragment.name if fixed else fragment
-    if fixed:
-        files.append(current)
+    current = base / "repaired" / fragment.name
+    files.append(current)
     digests = {str(p): digest(p) for p in files}
     write(folder / "inputs.json", digests)
     # 先保存无实际样本、无预设操作的搜索，之后才载入 Qt 或双线程回放。
@@ -126,7 +126,7 @@ def run_case(name, driver, lean, folder):
     if len(states) != len(witness["states"]):
         raise AssertionError("未能实际回放全部操作")
     for i, (observed, predicted) in enumerate(zip(states, witness["states"], strict=True)):
-        if fixed and i == len(states) - 1:
+        if i == len(states) - 1:
             if observed == predicted or adapter.violates(observed) or not adapter.violates(predicted):
                 raise AssertionError("原反例在当前实现未得到明确修复")
         elif observed != predicted:
@@ -136,11 +136,9 @@ def run_case(name, driver, lean, folder):
         write(folder / "real-timer.json", fresh)
         if any(result[field] != fresh[field] for field in ("states", "applied", "stale")):
             raise AssertionError("受控时钟与 Qt 定时器回放不符，须检查调度条件")
-    if any(map(adapter.violates, states[:-1])) or (not fixed and not adapter.violates(states[-1])):
-        raise AssertionError("实际效果不支持反例或其最短性")
-    rows = []
-    if fixed:
-        rows.append(dict(name="旧模型最短反例", events=witness["events"], states=states))
+    if any(map(adapter.violates, states[:-1])):
+        raise AssertionError("修复后的较短路径已有违规")
+    rows = [dict(name="旧模型最短反例", events=witness["events"], states=states)]
     for key, events in adapter.samples().items():
         real = adapter.observe(events)
         validate(real["states"])
@@ -148,12 +146,9 @@ def run_case(name, driver, lean, folder):
     actual = folder / "observed.json"
     write(actual, rows)
     reverse, record = search(driver, lean, current, folder, actual=actual)
-    if fixed:
-        validate_repaired(record, adapter.ACTIONS)
-        if any(adapter.violates(s) for r in rows for s in r["states"]):
-            raise AssertionError("实际操作违反独立判据")
-    elif validate_witness(record, adapter.ACTIONS, prove=False) != witness:
-        raise ValueError("检查真实输入时产生不同的候选")
+    validate_repaired(record, adapter.ACTIONS)
+    if any(adapter.violates(s) for r in rows for s in r["states"]):
+        raise AssertionError("实际操作违反独立判据")
     if (not rows or record["actual_count"] != len(rows)
             or json.loads((folder/reverse/"actual.json").read_bytes()) != rows):
         raise ValueError("实际样本缺失或被预筛")
@@ -161,7 +156,7 @@ def run_case(name, driver, lean, folder):
         raise AssertionError(f"实际操作与模型首次分歧 {record['differences'][0]}")
     if digests != {str(p): digest(p) for p in files}:
         raise ValueError("检查期间源码或搜索器发生变化")
-    return dict(search=path, reverse=reverse, events=witness["events"], reproduced=not fixed,
+    return dict(search=path, reverse=reverse, events=witness["events"], reproduced=False,
                 current_laws=record["additional_audits"], current_search=record["search"]["status"],
                 proof=first["proofs"], laws=first["required_theorems"],
                 shorter_safe_through=first.get("proven_depth"),
@@ -201,8 +196,7 @@ def main(argv=None):
             try:
                 case = run_case(name, driver, lean, out / name)
                 info["models"][name] = case
-                state = "仍复现" if case["reproduced"] else "已修复"
-                print(f"{name} {state} {case['events']}。反向核对 {case['samples']} 条，"
+                print(f"{name} 已修复 {case['events']}。反向核对 {case['samples']} 条，"
                       f"共 {case['observations']} 个状态", flush=True)
             except Exception as exc:
                 info["errors"][name] = f"{type(exc).__name__} {exc}"
@@ -214,8 +208,7 @@ def main(argv=None):
     except (OSError, ValueError, ImportError, subprocess.SubprocessError) as exc:
         info["errors"]["environment"] = str(exc)
         print(f"[配置] {exc}", file=sys.stderr)
-    open_case = any(row["reproduced"] for row in info["models"].values())
-    info["exit"] = 2 if info["errors"] or not info["models"] else int(open_case)
+    info["exit"] = 2 if info["errors"] or not info["models"] else 0
     write(out / "summary.json", info)
     return info["exit"]
 

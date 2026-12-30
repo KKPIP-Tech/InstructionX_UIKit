@@ -71,6 +71,7 @@ class DiscoveryProtocol(unittest.TestCase):
             printed = ["Subject."+line.split()[-1] for line in body.splitlines()
                        if line.startswith("#print axioms ")]
             self.assertCountEqual(laws, printed)
+        self.assertEqual(run_discovery.REPAIRS.keys(), run_discovery.SOURCES.keys())
         repairs = folder / "repaired"
         self.assertCountEqual(run_discovery.REPAIRS, [p.stem for p in repairs.glob("*.lean")])
         for model, laws in run_discovery.REPAIRS.items():
