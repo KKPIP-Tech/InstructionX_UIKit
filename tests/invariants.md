@@ -19,6 +19,22 @@ Linux 可换用 `.venv/bin/python`，按当前环境设置 `QT_QPA_FONTDIR`，�
 
 默认以离屏插件执行，每次在 `temp/invariant-runs/` 下创建独立目录。入口不继承图鉴筛选、图鉴证据目录及 `UIKIT_REAL`。使用 `--no-samples` 时只调整子进程环境，解除可选的影片、ECG、WS/T、DCMTK 和空间负载路径。如已明确要求机构变体或独立分割读取器，请另开一次有样本运行。已有图像、输入和用户环境不需要移动。具体格式见[医疗测试说明](medical-inputs.md)。
 
+### 让少数脚本独占运行
+
+若系统编解码器、网页渲染进程或可用内存成为瓶颈，可以单独指定需要独占的脚本。下面的命令先让主题切换、视频读取和画廊逐个执行，其余脚本最多四路并发。
+
+```powershell
+$py = ".venv/Scripts/python.exe"
+& $py tests/run_invariants.py --full --no-samples -j 4 `
+    --exclusive test_theme_refresh.py `
+    --exclusive test_medical_video_reader.py `
+    --exclusive test_gallery.py
+```
+
+- `tools/run_test_wall.py` 和 `tests/run_invariants.py` 均可重复传入 `--exclusive`。每次使用当前范围内的完整文件名。拼错、重名或超出范围都会报错。指定 `test_visual_compat.py` 会让亮暗六个分组逐个独占执行，保留全部页面和每组的超时。
+- 多路执行时，独占脚本按参数顺序先运行。单路和 `tools/run_test_wall.py --fail-fast` 保持原发现顺序。独占只约束本次调度的脚本，不能阻止其他终端或应用同时占用设备。
+- 指定独占时，`summary.json` 和 `audit.json` 保留 `exclusive` 清单。核对程序会从日志检查独占项是否与其他任务重叠、在途数是否超过声明的上限。任何任务失败仍会令本轮返回非零状态。复验会生成新目录，保留原失败记录。
+
 ## 阅读证据
 
 - `summary.json` 来自原运行器，记录脚本任务、独立退出码、超时和整项跳过。`test_visual_compat.py` 每个主题按导航顺序交错分为 3 组，在全局并发上限内调度。6 组分别记录退出码、完整目录和实际页面。`audit.json` 的 `visual_pages` 按原顺序汇总亮暗结果，缺页、重复、主题或等待时间不符时拒绝通过。直接运行原脚本仍可按完整主题或 `--pages` 选页。
