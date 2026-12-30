@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""本轮已在真实实现复现的反例。加 --strict 时按公开契约直接报错。"""
+"""保留原始反例的操作入口。所有用例默认直接按契约断言，兼容原来的 --strict。"""
 
 import json
 from tempfile import TemporaryDirectory
@@ -30,7 +30,6 @@ from tests.perf.qt_workspace import dispose
 
 APP = QApplication.instance() or QApplication([])
 ThemeManager.instance().apply(APP)
-STRICT = __name__ == "__main__" and "--strict" in sys.argv
 
 
 def shrink_history():
@@ -52,16 +51,10 @@ def neighbor():
         target = Path(dirname)/"work.json"
         unrelated = Path(dirname)/"work.json.tmp"
         unrelated.write_bytes(b"unrelated")
-        try:
-            LayoutPersistence.save(target, WorkspaceLayout("ok"))
-        except FileExistsError:
-            # 对已存在的相邻文件可以安全拒绝，但不能删除它。
-            if target.exists():
-                raise
-        else:
-            if json.loads(target.read_bytes())["workspace_id"] != "ok":
-                raise AssertionError("没有写入目标工作区")
-        return unrelated.read_bytes() if unrelated.exists() else None
+        LayoutPersistence.save(target, WorkspaceLayout("ok"))
+        if json.loads(target.read_bytes())["workspace_id"] != "ok":
+            raise AssertionError("没有写入目标工作区")
+        return unrelated.read_bytes()
 
 
 def load_version(value, *, migration=False):
@@ -70,12 +63,7 @@ def load_version(value, *, migration=False):
         original = '{"layout_version":'+("0" if migration else value)+'}'
         path.write_text(original, encoding="utf-8")
         rules = {0: lambda old: dict(old, layout_version=int(value))} if migration else None
-        try:
-            layout, notes = LayoutPersistence.load(path, migrations=rules)
-        except OverflowError:
-            if value != "1e999":
-                raise
-            return "整数转换溢出"
+        layout, notes = LayoutPersistence.load(path, migrations=rules)
         if path.read_text(encoding="utf-8") != original:
             raise AssertionError("加载修改了源文件")
         return (layout.layout_version if layout is not None else None, bool(notes))
@@ -86,10 +74,7 @@ def panel_overflow():
         path = Path(dirname)/"panels.json"
         path.write_text('{"panels":[{"panel_id":"keep"},{"panel_id":"broken","area":"float",'
                         '"floating_geometry":[0,0,1e999,240]}]}', encoding="utf-8")
-        try:
-            layout, notes = LayoutPersistence.load(path)
-        except OverflowError:
-            return "整数转换溢出"
+        layout, notes = LayoutPersistence.load(path)
         return (layout.panel_ids if layout else None, bool(notes))
 
 
@@ -131,67 +116,63 @@ def search_limit(*, lines=False):
         dispose(editor)
 
 
-# 先在 setUp 中完成实际操作。意外异常、其他错误形态和无效夹具不能被 expectedFailure 吞掉。
-# 每项依次给出操作、已复现值和契约期望值。修复后普通运行会提示 unexpected success。
-CASES = {
-    "history_limit": (shrink_history, (False, 2), (True, 1)),
-    "adjacent_file": (neighbor, None, b"unrelated"),
-    "overlapping_saves": (lambda: overlapping_writes(same_path=True),
-                          ("乙", "源文件已消失", "乙"), ("甲", "成功", "乙")),
-    "equivalent_shortcuts": (equivalent_shortcuts, (2, False, False), (0, True, True)),
-    "boolean_version": (lambda: load_version("true"), (1, False), (None, True)),
-    "fractional_version": (lambda: load_version("1.5"), (1, False), (None, True)),
-    "migration_future": (lambda: load_version(str(WorkspaceLayout.CURRENT_VERSION+1), migration=True),
-                         (1, False), (None, True)),
-    "overflow_version": (lambda: load_version("1e999"), "整数转换溢出", (None, True)),
-    "overflow_panel": (panel_overflow, "整数转换溢出", (("keep",), True)),
-    "search_lines": (lambda: search_limit(lines=True), [1], [1, 2]),
-    "search_count": (search_limit, 20_000, 20_001),
-}
-
-
 class Outstanding(unittest.TestCase):
+    """保留旧的测试名称，历史复现命令可以原样运行。"""
+
     def setUp(self):
         self.enterContext(checked_callbacks())
-        probe, observed, self.expected = CASES[self._testMethodName.removeprefix("test_")]
-        self.actual = probe()
-        self.assertIn(self.actual, (observed, self.expected), "结果与既有反例不同，须重新调查")
+
+    def test_history_limit(self):
+        self.assertEqual(shrink_history(), (True, 1))
+
+    def test_adjacent_file(self):
+        self.assertEqual(neighbor(), b"unrelated")
+
+    def test_overlapping_saves(self):
+        self.assertEqual(overlapping_writes(same_path=True), ("甲", "成功", "乙"))
+
+    def test_equivalent_shortcuts(self):
+        self.assertEqual(equivalent_shortcuts(), (0, True, True))
+
+    def test_boolean_version(self):
+        self.assertEqual(load_version("true"), (None, True))
+
+    def test_fractional_version(self):
+        self.assertEqual(load_version("1.5"), (None, True))
+
+    def test_migration_future(self):
+        self.assertEqual(load_version(str(WorkspaceLayout.CURRENT_VERSION+1), migration=True), (None, True))
+
+    def test_overflow_version(self):
+        self.assertEqual(load_version("1e999"), (None, True))
+
+    def test_overflow_panel(self):
+        self.assertEqual(panel_overflow(), (("keep",), True))
+
+    def test_search_lines(self):
+        self.assertEqual(search_limit(lines=True), [1, 2])
+
+    def test_search_count(self):
+        self.assertEqual(search_limit(), 20_001)
 
 
-REPAIRED = {"history_limit", "equivalent_shortcuts", "overflow_panel", "boolean_version", "fractional_version", "migration_future", "overflow_version", "adjacent_file", "overlapping_saves"}
-
-
-def add_case(name):
-    def verify(self):
-        self.assertEqual(self.actual, self.expected, name)
-    verify.__name__ = "test_"+name
-    if not STRICT and name not in REPAIRED:
-        verify = unittest.expectedFailure(verify)
-    setattr(Outstanding, verify.__name__, verify)
-
-
-for case in CASES:
-    add_case(case)
-
-
-if STRICT:
-    class ReplaceAll(unittest.TestCase):
-        def test_full_edit_and_undo(self):
-            """单独核对查找截断对真实文档的影响，严格模式才执行两万次实际替换。"""
-            self.enterContext(checked_callbacks())
-            editor = CodeEditor()
-            self.addCleanup(dispose, editor)
-            source = ("x" * 100 + "\n") * 200 + "x"
-            editor.set_text(source)
-            editor.find_bar().find_edit.setText("x")
-            editor.find_bar().replace_edit.setText("y")
-            editor.find_update()
-            editor.replace_all()
-            after = editor.text()
-            editor.text_area().undo()
-            self.assertEqual(editor.text(), source)
-            self.assertEqual((after.count("x"), after.count("y")), (0, 20_001))
-            self.assertEqual(after, source.replace("x", "y"))
+class ReplaceAll(unittest.TestCase):
+    def test_full_edit_and_undo(self):
+        """核对两万零一处替换及一次撤销的全文。"""
+        self.enterContext(checked_callbacks())
+        editor = CodeEditor()
+        self.addCleanup(dispose, editor)
+        source = ("x" * 100 + "\n") * 200 + "x"
+        editor.set_text(source)
+        editor.find_bar().find_edit.setText("x")
+        editor.find_bar().replace_edit.setText("y")
+        editor.find_update()
+        editor.replace_all()
+        after = editor.text()
+        editor.text_area().undo()
+        self.assertEqual(editor.text(), source)
+        self.assertEqual((after.count("x"), after.count("y")), (0, 20_001))
+        self.assertEqual(after, source.replace("x", "y"))
 
 
 if __name__ == "__main__":

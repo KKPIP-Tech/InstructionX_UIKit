@@ -95,6 +95,91 @@ class EditorContracts(unittest.TestCase):
                 self.assertEqual(self.editor.text(), text)
                 self.assertFalse(self.area.document().isUndoAvailable())
 
+    def test_across_large_match_boundary(self):
+        bar = self.editor.find_bar()
+        self.editor.resize(750, 420)
+        self.editor.show()
+        self.editor.open_find_bar(replace=True)
+        bar.find_edit.setText("x")
+        bar.replace_edit.setText("新\U00020001")
+        for prefix in ("x"*20000, ("x"*100 + "\n")*200):
+            with self.subTest(lines=prefix.count("\n")):
+                source = "\U00020000" + prefix + "\n末x"
+                self.editor.set_text(source)
+                APP.processEvents()
+                self.assertEqual(self.editor.find_count(), (0, 20001))
+                self.assertEqual(bar._count, (1, 20001))
+                lines = [i for i, row in enumerate(source.splitlines(), 1) if "x" in row]
+                self.assertEqual(self.editor.search_match_lines(), lines)
+                self.assertEqual(list(self.editor._visible_search_lines(lines[-1], lines[-1])), lines[-1:])
+                self.editor.find_prev()
+                APP.processEvents()
+                hit = self.area.textCursor()
+                self.assertEqual(self.editor.find_count(), (20000, 20001))
+                self.assertEqual(bar._count, (20001, 20001))
+                self.assertEqual(hit.selectedText(), "x")
+                self.assertEqual(hit.selectionEnd(), offset(source))
+                self.assertTrue(any(a <= hit.selectionStart() < b
+                                    for a, b in self.editor.region_manager()._search_ranges))
+                self.assertLess(len(self.editor.region_manager()._search_ranges), 20000)
+                self.editor.find_next()
+                self.assertEqual(self.area.textCursor().selectionStart(), 2)
+                self.editor.find_prev()
+                bar.replace_btn.click()
+                self.assertEqual(self.editor.text(), source[:-1]+"新\U00020001")
+                self.assertEqual(self.editor.find_count()[1], 20000)
+                self.area.undo()
+                bar.replace_all_btn.click()
+                self.assertEqual(self.editor.text(), source.replace("x", "新\U00020001"))
+                self.assertEqual(self.editor.find_count(), (-1, 0))
+                self.area.undo()
+                self.assertEqual(self.editor.text(), source)
+                self.assertFalse(self.area.document().isUndoAvailable())
+                self.area.redo()
+                self.assertEqual(self.editor.text(), source.replace("x", "新\U00020001"))
+
+    def test_interleaved_edit_undo_and_hidden_find(self):
+        bar = self.editor.find_bar()
+        self.editor.set_text("xx")
+        bar.find_edit.setText("x")
+        bar.replace_edit.setText("y")
+        self.editor.find_update()
+        self.area.insertPlainText("新\U00020000")
+        self.editor.replace_all()
+        self.assertEqual(self.editor.text(), "新\U00020000yy")
+        self.area.undo()
+        self.editor.replace_all()
+        self.assertEqual(self.editor.text(), "新\U00020000yy")
+        self.area.undo()
+        self.assertEqual(self.editor.find_count()[1], 2)
+        self.editor.close_find_bar()
+        self.editor.replace_all()
+        self.assertEqual(self.editor.text(), "新\U00020000xx")
+        self.assertEqual(self.editor.find_count(), (-1, 0))
+        self.assertEqual(self.editor.search_match_lines(), [])
+
+    def test_regex_zero_width_and_adjacent_nonempty(self):
+        bar = self.editor.find_bar()
+        bar.regex_btn.setChecked(True)
+        for query, repl, expected, count in [
+            (r"(?=x)", "y", "xxx\U00020000x", 0),
+            (r"x|(?=x)", "", "\U00020000", 4),
+            (r"(xx|x)", r"\1", r"\1\1"+"\U00020000"+r"\1", 3),
+            (r"x+", "xx", "xx\U00020000xx", 2),
+            (r"[", "z", "xxx\U00020000x", 0),
+        ]:
+            with self.subTest(query=query):
+                raw = "xxx\U00020000x"
+                self.editor.set_text(raw)
+                bar.find_edit.setText(query)
+                bar.replace_edit.setText(repl)
+                self.editor.find_update()
+                self.assertEqual(self.editor.find_count()[1], count)
+                self.editor.replace_all()
+                self.assertEqual(self.editor.text(), expected)
+                self.area.undo()
+                self.assertEqual(self.editor.text(), raw)
+
     def test_find_replace_and_readonly(self):
         source = "\U00020000甲甲\n\U00020000甲\ne\u0301甲\n甲"
         for query in ("甲", "\U00020000", "e\u0301", "无"):
