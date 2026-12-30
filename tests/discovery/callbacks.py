@@ -14,9 +14,15 @@ HOOKS = ("AA", "AB", "BA", "BB")
 ACTIONS = ("refresh", "toggleA", "toggleB", "cancel", *HOOKS)
 
 
+FIRST = "监听目标在重启时生效"
+SECOND = "监听目标等待另一按键"
+
+
 def samples():
     """从宿主正常使用出发，保留取消、替换、禁用后重启和多次往返。"""
     return {
+        FIRST: ["AA", "toggleA", "AB", "toggleA", "toggleB"],
+        SECOND: ["BB", "toggleA", "BA", "toggleA", "toggleB"],
         "直接刷新": ["refresh"],
         "撤销监听": ["AA", "cancel", "refresh"],
         "先禁用再安装": ["toggleA", "AA", "refresh", "toggleA"],
@@ -27,6 +33,28 @@ def samples():
         "待添加项已经禁用": ["toggleB", "AB", "refresh", "toggleB"],
         "键已绑定时改变命令": ["AA", "toggleB", "toggleB", "toggleA", "refresh"],
     }
+
+
+def visible_traces(rows):
+    """只去掉监听器的身份，保留初态和每一步实际输入、观察，包括无变化的步骤。"""
+    public = []
+    for row in rows:
+        if any(len(state) != 7 for state in row["states"]):
+            raise ValueError("快捷键观察维度发生变化")
+        events = ["listen" if event in HOOKS else event for event in row["events"]]
+        public.append(dict(name=row["name"], events=events, states=[s[:6] for s in row["states"]]))
+    return public
+
+
+def splice_control(public):
+    """故意拼接不同历史的末次观察。最后一步本身合法，不能接在第一条轨迹后面。"""
+    by_name = {row["name"]: row for row in public}
+    one, two = by_name[FIRST], by_name[SECOND]
+    left, right = one["states"], two["states"]
+    if (one["events"] != two["events"] or len(left) != 6 or len(right) != 6
+            or left[-2] != right[-2] or left[-1] == right[-1] or left[:-2] == right[:-2]):
+        raise AssertionError("负对照需要两条不同历史，且最后一次输入前的可见状态相同")
+    return dict(name="人工对照：跨历史拼接", events=one["events"], states=left[:-1] + right[-1:])
 
 
 def observe(events):

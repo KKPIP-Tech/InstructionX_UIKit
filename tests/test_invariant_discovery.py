@@ -115,6 +115,30 @@ class DiscoveryProtocol(unittest.TestCase):
 
 
 class Controls(unittest.TestCase):
+    def test_replay_without_listener_identity(self):
+        rows = []
+        for name in (callbacks.FIRST, callbacks.SECOND):
+            events = callbacks.samples()[name]
+            report = callbacks.observe(events)
+            rows.append(dict(name=name, events=events, states=report["states"]))
+        observed = callbacks.visible_traces(rows)
+        a, b = observed
+        self.assertEqual(a["events"], ["listen", "toggleA", "listen", "toggleA", "toggleB"])
+        self.assertEqual(a["events"], b["events"])
+        self.assertEqual(a["states"][-2], b["states"][-2])
+        self.assertNotEqual(rows[0]["states"][-2], rows[1]["states"][-2])
+        self.assertEqual(a["states"][-1], [1, 1, 1, 1, 1, 1])
+        self.assertEqual(b["states"][-1], [0, 1, 0, 1, 0, 1])
+        control = callbacks.splice_control(observed)
+        self.assertEqual(control["states"][:-1], a["states"][:-1])
+        self.assertEqual(control["states"][-1], b["states"][-1])
+        self.assertNotEqual(control["states"], a["states"])
+        self.assertNotEqual(control["states"], b["states"])
+        with self.assertRaises(AssertionError):
+            callbacks.splice_control([a, dict(b, states=a["states"])])
+        with self.assertRaises(ValueError):
+            callbacks.visible_traces(observed)
+
     def test_single_binding_and_shutdown(self):
         for events in (["refresh"], ["AA", "cancel", "refresh"], ["BA", "refresh"],
                        ["BB", "refresh"], ["toggleA", "refresh", "toggleA"]):

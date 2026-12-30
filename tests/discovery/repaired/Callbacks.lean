@@ -45,9 +45,12 @@ def violates (s : State) := !(s.a.ok && s.b.ok)
 def model : Model State :=
   ⟨{},["refresh","toggleA","toggleB","cancel","AA","AB","BA","BB"],step,violates⟩
 
+-- 仅用于观察。隐藏宿主的监听器时，保持转移函数和安全定理完全相同。
+def includeListener := true
+
 def view (s : State) :=
   [s.a.enabled.toNat, s.b.enabled.toNat, s.a.owned.toNat, s.b.owned.toNat,
-   s.a.live, s.b.live, s.listener]
+   s.a.live, s.b.live] ++ (if includeListener then [s.listener] else [])
 
 theorem after_close (k : Key) (h : k.ok = true) : k.drop.live = 0 := by
   simp [Key.ok] at h

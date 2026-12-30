@@ -75,13 +75,15 @@ def validate_witness(record, actions, *, prove):
     return item
 
 
-def search(driver, lean, fragment, folder, *, actual=None):
+def search(driver, lean, fragment, folder, *, actual=None, choices=None):
     args = [sys.executable, "-B", str(driver), str(fragment), "--lean", lean, "--depth", str(DEPTH),
             "--out", str(folder)]
     laws = sorted((REPAIRS if fragment.parent.name == "repaired" else LAWS)[fragment.stem])
     for theorem in laws:
         args.extend(["--require-theorem", theorem])
     args.extend(["--prove-bound"] if actual is None else ["--actual", str(actual)])
+    if choices:
+        args.extend(["--choices", str(choices)])
     process = subprocess.run(args, cwd=ROOT, capture_output=True, timeout=420)
     tag = "first" if actual is None else "reverse"
     write(folder / (tag + "-command.json"), args)
@@ -101,6 +103,8 @@ def search(driver, lean, fragment, folder, *, actual=None):
     if (data["model_sha256"] != digest(fragment) or data["model"] != fragment.name
             or data["kernel_sha256"] != digest(driver.with_name("InvariantSearch.lean"))):
         raise ValueError("模型版本不匹配")
+    if choices and data["alternatives_sha256"] != digest(driver.with_name("Alternatives.lean")):
+        raise ValueError("多分支核对器版本不匹配")
     return directory.name, data
 
 
@@ -116,6 +120,54 @@ def validate_repaired(record, actions):
         raise ValueError("修复模型缺少安全证明、发现反例或与实际操作不符")
 
 
+def check_hidden(driver, lean, folder, model, adapter, rows):
+    """按可见历史重新核对全部实测记录。人工负对照另建目录，不算作真实缺陷。"""
+    hidden = folder / "hidden"
+    repaired = hidden / "repaired"
+    repaired.mkdir(parents=True)
+    fragment = repaired / model.name
+    body = model.read_text(encoding="utf8")
+    marker = "def includeListener := true"
+    if body.count(marker) != 1:
+        raise ValueError("模型的观察开关不唯一")
+    fragment.write_text(body.replace(marker, "def includeListener := false"), encoding="utf8")
+    choices = hidden / "choices.json"
+    mapping = {"listen": list(adapter.HOOKS)}
+    write(choices, mapping)
+
+    def align(subdir, samples):
+        target = hidden / subdir
+        target.mkdir()
+        actual = target / "observed.json"
+        write(actual, samples)
+        key, record = search(driver, lean, fragment, target, actual=actual, choices=choices)
+        result = target / key
+        if (record["actual_count"] != len(samples)
+                or json.loads((result / "actual.json").read_bytes()) != samples
+                or json.loads((result / "choices.json").read_bytes()) != mapping):
+            raise ValueError("隐去监听器后的观察或映射不完整")
+        predictions = json.loads((result / "predictions.json").read_bytes())
+        return record, {r["name"]: v for r, v in zip(samples, predictions, strict=True)}
+
+    observed = adapter.visible_traces(rows)
+    result, predictions = align("observed", observed)
+    validate_repaired(result, adapter.ACTIONS)
+    counts = {k: predictions[k]["counts"] for k in (adapter.FIRST, adapter.SECOND)}
+    if counts != {adapter.FIRST: [1, 4, 3, 4, 1, 1], adapter.SECOND: [1, 4, 1, 4, 3, 1]}:
+        raise AssertionError(f"未保留所有与历史相容的内部状态 {counts}")
+    control = adapter.splice_control(observed)
+    wrong, _ = align("negative", [control])
+    actual = control["states"][-1]
+    allowed = next(row["states"][-1] for row in observed if row["name"] == adapter.FIRST)
+    expected = dict(status="mismatch", name=control["name"], step=5, prefix=control["events"],
+                    actual=actual, possible=[allowed])
+    if (type(wrong["exit"]) is not int or wrong["exit"] != 1
+            or wrong["search"] != result["search"] or wrong["differences"] != [expected]):
+        raise AssertionError("未能在第 5 步排除跨历史拼接，检查逐步去重与前缀约束")
+    return dict(samples=len(observed), observations=sum(len(r["states"]) for r in observed),
+                retained=counts, rejected_control=expected)
+
+
 def run_case(name, driver, lean, folder):
     folder.mkdir()
     base = ROOT / "tests" / "discovery"
@@ -124,6 +176,8 @@ def run_case(name, driver, lean, folder):
     files.extend(ROOT / "InstructionX_UIKit" / p for p in SOURCES[name])
     current = base / "repaired" / fragment.name
     files.append(current)
+    if name == "Callbacks":
+        files.append(driver.with_name("Alternatives.lean"))
     digests = {str(p): digest(p) for p in files}
     write(folder / "inputs.json", digests)
     # 先保存无实际样本、无预设操作的搜索，之后才载入 Qt 或双线程回放。
@@ -165,9 +219,11 @@ def run_case(name, driver, lean, folder):
     if (not rows or record["actual_count"] != len(rows)
             or json.loads((folder/reverse/"actual.json").read_bytes()) != rows):
         raise ValueError("实际样本缺失或被预筛")
+    hidden = (check_hidden(driver, lean, folder, current, adapter, rows)
+              if name == "Callbacks" else None)
     if digests != {str(p): digest(p) for p in files}:
         raise ValueError("检查期间源码或搜索器发生变化")
-    return dict(search=path, reverse=reverse, events=witness["events"], reproduced=False,
+    return dict(search=path, reverse=reverse, events=witness["events"], reproduced=False, hidden=hidden,
                 current_laws=record["additional_audits"], current_search=record["search"]["status"],
                 proof=first["proofs"], laws=first["required_theorems"],
                 shorter_safe_through=first.get("proven_depth"),
