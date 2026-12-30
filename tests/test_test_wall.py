@@ -170,6 +170,60 @@ print(name)
     print("[通过] 限制同时争用视频与绘图设备的进程，保留独立任务并行与失败证据")
 
 
+def check_exclusive() -> None:
+    """独占检查不与任何脚本重叠，其余脚本仍并行。保留失败、分组与发现顺序。"""
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        scripts = root / "tests"
+        scripts.mkdir()
+        for name in ("a", "b", "solo", "visual_compat"):
+            script = scripts / f"test_{name}.py"
+            script.write_text(
+                "from pathlib import Path\nimport sys,time\n"
+                "name = Path(__file__).stem\n"
+                "print('执行',name)\n"
+                "if name == 'test_solo': sys.exit(9)\n"
+                "if name in ('test_a','test_b'):\n"
+                "    Path(name).touch()\n"
+                "    deadline = time.monotonic() + 10\n"
+                "    while not all(Path(n).exists() for n in ('test_a','test_b')):\n"
+                "        assert time.monotonic() < deadline, '独占任务结束后未恢复并发'\n"
+                "        time.sleep(.01)\n", encoding="utf-8")
+        names = ["test_solo.py", "test_visual_compat.py"]
+        out, err = StringIO(), StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = wall_main(["--root", str(root), "-j", "3", "--json",
+                              "--exclusive", names[0], "--exclusive", names[1]])
+        data = json.loads(out.getvalue())
+        check(code == 1 and data["failed"] == 1 and data["passed"] == 8, "独占失败未保留")
+        check(data["exclusive"] == names and data["jobs"] == 3, "独占清单或并发上限错误")
+        rows = data["results"]
+        check([r["name"] for r in rows[:3]] == ["tests/test_a.py", "tests/test_b.py", "tests/test_solo.py"]
+              and rows[2]["returncode"] == 9, "独占不能改变汇总顺序或退出码")
+        active = set()
+        peak = count = 0
+        for line in err.getvalue().splitlines():
+            if line.startswith("START "):
+                name = line[6:]
+                active.add(name)
+                peak = max(peak, len(active))
+                if any(s[6:].split("[", 1)[0] in names for s in active):
+                    check(len(active) == 1, "独占任务执行时有其他任务在跑")
+                    count += 1
+            elif line.startswith("END "):
+                active.remove(line.split()[1])
+        check((peak, count, active) == (2, 7, set()), "普通脚本未并行或独占分组缺失")
+        with redirect_stderr(StringIO()):
+            for invalid in (["test_missing.py"], ["test_solo.py"] * 2, ["../test_a.py"]):
+                with TestCase().assertRaises(ValueError):
+                    run_test_wall(root, exclusive=invalid)
+            with TestCase().assertRaises(ValueError):
+                run_test_wall(root, pattern="test_a.py", exclusive=names)
+            first = run_test_wall(root, exclusive=names, fail_fast=True, jobs=3)
+        check([r.name for r in first] == [r["name"] for r in rows[:3]], "首错即停必须按发现顺序执行")
+    print("[通过] 指定脚本独占、分组与普通并发、失败保留和无效文件名检查")
+
+
 def check_cleanup_error() -> None:
     """当杀进程树的系统工具报告失败时，已完成项、超时与清理失败必须同时可见。"""
     from tools import run_test_wall as wall
@@ -234,6 +288,7 @@ def main() -> int:
     check_qt_lock()
     check_parallel()
     check_shared_devices()
+    check_exclusive()
     check_cleanup_error()
     check_inherited_log()
     with tempfile.TemporaryDirectory() as temporary:
