@@ -170,6 +170,37 @@ print(name)
     print("[通过] 限制同时争用视频与绘图设备的进程，保留独立任务并行与失败证据")
 
 
+def check_cleanup_error() -> None:
+    """当杀进程树的系统工具报告失败时，已完成项、超时与清理失败必须同时可见。"""
+    from tools import run_test_wall as wall
+
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        scripts = root / "tests"
+        scripts.mkdir()
+        (scripts / "test_ready.py").write_text("print('正常结束')", encoding="utf-8")
+        (scripts / "test_slow.py").write_text(
+            "import time\nprint('已进入慢操作', flush=True)\ntime.sleep(15)", encoding="utf-8")
+        stop = wall.stop_test_process
+
+        def report_failure(child):
+            stop(child)
+            raise RuntimeError("模拟系统拒绝完整回收")
+
+        report, trace = StringIO(), StringIO()
+        with (redirect_stdout(report), redirect_stderr(trace),
+              patch.object(wall, "stop_test_process", side_effect=report_failure)):
+            code = wall.main(["--root", str(root), "--timeout", "2", "--jobs", "2", "--json"])
+        data = json.loads(report.getvalue())
+        check(code == 1 and data["failed"] == 1 and data["passed"] == 1, "清理错误丢失回归结果")
+        fast, slow = data["results"]
+        check(fast["returncode"] == 0 and not fast["timed_out"], "已通过项被覆盖")
+        check(slow["returncode"] == 124 and slow["timed_out"], "超时未保留")
+        for value in ("已进入慢操作", "模拟系统拒绝完整回收", "END tests/test_slow.py exit=124"):
+            check(value in trace.getvalue(), f"缺少诊断 {value}")
+    print("[通过] 清理失败保留原始输出、超时和其他脚本的汇总")
+
+
 def check_inherited_log() -> None:
     """被系统延迟回收的其他句柄不应影响已有退出码。模拟日志还被只读观察者持有。"""
     with tempfile.TemporaryDirectory() as temporary:
@@ -203,6 +234,7 @@ def main() -> int:
     check_qt_lock()
     check_parallel()
     check_shared_devices()
+    check_cleanup_error()
     check_inherited_log()
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
