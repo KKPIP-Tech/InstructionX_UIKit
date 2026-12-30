@@ -240,9 +240,12 @@ class PageReader(QObject):
         info = self.view.diagnostics()["pages"]
         current = (info.get("visible"), info.get("resident"), len(info.get("display", ())),
                    info.get("exhausted"), len(info.get("failures", {})))
+        # 切换图层时旧读数可能先到，缓存全命中的新计划不会再触发读取请求。
+        # 先决定是否停表，再通知宿主，避免覆盖回调中新发起的观察。
+        if (not self.pending and not info.get("plan_pending")
+                and (not info or info["failures"] or info["exhausted"]
+                     or info["visible"] == info["target"] or not info["target"])):
+            self.timer.stop()
         if current != self._last:
             self._last = current
             self.changed.emit()
-        if not self.pending and (not info or info["failures"] or info["exhausted"]
-                                 or info["visible"] == info["target"] or not info["target"]):
-            self.timer.stop()
