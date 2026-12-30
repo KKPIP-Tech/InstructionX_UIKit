@@ -103,6 +103,8 @@ class UndoRedoManager(QObject):
         command.undo()
         self._undo_stack.pop()
         self._redo_stack.append(command)
+        # 缩容后两侧可同时有记录，优先保留距当前位置最近的重做命令。
+        self._trim(self._redo_stack)
         self._emit_history_changed()
         return True
 
