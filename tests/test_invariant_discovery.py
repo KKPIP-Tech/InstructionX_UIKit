@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""首次由 Lean 搜索提出的场景。日常回放无需 Lean，严格模式直接断言使用契约。"""
+"""首次由 Lean 搜索提出的场景。日常回放直接断言使用契约，严格模式另验真实定时器。"""
 
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
@@ -20,11 +20,6 @@ from tests import run_discovery
 from tests.discovery import callbacks, notification, publishing
 
 STRICT = __name__ == "__main__" and "--strict" in sys.argv
-
-
-def outstanding(test):
-    # 采样和已知形态验证均在 setUp。这里只包住最后一条契约断言。
-    return test if STRICT else unittest.expectedFailure(test)
 
 
 class DiscoveryProtocol(unittest.TestCase):
@@ -169,21 +164,28 @@ class ChannelControls(unittest.TestCase):
 
 
 class RecoverySignal(unittest.TestCase):
-    def setUp(self):
+    def test_callback_count(self):
         result = notification.observe(["sample", "auto", "silence", "sample"])
         self.assertEqual(result["stale"], [True, False])
-        self.assertFalse(any(map(notification.violates, result["states"][:-1])))
-        last = result["states"][-1]
-        self.assertEqual(last[:8], [2, 0, 2, 0, 0, 1, 1, 2])
-        self.assertEqual(last[9], 2)
-        self.actual = result["applied"]
-        self.expected = [[1, 1], [2, 2]]
-        self.assertIn(self.actual, (self.expected, [*self.expected, [2, 2]]))
+        self.assertFalse(any(map(notification.violates, result["states"])))
+        self.assertEqual(result["states"][-1], [2, 0, 2, 0, 0, 1, 1, 2, 2, 2])
+        self.assertEqual(result["applied"], [[1, 1], [2, 2]])
 
-    @outstanding
-    def test_callback_count(self):
-        # 以按序号结算的宿主为判据。手册未单独承诺通知恰好一次，需和数据重复区分。
-        self.assertEqual(self.actual, self.expected, "同一应用状态在自动恢复时通知两次")
+    def test_each_applied_matches_export(self):
+        for name, events in notification.samples().items():
+            with self.subTest(sequence=name):
+                result = notification.observe(events)
+                self.assertFalse(any(map(notification.violates, result["states"])))
+                expected = [[row[7], row[2]] for prev, row in zip(result["states"], result["states"][1:])
+                            if prev[7] != row[7]]
+                self.assertEqual(result["applied"], expected)
+
+    if STRICT:
+        def test_real_timer(self):
+            result = notification.observe(["sample", "auto", "silence", "sample"], live=True)
+            self.assertEqual(result["stale"], [True, False])
+            self.assertEqual(result["applied"], [[1, 1], [2, 2]])
+            self.assertFalse(any(map(notification.violates, result["states"])))
 
 
 class SaveControls(unittest.TestCase):

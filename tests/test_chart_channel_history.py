@@ -37,6 +37,45 @@ class Styled(unittest.TestCase):
         w.on_ui_activated()
         return w
 
+    def test_stale_callback_resumes_append_or_closes(self):
+        from time import monotonic_ns
+        from unittest.mock import patch
+        from InstructionX_UIKit.charts import channel
+        from tests.perf.qt_window_check import checked_callbacks
+
+        for close in (False, True):
+            with self.subTest(close=close), checked_callbacks():
+                w = self.line()
+                q = w.data_channel("A", mode="append", capacity=4, first_sequence=1, stale_ms=5000)
+                calls, changes = [], []
+                def respond(stale):
+                    changes.append(stale)
+                    if close and not stale:
+                        q.close()
+                    else:
+                        q.set_paused(stale)
+                q.stale_changed.connect(respond)
+                q.applied.connect(lambda s: calls.append((s["commits"], s["visible_sequence"])))
+                now = monotonic_ns()
+                with (patch.object(channel, "monotonic_ns", lambda: now),
+                      patch.object(q._inbox, "_clock", lambda: now)):
+                    self.assertTrue(q.post(np.array([4.]), sequence=1))
+                    APP.processEvents()
+                    now += 6_000_000_000
+                    q._timeout()
+                    self.assertTrue(q.post(np.array([5.]), sequence=2))
+                    self.assertTrue(q.post(np.array([6.]), sequence=3))
+                    APP.processEvents()
+                    self.assertEqual(changes, [True, False])
+                    self.assertEqual(q.status()["closed"], close)
+                    self.assertEqual(calls, [(1, 1)] if close else [(1, 1), (2, 3)])
+                    if not close:
+                        self.assertEqual(q.status()["commits"], 2)
+                        np.testing.assert_array_equal(w.series_renderers[0].data(), [3., 4., 5., 6.])
+                        self.assertTrue(q.post(np.array([7.]), sequence=4))
+                        APP.processEvents()
+                        self.assertEqual(calls, [(1, 1), (2, 3), (3, 4)])
+
     def test_follow_and_freeze(self):
         w = self.line()
         q = w.data_channel("A", mode="append", capacity=4, first_sequence=1, max_batches=3)
