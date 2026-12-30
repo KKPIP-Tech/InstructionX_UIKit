@@ -181,6 +181,7 @@ def run_test_wall(
     fail_fast: bool = False,
     timeout_seconds: float | None = 300.0,
     jobs: int | None = None,
+    exclusive: Sequence[str] = (),
 ) -> list[TestResult]:
     """并行运行独立脚本，始终按发现顺序返回结果。"""
 
@@ -198,6 +199,12 @@ def run_test_wall(
     if font_dir:
         environment["QT_QPA_FONTDIR"] = font_dir
 
+    # 独占选项只改变调度，不能减少实际运行的脚本。分组文件的所有分组均须独占。
+    if len(exclusive) != len(set(exclusive)):
+        raise ValueError("独占脚本重复")
+    unknown = set(exclusive) - {path.name for path in tests}
+    if unknown:
+        raise ValueError(f"独占脚本不在本次清单内，请使用完整文件名 {sorted(unknown)}")
     cases = list(_test_cases(root, tests))
     workers = min(_jobs(jobs, fail_fast), len(cases))
     if workers > 1:
@@ -213,7 +220,12 @@ def run_test_wall(
         order = [i for offset in range(stride) for i in range(offset, len(cases), stride)]
         # 全页对照与画廊耗时最长，先启动，让其他脚本在它们等待布局时并行运行。
         order.sort(key=lambda i: cases[i][1].name not in {"test_visual_compat.py", "test_gallery.py"})
+        if exclusive:
+            # 独占项优先，按指定顺序逐项运行。首错即停及单路执行始终保持发现顺序。
+            rank = {name: i for i, name in enumerate(exclusive)}
+            order.sort(key=lambda i: rank.get(cases[i][1].name, len(rank)))
     pending = order
+    solo = {i for i, (_, path, _) in enumerate(cases) if path.name in exclusive}
     devices = [_DEVICE_TESTS.get(path.stem.removeprefix("test_")) for _, path, _ in cases]
     results: dict[int, TestResult] = {}
     with TemporaryDirectory(prefix="uik-") as scratch, ThreadPoolExecutor(max_workers=workers) as pool:
@@ -221,6 +233,9 @@ def run_test_wall(
         try:
             while True:
                 while len(running) < workers:
+                    if running and solo:
+                        if any(i in solo for i, _ in running.values()) or (pending and pending[0] in solo):
+                            break
                     index = _take_ready(pending, devices, running)
                     if index is None:
                         break
@@ -279,6 +294,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--font-dir", default=None, help="传给 QT_QPA_FONTDIR 的系统字体目录")
     parser.add_argument("--pattern", default="test_*.py", help="tests 目录中的 glob 模式")
     parser.add_argument("-j", "--jobs", type=int, help="并行进程数，默认使用当前可用的逻辑核心数")
+    parser.add_argument("--exclusive", action="append", default=[], metavar="文件名",
+                        help="仅将指定脚本的各项单独执行，其余并行。可重复传入不同文件名")
     parser.add_argument("--fail-fast", action="store_true", help="按发现顺序串行运行，首个失败后立即停止")
     parser.add_argument(
         "--timeout",
@@ -309,6 +326,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         fail_fast=args.fail_fast,
         timeout_seconds=None if args.timeout == 0 else args.timeout,
         jobs=jobs,
+        exclusive=args.exclusive,
     )
     failed = [result for result in results if result.returncode != 0]
     skipped = [result for result in results if result.skip_reason]
@@ -323,6 +341,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "font_dir": args.font_dir or os.environ.get("QT_QPA_FONTDIR", ""),
         "results": [asdict(result) for result in results],
     }
+    if args.exclusive:
+        payload["exclusive"] = args.exclusive
     if args.json:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
