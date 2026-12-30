@@ -101,6 +101,76 @@ class Commands(unittest.TestCase):
         APP.sendPostedEvents(None, QEvent.DeferredDelete)
         self.assertFalse(self.host.findChildren(QShortcut))
 
+    def test_close_during_add_remove_or_conflict(self):
+        for which in ("shortcut_added", "shortcut_removed", "conflict_detected"):
+            with self.subTest(signal=which):
+                host = QWidget()
+                self.addCleanup(dispose, host)
+                registry = CommandRegistry()
+                for key in "ab":
+                    registry.register(CommandSpec(key, key, shortcut="Ctrl+"+key.upper()))
+                manager = ShortcutManager(host, registry)
+                getattr(manager, which).connect(lambda *_: manager.close())
+                if which == "conflict_detected":
+                    registry.register(CommandSpec("c", "c", shortcut="Ctrl+A"))
+                else:
+                    manager.refresh()
+                registry.set_enabled("b", False)
+                manager.close()
+                self.assertEqual(manager.refresh(), {})
+                self.assertFalse(any(manager.shortcut(key) for key in registry.command_ids))
+                self.assertFalse(any(s.isEnabled() for s in host.findChildren(QShortcut)))
+                APP.sendPostedEvents(None, QEvent.DeferredDelete)
+                self.assertFalse(host.findChildren(QShortcut))
+
+    def test_registry_edits_in_conflict_and_removal(self):
+        self.register("a")
+        self.manager.conflict_detected.connect(lambda *_: self.registry.unregister("b"))
+        self.register("b")
+        self.assertEqual(self.manager.conflicts, {})
+        self.check_bindings("a")
+        removed = []
+        def on_remove(key):
+            removed.append((key, self.manager.shortcut(key)))
+            self.registry.unregister("a")
+            self.manager.refresh()
+        self.manager.shortcut_removed.connect(on_remove)
+        self.register("c")
+        self.assertEqual(removed, [("a", None)])
+        self.check_bindings("c")
+
+    def test_same_id_new_sequence_and_nested_refresh(self):
+        self.register("a")
+        self.register("c")
+        added = []
+        def switch(key):
+            added.append(key)
+            if key == "a" and len(added) == 1:
+                self.registry.unregister(key)
+                self.registry.register(CommandSpec(key, key, shortcut="Alt+Z"))
+            self.manager.refresh()
+        self.manager.shortcut_added.connect(switch)
+        self.manager.refresh()
+        self.assertEqual(added, ["a", "c", "a"])
+        self.assertEqual(self.manager.shortcut("a").key(), QKeySequence("Alt+Z"))
+        self.check_bindings("ca")
+
+    def test_signal_feedback_cannot_recurse(self):
+        self.register("a")
+        changes = []
+        def changed(key, flag):
+            changes.append((key, flag))
+            if len(changes) > 8:
+                self.fail("快捷键回调重复触发")
+            self.registry.set_enabled(key, flag)
+        self.manager.shortcut_added.connect(lambda key: changed(key, False))
+        self.manager.shortcut_removed.connect(lambda key: changed(key, True))
+        self.manager.refresh()
+        self.assertTrue(self.registry.command("a").enabled)
+        self.assertTrue(self.manager.shortcut("a").isEnabled())
+        self.check_bindings("a")
+        self.manager.close()
+
     def test_equivalent_sequences(self):
         for first, second, other in [
             ("Shift+Ctrl+K", "Ctrl+Shift+K", "Ctrl+K"),

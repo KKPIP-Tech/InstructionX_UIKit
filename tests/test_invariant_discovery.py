@@ -120,48 +120,37 @@ class Controls(unittest.TestCase):
 
 
 class Reentrant(unittest.TestCase):
-    def setUp(self):
-        other = self._testMethodName == "test_disabled_during_install"
-        listener = "AB" if other else "AA"
-        result = callbacks.observe([listener, "refresh"])
-        initial, armed, final = result["states"]
-        self.assertEqual(initial, [1, 1, 1, 1, 1, 1, 0])
-        self.assertEqual(armed, initial[:6] + [2 if other else 1])
-        self.assertEqual(final[:2], [1, 0] if other else [0, 1])
-        self.assertEqual(final[6], 0)
-        self.assertEqual(result["closed"][:4], final[:2] + [0, 0])
-        self.assertEqual(result["closed"][6], 0)
-        self.values = {
-            "test_unique_binding": (final[2:6], [0, 1, 0, 2], [0, 1, 0, 1]),
-            "test_keyboard": (result["before"], dict(calls=[], ambiguous=1),
-                              dict(calls=["B"], ambiguous=0)),
-            "test_shutdown": ((result["closed"][4:6], result["after"]),
-                              ([0, 1], dict(calls=["B"], ambiguous=0)),
-                              ([0, 0], dict(calls=[], ambiguous=0))),
-            "test_disabled_during_install": (final[2:6], [1, 1, 1, 1], [1, 0, 1, 0]),
-        }
-        if other:
-            self.assertEqual(result["before"], dict(calls=[], ambiguous=0))
-            self.assertEqual(result["closed"][4:6], [0, 0])
-            self.assertEqual(result["after"], dict(calls=[], ambiguous=0))
-        self.actual, observed, self.expected = self.values[self._testMethodName]
-        self.assertIn(self.actual, (observed, self.expected), "实测已发生变化，请复查")
-
-    @outstanding
     def test_unique_binding(self):
-        self.assertEqual(self.actual, self.expected, "独立键只能有一份有效绑定")
+        result = callbacks.observe(["AA", "refresh"])
+        self.assertEqual(result["states"], [
+            [1, 1, 1, 1, 1, 1, 0], [1, 1, 1, 1, 1, 1, 1], [0, 1, 0, 1, 0, 1, 0],
+        ])
 
-    @outstanding
     def test_keyboard(self):
-        self.assertEqual(self.actual, self.expected, "按一次 Ctrl+M 应当执行一次 B")
+        result = callbacks.observe(["AA", "refresh"])
+        self.assertEqual(result["before"], dict(calls=["B"], ambiguous=0))
 
-    @outstanding
     def test_shutdown(self):
-        self.assertEqual(self.actual, self.expected, "关闭后应解除绑定且不能执行 B")
+        result = callbacks.observe(["AA", "refresh"])
+        self.assertEqual(result["closed"], [0, 1, 0, 0, 0, 0, 0])
+        self.assertEqual(result["after"], dict(calls=[], ambiguous=0))
 
-    @outstanding
     def test_disabled_during_install(self):
-        self.assertEqual(self.actual, self.expected, "通知中已停用的 B 无需再绑定")
+        result = callbacks.observe(["AB", "refresh"])
+        self.assertEqual(result["states"][-1], [1, 0, 1, 0, 1, 0, 0])
+        self.assertEqual(result["before"], dict(calls=[], ambiguous=0))
+        self.assertEqual(result["closed"][4:6], [0, 0])
+        self.assertEqual(result["after"], dict(calls=[], ambiguous=0))
+
+    def test_host_sequence(self):
+        for name, events in callbacks.samples().items():
+            with self.subTest(sequence=name):
+                result = callbacks.observe(events)
+                self.assertFalse(any(map(callbacks.violates, result["states"])))
+                calls = ["B"] if result["states"][-1][1] else []
+                self.assertEqual(result["before"], dict(calls=calls, ambiguous=0))
+                self.assertEqual(result["closed"][2:6], [0] * 4)
+                self.assertEqual(result["after"], dict(calls=[], ambiguous=0))
 
 
 class ChannelControls(unittest.TestCase):
