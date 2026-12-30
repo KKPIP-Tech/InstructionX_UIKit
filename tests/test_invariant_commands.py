@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT))
 
 
 from PySide6.QtCore import QEvent, Qt
-from PySide6.QtGui import QShortcut
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtTest import QSignalSpy, QTest
 from PySide6.QtWidgets import QApplication, QWidget
 from shiboken6 import isValid
@@ -100,6 +100,52 @@ class Commands(unittest.TestCase):
         self.assertIsNone(self.manager.shortcut("c"))
         APP.sendPostedEvents(None, QEvent.DeferredDelete)
         self.assertFalse(self.host.findChildren(QShortcut))
+
+    def test_equivalent_sequences(self):
+        for first, second, other in [
+            ("Shift+Ctrl+K", "Ctrl+Shift+K", "Ctrl+K"),
+            ("Ctrl+Escape", "ctrl+esc", "Ctrl+Return"),
+            ("Ctrl+K, Shift+Ctrl+M", "CTRL+K,Ctrl+Shift+M", "Ctrl+K, Alt+M"),
+            ("Ctrl++", "ctrl++", "Ctrl+-"),
+        ]:
+            with self.subTest(sequence=first):
+                self.assertEqual(QKeySequence(first), QKeySequence(second))
+                self.assertNotEqual(QKeySequence(first), QKeySequence(other))
+                for key, value in zip("abc", (first, second, other), strict=True):
+                    self.registry.register(CommandSpec(key, key, shortcut=value))
+                self.assertEqual(self.manager.conflicts, {first.casefold(): ("a", "b")})
+                self.assertIsNone(self.manager.shortcut("a"))
+                self.assertIsNone(self.manager.shortcut("b"))
+                self.assertEqual(self.manager.shortcut("c").key(), QKeySequence(other))
+                self.registry.set_enabled("b", False)
+                self.assertIsNone(self.manager.shortcut("a"))
+                self.registry.unregister("b")
+                self.assertEqual(self.manager.shortcut("a").key(), QKeySequence(first))
+                self.registry.unregister("a")
+                self.registry.unregister("c")
+                self.check_bindings("")
+
+    def test_unrecognised_names_do_not_collapse(self):
+        registry = CommandRegistry()
+        for index, text in enumerate(("UnknownAlpha", "UnknownBeta", "Ctrl+K, UnknownAlpha",
+                                      "Ctrl+K, UnknownBeta", "unknownalpha")):
+            registry.register(CommandSpec(str(index), text, shortcut=text))
+        self.assertEqual(registry.shortcut_conflicts(), {"unknownalpha": ("0", "4")})
+
+    def test_equivalent_key_delivery(self):
+        if APP.platformName() != "offscreen":
+            self.skipTest("需要可独占的离屏焦点")
+        self.host.show()
+        self.host.activateWindow()
+        wait_for_scene(self.host.isActiveWindow, "离屏快捷键宿主激活")
+        for key, seq in (("a", "Shift+Ctrl+K"), ("b", "Ctrl+Shift+K")):
+            self.registry.register(CommandSpec(key, key, shortcut=seq), lambda k=key: self.calls.append(k))
+        mods = Qt.ControlModifier | Qt.ShiftModifier
+        QTest.keyClick(self.host, Qt.Key_K, mods)
+        self.assertEqual(self.calls, [])
+        self.registry.unregister("b")
+        QTest.keyClick(self.host, Qt.Key_K, mods)
+        self.assertEqual(self.calls, ["a", ("已执行", "a")])
 
     def test_qt_delivery(self):
         """仅在离屏插件内部激活测试窗口，不向真实桌面发送快捷键。"""

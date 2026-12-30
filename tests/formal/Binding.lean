@@ -51,7 +51,7 @@ def parse : Nat → Option Key
   | _ => none
 
 def out (a b : Key) (present enabled : Bool) : List Nat :=
-  let r := bind Key.spelling a b present enabled
+  let r := bind Key.chord a b present enabled
   [r.a.toNat,r.b.toNat,r.conflict.toNat,
    (present && a.chord == b.chord).toNat,enabled.toNat]
 
@@ -72,8 +72,8 @@ def replay : List (List Nat) → Option (List (List Nat))
   | _ => none
 
 def cases : List (List (List Nat)) :=
-  [0,1,3,4].flatMap fun a =>
-    [0,1,3,4].map fun b => [[a,b],[3,0],[1],[3,1],[4],[2],[2],[1]]
+  [0,1,2,3,4].flatMap fun a =>
+    [0,1,2,3,4].map fun b => [[a,b],[3,0],[1],[3,1],[4],[2],[2],[1]]
 
 #print axioms semantic_conflict
 #print axioms independent

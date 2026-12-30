@@ -70,7 +70,7 @@ def check_laws(name, actual):
 
 
 # 每修复一项必须保留原始输入，且不得再以已知失败为它放行。
-REPAIRED = {"overflow_panel", "boolean_version", "fractional_version", "migration_future", "overflow_version", "adjacent_file", "overlapping_saves"}
+REPAIRED = {"equivalent_shortcuts", "overflow_panel", "boolean_version", "fractional_version", "migration_future", "overflow_version", "adjacent_file", "overlapping_saves"}
 
 
 def check_known(name, cases):

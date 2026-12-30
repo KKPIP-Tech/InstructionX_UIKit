@@ -13,9 +13,8 @@ TEXT = ("Ctrl+Shift+K", "ctrl+shift+k", "Shift+Ctrl+K", "Alt+Shift+K", "CTRL+SHI
 
 
 def samples():
-    yield Scenario("手动调整修饰键书写顺序", [[0, 2], [1], [4], [2]], "equivalent_shortcuts")
-    yield Scenario("按反方向注册，禁用后重新启用", [[2, 1], [1], [3, 0], [3, 1], [2]],
-                   "equivalent_shortcuts")
+    yield Scenario("手动调整修饰键书写顺序", [[0, 2], [1], [4], [2]])
+    yield Scenario("按反方向注册，禁用后重新启用", [[2, 1], [1], [3, 0], [3, 1], [2]])
     yield Scenario("不同修饰键独立", [[2, 3], [1], [3, 0], [2], [3, 1], [1]])
     yield Scenario("重复删除已注销命令后重装", [[0, 4], [1], [2], [2], [1], [4], [2]])
     yield Scenario("完全相同的倒序拼写", [[2, 2], [1], [3, 0], [3, 1], [2]])
