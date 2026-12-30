@@ -22,16 +22,19 @@ def overlapping_writes(same_path, *, observations=None):
         first_ready, second_ready, committed = Event(), Event(), Event()
         owner = get_ident()
         replace = os.replace
+        sources = [None, None]
 
         def record():
             # 两个屏障之间才读回磁盘，避免读取正在写入的临时文件。旁观者只收标识。
             if observations is not None:
-                paths = first, second, first.with_name("A.json.tmp"), second.with_name(second.name + ".tmp")
+                paths = first, second, *sources
                 observations.append(tuple(json.loads(p.read_bytes())["workspace_id"]
-                                          if p.exists() else None for p in paths))
+                                          if p is not None and p.exists() else None for p in paths))
 
         def ordered(src, dst):
-            if get_ident() == owner:
+            main = get_ident() == owner
+            sources[0 if main else 1] = Path(src)
+            if main:
                 record()
                 first_ready.set()
                 if not second_ready.wait(8):

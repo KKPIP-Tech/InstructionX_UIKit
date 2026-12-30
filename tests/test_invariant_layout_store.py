@@ -3,7 +3,7 @@
 
 import json
 import os
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from unittest.mock import patch
 
 from pathlib import Path
@@ -82,15 +82,50 @@ class AtomicSave(unittest.TestCase):
             ("甲", "原件", None, "乙"), ("甲", "乙", None, None),
         ])
 
+    def test_concurrent_publication_same_target(self):
+        observed = []
+        self.assertEqual(overlapping_writes(same_path=True, observations=observed), ("甲", "成功", "乙"))
+        self.assertEqual(observed, [
+            ("原件", "原件", "甲", None), ("原件", "原件", "甲", "乙"),
+            ("甲", "甲", None, "乙"), ("乙", "乙", None, None),
+        ])
+
+    def test_failed_replace_leaves_other_publication_ready(self):
+        # 甲调用系统替换时乙已开始写入。乙成功，甲随后失败，不能回滚乙。
+        replace = os.replace
+        sources = []
+        def interleave(src, dst):
+            sources.append(Path(src))
+            if len(sources) == 1:
+                LayoutPersistence.save(self.path, WorkspaceLayout("乙"))
+                self.assertEqual(json.loads(Path(src).read_bytes())["workspace_id"], "实验台")
+                raise PermissionError("甲被拒绝")
+            self.assertNotEqual(sources[0], sources[1])
+            return replace(src, dst)
+        with patch.object(os, "replace", interleave):
+            with self.assertRaisesRegex(PermissionError, "甲被拒绝"):
+                LayoutPersistence.save(self.path, self.new)
+        self.assertEqual(len(sources), 2)
+        self.assertEqual(LayoutPersistence.load(self.path)[0].workspace_id, "乙")
+        self.check_directory(True)
+
     def test_partial_write(self):
-        write = Path.write_text
         self.path.write_bytes(self.old)
 
-        def interrupt(path, text, *args, **kwargs):
-            write(path, text[:4], *args, **kwargs)
-            raise OSError("模拟写入中断")
+        def partial_file(*args, **kwargs):
+            stream = NamedTemporaryFile(*args, **kwargs)
+            write = stream.write
 
-        with patch.object(Path, "write_text", interrupt):
+            def interrupt(text):
+                write(text[:4])
+                stream.flush()
+                self.assertGreater(Path(stream.name).stat().st_size, 0)
+                raise OSError("模拟写入中断")
+
+            stream.write = interrupt
+            return stream
+
+        with patch("InstructionX_UIKit.desktop.persistence.NamedTemporaryFile", partial_file):
             with self.assertRaisesRegex(OSError, "写入中断"):
                 LayoutPersistence.save(self.path, self.new)
         self.assertEqual(self.path.read_bytes(), self.old)

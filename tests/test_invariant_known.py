@@ -158,11 +158,14 @@ class Outstanding(unittest.TestCase):
         self.assertIn(self.actual, (observed, self.expected), "结果与既有反例不同，须重新调查")
 
 
+REPAIRED = {"adjacent_file", "overlapping_saves"}
+
+
 def add_case(name):
     def verify(self):
         self.assertEqual(self.actual, self.expected, name)
     verify.__name__ = "test_"+name
-    if not STRICT:
+    if not STRICT and name not in REPAIRED:
         verify = unittest.expectedFailure(verify)
     setattr(Outstanding, verify.__name__, verify)
 
