@@ -85,6 +85,7 @@ class DataChannel(QObject):
         self._stale = False
         self._problem = ""
         self._updates = self._retired = 0
+        self._notified = 0
         self._visible_received = self._visible_stamp = self._visible_sequence = None
         self._paused = False
         self._request = None
@@ -352,7 +353,11 @@ class DataChannel(QObject):
                     self.stale_changed.emit(False)
                 if self._stale_ms is not None and not self._inbox.status()["closed"]:
                     self._timeout()
-            if self._updates != commits and not self._inbox.status()["closed"]:
+            # 宿主可在断流恢复信号中同步解除暂停，内层刷新已报告同一次提交。
+            # 在发信号之前记录序号，避免外层返回时再次通知。
+            if (self._updates != commits and self._updates > self._notified
+                    and not self._inbox.status()["closed"]):
+                self._notified = self._updates
                 self.applied.emit(self.status())
         elif not self._paused and self._basis is not None:
             self._clear_history()
