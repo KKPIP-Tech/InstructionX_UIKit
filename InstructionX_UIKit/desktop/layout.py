@@ -46,7 +46,10 @@ def _geometry(value: Any) -> tuple[int, int, int, int] | None:
         raise ValueError(tr(None, "layout.geometry_format"))
     if len(value) != 4:
         raise ValueError(tr(None, "layout.geometry_format"))
-    x, y, width, height = (int(item) for item in value)
+    try:
+        x, y, width, height = (int(item) for item in value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(tr(None, "layout.geometry_format")) from exc
     if width <= 0 or height <= 0:
         raise ValueError(tr(None, "layout.geometry_size"))
     return x, y, width, height
