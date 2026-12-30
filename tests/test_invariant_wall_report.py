@@ -17,6 +17,14 @@ from tests.wall_report import audit, inspect_outputs, main, read_text
 from tools.run_test_wall import main as run_wall
 
 
+VISUAL = """import json, sys
+_, mode, _, index, count = sys.argv[1:]
+keys = list("abcdefg")
+items = [{"mode": mode, "page": p} for p in keys[int(index)-1::int(count)]]
+print("[逐页对照] " + json.dumps(dict(catalog=keys, pages=items, settle_ms=300)))
+"""
+
+
 class EvidenceContracts(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
@@ -47,7 +55,7 @@ class EvidenceContracts(unittest.TestCase):
             "nothing": "",
             "requires_window": "print('[跳过] 桌面')",
             "partial": "print('[通过] 常规')\nprint('[跳过] 扩展')",
-            "visual_compat": "import sys\nprint(sys.argv[-1])",
+            "visual_compat": VISUAL,
             "mixed": """import unittest
 class Sample(unittest.TestCase):
     @unittest.skip("缺少条件")
@@ -60,7 +68,7 @@ unittest.main()
         }, 0)
         code, report = self.report()
         self.assertEqual(code, 0)
-        self.assertEqual(report["total"], 6)
+        self.assertEqual(report["total"], 10)
         self.assertEqual(report["unittest"], {"ran": 3, "skipped": 1, "expected failures": 1})
         self.assertEqual(report["skipped"], {"tests/test_requires_window.py": "桌面"})
         self.assertEqual(report["notices"], {
@@ -70,12 +78,24 @@ unittest.main()
         })
         self.assertEqual(self.report("--strict")[0], 1)
 
+    def test_partial_or_repeated_pages(self):
+        payload, log = self.execute({"visual_compat": VISUAL}, 0)
+        self.assertEqual(audit(payload, log)["visual_pages"], dict.fromkeys(("light", "dark"), list("abcdefg")))
+        for old, new in (('[逐页对照]', '[其他]'), ('"page": "a"', '"page": "d"'),
+                         ('"mode": "light"', '"mode": "dark"'), ('"settle_ms": 300', '"settle_ms": 0'),
+                         ('"catalog": ["a"', '"catalog": ["x"'), ('"page": "g"', '"page": "z"')):
+            with self.subTest(old=old, new=new):
+                altered = log.replace(old, new, 1)
+                self.assertNotEqual(altered, log)
+                with self.assertRaisesRegex(ValueError, "逐页对照"):
+                    audit(payload, altered)
+
     def test_assertions_enabled(self):
         # 现有自测含独立 assert。使用 -O 或 PYTHONOPTIMIZE 会令其消失。
         self.assertTrue(__debug__, "必须启用 Python 断言，请移除 -O 和 PYTHONOPTIMIZE")
 
     def test_scope_and_schedule(self):
-        payload, log = self.execute({"visual_compat": "print('完成')", "data": "print('已跑')"}, 0)
+        payload, log = self.execute({"visual_compat": VISUAL, "data": "print('已跑')"}, 0)
         options = ("--root", str(self.root), "--expect-pattern")
         self.assertEqual(self.report(*options, "test_*.py", "--strict")[0], 0)
         self.assertEqual(self.report(*options, "test_data.py")[0], 2)
@@ -85,11 +105,11 @@ unittest.main()
         for separator in ("\n", "\r\n"):
             text = separator.join(log.splitlines())
             with self.subTest(separator=repr(separator)):
-                self.assertEqual(audit(payload, text)["total"], 3)
-                for broken in (text.replace("共 3 项", "共 4 项"), text.replace("[调度]", "[其他]")):
+                self.assertEqual(audit(payload, text)["total"], 7)
+                for broken in (text.replace("共 7 项", "共 6 项"), text.replace("[调度]", "[其他]")):
                     with self.assertRaisesRegex(ValueError, "调度清单"):
                         audit(payload, broken)
-        for changed in ({"jobs": 0}, {"failed": False}, {"total": 3.0}, {"elapsed_seconds": -1},
+        for changed in ({"jobs": 0}, {"failed": False}, {"total": 7.0}, {"elapsed_seconds": -1},
                         {"elapsed_seconds": float("inf")}, {"elapsed_seconds": True}):
             with self.subTest(changed=changed), self.assertRaises(ValueError):
                 audit(dict(payload, **changed), log)

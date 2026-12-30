@@ -75,7 +75,7 @@ def expected_names(root, pattern):
         if path.is_file():
             name = path.relative_to(root).as_posix()
             if name == "tests/test_visual_compat.py":
-                names.update(name + suffix for suffix in ("[light]", "[dark]"))
+                names.update(f"{name}[{mode}-{part}/3]" for mode in ("light", "dark") for part in (1, 2, 3))
             else:
                 names.add(name)
     if not names:
@@ -104,6 +104,43 @@ def validate_schedule(payload, rows, log):
         raise ValueError("调度清单与已完成任务不符，请检查是否提前终止")
 
 
+def visual_coverage(rows, logs):
+    """只用本轮各脚本的实际执行日志重建覆盖，拒绝旧截图、错组和空清单。"""
+    parts = [n for n in rows if n.startswith("tests/test_visual_compat.py[") and "/" in n.split("[")[-1]]
+    if not parts or any(rows[name]["returncode"] for name in parts):
+        return {}
+    catalog = None
+    coverage = {}
+    for mode in ("light", "dark"):
+        all_pages = []
+        for index in (1, 2, 3):
+            name = f"tests/test_visual_compat.py[{mode}-{index}/3]"
+            if name not in parts:
+                raise ValueError(f"缺少逐页对照分组 {name}")
+            lines = [s for s in logs[name].splitlines() if s.startswith("[逐页对照] ")]
+            if len(lines) != 1:
+                raise ValueError(f"缺少逐页对照结果或结果重复 {name}")
+            part = json.loads(lines[0].split(" ", 1)[1])
+            if (not isinstance(part, dict) or part.get("settle_ms") != 300
+                    or not isinstance(part.get("catalog"), list) or not part.get("pages")):
+                raise ValueError(f"逐页对照条件错误或执行列表为空 {name}")
+            if catalog is None:
+                catalog = part["catalog"]
+                if (not all(isinstance(p, str) and p.strip() for p in catalog)
+                        or len(set(catalog)) != len(catalog)):
+                    raise ValueError("逐页对照目录含空名称或重复项")
+            expected = [{"mode": mode, "page": p} for n, p in enumerate(catalog) if n % 3 == index-1]
+            if part["catalog"] != catalog or part["pages"] != expected:
+                raise ValueError(f"逐页对照目录、主题或组内页面不符 {name}")
+            all_pages.extend(p["page"] for p in part["pages"])
+        if Counter(all_pages) != Counter(catalog):
+            raise ValueError(f"逐页对照漏页或重复 {mode}")
+        coverage[mode] = list(catalog)
+    if len(parts) != 6:
+        raise ValueError("逐页对照分组数量异常")
+    return coverage
+
+
 def audit(payload, log, *, expected=None):
     if not isinstance(payload, dict) or not isinstance(payload["results"], list):
         raise ValueError("结果列表无效")
@@ -117,6 +154,8 @@ def audit(payload, log, *, expected=None):
         raise ValueError(f"执行范围不符，缺少 {len(missing)} 项 {missing[:3]}，多出 {len(extra)} 项 {extra[:3]}")
     logs = collect_logs(rows, log)
     report = inspect_outputs(rows, logs)
+    if coverage := visual_coverage(rows, logs):
+        report["visual_pages"] = coverage
     failed, skipped = len(report["failed"]), len(report["skipped"])
     if (failed, skipped, len(rows) - failed - skipped) != (
         payload["failed"], payload["skipped"], payload["passed"]
