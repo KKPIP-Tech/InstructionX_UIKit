@@ -118,16 +118,13 @@ def main():
         check_window(args, suffix)
         return
     from tests.perf.qt_window_check import checked_callbacks
+    from tests.perf.qt_workspace import distinct_screen_indices
     with checked_callbacks():
-        # 每次按索引重新查询，关闭窗口后不复用 Qt 的旧屏幕包装。
-        seen = set()
-        for index in range(len(app.screens())):
-            screen = app.screens()[index]
-            ratio = screen.devicePixelRatio()
-            if ratio not in seen and (not args.capture_baseline or screen is app.primaryScreen()):
-                check_window(args, suffix, screen)
-                seen.add(ratio)
-        assert seen, "没有可用的图形桌面"
+        if args.capture_baseline:
+            check_window(args, suffix, app.primaryScreen())
+        else:
+            for index in distinct_screen_indices(app):
+                check_window(args, suffix, app.screens()[index])
 
 
 def check_window(args, suffix, screen=None):
