@@ -22,7 +22,7 @@ LAWS = {
                "accepted_progress nonprogress overshoot checked_iff reject_future finite_chain preserve_valid broken_is_local"),
     "Binding": "semantic_conflict independent recover disabled safe divergence",
     "Editor": ("exact_until residual conservation more_than_displayed later_line readonly bounded_edit "
-               "full_when_covered undo_after_edit capped_edit cached_empty refresh_matches_button"),
+               "full_when_covered undo_after_edit capped_edit cached_empty refresh_matches_button all_hits past_budget later_indexed"),
     "Graph": ("exact_nodes exact_edges groups_survive keep_order closed idempotent "
               "no_change_preserves_future restore initial_valid"),
     "Time": ("to_pixel to_time anchor_preserved zoom_duration nonzero_speed freeze excluded_end "
@@ -32,7 +32,7 @@ LAWS = {
     "Spatial": "paging slot_in_bounds page_in_bounds unique_pair exact_rows order chunks once rebase relative",
 }
 
-# 只承认已记录的输入。即使新的失败恰好具有相同名称，也不属于 --allow-known 的范围。
+# 保留问题名称与原始输入，锁定回归覆盖。清单不豁免任何失败。
 KNOWN = {
     "History": [
         ("history_limit", [[3], [1], [1], [3], [7, 1], [3]]),
@@ -69,19 +69,10 @@ def check_laws(name, actual):
         raise ValueError(f"{name} 定理清单已变化，核对契约与证明范围")
 
 
-# 每修复一项必须保留原始输入，且不得再以已知失败为它放行。
-REPAIRED = {"history_limit", "equivalent_shortcuts", "overflow_panel", "boolean_version", "fractional_version", "migration_future", "overflow_version", "adjacent_file", "overlapping_saves"}
-
-
 def check_known(name, cases):
-    def identity(issue, events):
-        return issue, tuple(map(tuple, events))
-
     baseline = KNOWN.get(name, [])
     required = Counter(tuple(map(tuple, events)) for _, events in baseline)
     if missing := required - Counter(tuple(map(tuple, row.events)) for row in cases):
         raise ValueError(f"{name} 回归输入变化，缺失 {missing}")
-    expected = Counter(identity(key, events) for key, events in baseline if key not in REPAIRED)
-    current = Counter(identity(row.defect, row.events) for row in cases if row.defect)
-    if current != expected:
-        raise ValueError(f"{name} 已知问题输入变化，新增 {current-expected}，缺失 {expected-current}")
+    if marked := [row.defect for row in cases if row.defect]:
+        raise ValueError(f"{name} 回归输入变化，禁止将失败设为预期 {marked}")

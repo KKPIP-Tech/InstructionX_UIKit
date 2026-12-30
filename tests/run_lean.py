@@ -131,7 +131,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lean", help="本地 Lean 可执行文件路径")
     parser.add_argument("--model", choices=MODELS, action="append", help="只执行指定模型，可重复")
-    parser.add_argument("--allow-known", action="store_true", help="仅容许清单中精确复现的已知反例")
+    parser.add_argument("--allow-known", action="store_true", help="兼容旧命令，已修复的反例一律严格检查")
     args = parser.parse_args(argv)
     if not __debug__ or os.getenv("PYTHONOPTIMIZE", "0") not in ("", "0"):
         parser.error("真实回放必须开启 Python 断言")
@@ -177,7 +177,7 @@ def main(argv=None):
         known = {d["issue"] for r in info["models"].values() for d in r["defects"]}
         if known:
             print("[保留反例]", ", ".join(sorted(known)))
-        code = 2 if info["errors"] else int(bool(known and not args.allow_known))
+        code = 2 if info["errors"] else int(bool(known))
     info["exit"] = code
     write(out / "summary.json", info)
     return code

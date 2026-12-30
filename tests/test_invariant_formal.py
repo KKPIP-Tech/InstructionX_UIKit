@@ -101,17 +101,14 @@ class Protocol(unittest.TestCase):
             module = importlib.import_module(f"tests.formal.{name.lower()}")
             cases = list(module.samples()) + list(getattr(module, "extended_samples", list)())
             check_known(name, cases)
-            known = [c for c in cases if c.defect]
+            self.assertFalse(any(c.defect for c in cases))
             with self.subTest(model=name), self.assertRaisesRegex(ValueError, "输入变化"):
                 check_known(name, [*cases, Scenario("新问题", [[1]], "unreviewed")])
             for _, events in KNOWN.get(name, []):
                 with self.subTest(model=name, events=events), self.assertRaisesRegex(ValueError, "输入变化"):
                     check_known(name, [c for c in cases if c.events != events])
-            if known:
-                changed = Scenario("名称相同但操作不同", [[999]], known[0].defect)
-                for rows in (known[1:], [*known, known[0]], [changed, *known[1:]]):
-                    with self.subTest(model=name), self.assertRaisesRegex(ValueError, "输入变化"):
-                        check_known(name, rows)
+                with self.subTest(model=name, events=events), self.assertRaisesRegex(ValueError, "禁止"):
+                    check_known(name, [*cases, Scenario("恢复旧豁免", events, "history_limit")])
 
     def test_no_false_success(self):
         # 缺少工具时仅原生脚本能继续。证明入口必须明确拒绝，不能降级为未经核实的通过。

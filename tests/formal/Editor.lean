@@ -72,55 +72,67 @@ theorem capped_edit (n k : Nat) :
   simp [edit]
   split <;> (try dsimp) <;> omega
 
--- 查找栏打开时，修改文档后有待刷新匹配，按钮调用前会刷新。
--- 只在隐藏状态直接调用的宿主还可能持有空快照。保留显式刷新操作。
-def cached (s : State) := shown 20000 (s.hits-s.changed)
-
-def applyEdit (s : State) (opened : Bool) (known : Nat) (locked : Bool) :=
+-- 旧版会把高亮索引当作可编辑全集，保留旧的零缓存见证。
+def cached (s : State) := s.hits - s.changed
+def legacyEdit (s : State) (opened : Bool) (known : Nat) (locked : Bool) :=
   edit s (if opened then 20000 else known) locked
 
-theorem cached_empty (s : State) : applyEdit s false 0 false = s := by
-  simp [applyEdit,edit,shown]
+theorem cached_empty (s : State) : legacyEdit s false 0 false = s := by
+  simp [legacyEdit,edit,shown]
+
+-- 刷新完成后按全文索引替换，不依赖是否打开浮条或当前可见范围。
+def applyEdit (s : State) (locked : Bool) := edit s (cached s) locked
 
 theorem refresh_matches_button (s : State) :
-    applyEdit s false (cached s) false = applyEdit s true 0 false := by
-  simp [applyEdit,cached,edit,shown,Nat.min_assoc]
+    applyEdit s false = edit s s.hits false := by
+  unfold applyEdit cached edit shown
+  rw [Nat.min_self,Nat.min_eq_right (Nat.sub_le _ _)]
 
-def observe (s : State) (opened : Bool) (known : Nat) :=
+theorem all_hits (s : State) (valid : s.changed ≤ s.hits) :
+    (applyEdit s false).changed = s.hits :=
+  full_when_covered _ _ valid (Nat.le_refl _)
+
+theorem past_budget (n : Nat) (h : 20000 < n) :
+    let s : State := {hits := n, changed := 0}
+    (legacyEdit s true 0 false).changed < (applyEdit s false).changed := by
+  dsimp [legacyEdit]
+  rw [all_hits _ (Nat.zero_le n),capped_edit]
+  exact more_than_displayed _ _ h
+
+theorem later_indexed (a b : Nat) (hb : 0 < b) :
+    secondVisible (a+b) a b := (later_line _ _ _).2 ⟨by omega,hb⟩
+
+def observe (s : State) (opened : Bool) :=
   [if opened then 7 else 2,s.hits,s.changed,s.hits-s.changed,
-   (!s.past.isEmpty).toNat,(!s.future.isEmpty).toNat] ++ (if opened then [] else [known])
+   (!s.past.isEmpty).toNat,(!s.future.isEmpty).toNat] ++ (if opened then [] else [cached s])
 
-def walk (s : State) (opened : Bool) (known : Nat) : List (List Nat) → Option (List (List Nat))
-  | [] => some [observe s opened known]
+def walk (s : State) (opened : Bool) : List (List Nat) → Option (List (List Nat))
+  | [] => some [observe s opened]
   | row :: rows => do
-    let (t,k) ← match row with
-      | [3,0] =>
-        if !opened && known == 0 then some (s,known)
-        else if opened ∨ known = cached s then
-          let t := applyEdit s opened known false
-          some (t,cached t)
-        else none
-      | [3,1] => some (applyEdit s opened known true,known)
-      | [4] => some (undo s,known)
-      | [5] => some (redo s,known)
-      | [6] => some (s,cached s)
+    let t ← match row with
+      | [3,0] => some (applyEdit s false)
+      | [3,1] => some (applyEdit s true)
+      | [4] => some (undo s)
+      | [5] => some (redo s)
+      | [6] => some s
       | _ => none
-    return observe s opened known :: (← walk t opened k rows)
+    return observe s opened :: (← walk t opened rows)
 
 def replay : List (List Nat) → Option (List (List Nat))
-  | [[0,n]] => some [[0,n,shown 20000 n]]
+  | [[0,n]] => some [[0,n,cached {hits := n, changed := 0}]]
   | [[1,a,b]] =>
     if a > 0 ∧ b > 0 then
-      some [[1,a,b,1,if a < shown 2000 (a+b) then 1 else 0]]
+      some [[1,a,b,1,if a < shown (a+b) (a+b) then 1 else 0]]
     else none
   | [mode,n] :: rows =>
     if mode = 2 ∨ mode = 7 then
-      walk {hits := n, changed := 0} (mode == 7) (shown 20000 n) rows
+      walk {hits := n, changed := 0} (mode == 7) rows
     else none
   | _ => none
 
 def cases : List (List (List Nat)) :=
-  [[[0,0]],[[0,19999]],[[0,20000]],[[1,1999,2]]] ++
+  [[[0,0]],[[0,19999]],[[0,20000]],[[0,20010]],[[1,1999,2]],[[1,2010,5]],
+   [[2,206],[3,0],[4],[3,0],[4],[5]],[[7,20002],[3,0],[4],[5]]] ++
     [0,1,2,99,100,101,205].map fun n =>
       [[7,n],[3,1],[3,0],[4],[5],[4],[3,1],[3,0],[5]]
 
@@ -134,6 +146,9 @@ def cases : List (List (List Nat)) :=
 #print axioms full_when_covered
 #print axioms undo_after_edit
 #print axioms capped_edit
+#print axioms all_hits
+#print axioms past_budget
+#print axioms later_indexed
 #print axioms cached_empty
 #print axioms refresh_matches_button
 

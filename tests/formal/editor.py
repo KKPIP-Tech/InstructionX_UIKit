@@ -8,9 +8,9 @@ from tests.perf.qt_workspace import dispose
 
 def samples():
     for n in (0, 13, 20000, 20001):
-        yield Scenario(f"搜索 {n} 个命中", [[0, n]], "search_count" if n > 20000 else "")
+        yield Scenario(f"搜索 {n} 个命中", [[0, n]])
     for a, b in ((2, 2), (1999, 1), (2000, 1)):
-        yield Scenario(f"第一行 {a} 次，第二行 {b} 次", [[1, a, b]], "search_lines" if a >= 2000 else "")
+        yield Scenario(f"第一行 {a} 次，第二行 {b} 次", [[1, a, b]])
     yield Scenario("只读拦截，正常替换、撤销、重做", [[2, 23], [3, 1], [3, 0], [4], [5]])
     yield Scenario("查找栏打开，撤销后直接点全部替换", [[7, 103], [3, 0], [4], [3, 0], [5], [4]])
     yield Scenario("宿主隐藏查找栏，撤销后重试与显式刷新",
@@ -18,8 +18,8 @@ def samples():
 
 
 def extended_samples():
-    # 独立证明入口始终执行。日常测试墙保留短回放，避免每次都操作两万多个光标。
-    yield Scenario("实际替换两万零一处再整步撤销", [[7, 20001], [3, 0], [4]], "replace_all")
+    # 与历史问题使用同一组坐标和正文，在独立证明入口额外对照原始路径。
+    yield Scenario("实际替换两万零一处再整步撤销", [[7, 20001], [3, 0], [4]])
 
 
 def observe(events):
