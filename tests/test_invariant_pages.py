@@ -28,6 +28,51 @@ ThemeManager.instance().apply(APP)
 
 
 class WindowCapture(unittest.TestCase):
+    def test_close_after_last_callback(self):
+        from unittest.mock import Mock
+        from PySide6.QtCore import QObject, QTimer
+        from shiboken6 import isValid
+        from tests._page_checks import close_renderers
+        from InstructionX_UIKit.components.math_render import MathRenderHub
+        from InstructionX_UIKit.mermaid import MermaidRenderHub
+
+        page = QObject()
+        self.addCleanup(lambda: page.deleteLater() if isValid(page) else None)
+        hub = SimpleNamespace(_busy=True, _jobs=[], _pending={"first"},
+                              _page=page, shutdown=Mock())
+        callback = []
+        with (patch.object(MermaidRenderHub, "instance", return_value=hub),
+              patch.object(MathRenderHub, "instance") as math):
+            with self.assertRaisesRegex(AssertionError, "Mermaid"):
+                close_renderers(APP, timeout_ms=0)
+            self.assertTrue(isValid(page))
+            hub.shutdown.assert_not_called()
+            math.assert_not_called()
+
+            def complete():
+                callback.append(hub._page is page and isValid(page))
+                hub._busy = False
+                hub._pending.clear()
+
+            QTimer.singleShot(0, page, complete)
+            close_renderers(APP, timeout_ms=1000)
+            self.assertEqual(callback, [True])
+            self.assertIsNone(hub._page)
+            self.assertFalse(isValid(page))
+            hub.shutdown.assert_called_once_with()
+            math.return_value.shutdown.assert_called_once_with(10)
+
+    def test_callback_after_return_fails(self):
+        from tests import _page_checks as checks
+
+        def fail(_app):
+            sys.excepthook(RuntimeError, RuntimeError("关闭时出现异常"), None)
+
+        with (patch.object(checks, "finish_page_process", side_effect=fail),
+              patch.object(sys, "excepthook"), patch("tests.perf.qt_window_check.QTimer"),
+              self.assertRaisesRegex(AssertionError, "关闭时出现异常")):
+            checks.run_page_process(APP, lambda: 0)
+
     def test_wait_for_composition(self):
         from tests.perf import native_screen as screen
 

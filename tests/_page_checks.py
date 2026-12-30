@@ -4,6 +4,36 @@
 from demo.pages import NAV
 
 
+def close_renderers(app, timeout_ms=75000):
+    """先让异步图表回调结束，再释放测试持有的隐藏页面。"""
+    from PySide6.QtCore import QEvent
+    from InstructionX_UIKit.components.math_render import MathRenderHub
+    from InstructionX_UIKit.mermaid import MermaidRenderHub
+    from tests.perf.qt_window_check import wait_for_scene
+
+    hub = MermaidRenderHub.instance()
+    wait_for_scene(lambda: not (hub._busy or hub._jobs or hub._pending),
+                   "Mermaid 渲染队列与回调结束", timeout_ms)
+    MathRenderHub.instance().shutdown(10)
+    hub.shutdown()
+    page = hub._page
+    if page is not None:
+        page.deleteLater()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        hub._page = None
+
+
+def run_page_process(app, main):
+    """在独立入口验证回调异常，覆盖应用释放期间的最后一轮事件。"""
+    from tests.perf.qt_window_check import checked_callbacks
+
+    with checked_callbacks():
+        try:
+            return main()
+        finally:
+            finish_page_process(app)
+
+
 def finish_page_process(app):
     """仅独立脚本入口调用。让 Qt 在 Python 开始清理模块前结束页面资源。"""
     from PySide6.QtCore import QEvent
@@ -11,6 +41,7 @@ def finish_page_process(app):
     from shiboken6 import isValid
 
     app.sendPostedEvents(None, QEvent.DeferredDelete)
+    print("[验收] 开始关闭页面进程的 Qt 应用", flush=True)
     app.shutdown()
     if isValid(app) or QApplication.instance() is not None:
         raise RuntimeError("逐页对照的应用未关闭")

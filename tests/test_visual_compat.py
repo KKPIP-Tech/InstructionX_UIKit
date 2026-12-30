@@ -27,7 +27,7 @@ from InstructionX_UIKit.theme import ThemeManager, build_qss
 from demo.main_window import MainWindow
 from tests.perf.qt_window_check import gui_thread_gc, wait_for_scene, wait_for_worker
 from tests._sample_roots import demo_sample_roots
-from tests._page_checks import current_page, finish_page_process, page_keys, page_shard
+from tests._page_checks import close_renderers, current_page, page_keys, page_shard, run_page_process
 
 app = QApplication.instance() or QApplication(sys.argv)
 _RULE = 'QWidget[role="code"] QLabel { background-color: transparent; }'
@@ -232,15 +232,7 @@ def main():
     finally:
         if window is not None:
             _close(window)
-        from InstructionX_UIKit.components.math_render import MathRenderHub
-        from InstructionX_UIKit.mermaid import MermaidRenderHub
-        MathRenderHub.instance().shutdown(10)
-        hub = MermaidRenderHub.instance()
-        hub.shutdown()
-        if getattr(hub, "_page", None) is not None:
-            hub._page.deleteLater()
-            hub._page = None
-        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        close_renderers(app)
         tm.set_mode("light")
         app.processEvents()
     report = {
@@ -272,9 +264,7 @@ def main():
 
 if __name__ == "__main__":
     try:
-        raise SystemExit(main())
+        raise SystemExit(run_page_process(app, main))
     except Exception:
         traceback.print_exc()
         raise SystemExit(1)
-    finally:
-        finish_page_process(app)
