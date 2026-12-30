@@ -9,16 +9,17 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
 import signal
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
 import time
 from dataclasses import asdict, dataclass
-from typing import Iterator, Sequence
+from typing import BinaryIO, Iterator, Sequence
 
 if __package__:
     from .check_qt_lock import verify_environment
@@ -96,18 +97,27 @@ def stop_test_process(process: subprocess.Popen) -> None:
     process.wait()
 
 
+def _output(stream: BinaryIO) -> str:
+    # 截止到退出或超时的已写字节。即使其他进程仍持有文件句柄，也不等待管道 EOF。
+    size = os.fstat(stream.fileno()).st_size
+    stream.seek(0)
+    return stream.read(size).decode("utf-8", errors="replace").replace("\r\n", "\n")
+
+
 def _collect(
-    process: subprocess.Popen[str], name: str, started: float, timeout: float | None,
+    process: subprocess.Popen, name: str, started: float, timeout: float | None,
+    out: BinaryIO, err: BinaryIO,
 ) -> tuple[TestResult, str]:
     """子进程独立计时，超时后回收进程并保留截止时已经写出的完整日志。"""
     timed_out = False
-    try:
-        remaining = None if timeout is None else max(0.0, timeout - (time.monotonic() - started))
-        stdout, stderr = process.communicate(timeout=remaining)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        stop_test_process(process)
-        stdout, stderr = process.communicate()
+    with out, err:
+        try:
+            remaining = None if timeout is None else max(0.0, timeout - (time.monotonic() - started))
+            process.wait(timeout=remaining)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            stop_test_process(process)
+        stdout, stderr = _output(out), _output(err)
     code = 124 if timed_out else process.returncode
     reason = None
     lines = stdout.strip().splitlines()
@@ -175,13 +185,21 @@ def run_test_wall(
                     env = dict(environment, TMPDIR=str(folder), TEMP=str(folder), TMP=str(folder))
                     print(f"START {name}", file=sys.stderr, flush=True)
                     started = time.monotonic()
-                    process = subprocess.Popen(
-                        [sys.executable, "-X", "faulthandler", "-u", str(test_path), *arguments],
-                        cwd=root, env=env, start_new_session=os.name == "posix",
-                        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                        text=True, encoding="utf-8", errors="replace",
-                    )
-                    future = pool.submit(_collect, process, name, started, timeout_seconds)
+                    # 文件由收集线程接管，子进程启动失败时立即关闭。两条流仍分别收集。
+                    with ExitStack() as resources:
+                        out = resources.enter_context(TemporaryFile())
+                        err = resources.enter_context(TemporaryFile())
+                        process = subprocess.Popen(
+                            [sys.executable, "-X", "faulthandler", "-u", str(test_path), *arguments],
+                            cwd=root, env=env, start_new_session=os.name == "posix",
+                            stdout=out, stderr=err,
+                        )
+                        try:
+                            future = pool.submit(_collect, process, name, started, timeout_seconds, out, err)
+                        except BaseException:
+                            stop_test_process(process)
+                            raise
+                        resources.pop_all()
                     running[future] = (index, process)
                 if not running:
                     break
@@ -201,7 +219,7 @@ def run_test_wall(
                     if fail_fast and result.returncode:
                         return [results[i] for i in sorted(results)]
         finally:
-            # 用户中断或调度失败时，先停止仍在运行的子进程，再等线程回收管道。
+            # 用户中断或调度失败时，先停止仍在运行的子进程，再等线程回收日志文件。
             for _, process in running.values():
                 if process.poll() is None:
                     stop_test_process(process)
