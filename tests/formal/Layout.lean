@@ -107,7 +107,7 @@ def query : List Nat → Option (List Nat)
   | [3,0] => some ([3,0] ++ load .overflow)
   | [4,n] => some ([4,n] ++ load (.integer ((checkedStep 0 1 n).getD 0)))
   | [5,n] => some ([5,n] ++ if n = 0 then [1,1,1,0] else [1,0,2,0])
-  | [6,0] => some [6,0,0,0,0,1]
+  | [6,0] => some [6,0,1,1,(keep [some 1, none]).length,0]
   | [7,0] => some ([7,0] ++ load .other)
   | _ => none
 

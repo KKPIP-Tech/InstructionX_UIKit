@@ -17,7 +17,7 @@ def samples():
         ("极大指数版本由诊断报告", [3, 0]),
         ("异常浮动面板不应丢失相邻有效面板", [6, 0]),
     ):
-        yield Scenario(name, [[0, 1], event, [0, 1]], "overflow_panel" if event == [6, 0] else "")
+        yield Scenario(name, [[0, 1], event, [0, 1]])
     yield Scenario("当前、未来、过旧与无效输入后重试", [[0, 1], [0, 5], [0, 0], [7, 0], [4, 1]])
     yield Scenario("合法面板和破损项并存", [[5, 48], [5, 0], [5, 630]])
 

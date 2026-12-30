@@ -241,6 +241,24 @@ class AtomicSave(unittest.TestCase):
             self.assertTrue(notes)
             self.assertEqual(self.path.read_bytes(), raw)
 
+    def test_each_overflow_coordinate_is_local(self):
+        for i in range(4):
+            for number in (float("inf"), float("-inf"), float("nan")):
+                with self.subTest(index=i, number=number):
+                    xywh = [-1800, -15, 640, 480]
+                    xywh[i] = number
+                    panel = {"panel_id": "无效", "area": "float", "floating_geometry": xywh}
+                    with self.assertRaises(ValueError):
+                        PanelPlacement.from_dict(panel)
+                    restored = WorkspaceLayout.from_dict({
+                        "panels": [{"panel_id": "左"}, panel, {"panel_id": "右"}],
+                        "active_panel": "右", "dock_state": "stale",
+                    })
+                    self.assertEqual(restored.panel_ids, ("左", "右"))
+                    self.assertEqual(restored.active_panel, "右")
+                    self.assertEqual(len(restored.diagnostics), 1)
+                    self.assertNotIn("dock_state", restored.to_dict())
+
     def test_corrupt_entries_are_local(self):
         for damaged in (None, {}, {"panel_id": "one"}, {"panel_id": "broken", "area": "float"},
                         {"panel_id": "broken", "area": "float", "floating_geometry": [0, 2, 0, 0]}):
