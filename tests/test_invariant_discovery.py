@@ -17,7 +17,7 @@ if sys.platform == "win32":
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from tests import run_discovery
-from tests.discovery import callbacks, notification, publishing
+from tests.discovery import callbacks, handles, notification, publishing
 
 STRICT = __name__ == "__main__" and "--strict" in sys.argv
 
@@ -95,7 +95,7 @@ class DiscoveryProtocol(unittest.TestCase):
             self.assertIn("theorem safe : Safe model", body)
             self.assertCountEqual(laws, ["Subject."+line.split()[-1] for line in body.splitlines()
                                          if line.startswith("#print axioms ")])
-        for adapter in (callbacks, notification, publishing):
+        for adapter in (callbacks, handles, notification, publishing):
             self.assertEqual(len(set(adapter.ACTIONS)), len(adapter.ACTIONS))
             self.assertTrue(adapter.samples())
         self.assertEqual(len(publishing.samples()), 20)
@@ -112,6 +112,65 @@ class DiscoveryProtocol(unittest.TestCase):
             info = json.loads(summary.read_bytes())
             self.assertIn("environment", info["errors"])
             self.assertEqual(info["models"], {})
+
+
+class ResourceRetirement(unittest.TestCase):
+    def test_handle_does_not_return_on_next_allocation(self):
+        from shiboken6 import delete, isValid
+        from PySide6.QtGui import QRhi, QRhiBuffer, QRhiNullInitParams
+        from InstructionX_UIKit.spatial.device import Resources
+
+        device = QRhi.create(QRhi.Implementation.Null, QRhiNullInitParams())
+        self.assertIsNotNone(device)
+        self.addCleanup(delete, device)
+        owner, other = Resources(), Resources()
+        self.addCleanup(other.release)
+        self.addCleanup(owner.release)
+        usage = QRhiBuffer.UsageFlag.StorageBuffer
+        live = other.buffer(device, usage, 128)
+        retired = []
+        for i in range(64):
+            with self.subTest(generation=i):
+                resource = owner.buffer(device, usage, 128)
+                self.assertTrue(isValid(resource))
+                self.assertEqual(owner.nbytes, 128)
+                self.assertTrue(all(resource is not old for old in retired))
+                retired.append(resource)
+                owner.release()
+                self.assertFalse(isValid(resource))
+                owner.release()
+                self.assertFalse(any(map(isValid, retired)))
+                self.assertEqual(owner.nbytes, 0)
+                self.assertFalse(owner.items)
+                self.assertTrue(isValid(live))
+                self.assertEqual(other.nbytes, 128)
+        other.release()
+        self.assertFalse(isValid(live))
+
+    def test_dropping_source_invalidates_all_aliases(self):
+        for key, events in handles.samples().items():
+            with self.subTest(case=key):
+                result = handles.observe(events)
+                self.assertEqual(len(result["states"]), len(events) + 1)
+                self.assertFalse(any(map(handles.violates, result["states"])))
+        for x in ("A", "B"):
+            with self.subTest(block=x):
+                result = handles.observe(["upload"+x, "drop"+x])
+                self.assertEqual(result["retired"], 2)
+                self.assertEqual(result["states"][-1], [0, 0, 0, 0, 0])
+
+    def test_resizing_drops_binding_only(self):
+        result = handles.observe(["uploadA", "uploadB", "bindB", "bindA", "resize", "bindB",
+                                  "dropA", "resize", "release", "release"])
+        self.assertEqual(result["states"][4:], [
+            [1, 1, 1, 1, 0], [1, 1, 0, 0, 0], [1, 1, 0, 1, 0], [0, 1, 0, 1, 0],
+            [0, 1, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0],
+        ])
+        self.assertEqual(result["retired"], 7)
+        with self.assertRaisesRegex(ValueError, "没有驻留块"):
+            handles.observe(["uploadA", "bindB"])
+        with self.assertRaisesRegex(ValueError, "未知资源事件"):
+            handles.observe(["uploadA", "detach"])
 
 
 class Controls(unittest.TestCase):

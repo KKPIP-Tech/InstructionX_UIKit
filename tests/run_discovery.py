@@ -19,16 +19,20 @@ from tests.formal.protocol import VERSION, validate
 from tests.run_lean import executable, invoke, revision, write
 
 SOURCES = {
+    "Handles": ("spatial/device.py", "spatial/bins_gpu.py", "spatial/gaussian_gpu.py"),
     "Callbacks": ("desktop/commands.py", "desktop/shortcuts.py"),
     "Publishing": ("desktop/persistence.py",),
     "Notification": ("charts/inbox.py", "charts/channel.py"),
 }
 LAWS = {
+    "Handles": ("Subject.keeps_alias", "Subject.retained_on_resize"),
     "Callbacks": ("Subject.latest_and_close", "Subject.leak_persists"),
     "Publishing": ("Subject.cleanup_takes_other", "Subject.own_removal"),
     "Notification": ("Subject.nested_delivery", "Subject.fresh_once"),
 }
 REPAIRS = {
+    "Handles": ("Subject.isolated", "Subject.no_resurrection", "Subject.retained_on_resize",
+                "Subject.release_twice", "Subject.safe"),
     "Notification": ("Subject.idempotent", "Subject.nested_once", "Subject.pause_ok",
                      "Subject.silence_ok", "Subject.incoming_ok", "Subject.safe"),
     "Callbacks": ("Subject.after_close", "Subject.installed", "Subject.notify_clean",
