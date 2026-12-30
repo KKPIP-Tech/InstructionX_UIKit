@@ -118,6 +118,58 @@ def check_parallel() -> None:
     print("[通过] CPU 核数、并行补位、结果顺序、日志隔离与并行度校验")
 
 
+def check_shared_devices() -> None:
+    """两个真实 Canvas 和一套视频后端并行，未占设备的任务可越过等待项。"""
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        scripts = root / "tests"
+        scripts.mkdir()
+        groups = {
+            "video": ["medical_video_demo", "medical_video_reader", "medical_dicom_video"],
+            "canvas": ["canvas_heatmap", "canvas_bar", "canvas_factory", "canvas_financial"],
+            "normal": ["z_ordinary"],
+        }
+        actions = """from pathlib import Path
+import time
+group = {group!r}
+name = Path(__file__).stem
+Path(group + '-' + name).touch(exist_ok=False)
+deadline = time.monotonic() + 15
+while not all(len(list(Path('.').glob(key + '-*'))) >= count
+              for key, count in [('canvas', 2), ('video', 1), ('normal', 1)]):
+    assert time.monotonic() < deadline, '空闲名额未能补位'
+    time.sleep(.01)
+print(name)
+"""
+        group_of = {}
+        for group, names in groups.items():
+            for name in names:
+                script = scripts / f"test_{name}.py"
+                script.write_text(actions.format(group=group), encoding="utf-8")
+                group_of["tests/" + script.name] = group
+        log = StringIO()
+        with redirect_stderr(log):
+            rows = run_test_wall(root, jobs=6, timeout_seconds=30)
+        check([row.name for row in rows] == sorted(group_of), "任务缺失、重复或乱序")
+        check(all(not row.returncode for row in rows), log.getvalue())
+        active = dict.fromkeys(groups, 0)
+        peak = active.copy()
+        for line in log.getvalue().splitlines():
+            if line.startswith(("START ", "END ")):
+                event, path = line.split()[:2]
+                group = group_of[path]
+                active[group] += 1 if event == "START" else -1
+                peak[group] = max(peak[group], active[group])
+        check(peak == dict(video=1, canvas=2, normal=1) and not any(active.values()), str(peak))
+        # 没有可搭配的其他任务时仍须排空最后一类，失败也要释放设备名额。
+        for i, name in enumerate(groups["video"]):
+            (scripts / f"test_{name}.py").write_text(f"raise SystemExit({int(i == 2)})", encoding="utf-8")
+        with redirect_stderr(StringIO()):
+            tasks = run_test_wall(root, pattern="test_medical_*.py", jobs=3)
+        check([row.returncode for row in tasks] == [1, 0, 0], "失败丢失或名额没有释放")
+    print("[通过] 限制同时争用视频与绘图设备的进程，保留独立任务并行与失败证据")
+
+
 def check_inherited_log() -> None:
     """被系统延迟回收的其他句柄不应影响已有退出码。模拟日志还被只读观察者持有。"""
     with tempfile.TemporaryDirectory() as temporary:
@@ -150,6 +202,7 @@ def check_inherited_log() -> None:
 def main() -> int:
     check_qt_lock()
     check_parallel()
+    check_shared_devices()
     check_inherited_log()
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
