@@ -48,12 +48,13 @@ def discover_tests(root: Path, pattern: str = "test_*.py") -> list[Path]:
 
 
 def _test_cases(root: Path, tests: Sequence[Path]) -> Iterator[tuple[str, Path, tuple[str, ...]]]:
-    """独立执行两套完整的逐页对照，保留每次启动的超时和退出码。"""
+    """逐页验证每种主题分三组，共用调度名额，每组保留独立的超时和退出码。"""
     for path in tests:
         name = path.relative_to(root).as_posix()
         if name == "tests/test_visual_compat.py":
             for mode in ("light", "dark"):
-                yield f"{name}[{mode}]", path, ("--modes", mode)
+                for part in (1, 2, 3):
+                    yield f"{name}[{mode}-{part}/3]", path, ("--modes", mode, "--shard", str(part), "3")
         else:
             yield name, path, ()
 
