@@ -28,6 +28,17 @@ def _text(value: Any, name: str) -> str:
     return result
 
 
+def _layout_version(value: Any) -> int:
+    """兼容整数形式的旧存档，拒绝布尔值、非有限数和有损截断。"""
+    try:
+        version = int(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(tr(None, "layout.version_int")) from exc
+    if isinstance(value, bool) or (not isinstance(value, (str, bytes, bytearray)) and value != version):
+        raise ValueError(tr(None, "layout.version_int"))
+    return version
+
+
 def _geometry(value: Any) -> tuple[int, int, int, int] | None:
     if value is None:
         return None
@@ -125,7 +136,7 @@ class WorkspaceLayout:
 
     def __init__(self, workspace_id: str = "default", layout_version: int = _CURRENT_VERSION):
         self.workspace_id = _text(workspace_id, "workspace_id")
-        self.layout_version = int(layout_version)
+        self.layout_version = _layout_version(layout_version)
         if self.layout_version != _CURRENT_VERSION:
             raise ValueError(tr(None, "layout.version", version=self.layout_version))
         self._panels: dict[str, PanelPlacement] = {}
