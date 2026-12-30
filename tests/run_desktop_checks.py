@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from tests.run_invariants import child_environment, evidence_id, revision
-from tools.run_test_wall import stop_test_process
+from tools.run_test_wall import stop_test_process, stop_timed_out_test
 from tests.wall_report import audit, expected_names, inspect_outputs, read_text
 
 
@@ -150,7 +150,9 @@ def run_one(name, root, output, env, *, timeout=360):
             try:
                 code = process.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
-                stop_test_process(process)
+                cleanup = stop_timed_out_test(process)
+                if cleanup:
+                    stream.write(("\n" + cleanup + "\n").encode("utf-8"))
                 code, timed_out = 124, True
             except BaseException:
                 stop_test_process(process)

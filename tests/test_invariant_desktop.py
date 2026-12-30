@@ -183,6 +183,26 @@ print("单独执行")
         with self.assertRaisesRegex(ValueError, "不一致"):
             desktop.verify_run(base, self.root)
 
+    def test_timeout_cleanup_error(self):
+        from tools import run_test_wall as wall
+
+        def fail(child):
+            wall_stop(child)
+            raise RuntimeError("回收失败对照")
+
+        wall_stop = wall.stop_test_process
+        self.save("chart_grid3d", "import time\nprint('启动')\ntime.sleep(15)")
+        with patch.object(wall, "stop_test_process", side_effect=fail):
+            row = desktop.run_one("chart_grid3d", self.root, self.root, self.env, timeout=2)
+        path = self.root / "chart_grid3d"
+        self.assertEqual(json.loads((path / "result.json").read_bytes()), row)
+        self.assertTrue(row["timed_out"])
+        self.assertEqual(row["returncode"], 124)
+        self.assertFalse(row["passed"])
+        text = (path / "process.log").read_text("utf8")
+        self.assertIn("回收失败对照", text)
+        self.assertIn("启动", text)
+
     def test_timeout_descendants(self):
         from tests._test_descendants import check_released, script
 
