@@ -38,6 +38,16 @@ REPAIRS = {
 DEPTH = 6
 
 
+def engine(skill=None):
+    """随测试分支保存可复现的搜索器，允许显式对照另一份经过审阅的实现。"""
+    base = (skill.resolve() / "scripts" if skill is not None
+            else ROOT / "tests" / "discovery" / "engine")
+    for name in ("find_invariant.py", "InvariantSearch.lean", "Alternatives.lean"):
+        if not (base/name).is_file():
+            raise ValueError(f"缺少搜索器文件 {base/name}，请检查测试分支或 --skill 路径")
+    return base / "find_invariant.py"
+
+
 def digest(file):
     return sha256(file.read_bytes()).hexdigest()
 
@@ -50,7 +60,7 @@ def validate_witness(record, actions, *, prove):
     if search["labels"] != list(actions):
         raise ValueError("动作表已变化，需重新核对实际映射")
     ids = search["trace"]
-    if (not isinstance(ids, list) or len(ids) > DEPTH or
+    if (not isinstance(ids, list) or not ids or len(ids) > DEPTH or
             any(type(i) is not int or not 0 <= i < len(actions) for i in ids)):
         raise ValueError("事件编号不合法")
     item = record["candidate"]
@@ -96,6 +106,9 @@ def search(driver, lean, fragment, folder, *, actual=None):
 
 def validate_repaired(record, actions):
     search = record["search"]
+    if (type(record["exit"]) is int and record["exit"] == 1 and record["differences"]
+            and search["status"] == "bounded_clear"):
+        raise AssertionError(f"实际操作与模型首次分歧 {record['differences'][0]}")
     if (type(record["exit"]) is not int or record["exit"] != 0
             or search["status"] != "bounded_clear" or search["trace"] != []
             or search["labels"] != list(actions) or record["differences"]
@@ -152,8 +165,6 @@ def run_case(name, driver, lean, folder):
     if (not rows or record["actual_count"] != len(rows)
             or json.loads((folder/reverse/"actual.json").read_bytes()) != rows):
         raise ValueError("实际样本缺失或被预筛")
-    if record["differences"]:
-        raise AssertionError(f"实际操作与模型首次分歧 {record['differences'][0]}")
     if digests != {str(p): digest(p) for p in files}:
         raise ValueError("检查期间源码或搜索器发生变化")
     return dict(search=path, reverse=reverse, events=witness["events"], reproduced=False,
@@ -167,8 +178,7 @@ def run_case(name, driver, lean, folder):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--skill", type=Path, default=ROOT / ".agents" / "skills" / "check-invariants",
-                        help="已审阅的通用技能目录，不在测试时下载")
+    parser.add_argument("--skill", type=Path, help="可选，改用已审阅的 check-invariants 技能目录")
     parser.add_argument("--lean", help="本机 Lean 4 可执行文件")
     parser.add_argument("--model", choices=SOURCES)
     args = parser.parse_args(argv)
@@ -178,11 +188,10 @@ def main(argv=None):
     folder.mkdir(parents=True, exist_ok=True)
     out = Path(mkdtemp(prefix="discovery-", dir=folder))
     print("证据目录", out, flush=True)
-    info = dict(revision=revision(ROOT), python=sys.version.split()[0], models={}, errors={})
+    info = dict(revision=revision(ROOT), python=sys.version.split()[0], models={}, errors={}, failures={})
     try:
-        driver = args.skill.resolve() / "scripts" / "find_invariant.py"
-        if not driver.is_file():
-            raise ValueError("请用 --skill 指定带有搜索模块的 check-invariants 目录")
+        driver = engine(args.skill)
+        info["engine"] = str(driver)
         lean = executable(args.lean)
         info["lean"] = invoke(lean, ["--version"], out / "version.log", timeout=20).strip()
         if not info["lean"].startswith(f"Lean (version {VERSION},"):
@@ -199,7 +208,8 @@ def main(argv=None):
                 print(f"{name} 已修复 {case['events']}。反向核对 {case['samples']} 条，"
                       f"共 {case['observations']} 个状态", flush=True)
             except Exception as exc:
-                info["errors"][name] = f"{type(exc).__name__} {exc}"
+                bucket = "failures" if isinstance(exc, AssertionError) else "errors"
+                info[bucket][name] = f"{type(exc).__name__} {exc}"
                 (out / f"{name}.error").write_text(traceback.format_exc(), encoding="utf8")
                 print(f"[核查] {name} {exc}", file=sys.stderr)
             write(out / "summary.json", info)
@@ -208,7 +218,7 @@ def main(argv=None):
     except (OSError, ValueError, ImportError, subprocess.SubprocessError) as exc:
         info["errors"]["environment"] = str(exc)
         print(f"[配置] {exc}", file=sys.stderr)
-    info["exit"] = 2 if info["errors"] or not info["models"] else 0
+    info["exit"] = 2 if info["errors"] else 1 if info["failures"] else 0 if info["models"] else 2
     write(out / "summary.json", info)
     return info["exit"]
 

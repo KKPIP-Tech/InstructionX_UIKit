@@ -62,6 +62,22 @@ class DiscoveryProtocol(unittest.TestCase):
             with self.subTest(change=changed), self.assertRaises(ValueError):
                 check(dict(base, **changed), actions)
 
+        with self.assertRaisesRegex(AssertionError, "首次分歧.*第七条"):
+            check(dict(base, exit=1, differences=[dict(name="第七条", step=2)]), actions)
+
+    def test_standalone_engine(self):
+        bundled = Path(__file__).resolve().parent / "discovery" / "engine"
+        self.assertEqual(run_discovery.engine(), bundled / "find_invariant.py")
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            scripts = root / "scripts"
+            scripts.mkdir()
+            for name in ("find_invariant.py", "InvariantSearch.lean", "Alternatives.lean"):
+                with self.assertRaisesRegex(ValueError, name):
+                    run_discovery.engine(root)
+                (scripts/name).write_bytes((bundled/name).read_bytes())
+            self.assertEqual(run_discovery.engine(root), scripts.resolve() / "find_invariant.py")
+
     def test_discovery_inputs(self):
         folder = Path(__file__).resolve().parent / "discovery"
         self.assertCountEqual(run_discovery.SOURCES, [p.stem for p in folder.glob("*.lean")])
