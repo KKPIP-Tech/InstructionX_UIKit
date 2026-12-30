@@ -6,7 +6,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any, Callable
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtGui import QKeySequence
 
 __all__ = ["CommandSpec", "CommandRegistry"]
 
@@ -111,17 +112,25 @@ class CommandRegistry(QObject):
         return True
 
     def shortcut_conflicts(self) -> dict[str, tuple[str, ...]]:
-        """返回重复快捷键到命令 ID 的诊断映射。"""
+        """按 Qt 解析后的完整按键序列分组，诊断键沿用首条命令的小写拼写。"""
         grouped: dict[str, list[str]] = {}
+        labels: dict[str, str] = {}
         for entry in self._entries.values():
             shortcut = entry.spec.shortcut
-            if shortcut:
-                grouped.setdefault(shortcut.casefold(), []).append(
-                    entry.spec.command_id
-                )
+            if not shortcut:
+                continue
+            sequence = QKeySequence(shortcut)
+            key = shortcut.casefold()
+            # Qt 会把不同的未知键都序列化为空串，仍按原拼写区分它们。
+            if sequence.count() and all(
+                sequence[i].key() != Qt.Key_unknown for i in range(sequence.count())
+            ):
+                key = sequence.toString(QKeySequence.PortableText).casefold()
+            labels.setdefault(key, shortcut.casefold())
+            grouped.setdefault(key, []).append(entry.spec.command_id)
         return {
-            shortcut: tuple(command_ids)
-            for shortcut, command_ids in grouped.items()
+            labels[key]: tuple(command_ids)
+            for key, command_ids in grouped.items()
             if len(command_ids) > 1
         }
 
