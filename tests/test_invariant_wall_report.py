@@ -118,6 +118,17 @@ unittest.main()
             with self.subTest(item=item), self.assertRaises(ValueError):
                 audit(dict(payload, results=[row, *payload["results"][1:]]), log)
 
+    def test_exclusive_evidence(self):
+        payload, log = self.execute({"a": "print('甲')", "b": "print('乙')"}, 0)
+        for wrong in ("test_a.py", [None], ["missing.py"], ["test_a.py", "test_a.py"]):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, "独占"):
+                audit(dict(payload, exclusive=wrong), log)
+        for key in ("a", "b"):
+            with self.assertRaisesRegex(ValueError, "独占任务"):
+                audit(dict(payload, exclusive=[f"test_{key}.py"]), log)
+        with self.assertRaisesRegex(ValueError, "并发上限"):
+            audit(dict(payload, jobs=1), log.replace("2 路并行", "1 路并行"))
+
     def test_window_process_output(self):
         row = dict(returncode=0, skip_reason=None)
         messages = {"empty": "", "skipped": "Ran 2 tests in 0.1s\n\nOK (skipped=1)",

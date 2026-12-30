@@ -26,7 +26,7 @@ def read_text(path):
     return raw.decode("utf-8-sig")
 
 
-def collect_logs(rows, log):
+def collect_logs(rows, log, *, jobs=None, exclusive=frozenset()):
     """允许进程交错启动。运行器收齐子进程输出后，才连续写出该块和结束行。"""
     active, done, timed_out = set(), {}, set()
     current, body = None, []
@@ -38,6 +38,10 @@ def collect_logs(rows, log):
             if action == "START":
                 if name in active:
                     raise ValueError(f"重复启动 {name}")
+                if jobs is not None and len(active) >= jobs:
+                    raise ValueError(f"任务超过声明的并发上限 {name}")
+                if active and (name in exclusive or not active.isdisjoint(exclusive)):
+                    raise ValueError(f"独占任务与其他脚本重叠 {name}")
                 active.add(name)
             elif name not in active:
                 raise ValueError(f"输出缺少启动记录 {name}")
@@ -152,8 +156,19 @@ def audit(payload, log, *, expected=None):
         missing = sorted(expected - rows.keys())
         extra = sorted(rows.keys() - expected)
         raise ValueError(f"执行范围不符，缺少 {len(missing)} 项 {missing[:3]}，多出 {len(extra)} 项 {extra[:3]}")
-    logs = collect_logs(rows, log)
+    solo = payload.get("exclusive", [])
+    if (not isinstance(solo, list) or not all(isinstance(s, str) and s for s in solo)
+            or len(set(solo)) != len(solo)):
+        raise ValueError("独占清单必须由不重复的脚本文件名组成")
+    sources = {name: re.sub(r"\[(?:light|dark)-[123]/3\]$", "", name.removeprefix("tests/"))
+               for name in rows}
+    if set(solo) - set(sources.values()):
+        raise ValueError("独占清单含未执行的脚本")
+    isolated = {name for name in rows if sources[name] in solo}
+    logs = collect_logs(rows, log, jobs=payload["jobs"], exclusive=isolated)
     report = inspect_outputs(rows, logs)
+    if isolated:
+        report["exclusive"] = solo
     if coverage := visual_coverage(rows, logs):
         report["visual_pages"] = coverage
     failed, skipped = len(report["failed"]), len(report["skipped"])

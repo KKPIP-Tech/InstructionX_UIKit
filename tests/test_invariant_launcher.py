@@ -73,6 +73,21 @@ else:
         self.invoke(1, "--full", "--strict")
         self.assertEqual((first / "wall.log").read_bytes(), saved)
 
+    def test_exclusive_files(self):
+        for key in ("a", "b", "solo"):
+            (self.scripts / f"test_invariant_{key}.py").write_text("print('已执行')", encoding="utf-8")
+        flags = ("-j", "3", "--exclusive", "test_invariant_solo.py")
+        directory = self.invoke(0, *flags)
+        report = json.loads((directory / "audit.json").read_bytes())
+        self.assertEqual((report["total"], report["jobs"], report["exclusive"]),
+                         (3, 3, ["test_invariant_solo.py"]))
+        lines = (directory / "wall.log").read_text("utf8").splitlines()
+        events = [line.split()[:2] for line in lines if line.startswith(("START ", "END "))]
+        self.assertEqual(events[:2], [[kind, "tests/test_invariant_solo.py"] for kind in ("START", "END")])
+        self.assertEqual([event[0] for event in events[2:]], ["START", "START", "END", "END"])
+        self.invoke(2, "--exclusive", "test_missing.py")
+        self.invoke(2, *flags, "--exclusive", "test_invariant_solo.py")
+
     def test_script_failure_and_missing_scope(self):
         self.invoke(2)
         (self.scripts / "test_invariant_fails.py").write_text("raise SystemExit(19)", encoding="utf-8")

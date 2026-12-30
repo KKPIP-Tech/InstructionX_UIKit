@@ -64,12 +64,17 @@ def child_environment(no_samples, output):
 def run(args, root, output):
     pattern = "test_*.py" if args.full else "test_invariant_*.py"
     expected = expected_names(root, pattern)
+    if (len(args.exclusive) != len(set(args.exclusive))
+            or set(args.exclusive) - {path.name for path in (root / "tests").glob(pattern) if path.is_file()}):
+        raise ValueError("独占文件名不能重复，且必须在本轮清单中")
     env = child_environment(args.no_samples, output)
     summary, log = output / "summary.json", output / "wall.log"
     command = [sys.executable, str(WALL), "--root", str(root), "--pattern", pattern,
                "--platform", "offscreen", "--json"]
     if args.jobs is not None:
         command.extend(["--jobs", str(args.jobs)])
+    for name in args.exclusive:
+        command.extend(["--exclusive", name])
     if args.font_dir:
         command.extend(["--font-dir", args.font_dir])
     started = datetime.now(timezone.utc).isoformat()
@@ -80,6 +85,8 @@ def run(args, root, output):
         status = subprocess.run(command, cwd=root, env=env, stdout=stdout, stderr=stderr).returncode
     payload = json.loads(read_text(summary))
     text = read_text(log)
+    if payload.get("exclusive", []) != args.exclusive:
+        raise ValueError("运行器返回的独占文件清单与请求不一致")
     report = audit(payload, text, expected=expected)
     if source != revision(root):
         raise ValueError("测试期间 Git 版本或工作区状态发生变化，请用同一份源码重新验证")
@@ -113,6 +120,8 @@ def main(argv=None, *, root=ROOT):
     parser.add_argument("--no-samples", action="store_true", help="为医疗和空间样本指定空目录，解除外部对照")
     parser.add_argument("--strict", action="store_true", help="遇到跳过、静默、未验证和已知失败也返回 1")
     parser.add_argument("-j", "--jobs", type=int, help="并行数，默认使用可用逻辑核心数")
+    parser.add_argument("--exclusive", action="append", default=[], metavar="文件名",
+                        help="逐个独占运行指定文件，其他脚本仍并行。可传入多个 --exclusive")
     parser.add_argument("--font-dir", default=os.getenv("QT_QPA_FONTDIR") or
                         ("C:/Windows/Fonts" if sys.platform == "win32" else None))
     args = parser.parse_args(argv)
