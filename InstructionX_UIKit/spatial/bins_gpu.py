@@ -5,9 +5,8 @@ from __future__ import annotations
 
 import numpy as np
 from PySide6.QtGui import QRhi
-from shiboken6 import isValid
 
-from .device import Binding, Resources, Usage
+from .device import Binding, Resources, Usage, _retire
 from .gaussian import sh_basis
 from .gaussian_gpu import _Compute, compute_pipeline
 
@@ -69,8 +68,7 @@ class _Source(Resources):
         return self.offset-begin
 
     def release(self):
-        if self.srb is not None and isValid(self.srb):
-            self.srb.deleteLater()
+        _retire(self.srb)
         self.srb = None
         super().release()
 
@@ -104,9 +102,8 @@ class Bins(Resources):
 
     def _release_stages(self):
         for handle in self.sources.values():
-            if handle.srb is not None and isValid(handle.srb):
-                handle.srb.deleteLater()
-                handle.srb = None
+            _retire(handle.srb)
+            handle.srb = None
         self.stages.release()
         self.capacity = self.records = self.count = 0
         self.bindings_generation += 1
@@ -215,7 +212,7 @@ class Bins(Resources):
                     Binding.bufferLoadStore(5, _Compute, stats),
                 ])
                 if not srb.create():
-                    srb.deleteLater()
+                    _retire(srb)
                     raise RuntimeError("storage")
                 handle.srb = srb
             if self.project is None:
