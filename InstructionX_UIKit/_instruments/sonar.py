@@ -209,7 +209,6 @@ def raster(p, box, dpr, levels, x_index, y_index, *, valid_x=None, valid_y=None,
     image = QImage(width, height, QImage.Format_Indexed8)
     if image.isNull():
         return
-    image.setDevicePixelRatio(dpr)
     colors = palette or _ECHO
     table = [ink(role).rgba() for role in colors for _ in range(2)]
     # 有符号 -1 的字节左移一位成为 254，最低位只表示斜纹相位。
@@ -242,7 +241,13 @@ def raster(p, box, dpr, levels, x_index, y_index, *, valid_x=None, valid_y=None,
     if whole:
         out[:whole].reshape(-1, period, width)[:] |= pattern
     out[whole:] |= pattern[:height - whole]
-    p.drawImage(box, image)
+    # 这一层已经逐物理像素采样。按设备坐标贴图，避免分数缩放再次取整导致末行、末列混色。
+    p.save()
+    try:
+        p.scale(1/dpr, 1/dpr)
+        p.drawImage(round(box.x()*dpr), round(box.y()*dpr), image)
+    finally:
+        p.restore()
 
 
 class TimeDepth:
