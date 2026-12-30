@@ -74,6 +74,44 @@ class AtomicSave(unittest.TestCase):
                     self.assertEqual(current.panel("工具").floating_geometry, (-780, 100, 610, 325))
                     self.assertEqual(current.split_tree, {"方向": "上下", "sizes": [3, 1]})
 
+    def test_temporary_windows_lock(self):
+        for code in (5, 32, 33):
+            with self.subTest(winerror=code):
+                replace = os.replace
+                self.path.write_bytes(self.old)
+                error = PermissionError("临时占用")
+                error.winerror = code
+                attempts = []
+                def retry(src, dst):
+                    self.assertEqual(Path(dst).read_bytes(), self.old)
+                    attempts.append(Path(src))
+                    self.assertEqual(json.loads(Path(src).read_bytes())["workspace_id"], "实验台")
+                    if len(attempts) < 3:
+                        raise error
+                    return replace(src, dst)
+                with patch.object(os, "replace", retry), patch("time.sleep") as sleep:
+                    self.assertEqual(LayoutPersistence.save(self.path, self.new), self.path)
+                    self.assertEqual(sleep.call_count, 2)
+                self.assertEqual((len(attempts), len(set(attempts))), (3, 1))
+                self.assertEqual(LayoutPersistence.load(self.path)[0].workspace_id, "实验台")
+                self.check_directory(True)
+
+    def test_persistent_lock_and_unrelated_failure(self):
+        for code, limit in [(5, 4), (32, 4), (33, 4), (19, 1), (None, 1)]:
+            with self.subTest(winerror=code):
+                error = PermissionError("持续占用")
+                if code is not None:
+                    error.winerror = code
+                self.path.write_bytes(self.old)
+                with patch.object(os, "replace", side_effect=error) as attempt, patch("time.sleep") as sleep:
+                    with self.assertRaises(PermissionError) as caught:
+                        LayoutPersistence.save(self.path, self.new)
+                    self.assertIs(caught.exception, error)
+                    self.assertEqual((attempt.call_count, sleep.call_count), (limit, limit-1))
+                    self.assertLessEqual(sum(c.args[0] for c in sleep.call_args_list), 0.015)
+                self.assertEqual(self.path.read_bytes(), self.old)
+                self.check_directory(True)
+
     def test_overlapping_independent_targets(self):
         observed = []
         self.assertEqual(overlapping_writes(same_path=False, observations=observed), ("甲", "成功", "乙"))

@@ -42,6 +42,7 @@ def _run(target, events):
 
     def worker(index):
         gate = gates[index]
+        started = False
 
         def wait():
             gate.get(timeout=TIMEOUT)
@@ -51,31 +52,25 @@ def _run(target, events):
             wait()
 
         def at_replace(frame, event, function):
+            nonlocal started
             if function is os.replace and frame.f_code is LayoutPersistence.save.__code__:
-                if event == "c_call":
+                # 同一保存的短时读锁重试不代表发生了一次发布。
+                if event == "c_call" and not started:
+                    started = True
                     pause(1, 0)
-                elif event in ("c_return", "c_exception"):
-                    pause(2, 1 if event == "c_return" else 2)
+                elif event == "c_return":
+                    pause(2, 1)
 
+        wait()
+        previous = sys.getprofile()
+        sys.setprofile(at_replace)
         try:
-            wait()
-            previous = sys.getprofile()
-            sys.setprofile(at_replace)
-            try:
-                saved = LayoutPersistence.save(target, WorkspaceLayout(NAMES[index + 1]))
-            finally:
-                sys.setprofile(previous)
-            if saved != target:
-                raise AssertionError("保存未返回目标路径")
-        except FileNotFoundError as exc:
-            # 只记录真正的替换源缺失。如果是目录、读取或清理错误则让用例报错。
-            if (exc.filename2 is None or Path(exc.filename2) != target
-                    or Path(exc.filename).parent != target.parent):
-                raise
-            code = 2
-        else:
-            code = 1
-        results.put((index, 3, code))
+            saved = LayoutPersistence.save(target, WorkspaceLayout(NAMES[index + 1]))
+        finally:
+            sys.setprofile(previous)
+        if saved != target:
+            raise AssertionError("保存未返回目标路径")
+        results.put((index, 3, 1))
 
     phase = [0, 0]
     status = [0, 0]
