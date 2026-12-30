@@ -116,6 +116,7 @@ def show_points(parent, xyz, source, session):
 - `set_tool("select" | "measure" | "ground")` 切换工具。监听 `selection_changed` 与 `measurement_finished` 获取来源、世界坐标、三维长度、水平长度与高差。地面工具可指定 `plane_z`，近平行视角拒绝求交。
 - 通过 `set_runtime_policy`、`open_inbox`、`set_frame`、`apply_delta` 接入实时或回放快照。同一批地图与位姿可通过 `inbox.publish(frame, delta=change)` 一起入队，保证界面收到地图增量时已有对应修订的动态帧。使用 `Entity`、`MeshAsset`、`Joint` 和 `Sensor` 描述孪生模型。组件默认只读，授权、联锁和执行均由宿主处理。
 - 大场景用 `set_scene_index` 绑定分层索引，按请求回交点云或高斯块。用 `PagingPolicy(prefetch_bytes=...)` 从驻留预算中预取粗层，改善快速跨区时的覆盖。`GaussianBlock` 支持 0 到 3 阶球谐。高斯外观不参与精确测距。
+- 绑定分层索引后，`diagnostics()["pages"]["plan_pending"]` 表示可见范围尚在排队或计算。关闭图层后即使没有新的读取请求，也要等规划完成再更新可见数量。
 - `diagnostics()` 报告实际后端、失败原因、资源和修订。`frame_submitted` 是 Qt 提交时间，不能证明屏幕实际呈现。离屏使用软件路径，桌面默认 QRhi。组件处于实验阶段。
 
 #### 按用途查找示例
