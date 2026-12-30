@@ -46,7 +46,7 @@ from InstructionX_UIKit.theme import ThemeManager  # noqa: E402
 from demo.main_window import MainWindow  # noqa: E402
 from tests.perf.qt_window_check import gui_thread_gc  # noqa: E402
 from tests._sample_roots import demo_sample_roots  # noqa: E402
-from tests._page_checks import current_page, page_keys  # noqa: E402
+from tests._page_checks import current_page, finish_page_process, page_keys  # noqa: E402
 
 
 def pump(ms):
@@ -188,7 +188,9 @@ def main() -> int:
     win.close()
     win.deleteLater()
     app.sendPostedEvents(None, QEvent.DeferredDelete)
+    from InstructionX_UIKit.components.math_render import MathRenderHub
     from InstructionX_UIKit.mermaid import MermaidRenderHub
+    MathRenderHub.instance().shutdown(10)
     hub = MermaidRenderHub.instance()
     hub.shutdown()
     if getattr(hub, "_page", None) is not None:
@@ -208,4 +210,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    finally:
+        finish_page_process(app)

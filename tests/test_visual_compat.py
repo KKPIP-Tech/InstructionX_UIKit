@@ -27,7 +27,7 @@ from InstructionX_UIKit.theme import ThemeManager, build_qss
 from demo.main_window import MainWindow
 from tests.perf.qt_window_check import gui_thread_gc, wait_for_scene, wait_for_worker
 from tests._sample_roots import demo_sample_roots
-from tests._page_checks import current_page, page_keys, page_shard
+from tests._page_checks import current_page, finish_page_process, page_keys, page_shard
 
 app = QApplication.instance() or QApplication(sys.argv)
 _RULE = 'QWidget[role="code"] QLabel { background-color: transparent; }'
@@ -276,3 +276,5 @@ if __name__ == "__main__":
     except Exception:
         traceback.print_exc()
         raise SystemExit(1)
+    finally:
+        finish_page_process(app)

@@ -4,6 +4,19 @@
 from demo.pages import NAV
 
 
+def finish_page_process(app):
+    """仅独立脚本入口调用。让 Qt 在 Python 开始清理模块前结束页面资源。"""
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication
+    from shiboken6 import isValid
+
+    app.sendPostedEvents(None, QEvent.DeferredDelete)
+    app.shutdown()
+    if isValid(app) or QApplication.instance() is not None:
+        raise RuntimeError("逐页对照的应用未关闭")
+    print("[验收] 页面进程已关闭 Qt 应用", flush=True)
+
+
 def page_keys(leaves, requested=None):
     """先检查侧栏是否漏页，按导航顺序选取集合。显式点名的页面必须逐个命中。"""
     catalog = [key for _, _, pages in NAV for key, _, _ in pages]
