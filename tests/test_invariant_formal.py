@@ -104,6 +104,9 @@ class Protocol(unittest.TestCase):
             known = [c for c in cases if c.defect]
             with self.subTest(model=name), self.assertRaisesRegex(ValueError, "输入变化"):
                 check_known(name, [*cases, Scenario("新问题", [[1]], "unreviewed")])
+            for _, events in KNOWN.get(name, []):
+                with self.subTest(model=name, events=events), self.assertRaisesRegex(ValueError, "输入变化"):
+                    check_known(name, [c for c in cases if c.events != events])
             if known:
                 changed = Scenario("名称相同但操作不同", [[999]], known[0].defect)
                 for rows in (known[1:], [*known, known[0]], [changed, *known[1:]]):

@@ -17,10 +17,10 @@ IDS = {None: 0, "原件": 1, "甲": 2, "乙": 3}
 def samples():
     yield Scenario("目标原先不存在，首次替换失败后可重试", [[0, 0, 0], [6, 12], [5, 13]])
     yield Scenario("原件已在，连续失败后另存", [[0, 11, 0], [6, 2], [6, 5], [5, 9], [5, 9]])
-    yield Scenario("恰好存在同名相邻文件", [[0, 0, 7], [5, 2]], "adjacent_file")
-    yield Scenario("目标替换失败也不能删掉相邻文件", [[0, 5, 7], [6, 9]], "adjacent_file")
+    yield Scenario("恰好存在同名相邻文件", [[0, 0, 7], [5, 2]])
+    yield Scenario("目标替换失败也不能删掉相邻文件", [[0, 5, 7], [6, 9]])
     yield Scenario("两个工作区写入不同文件", [[1, 0], [2], [3], [4]])
-    yield Scenario("自动保存与手动保存重叠", [[1, 1], [2], [3], [4]], "overlapping_saves")
+    yield Scenario("自动保存与手动保存重叠", [[1, 1], [2], [3], [4]])
 
 
 def current(path):

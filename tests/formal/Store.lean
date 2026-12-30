@@ -52,26 +52,36 @@ theorem occupied_neighbor (s : Files) (src dst x : Nat) (existsAlready : s src �
   rw [consumed]
   exact Ne.symm existsAlready
 
+theorem two_successes (s : Files) (a b dst x y : Nat)
+    (ab : a ≠ b) (da : dst ≠ a) (db : dst ≠ b) (hx : x ≠ 0) (hy : y ≠ 0) :
+    let first := publish (put (put s a x) b y) a dst
+    first dst = x ∧ publish first b dst dst = y := by
+  dsimp
+  refine ⟨distinct_slots _ _ _ _ _ _ ab da hx, ?_⟩
+  have hb := pending_survives s a b dst x y (Ne.symm ab) (Ne.symm db)
+  rw [publish, hb, if_neg hy]
+  simp [put,db]
+
 -- 两次重叠保存的屏障固定在甲写完、乙写完、甲返回、乙返回。目标槽 1、2，暂存槽 3、4。
 def both (shared : Nat) : List (List Nat) :=
   let b := if shared = 1 then 1 else 2
   let start := put (put (fun _ => 0) 1 1) b 1
   let first := put start 3 2
-  let second := put first (b+2) 3
+  let second := put first 4 3
   let returned := publish second 3 1
-  let done := publish returned (b+2) b
-  let out := fun (s : Files) ok => [1,s 1,s b,s 3,s (b+2),ok]
-  [out first 0, out second 0, out returned 1, out done (if returned (b+2) = 0 then 2 else 1)]
+  let done := publish returned 4 b
+  let out := fun (s : Files) ok => [1,s 1,s b,s 3,s 4,ok]
+  [out first 0, out second 0, out returned 1, out done (if returned 4 = 0 then 2 else 1)]
 
 def out (s : Files) (result : Nat) := [0,s 1,s 3,result]
 
 def walk (s : Files) : List (List Nat) → Option (List (List Nat))
   | [] => some []
   | [5,x+1] :: rows => do
-    let t := publish (put s 3 (x+1)) 3 1
+    let t := publish (put s 4 (x+1)) 4 1
     return out t 1 :: (← walk t rows)
   | [6,x+1] :: rows => do
-    let t := put (put s 3 (x+1)) 3 0
+    let t := put (put s 4 (x+1)) 4 0
     return out t 2 :: (← walk t rows)
   | _ => none
 
@@ -87,6 +97,7 @@ def cases : List (List (List Nat)) :=
     [5,6].flatMap fun a => [5,6].map fun b =>
       [[0,start,0],[a,2],[b,3],[5,4]])
 
+#print axioms two_successes
 #print axioms own_content
 #print axioms third_path
 #print axioms abort_keeps_original

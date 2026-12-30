@@ -17,7 +17,7 @@ LAWS = {
     "Buffer": ("valid_empty valid_write valid_clear accounting clear_preserves_counters empty_write "
                "last_batch read_count short_batch partition"),
     "Store": ("own_content third_path abort_keeps_original missing_source consumed distinct_slots "
-              "pending_survives shared_slot occupied_neighbor"),
+              "pending_survives shared_slot occupied_neighbor two_successes"),
     "Layout": ("only_integer numeric_compatible bool_collision fractional_collision "
                "accepted_progress nonprogress overshoot finite_chain preserve_valid broken_is_local"),
     "Binding": "semantic_conflict independent recover disabled safe divergence",
@@ -69,11 +69,19 @@ def check_laws(name, actual):
         raise ValueError(f"{name} 定理清单已变化，核对契约与证明范围")
 
 
+# 每修复一项必须保留原始输入，且不得再以已知失败为它放行。
+REPAIRED = {"adjacent_file", "overlapping_saves"}
+
+
 def check_known(name, cases):
     def identity(issue, events):
         return issue, tuple(map(tuple, events))
 
-    expected = Counter(identity(key, events) for key, events in KNOWN.get(name, []))
+    baseline = KNOWN.get(name, [])
+    required = Counter(tuple(map(tuple, events)) for _, events in baseline)
+    if missing := required - Counter(tuple(map(tuple, row.events)) for row in cases):
+        raise ValueError(f"{name} 回归输入变化，缺失 {missing}")
+    expected = Counter(identity(key, events) for key, events in baseline if key not in REPAIRED)
     current = Counter(identity(row.defect, row.events) for row in cases if row.defect)
     if current != expected:
         raise ValueError(f"{name} 已知问题输入变化，新增 {current-expected}，缺失 {expected-current}")
