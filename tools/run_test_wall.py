@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import ExitStack
 import json
@@ -57,6 +58,31 @@ def _test_cases(root: Path, tests: Sequence[Path]) -> Iterator[tuple[str, Path, 
                     yield f"{name}[{mode}-{part}/3]", path, ("--modes", mode, "--shard", str(part), "3")
         else:
             yield name, path, ()
+
+
+# 部分旧脚本会自行移除 offscreen，仍要使用真实图形设备。视频脚本共用系统编解码器。
+# 这里只限制同一设备的占用量，其他测试继续按逻辑核心数补位。
+_DEVICE_LIMITS = {"canvas": 2, "video": 1}
+_DEVICE_TESTS = {
+    **dict.fromkeys("""
+        blueprint_grid_texture canvas_bar canvas_blocks canvas_blueprint_cache canvas_blueprint
+        canvas_components_native canvas_factory canvas_financial canvas_frame_pacing canvas_heatmap
+        canvas_hierarchy_basic canvas_interactions canvas_item_close canvas_item_shared canvas_network
+        canvas_parallel_river canvas_pictorial canvas_relations canvas_resize canvas_scatter canvas_static
+        canvas_tooltip chart_parent_paint scene_graph_chart
+    """.split(), "canvas"),
+    **dict.fromkeys(("medical_video_demo", "medical_video_reader", "medical_dicom_video"), "video"),
+}
+
+
+def _take_ready(pending, devices, running):
+    """跳过设备忙的任务，等待者在有空位后仍保持原有优先级。"""
+    busy = Counter(devices[i] for i, _ in running.values())
+    for position, index in enumerate(pending):
+        group = devices[index]
+        if group is None or busy[group] < _DEVICE_LIMITS[group]:
+            return pending.pop(position)
+    return None
 
 
 def _jobs(jobs: int | None, fail_fast: bool) -> int:
@@ -169,14 +195,15 @@ def run_test_wall(
         order = [i for offset in range(stride) for i in range(offset, len(cases), stride)]
         # 全页对照与画廊耗时最长，先启动，让其他脚本在它们等待布局时并行运行。
         order.sort(key=lambda i: cases[i][1].name not in {"test_visual_compat.py", "test_gallery.py"})
-    pending = iter(order)
+    pending = order
+    devices = [_DEVICE_TESTS.get(path.stem.removeprefix("test_")) for _, path, _ in cases]
     results: dict[int, TestResult] = {}
     with TemporaryDirectory(prefix="uik-") as scratch, ThreadPoolExecutor(max_workers=workers) as pool:
         running = {}
         try:
             while True:
                 while len(running) < workers:
-                    index = next(pending, None)
+                    index = _take_ready(pending, devices, running)
                     if index is None:
                         break
                     name, test_path, arguments = cases[index]
