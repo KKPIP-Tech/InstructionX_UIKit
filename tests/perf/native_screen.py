@@ -125,6 +125,18 @@ def _read_xcb_client(window):
         free(error)
 
 
+def read_composed_client(window):
+    """在 Qt 已提交目标帧后等待 Windows 桌面合成，只读一次客户区。"""
+    if sys.platform == "win32":
+        flush = ctypes.WinDLL("dwmapi").DwmFlush
+        flush.argtypes = []
+        flush.restype = ctypes.c_long
+        status = flush()
+        if status != 0:
+            raise RuntimeError(f"等待桌面合成失败，HRESULT={status:#x}")
+    return read_window_client(window)
+
+
 def read_settled_client(window, timeout_ms=3000):
     """在测试主动调整大小后，等指定的物理尺寸真正生效，拒绝旧画面与截断图。"""
     from tests.perf.qt_window_check import wait_for_scene

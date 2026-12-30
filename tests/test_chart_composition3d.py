@@ -56,12 +56,12 @@ class Composition(unittest.TestCase):
 
     @unittest.skipUnless(APP.platformName()=="windows","需要实窗")
     def test_window(self):
-        from tests.perf.native_screen import read_window_client
+        from tests.perf.native_screen import read_composed_client
         from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
         self.enterContext(checked_callbacks())
 
         def image():
-            a = read_window_client(w).convertToFormat(QImage.Format_RGBA8888)
+            a = read_composed_client(w).convertToFormat(QImage.Format_RGBA8888)
             return np.frombuffer(a.constBits(),np.uint8).reshape(a.height(),a.width(),4).copy()
 
         for key in ("scatter3D","surface3D","isosurface3D"):
@@ -80,13 +80,15 @@ class Composition(unittest.TestCase):
                 v.installEventFilter(h)
             for i in range(4):
                 p.play(.6)
-                wait_for_scene(lambda:port.stats["dataRevision"]==w._geometry_version,"绘制数据")
+                wait_for_scene(lambda: port._activity._submitted and port.stats["dataRevision"] == w._geometry_version, "绘制数据")
             self.assertEqual(len(h.events),4,(key,h.events))
             self.assertTrue(all(name=="Surface" and direct for name,_,direct in h.events),h.events)
             latest = image()
             self.assertGreater(np.count_nonzero(base!=latest),800,key)
+            previous = port.stats["frames"]
             w._request()
-            QTest.qWait(130)
+            wait_for_scene(lambda: port._activity._submitted and port.stats["frames"] > previous,
+                           "完整重绘并提交")
             full = image()
             self.assertLessEqual(np.count_nonzero(latest!=full),12,key)
             h.events.clear()
@@ -104,7 +106,7 @@ class Composition(unittest.TestCase):
             QTest.qWait(60)
             self.assertEqual(count,port.stats["frames"])
             w.show()
-            wait_for_scene(lambda:port.stats["dataRevision"]==w._geometry_version,"恢复最新数据")
+            wait_for_scene(lambda: port._activity._submitted and port.stats["dataRevision"] == w._geometry_version, "恢复最新数据")
             w.close()
 
 

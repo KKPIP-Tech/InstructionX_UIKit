@@ -28,6 +28,31 @@ ThemeManager.instance().apply(APP)
 
 
 class WindowCapture(unittest.TestCase):
+    def test_wait_for_composition(self):
+        from tests.perf import native_screen as screen
+
+        events = []
+        window = object()
+        with (patch.object(screen.ctypes, "WinDLL", create=True) as dll,
+              patch.object(screen, "read_window_client", side_effect=lambda w: events.append(w)) as read):
+            with patch.object(screen.sys, "platform", "win32"):
+                flush = dll.return_value.DwmFlush
+                flush.side_effect = lambda: events.append("合成") or 0
+                screen.read_composed_client(window)
+                self.assertEqual(events, ["合成", window])
+                dll.assert_called_once_with("dwmapi")
+                flush.side_effect = None
+                flush.return_value = -1
+                with self.assertRaisesRegex(RuntimeError, "HRESULT"):
+                    screen.read_composed_client(window)
+                read.assert_called_once_with(window)
+                self.assertEqual(flush.call_count, 2)
+            dll.reset_mock()
+            with patch.object(screen.sys, "platform", "linux"):
+                screen.read_composed_client(window)
+                dll.assert_not_called()
+                self.assertEqual(events, ["合成", window, window])
+
     def test_stale_then_current_wrong_and_stalled(self):
         from PySide6.QtCore import QSize
         from PySide6.QtGui import QImage

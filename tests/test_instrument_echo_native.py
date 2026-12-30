@@ -112,8 +112,8 @@ def check_projection(app):
 
 def _client(w):
     if sys.platform == "win32":
-        from tests.perf.native_screen import read_window_client
-        return read_window_client(w)
+        from tests.perf.native_screen import read_composed_client
+        return read_composed_client(w)
     return w.grab().toImage()
 
 

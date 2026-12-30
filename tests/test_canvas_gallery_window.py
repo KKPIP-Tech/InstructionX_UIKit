@@ -26,7 +26,7 @@ from InstructionX_UIKit.charts.canvas_map import CanvasComponentsChartViewport  
 from InstructionX_UIKit.charts.canvas_viewport import CanvasLineViewport  # noqa: E402
 from InstructionX_UIKit.theme import ThemeManager  # noqa: E402
 from demo.pages.charts import ChartDemoCard, MassiveDataDemo, MultiChartWallDemo  # noqa: E402
-from tests.perf.native_screen import read_window_client  # noqa: E402
+from tests.perf.native_screen import read_composed_client  # noqa: E402
 from tests.perf.qt_frame_probe import position_window  # noqa: E402
 from tests.perf.qt_window_check import checked_callbacks, wait_for_scene, wait_for_worker  # noqa: E402
 from tests.perf.qt_workspace import dispose, passive  # noqa: E402
@@ -74,7 +74,7 @@ def inspect_rows(window, page, charts, stage):
             previous = top
             page.verticalScrollBar().setValue(top - (page.viewport().height() - chart.height()) // 2)
             QTest.qWait(85)
-            image = read_window_client(window)
+            image = read_composed_client(window)
             ratio = image.width() / window.width()
         title = getattr(chart.parentWidget(), "title_text", type(chart.parentWidget()).__name__)
         identity = (stage, index, title)
@@ -214,7 +214,7 @@ def exercise_live(window, page, massive, charts):
 def exercise_wall(window, reader, wall):
     """滚动页和多视口之间切换时，首帧就要可见。采集同一张客户区图，排除标题变化。"""
     def bodies():
-        frame = read_window_client(window)
+        frame = read_composed_client(window)
         ratio = frame.width() / window.width()
         values = []
         for chart in wall.charts:
@@ -300,8 +300,9 @@ def exercise(window):
             wait_for_worker(lambda: massive._ys is not None and massive._worker is None
                             and massive.chart.isVisible(),
                             "切回后巨量曲线入图")
+            wait_for_scene(lambda: massive._res is not None and massive.chart._viewport._activity._submitted,
+                           "首次曲线读数与画面提交")
             inspect_rows(window, reader.massive_page, [massive.chart], "首次后台生成曲线")
-            wait_for_scene(lambda: massive._res is not None, "曲线读数")
             assert massive._threaded_used and len(massive._ys) == 1_500_000
             assert massive._plot.geometry().bottom() < massive.panel.geometry().top()
             assert massive.rect().contains(massive._plot.geometry())

@@ -45,13 +45,13 @@ class Notes(unittest.TestCase):
 
     @unittest.skipUnless(APP.platformName()=="windows","需要实窗")
     def test_window(self):
-        from tests.perf.native_screen import read_window_client
+        from tests.perf.native_screen import read_composed_client
         from tests.perf.qt_window_check import checked_callbacks, wait_for_scene
         from test_chart_composition3d import Watch
         self.enterContext(checked_callbacks())
 
         def image():
-            a = read_window_client(w).convertToFormat(QImage.Format_RGBA8888)
+            a = read_composed_client(w).convertToFormat(QImage.Format_RGBA8888)
             return np.frombuffer(a.constBits(),np.uint8).reshape(a.height(),a.width(),4).copy()
 
         p = Player("contour3D")
@@ -80,7 +80,7 @@ class Notes(unittest.TestCase):
             for n in (1,4,3):
                 for _ in range(n):
                     p.play(.36)
-                wait_for_scene(lambda:port.stats["dataRevision"]==w._geometry_version,"更新标签")
+                wait_for_scene(lambda: port._activity._submitted and port.stats["dataRevision"] == w._geometry_version, "更新标签")
             QTest.qWait(70)
             areas = [bounds for name,bounds,_ in watch.events if name=="Overlay"]
             self.assertTrue(areas)
@@ -89,8 +89,10 @@ class Notes(unittest.TestCase):
             self.assertEqual(direct,[True]*3,watch.events)
             partial = image()
             self.assertGreater(np.count_nonzero(first!=partial),100)
+            previous = port.stats["frames"]
             w._request()
-            QTest.qWait(130)
+            wait_for_scene(lambda: port._activity._submitted and port.stats["frames"] > previous,
+                           "完整重绘并提交")
             full = image()
             self.assertLessEqual(np.count_nonzero(partial!=full),12,k)
 
