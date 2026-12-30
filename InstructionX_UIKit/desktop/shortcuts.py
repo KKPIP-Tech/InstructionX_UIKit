@@ -63,11 +63,12 @@ class ShortcutManager(QObject):
         for shortcut, command_ids in self._conflicts.items():
             self.conflict_detected.emit(shortcut, command_ids)
 
+        blocked = {key for ids in self._conflicts.values() for key in ids}
         for spec in self._registry.commands:
             if (
                 not spec.enabled
                 or not spec.shortcut
-                or spec.shortcut.casefold() in self._conflicts
+                or spec.command_id in blocked
             ):
                 continue
             shortcut = QShortcut(QKeySequence(spec.shortcut), self._host)
