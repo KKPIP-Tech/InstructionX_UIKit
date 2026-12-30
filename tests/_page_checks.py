@@ -27,6 +27,13 @@ def page_keys(leaves, requested=None):
     return [key for key in keys if key in selected]
 
 
+def page_shard(keys, index, count):
+    """按导航顺序交错分组，让各组都包含轻重页面。下标从 1 开始。"""
+    if not 1 <= index <= count <= len(keys):
+        raise ValueError("分组编号、组数与页面数不符")
+    return keys[index - 1::count]
+
+
 def current_page(window, key):
     """页面尚未加载、切换无效和空白占位都不能用上一个页面的截图代替。"""
     page = window._page_cache.get(key)

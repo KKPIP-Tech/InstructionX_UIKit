@@ -19,7 +19,7 @@ from PySide6.QtWidgets import QApplication
 from demo.main_window import MainWindow
 from demo.manual.examples import lessons
 from InstructionX_UIKit import ThemeManager
-from tests._page_checks import current_page, page_keys
+from tests._page_checks import current_page, page_keys, page_shard
 from tests.perf.qt_window_check import checked_callbacks
 from tests.perf.qt_workspace import dispose, passive
 
@@ -61,6 +61,18 @@ class Navigation(unittest.TestCase):
         self.window.resize(1280, 800)
         self.window.show()
         APP.processEvents()
+
+    def test_visual_shards(self):
+        keys = page_keys(self.window.nav_leaves())
+        for size in (1, 8, len(keys)-1, len(keys)):
+            for count in (1, min(size, 3), size):
+                groups = [page_shard(keys[:size], n, count) for n in range(1, count+1)]
+                self.assertTrue(all(groups))
+                self.assertCountEqual([k for group in groups for k in group], keys[:size])
+                self.assertEqual([groups[i % count][i // count] for i in range(size)], keys[:size])
+        for index, count in [(0, 3), (4, 3), (-1, 2), (1, 0), (1, len(keys)+1)]:
+            with self.subTest(index=index, count=count), self.assertRaises(ValueError):
+                page_shard(keys, index, count)
 
     def test_full_scope_and_selective_capture(self):
         leaves = self.window.nav_leaves()

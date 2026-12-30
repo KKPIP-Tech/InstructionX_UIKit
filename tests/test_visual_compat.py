@@ -27,7 +27,7 @@ from InstructionX_UIKit.theme import ThemeManager, build_qss
 from demo.main_window import MainWindow
 from tests.perf.qt_window_check import gui_thread_gc, wait_for_scene, wait_for_worker
 from tests._sample_roots import demo_sample_roots
-from tests._page_checks import current_page, page_keys
+from tests._page_checks import current_page, page_keys, page_shard
 
 app = QApplication.instance() or QApplication(sys.argv)
 _RULE = 'QWidget[role="code"] QLabel { background-color: transparent; }'
@@ -141,12 +141,17 @@ def _close(window):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--settle", type=int, default=300)
-    parser.add_argument("--pages", nargs="*")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--pages", nargs="*")
+    selection.add_argument("--shard", nargs=2, type=int, metavar=("INDEX", "COUNT"),
+                           help="按导航顺序交错选页，编号从 1 开始，只接受单主题")
     parser.add_argument("--modes", nargs="+", choices=["light", "dark"],
                         default=["light", "dark"])
     args = parser.parse_args()
     if len(args.modes) != len(set(args.modes)) or args.settle < 0:
         parser.error("主题不可重复，等待时间不能为负")
+    if args.shard and len(args.modes) != 1:
+        parser.error("分组执行时每次只能选择一个主题")
     tm = ThemeManager.instance()
     tm.set_mode("light")
     tm.apply(app)
@@ -159,7 +164,8 @@ def main():
 
     navigation = MainWindow()
     try:
-        keys = page_keys(navigation.nav_leaves(), args.pages)
+        catalog = page_keys(navigation.nav_leaves(), args.pages)
+        keys = page_shard(catalog, *args.shard) if args.shard else catalog
     finally:
         _close(navigation)
 
@@ -244,8 +250,11 @@ def main():
         "mismatches": mismatches,
         "pages": compared,
     }
-    # 测试墙按主题分开执行时，两组结果互不覆盖。直接执行仍输出合并报告。
+    # 测试墙的分组结果互不覆盖，直接运行的报告名保持不变。
     filename = f"result_{args.modes[0]}.json" if len(args.modes) == 1 else "result.json"
+    if args.shard:
+        index, count = args.shard
+        filename = f"result_{args.modes[0]}_{index}of{count}.json"
     (output / filename).write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     expected = {(key, mode) for key in keys for mode in args.modes}
@@ -254,7 +263,10 @@ def main():
         raise AssertionError(f"页面状态缺失、重复或错误，缺少 {expected - actual}，额外 {actual - expected}")
     if mismatches:
         raise AssertionError(f"QSS 对照存在像素差异: {mismatches}")
-    print(f"  [通过] {len(compared)} 个页面状态的最终 RGBA 像素零差异")
+    if args.shard:
+        evidence = dict(catalog=catalog, pages=compared, settle_ms=args.settle)
+        print("[逐页对照] " + json.dumps(evidence, ensure_ascii=False), flush=True)
+    print(f"  [通过] {len(compared)} 个页面状态的最终 RGBA 像素零差异", flush=True)
     return 0
 
 
