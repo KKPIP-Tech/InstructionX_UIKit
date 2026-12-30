@@ -29,6 +29,8 @@ LAWS = {
     "Notification": ("Subject.nested_delivery", "Subject.fresh_once"),
 }
 REPAIRS = {
+    "Callbacks": ("Subject.after_close", "Subject.installed", "Subject.notify_clean",
+                  "Subject.after_refresh", "Subject.safe"),
     "Publishing": ("Subject.publication", "Subject.advance_owns", "Subject.isolated", "Subject.safe"),
 }
 DEPTH = 6
