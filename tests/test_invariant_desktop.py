@@ -28,6 +28,34 @@ class DesktopChecks(unittest.TestCase):
     def save(self, name, text):
         (self.root / desktop.script(name)).write_text(text, encoding="utf-8")
 
+    def test_capture_revisions(self):
+        """已合并的两个分支对可采集，错误分支、过期提交或源码分歧均不可冒充。"""
+        from tests.perf.medical_capture import _capture_revisions
+
+        def read(branch, source, head="tip", base="src", changed=""):
+            commands = {
+                ("branch", "--show-current"): branch,
+                ("rev-parse", f"refs/heads/{source}", f"refs/heads/{branch or 'uniform_test'}", "HEAD"):
+                    f"src\ntip\n{head}",
+                ("merge-base", "src", "tip"): base,
+                ("diff", "--name-only", "--ignore-submodules=none", "src", "tip", "--", ".", ":(exclude)tests"):
+                    changed,
+            }
+            return _capture_revisions(lambda *args: commands[args])
+
+        for branch, source in (("uniform_test", "uniform_style"), ("test", "dev")):
+            with self.subTest(branch=branch):
+                self.assertEqual(read(branch, source), ("src", "tip"))
+                with self.assertRaisesRegex(RuntimeError, "合入"):
+                    read(branch, source, base="older")
+                with self.assertRaisesRegex(RuntimeError, "目录外"):
+                    read(branch, source, changed="demo/main_window.py")
+        self.assertEqual(read("", "uniform_style"), ("src", "tip"))
+        with self.assertRaisesRegex(RuntimeError, "测试分支的最新提交"):
+            read("", "uniform_style", head="older")
+        with self.assertRaisesRegex(RuntimeError, "实窗采集"):
+            read("dev", "dev")
+
     def test_whole_internal_and_partial(self):
         report = dict(skipped={"tests/test_blueprint_drag_native.py": "窗口"},
                       notices={"tests/test_chart_grid3d.py": {"skipped": 1},

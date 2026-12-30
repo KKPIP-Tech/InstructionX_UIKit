@@ -71,13 +71,25 @@ class Recorder(ProfiledApplication):
         region[name] = dict(submitted=now(), version=version, **evidence)
 
 
+def _capture_revisions(git):
+    """按实际测试分支记录版本，并确认合并后只有 tests 目录允许不同。"""
+    # 保留原先分离 HEAD 恰好指向 uniform_test 最新提交的采集方式。
+    branch = git("branch", "--show-current") or "uniform_test"
+    source = {"uniform_test": "uniform_style", "test": "dev"}.get(branch)
+    if source is None:
+        raise RuntimeError("实窗采集需要在 uniform_test 或 test 分支运行")
+    src, test, head = git("rev-parse", f"refs/heads/{source}", f"refs/heads/{branch}", "HEAD").splitlines()
+    if head != test or git("merge-base", src, test) != src:
+        raise RuntimeError(f"请先将 {source} 合入 {branch}，再从该测试分支的最新提交采集")
+    if git("diff", "--name-only", "--ignore-submodules=none", src, test, "--", ".", ":(exclude)tests"):
+        raise RuntimeError(f"{branch} 与 {source} 在 tests 目录外存在差异")
+    return src, test
+
+
 def identity():
     def git(*args):
         return subprocess.check_output(["git", *args], text=True).strip()
-    src, test = git("rev-parse", "uniform_style", "uniform_test").splitlines()
-    if git("rev-parse", "HEAD") != test:
-        raise RuntimeError("在同步后的测试分支采集")
-    subprocess.run(["git", "merge-base", "--is-ancestor", src, test], check=True)
+    src, test = _capture_revisions(git)
     dirty = git("status", "--porcelain", "--untracked-files=all")
     patch = None
     if dirty:
