@@ -16,7 +16,7 @@ from tempfile import NamedTemporaryFile
 from typing import Any
 
 from ..i18n import tr
-from .layout import WorkspaceLayout
+from .layout import WorkspaceLayout, _layout_version
 
 __all__ = ["LayoutPersistence"]
 
@@ -79,7 +79,7 @@ class LayoutPersistence:
             return None, (tr(None, "layout.file_missing", path=target),)
         try:
             payload: Any = json.loads(target.read_text(encoding="utf-8"))
-        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError, RecursionError) as exc:
             return None, (tr(None, "layout.read_failed", error=exc),)
         if not isinstance(payload, dict):
             return None, (tr(None, "layout.file_object"),)
@@ -105,10 +105,7 @@ class LayoutPersistence:
         version_value = payload.get(
             "layout_version", payload.get("version", WorkspaceLayout.CURRENT_VERSION)
         )
-        try:
-            version = int(version_value)
-        except (TypeError, ValueError) as exc:
-            raise ValueError(tr(None, "layout.version_int")) from exc
+        version = _layout_version(version_value)
         if version >= WorkspaceLayout.CURRENT_VERSION:
             return dict(payload)
         if migrations is None:
@@ -134,13 +131,15 @@ class LayoutPersistence:
                 "layout_version", migrated.get("version", version + 1)
             )
             try:
-                next_version = int(next_version_value)
-            except (TypeError, ValueError) as exc:
+                next_version = _layout_version(next_version_value)
+            except ValueError as exc:
                 raise ValueError(tr(None, "layout.next_int")) from exc
             if next_version <= version:
                 raise ValueError(
                     tr(None, "layout.next_version", version=version, next_version=next_version)
                 )
+            if next_version > WorkspaceLayout.CURRENT_VERSION:
+                raise ValueError(tr(None, "layout.version", version=next_version))
             version = next_version
         migrated["layout_version"] = WorkspaceLayout.CURRENT_VERSION
         return migrated
