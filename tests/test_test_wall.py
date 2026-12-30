@@ -118,9 +118,39 @@ def check_parallel() -> None:
     print("[通过] CPU 核数、并行补位、结果顺序、日志隔离与并行度校验")
 
 
+def check_inherited_log() -> None:
+    """被系统延迟回收的其他句柄不应影响已有退出码。模拟日志还被只读观察者持有。"""
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        scripts = root / "tests"
+        scripts.mkdir()
+        (scripts / "test_writer.py").write_text(
+            "import sys\nprint('正文' * 65536)\nprint('警告', file=sys.stderr)\n", encoding="utf-8")
+        saved = []
+        launch = subprocess.Popen
+
+        def observe(*args, **options):
+            # 复制一个继承的写端，由测试本身负责关闭，不启动游离的后台任务。
+            for stream in ("stdout", "stderr"):
+                if hasattr(options.get(stream), "fileno"):
+                    saved.append(os.dup(options[stream].fileno()))
+            return launch(*args, **options)
+
+        logs = StringIO()
+        try:
+            with patch("tools.run_test_wall.subprocess.Popen", side_effect=observe), redirect_stderr(logs):
+                task, = run_test_wall(root, timeout_seconds=5, jobs=1)
+            check(len(saved) == 2 and task.returncode == 0, "输出被其他句柄引用时未能正常回收")
+            check("正文" * 65536 + "\n警告\nEND" in logs.getvalue(), "大块输出或诊断发生丢失")
+        finally:
+            for fd in saved:
+                os.close(fd)
+
+
 def main() -> int:
     check_qt_lock()
     check_parallel()
+    check_inherited_log()
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
         tests_dir = root / "tests"
