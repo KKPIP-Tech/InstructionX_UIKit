@@ -26,6 +26,35 @@ def until(app, check):
     wait_for_worker(check, "展墙或工作台状态更新", 30000)
 
 
+def verify_visibility(app, board):
+    """即使上一轮读数先于视图重算到达，也要在全部命中缓存时更新面板。"""
+    pages = board.pages
+    view = board.view
+
+    def settled(shown):
+        info = view.diagnostics()["pages"]
+        return (info["visible"] == 32 * shown and len(info["display"]) == shown
+                and f"{shown} / 2" in board.stats.text() and not pages.timer.isActive())
+
+    until(app, lambda: settled(2))
+    for visible in (False, True):
+        board.layers["gaussian"].setChecked(visible)
+        assert view.layer_visible("gaussian") is visible and not pages.pending
+        # 两次读取之间不处理 Qt 事件。旧计时器已经到期，场景更新仍在队列中。
+        pages._drain()
+        assert pages.timer.isActive(), "视图尚未重算，不能用旧统计结束观察"
+        until(app, lambda: settled(2 if visible else 0))
+        assert not pages.pending
+
+    board.hide()
+    board.layers["gaussian"].setChecked(False)
+    assert not pages.timer.isActive()
+    board.show()
+    until(app, lambda: settled(0))
+    board.layers["gaussian"].setChecked(True)
+    until(app, lambda: settled(2))
+
+
 def check_fixture(app):
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -69,6 +98,7 @@ def check_fixture(app):
         until(app, lambda: "0 / 2" in board.stats.text())
         board.layers["gaussian"].setChecked(True)
         until(app, lambda: "2 / 2" in board.stats.text())
+        verify_visibility(app, board)
         board.assets.setCurrentIndex(0)
         assert not board.view.scene.gaussians and not board.pages.pending
         dispose(board)
