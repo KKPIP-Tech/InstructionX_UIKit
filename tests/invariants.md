@@ -115,7 +115,7 @@ QT_QPA_PLATFORM=xcb .venv/bin/python tests/test_canvas_default_pages.py
 - [样本目录检查](test_invariant_sample_roots.py)同时核对空目录和指定目录。页面验证与使用手册也必须尊重这些路径。用 [test_visual_compat.py](test_visual_compat.py) 的 `--pages` 选页时，[导航检查](test_invariant_pages.py)要求名称都存在、非空且不重复，并检查切换后实际显示的页面。
 - [空间分页](test_invariant_spatial.py)生成两个编号不连续的测站，合计 65,544 点，核对跨块行号、换站后身份和取消。已有本机公开数据时，把 `UIKIT_SPATIAL_DATA` 指向空间数据根目录，分别执行 `python tests/test_spatial_data.py --full` 和 `python tests/test_spatial_gallery.py --full`。两次全读分别遍历测站和 PLY 文件。允许使用本地 `.spatial-cache`，不要提交缓存。只跑默认命令会标记尚未读取的部分。
 - 在 Windows 图形会话另跑 `python tests/test_spatial_gallery_demo.py --desktop` 和 `python tests/test_spatial_wall.py --desktop --out temp/本次新目录`。展墙会逐件检查同一帧的可见像素。没有对应输入时保留生成样本的检查，并标记缺少的公开数据。
-- 常规展墙测试采用 GUI 线程回收。要单独诊断自动回收下的重复开窗，可把 `UIKIT_SPATIAL_DATA` 指向空目录，在独立进程执行 `python -X faulthandler tests/test_spatial_wall.py --desktop --cycles 8 --natural-gc`。该场景曾出现异常退出，保留日志、退出码和最近一轮窗口序号。一次未触发不能证明问题已修复。
+- 常规展墙测试使用解释器自动回收，实窗补测在同一进程连续开关八次小型展墙，再核对可用的公开展墙。单独复测可将 `UIKIT_SPATIAL_DATA` 指向空目录，执行 `python -X faulthandler tests/test_spatial_wall.py --desktop --cycles 8`，再加 `--gui-gc` 对照逐窗界面线程回收。每次均需通过，异常退出时保留日志、退出码和最近一轮窗口序号。资源的旧包装失效及相邻块隔离另由 `test_invariant_discovery.py` 和 `Handles` 的双向回放核对。
 
 ## 原生图表和缩放
 

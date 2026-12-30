@@ -62,7 +62,7 @@ class DesktopChecks(unittest.TestCase):
         self.env["UIKIT_REAL"] = "stale"
         for name, args in (("scene_graph_chart", []), ("spatial_guides", ["--desktop"]),
                            ("spatial_lod_pixels", ["--desktop"]), ("spatial_gallery", ["--full"]),
-                           ("spatial_wall", ["--desktop", "--out", str(self.root / "spatial_wall")])):
+                           ("spatial_wall", ["--desktop", "--cycles", "8", "--out", str(self.root / "spatial_wall")])):
             real = "1" if name == "scene_graph_chart" else None
             self.save(name, f"import os,sys\nassert sys.argv[1:] == {args!r}\n"
                             f"assert os.environ.get('UIKIT_REAL') == {real!r}\nprint('确认')\n")

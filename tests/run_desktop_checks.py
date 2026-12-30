@@ -108,7 +108,8 @@ def run_one(name, root, output, env, *, timeout=360):
     if name in READ_ALL:
         args.append("--full")
     if name == "spatial_wall":
-        args.extend(["--out", str(folder)])
+        # 同进程交替释放和创建，验证新窗口不会借到前一代视图的资源。
+        args.extend(["--cycles", "8", "--out", str(folder)])
     command = [sys.executable, "-X", "faulthandler", "-u", str(program), *args]
     started = time.monotonic()
     log = folder / "process.log"

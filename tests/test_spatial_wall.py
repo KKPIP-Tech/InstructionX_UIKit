@@ -129,13 +129,15 @@ def main():
     parser.add_argument("--fullscreen", action="store_true")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--cycles", type=int, default=1, help="在同一进程中创建和销毁小型展墙的次数")
-    parser.add_argument("--natural-gc", action="store_true", help="保留解释器自动回收时机，单独排查重复建窗")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--natural-gc", action="store_true", help="按解释器默认回收时机验证开窗（默认）")
+    mode.add_argument("--gui-gc", action="store_true", help="对照模式，仅在界面线程逐窗回收")
     options = parser.parse_args()
     if options.cycles < 1:
         parser.error("至少运行一个完整周期")
-    # 常规验证沿用逐页验收的回收边界。诊断模式保留原调度，不自动重试失败的窗口。
-    collect = nullcontext if options.natural_gc else gui_thread_gc
-    print("回收方式", "自动" if options.natural_gc else "界面线程逐窗回收", flush=True)
+    # 常规验证保留旧包装跨越新一轮分配的机会。每轮都校验，不对失败窗口自动重试。
+    collect = gui_thread_gc if options.gui_gc else nullcontext
+    print("回收方式", "界面线程逐窗回收" if options.gui_gc else "自动", flush=True)
     app = QApplication.instance() or QApplication([])
     ThemeManager.instance().apply(app)
     with TemporaryDirectory() as tmp:
