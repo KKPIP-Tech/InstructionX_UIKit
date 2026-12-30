@@ -13,7 +13,7 @@
 | 重放修复前的输入 | `& .venv\Scripts\python.exe tests/test_invariant_known.py --strict` | 12 个常规断言，含 20,001 次替换和一次撤销 |
 | 单独调查一次换源 | `& .venv\Scripts\python.exe tests/test_invariant_source_orders.py SourceOrders.test_orders` | 出错时查看组件名和完整事件次序 |
 
-Linux 可换用 `.venv/bin/python`，按当前环境设置 `QT_QPA_FONTDIR`，或传入 `--font-dir`。全量回归以 `offscreen` 作为默认平台，历史 Canvas 脚本仍有自行选择桌面平台的情况。无显示器的 Linux 按已有工作流使用 `xvfb-run -a` 提供显示环境。已有 CI 入口仍是 [tools/run_test_wall.py](../tools/run_test_wall.py)。新入口调用同一个并行运行器并独立核查结果。不会触发远程任务。仅局部复测需要控制并发时使用 `-j 1` 等参数。不要设置 `PYTHONOPTIMIZE` 或使用 `-O`，它们会移除原有脚本中的断言。
+Linux 可换用 `.venv/bin/python`，按当前环境设置 `QT_QPA_FONTDIR`，或传入 `--font-dir`。全量回归以 `offscreen` 作为默认平台，历史 Canvas 脚本仍有自行选择桌面平台的情况。无显示器的 Linux 按已有工作流使用 `xvfb-run -a` 提供显示环境。已有 CI 入口仍是 [tools/run_test_wall.py](../tools/run_test_wall.py)。新入口调用同一个并行运行器并独立核查结果。离屏与实窗脚本超时后保留已输出的日志并记录退出码 124。Windows 按测试进程的 PID 清理启动器及其子进程，Linux 在独立会话中回收该脚本的进程组。不会触发远程任务。仅局部复测需要控制并发时使用 `-j 1` 等参数。不要设置 `PYTHONOPTIMIZE` 或使用 `-O`，它们会移除原有脚本中的断言。
 
 默认以离屏插件执行，每次在 `temp/invariant-runs/` 下创建独立目录。入口不继承图鉴筛选、图鉴证据目录及 `UIKIT_REAL`。使用 `--no-samples` 时只调整子进程环境，解除可选的影片、ECG、WS/T、DCMTK 和空间负载路径。如已明确要求机构变体或独立分割读取器，请另开一次有样本运行。已有图像、输入和用户环境不需要移动。具体格式见[医疗测试说明](medical-inputs.md)。
 

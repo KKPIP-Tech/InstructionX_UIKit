@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from tests.run_invariants import child_environment, evidence_id, revision
+from tools.run_test_wall import stop_test_process
 from tests.wall_report import audit, expected_names, inspect_outputs, read_text
 
 
@@ -144,11 +145,16 @@ def run_one(name, root, output, env, *, timeout=360):
             child["UIKIT_REAL"] = "1"
         else:
             child.pop("UIKIT_REAL", None)
-        try:
-            code = subprocess.run(command, cwd=root, env=child, stdout=stream, stderr=subprocess.STDOUT,
-                                  timeout=timeout).returncode
-        except subprocess.TimeoutExpired:
-            code, timed_out = 124, True
+        with subprocess.Popen(command, cwd=root, env=child, stdout=stream, stderr=subprocess.STDOUT,
+                              start_new_session=os.name == "posix") as process:
+            try:
+                code = process.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                stop_test_process(process)
+                code, timed_out = 124, True
+            except BaseException:
+                stop_test_process(process)
+                raise
     row = dict(name=script(name), arguments=args, real=name in REAL, returncode=code, timed_out=timed_out,
                skip_reason=None, seconds=round(time.monotonic()-started, 3))
     text = log.read_bytes().decode("utf-8", errors="replace").replace("\r\n", "\n")
