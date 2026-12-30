@@ -126,9 +126,8 @@ def main() -> int:
         tests_dir = root / "tests"
         tests_dir.mkdir()
         (tests_dir / "test_fast.py").write_text("raise SystemExit(0)\n", encoding="utf-8")
-        (tests_dir / "test_slow.py").write_text(
-            "import time\nprint('等待超时')\ntime.sleep(3)\n", encoding="utf-8"
-        )
+        from tests._test_descendants import check_released, script as sleeper
+        (tests_dir / "test_slow.py").write_text(sleeper(), encoding="utf-8")
 
         with patch("tools.run_test_wall.verify_environment", side_effect=ValueError("版本漂移")), \
                 patch("tools.run_test_wall.subprocess.Popen") as run, TestCase().assertRaisesRegex(ValueError, "版本漂移"):
@@ -138,7 +137,8 @@ def main() -> int:
         check([path.name for path in discovered] == ["test_fast.py", "test_slow.py"], "发现顺序错误")
         diagnostics = StringIO()
         with redirect_stderr(diagnostics):
-            results = run_test_wall(root, timeout_seconds=1, jobs=2)
+            results = run_test_wall(root, timeout_seconds=3, jobs=2)
+        check_released(root)
         check(results[0].returncode == 0 and not results[0].timed_out, "快速脚本应通过")
         check(results[1].returncode == 124 and results[1].timed_out, "超时脚本应返回 124")
         check("等待超时" in diagnostics.getvalue(), "超时前的中文输出应保留")

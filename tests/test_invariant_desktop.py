@@ -182,6 +182,17 @@ print("单独执行")
         with self.assertRaisesRegex(ValueError, "不一致"):
             desktop.verify_run(base, self.root)
 
+    def test_timeout_descendants(self):
+        from tests._test_descendants import check_released, script
+
+        self.save("chart_grid3d", script())
+        row = desktop.run_one("chart_grid3d", self.root, self.root, self.env, timeout=3)
+        self.assertTrue(row["timed_out"])
+        self.assertEqual(row["returncode"], 124)
+        self.assertFalse(row["passed"])
+        check_released(self.root)
+        self.assertIn("等待超时", (self.root/"chart_grid3d"/"process.log").read_text("utf8"))
+
     def test_process_and_empty_records(self):
         for name, code, passed in (
             ("blueprint_drag_native", "import sys\nassert sys.argv[1:] == ['--client']\nprint('完成')", True),
