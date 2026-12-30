@@ -2,7 +2,7 @@
 
 ## 尚未发布
 
-以下改动截至 2026-12-28，开发预览版仍为 `alpha v1.0.5`。从旧环境升级时，请在仓库根目录执行 `uv sync --locked --no-install-project`，再运行 `uv run --no-sync python tools/check_qt_lock.py`。[安装说明](docs/USAGE.md#1-安装)
+当前开发预览版为 `alpha v1.0.6`，包内版本标识为 `alpha-v1.0.6`，打包版本为 `1.0.6a1`。从旧环境升级时，请在仓库根目录执行 `uv sync --locked --no-install-project`，再运行 `uv run --no-sync python tools/check_qt_lock.py`。[安装说明](docs/USAGE.md#1-安装)
 
 ### 图表
 

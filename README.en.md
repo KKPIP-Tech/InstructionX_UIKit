@@ -1,7 +1,7 @@
 # <a name="readme-top"></a>![InstructionX UIKit](docs/assets/instructionx-uikit.svg)
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/dynamic/regex?url=https://raw.githubusercontent.com/KKPIP-Tech/InstructionX_UIKit/dev/InstructionX_UIKit/__init__.py&amp;search=__version__%20%3D%20%22%28%5Cw%2B%29-%28v%5B0-9.%5D%2B%29&amp;replace=%241%20%242&amp;label=version" alt="InstructionX UIKit alpha v1.0.5"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/static/v1?label=version&amp;message=alpha%20v1.0.6" alt="InstructionX UIKit alpha v1.0.6"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/python/required-version-toml?tomlFilePath=https://raw.githubusercontent.com/KKPIP-Tech/InstructionX_UIKit/dev/pyproject.toml&amp;logo=python" alt="Python 3.14+"></a>
   <a href="requirements.txt"><img src="https://img.shields.io/badge/dynamic/regex?url=https://raw.githubusercontent.com/KKPIP-Tech/InstructionX_UIKit/dev/requirements.txt&amp;search=PySide6%3D%3D%28%5B0-9.%5D%2B%29&amp;replace=%241&amp;label=PySide6&amp;logo=qt" alt="PySide6 6.12.0"></a>
   <a href="#quick-start"><img src="https://img.shields.io/static/v1?label=platform&amp;message=Windows%20%7C%20macOS%20%7C%20Linux" alt="Windows, macOS, Linux"></a>
