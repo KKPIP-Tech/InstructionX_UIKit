@@ -71,6 +71,93 @@ class DesktopChecks(unittest.TestCase):
             self.assertEqual(row["real"], real is not None)
         self.assertEqual(self.env["UIKIT_REAL"], "stale")
 
+    def test_parallel_plan(self):
+        plan = list(sorted(desktop.DESKTOP | desktop.UHD | desktop.EXTRA | desktop.EXHIBITS | desktop.READ_ALL))
+        shared, exclusive = desktop.schedule(plan, 4)
+        self.assertEqual(set(shared), desktop.SHARED)
+        self.assertLessEqual(set(desktop.LONG_RUNS), set(shared))
+        self.assertEqual(shared[:len(desktop.LONG_RUNS)], list(desktop.LONG_RUNS))
+        self.assertCountEqual(shared + exclusive, plan)
+        self.assertLessEqual({"demo_component_workbench", "spatial_timeline", "canvas_gallery_window",
+                              "chart_atlas_motion", "loading_window_activity", "spatial_lod_pixels",
+                              "spatial_wall", "spatial_gallery_demo", "viewport_activity"}, set(exclusive))
+        self.assertEqual(desktop.schedule(plan, 1), ([], plan))
+        self.assertEqual(desktop.schedule(["future"], 4), ([], ["future"]))
+        for items, jobs in (([], 3), (plan, 0), (plan, -1), (plan + plan, 4)):
+            with self.assertRaises(ValueError):
+                desktop.schedule(items, jobs)
+
+    def test_parallel_isolation_and_failure(self):
+        """独立脚本在屏障前必须同时存活，独占项等两者退出。只接受一次真实执行。"""
+        independent = ["chart_grid3d", "chart_edges3d"]
+        plan = ["viewport_activity", *independent, "demo_component_workbench"]
+        # 用专属目录中的握手文件记录真实进程重叠，不依赖机器速度估测。
+        for i, name in enumerate(independent):
+            self.save(name, f"""import os, time
+from pathlib import Path
+out = Path(os.environ["IX_CHART_EVIDENCE"])
+assert out.name == {name!r}
+assert os.environ["TEMP"] == os.environ["TMP"] == os.environ["TMPDIR"]
+tmp = Path(os.environ["TEMP"])
+(tmp / "本次独占").touch(exist_ok=False)
+(out / "临时目录").write_text(str(tmp), encoding="utf8")
+(out / "进入").touch(exist_ok=False)
+peer = out.parent / {independent[1 - i]!r}
+deadline = time.monotonic() + 15
+while not (peer / "进入").exists():
+    assert time.monotonic() < deadline
+    time.sleep(0.01)
+print("两进程同时运行")
+raise SystemExit({13 if i else 0})
+""")
+        for name in (plan[0], plan[-1]):
+            self.save(name, f"""import os
+from pathlib import Path
+out = Path(os.environ["IX_CHART_EVIDENCE"])
+assert out.name == {name!r}
+for item in {independent!r}:
+    assert (out.parent/item/"result.json").is_file()
+if out.name == 'demo_component_workbench':
+    assert (out.parent/'viewport_activity'/'result.json').is_file()
+print("单独执行")
+""")
+        original = dict(self.env)
+        with redirect_stdout(StringIO()):
+            rows = desktop.execute(plan, self.root, self.root, self.env, 2)
+        self.assertEqual(original, self.env)
+        self.assertEqual([row["name"] for row in rows], [desktop.script(name) for name in plan])
+        self.assertEqual([row["returncode"] for row in rows], [0, 0, 13, 0])
+        self.assertEqual([row["passed"] for row in rows], [True, True, False, True])
+        folders = {Path((self.root/name/"临时目录").read_text(encoding="utf8")) for name in independent}
+        self.assertEqual(len(folders), 2)
+        self.assertFalse(any(path.exists() for path in folders))
+        for name, row in zip(plan, rows, strict=True):
+            self.assertEqual(json.loads((self.root/name/"result.json").read_bytes()), row)
+
+    def test_parallel_limit(self):
+        from threading import Barrier, Lock
+
+        group = ["chart_grid3d", "chart_edges3d", "chart_slices3d", "chart_volume3d"]
+        counter = Barrier(2, timeout=10)
+        lock = Lock()
+        running = set()
+        peak = []
+
+        def launch(name, *args, **kw):
+            with lock:
+                running.add(name)
+                peak.append(len(running))
+            counter.wait()
+            with lock:
+                running.remove(name)
+            return {"name": desktop.script(name), "passed": True}
+
+        with patch.object(desktop, "run_one", launch), redirect_stdout(StringIO()):
+            rows = desktop.execute(group, self.root, self.root, self.env, 2)
+        self.assertEqual(len(rows), 4)
+        self.assertEqual(max(peak), 2)
+        self.assertFalse(running)
+
     def test_proofs_and_switches(self):
         self.save("blueprint_drag_native", "print('[跳过] 需要真实窗口')")
         with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
