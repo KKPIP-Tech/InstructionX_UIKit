@@ -24,6 +24,13 @@ SOURCES = {
     "Publishing": ("desktop/persistence.py",),
     "Notification": ("charts/inbox.py", "charts/channel.py"),
 }
+# 保留最先发现问题的途径。旧模型现在能复现，并不意味着当时由 Lean 首先发现。
+ORIGINS = {
+    "Handles": "native",
+    "Callbacks": "search",
+    "Publishing": "search",
+    "Notification": "search",
+}
 LAWS = {
     "Handles": ("Subject.keeps_alias", "Subject.retained_on_resize"),
     "Callbacks": ("Subject.latest_and_close", "Subject.leak_persists"),
@@ -227,7 +234,8 @@ def run_case(name, driver, lean, folder):
               if name == "Callbacks" else None)
     if digests != {str(p): digest(p) for p in files}:
         raise ValueError("检查期间源码或搜索器发生变化")
-    return dict(search=path, reverse=reverse, events=witness["events"], reproduced=False, hidden=hidden,
+    return dict(origin=ORIGINS[name], search=path, reverse=reverse, events=witness["events"],
+                reproduced=False, hidden=hidden,
                 current_laws=record["additional_audits"], current_search=record["search"]["status"],
                 proof=first["proofs"], laws=first["required_theorems"],
                 shorter_safe_through=first.get("proven_depth"),
@@ -265,7 +273,8 @@ def main(argv=None):
             try:
                 case = run_case(name, driver, lean, out / name)
                 info["models"][name] = case
-                print(f"{name} 已修复 {case['events']}。反向核对 {case['samples']} 条，"
+                origin = {"native": "原生诊断", "search": "Lean 搜索"}[case["origin"]]
+                print(f"{name}（{origin}）已修复 {case['events']}。反向核对 {case['samples']} 条，"
                       f"共 {case['observations']} 个状态", flush=True)
             except Exception as exc:
                 bucket = "failures" if isinstance(exc, AssertionError) else "errors"

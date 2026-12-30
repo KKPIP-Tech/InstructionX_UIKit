@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""首次由 Lean 搜索提出的场景。日常回放直接断言使用契约，严格模式另验真实定时器。"""
+"""Lean 主动发现与原生诊断后建模的场景。日常回放直接断言使用契约，严格模式另验真实定时器。"""
 
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
@@ -82,6 +82,10 @@ class DiscoveryProtocol(unittest.TestCase):
         folder = Path(__file__).resolve().parent / "discovery"
         self.assertCountEqual(run_discovery.SOURCES, [p.stem for p in folder.glob("*.lean")])
         self.assertEqual(run_discovery.SOURCES.keys(), run_discovery.LAWS.keys())
+        self.assertEqual(run_discovery.SOURCES.keys(), run_discovery.ORIGINS.keys())
+        self.assertEqual(run_discovery.ORIGINS["Handles"], "native")
+        self.assertEqual({name for name, origin in run_discovery.ORIGINS.items() if origin == "search"},
+                         {"Callbacks", "Publishing", "Notification"})
         for model, laws in run_discovery.LAWS.items():
             body = (folder/(model+".lean")).read_text(encoding="utf-8")
             printed = ["Subject."+line.split()[-1] for line in body.splitlines()
