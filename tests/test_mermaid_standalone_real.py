@@ -18,9 +18,10 @@ if sys.platform == "win32" and "--no-sandbox" not in flags.split():
     os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = f"{flags} --no-sandbox".strip()
 
 from tests.perf.qt_window_check import checked_callbacks, activate_window, save_window  # noqa: E402
-from tests.perf.qt_workspace import passive  # noqa: E402
+from tests.perf.qt_workspace import dispose, passive  # noqa: E402
 from PySide6.QtCore import QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
+from shiboken6 import isValid  # noqa: E402
 from InstructionX_UIKit.theme import ThemeManager  # noqa: E402
 from InstructionX_UIKit.mermaid import MermaidView  # noqa: E402
 
@@ -35,21 +36,25 @@ def main():
         passive(view)
     view.show()
     state = {"done": False, "ok": False}
+    deadline = QTimer(view)
+    deadline.setSingleShot(True)
+    timer = QTimer(view)
+    timer.setInterval(250)
 
     def poll():
-        if view._web_failed if hasattr(view, "_web_failed") else False:
+        if getattr(view, "_web_failed", False):
             finish()
             return
         if view._web_ready and view._natural.isValid():
             state["ok"] = view.web_active
             finish()
-            return
-        QTimer.singleShot(250, poll)
 
     def finish():
         if state["done"]:
             return
         state["done"] = True
+        timer.stop()
+        deadline.stop()
         print(f"[验收] web_active={view.web_active} natural={view.natural_size()}",
               flush=True)
         if state["ok"]:
@@ -59,13 +64,24 @@ def main():
             QTest.qWait(500)
             path = save_window(view, "mermaid_standalone_real.png", client_only=client_only)
             print(f"[验收] 截图={path}", flush=True)
-        view.close()
         app.quit()
 
-    QTimer.singleShot(250, poll)
-    QTimer.singleShot(60000, finish)
-    app.exec()
-    return 0 if state["done"] and state["ok"] else 1
+    timer.timeout.connect(poll)
+    deadline.timeout.connect(finish)
+    timer.start()
+    deadline.start(60000)
+    try:
+        code = app.exec()
+    finally:
+        # 不让定时器的闭包把 WebEngine 页面保留到解释器退出阶段。
+        timer.stop()
+        deadline.stop()
+        web = view._web
+        dispose(view)
+        if web is not None:
+            assert not isValid(web), "独立窗口的 WebEngine 子控件仍未释放"
+        print("[验收] 独立窗口及 WebEngine 子控件已释放", flush=True)
+    return 0 if code == 0 and state["done"] and state["ok"] else 1
 
 
 if __name__ == "__main__":
