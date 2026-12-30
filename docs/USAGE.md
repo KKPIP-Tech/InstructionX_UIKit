@@ -1,6 +1,6 @@
 # USAGE — InstructionX_UIKit 使用方法
 
-> 本文档覆盖安装、快速开始、主题系统、197 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
+> 本文档覆盖安装、快速开始、主题系统、215 个 QWidget 组件、13 个布局、52 个动画预设、桌面工作区、图表引擎、蓝图与编辑器。
 > 所有示例均与仓库真实 API 一致；离屏验证一律使用 `QT_QPA_PLATFORM=offscreen`。
 
 ## 目录
@@ -26,6 +26,7 @@
 - [9. 蓝图模式（InstructionX_UIKit.blueprint 节点图）](#9-蓝图模式instructionx_uikitblueprint-节点图)
 - [10. 代码编辑器（InstructionX_UIKit.code_editor，仿 VS Code）](#10-代码编辑器instructionx_uikitcode_editor仿-vs-code)
 - [11. 常见问题](#11-常见问题)
+- [媒体组件（EXP）](#媒体组件exp) · [中文入门](MEDIA.md) · [English guide](MEDIA.en.md)
 
 ## 1. 安装
 
@@ -75,7 +76,7 @@ numpy>=2.0
 | 切换亮暗色 | 使用顶栏分段按钮。「扩展与集成 → 组合工作台」还能选择「跟随系统」 |
 | 体验宣传片中的工作区 | 搜索 `00:33`，或进入「扩展与集成 → 组合工作台」，选择语言后点击「打开组合工作台」。[操作与快捷键](#component-workbench) |
 
-目录有 17 类、275 个主条目。搜索 `EXP` 或「实验性」可筛选两个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
+目录有 18 类、293 个主条目。搜索 `EXP` 或「实验性」可筛选三个实验分类及 SpatialView 实验条目。每个条目都有可独立运行的 Python 用法，示例数据及交互处理保留在 Demo。接口参考覆盖 UIKit 对外导出的类、函数及配套类型，并列出常用的 Qt 继承方法和信号。完整的 Qt 基类成员以 PySide6 文档为准。
 
 #### 高级组件
 
@@ -115,11 +116,12 @@ def show_points(parent, xyz, source, session):
 - `set_tool("select" | "measure" | "ground")` 切换工具。监听 `selection_changed` 与 `measurement_finished` 获取来源、世界坐标、三维长度、水平长度与高差。地面工具可指定 `plane_z`，近平行视角拒绝求交。
 - 通过 `set_runtime_policy`、`open_inbox`、`set_frame`、`apply_delta` 接入实时或回放快照。同一批地图与位姿可通过 `inbox.publish(frame, delta=change)` 一起入队，保证界面收到地图增量时已有对应修订的动态帧。使用 `Entity`、`MeshAsset`、`Joint` 和 `Sensor` 描述孪生模型。组件默认只读，授权、联锁和执行均由宿主处理。
 - 大场景用 `set_scene_index` 绑定分层索引，按请求回交点云或高斯块。用 `PagingPolicy(prefetch_bytes=...)` 从驻留预算中预取粗层，改善快速跨区时的覆盖。`GaussianBlock` 支持 0 到 3 阶球谐。高斯外观不参与精确测距。
+- 绑定分层索引后，`diagnostics()["pages"]["plan_pending"]` 表示可见范围尚在排队或计算。关闭图层后即使没有新的读取请求，也要等规划完成再更新可见数量。
 - `diagnostics()` 报告实际后端、失败原因、资源和修订。`frame_submitted` 是 Qt 提交时间，不能证明屏幕实际呈现。离屏使用软件路径，桌面默认 QRhi。组件处于实验阶段。
 
 #### 按用途查找示例
 
-「Qt 原生控件」「属性动画」「自绘动画」和「高级组件 → ChartWidget」还可单独打开 33 个 Qt 控件、28 个属性动画、24 个自绘动画和 27 个图表示例。使用页内下拉框或上一个、下一个按钮逐项浏览。调整动效时长或图表选项后，可复制按当前参数生成的脚本。回到总览时沿用原控件和设置。图表示例数量包含坐标系、地图与综合示例，系列种类单独统计。
+「Qt 原生控件」「属性动画」「自绘动画」可单独打开 33 个 Qt 控件、28 个属性动画和 24 个自绘动画。进入「高级组件 → ChartWidget」可按用途浏览 [120 项图鉴](CHARTS.md#图鉴索引)。在左侧选择图名或搜索编号、标题、英文标识与配置项。右侧大图下方的「特性」支持搜索、逐项调节和恢复。原有 27 个图表示例仍在「参数示例」中。调整动效时长或图表选项后，可复制按当前参数生成的脚本。回到总览时沿用原控件和设置。
 
 #### 接入数据模型
 
@@ -3826,7 +3828,7 @@ CoverFlow(items=["一月", "二月", "三月", "四月", "五月"])   # 立体�
 
 ## 7. 图表用法（InstructionX_UIKit.charts 原生引擎）
 
-`InstructionX_UIKit.charts` 提供 QWidget 接口和 ECharts 风格的 option。真实窗口默认用 `QCanvasPainterWidget` 直接绘制，Qt 通过 QRhi 自动选择平台后端。图表不依赖 WebView、JavaScript 或 QtCharts。默认配色来自主题令牌，支持亮暗切换。Demo「图表」页（`demo/pages/charts.py`）包含 21 个系列、4 个坐标系、交互组件、按需加载的 16 图同屏和巨量数据示例。
+`InstructionX_UIKit.charts` 提供 QWidget 接口和 ECharts 风格的 option。真实窗口默认用 `QCanvasPainterWidget` 直接绘制，Qt 通过 QRhi 自动选择平台后端。图表不依赖 WebView、JavaScript 或 QtCharts。默认配色来自主题令牌，支持亮暗切换。[图表开发指南](CHARTS.md)按 12 个类别索引 53 种二维系列、14 种三维基础系列、37 种组合和 16 项配套。需要独立三维控件与视角导航器时，从 `InstructionX_UIKit.charts.three` 导入 `Chart3DWidget` 和 `ChartViewNavigator`。下面以原有系列为例，更多输入格式和组合写法可从图鉴直达 Demo 源码。
 
 ### 7.1 快速上手
 
@@ -3847,10 +3849,17 @@ chart.set_option({                          # 全量设置（ECharts 风格 dict
          "stack": "总量", "barWidth": 0.6, "barBorderRadius": 3},
     ],
 })
-chart.update_option({"series": [{"data": [130, 120, 150, 160, 170, 240]}]})  # 深合并 + 旧→新动画
+# series 列表整体替换。保留两组配置，只改第一组的数值并播放过渡。
+series = chart.option()["series"]
+series[0]["data"] = [130, 120, 150, 160, 170, 240]
+chart.update_option({"series": series})
+
+# 后续只替换单个系列的数据窗口，可直接按名称更新。
+chart.set_stream_data([135, 124, 153, 162, 175, 245], series="线下门店")
 ```
 
 - `set_option(option)`：全量替换并播放入场动画；`update_option(option)`：dict 深合并、list 替换，数据变化自动插值过渡。
+- 改一项配置用 `chart.update_series("线下门店", {"barWidth": 0.5})`。新图可用 `ChartWidget.validate_option(option)` 预检，再通过 `set_option` 挂载。用 `chart.export_data("raw")` 读取原始数据，或用 `chart.save_png("chart.png", size=(960, 540), dpr=2)` 导出图片。
 - option 可显式设置 `schema_version`，当前版本为 `1`；省略时按当前版本处理，非法、过期或未来版本会抛出 `ValueError`，避免把不兼容的模型静默交给渲染器。
 - `chart.option()` 取当前 option 拷贝；`chart.anim.set_progress(1.0)` 直接跳到动画末帧（截图 / 测试用）。
 - 配色：默认调色板实时取主题令牌（`color.primary / success / warning / danger / …`）；option 顶层 `"color": ["#...", ...]` 可覆盖。
@@ -4059,7 +4068,8 @@ model.update_option({"title": {"text": "由宿主提供的标题"}})
 
 - 默认直接绘制。显式设置 `UIKIT_CHART_BACKEND=rhi` 时使用 QQuickView 呈现 QPainter 绘制的完整快照。离屏环境和设备不可用时支持软件绘制。宿主不需要指定具体图形 API。
 - 由调用方传入数据、文案和事件处理函数。Demo 自己生成示例数据、管理采集线程，并在切页或最小化时暂停采集。图表只管理自身的动画、入图定时器和绘制。自行接入外部数据源时，调用方仍需管理生产者的暂停与关闭。
-- 在仓库根目录运行 `uv run main.py`，打开「图表」页。巨量数据示例默认在后台准备 150 万点，滚动到曲线并停稳后再测量。参考绘制耗时、采样点数、流式入图频率和窗口呈现帧率分别统计。
+- 在仓库根目录运行 `uv run main.py`，打开「高级组件 → ChartWidget」。进入「工作台」体验监控、工程、经营、行情和科学场景，也可以运行 `uv run --no-sync python -m demo.chart_lab atlas --entry 038` 直接查看区间带。在「折线图」下选择「实测线 → 标记 → 仅首尾」，再切到「脚本」，可查看按原始行号标记起点与终点的写法。选择「全部测点」后可调整形状、直径和边框。
+- 左侧「性能演示」保留「巨量数据与实时流」和「16 图同屏」。巨量数据默认在后台准备 150 万点，可选 5 万、50 万、150 万、500 万或自定点数。将视窗缩至 128 点，尝试移动取样位置并查看测点。参考绘制耗时、采样点数、流式入图频率和窗口呈现帧率分别统计。
 - 图表公共契约见本节及 `InstructionX_UIKit/charts/core.py`、`series_cartesian.py`、`series_hierarchy.py` 的公开 API；可经 `register_series` / `register_component` 扩展自定义系列与组件。仓库不依赖未随发行包分发的私有 SPEC 文件。
 
 ### 7.8 实验性折线图元
@@ -4114,9 +4124,9 @@ stats = view.render_stats()
 显式 RHI 快照中，完整系列、坐标轴、组件与 tooltip 在 GUI 线程由 QPainter 生成最终帧，再通过纹理节点呈现；RHI 不等于自动加速 QPainter。默认 Canvas 复用相同布局与数据管线，以 QCanvasPainter 命令直接绘制。诊断时可设置 `UIKIT_CHART_BACKEND=raster` 强制软件参考，但不能把软件计时当作真实交换帧。旧 `UIKIT_CHART_GL`、`gl_available()`、`QOpenGLWidget` 与 VBO / GLSL 管线已移除。
 
 ```python
-viewport = chart._viewport       # 私有诊断入口，不属于稳定公共 API
-print(viewport.rhi_api())        # RHI 初始化后为实际 GraphicsApi，例如 Direct3D11
-print(viewport.active_backend()) # "rhi"；软件视口没有该方法
+info = chart.capabilities()  # 在真实窗口的第一帧后查询
+print(info["backend"], info["canvasActive"], info["graphicsApi"])
+print(info["directCanvas"], info["fallbackReason"])
 ```
 
 ### 8.2 自动降采样与保真承诺
@@ -4161,6 +4171,15 @@ chart.set_option({"series": [{"type": "line", "name": "信号", "data": ys}]})
 ```
 
 ### 8.3 实时数据接入
+
+| 输入方式 | 推荐入口 |
+| --- | --- |
+| 已有的折线滑窗 | `set_stream_data` 或 `chart.stream()`，沿用原有节拍。 |
+| 单系列的整批替换、追加和修订 | `set_series_data`、`append_series_data` 和 `patch_series_data`。追加要指定容量，等长行补丁按左闭右开区间替换。分块场可同时提交 `blocks` 和预先声明的 `blockLayout`，缺块时保留上一帧。 |
+| 多条曲线或同一时刻的不同图层 | 为源系列声明同一个 `frameGroup`，用 `submit_frame` 或 `patch_frame` 同时更新。缺组员或版本不符时保留上一帧。 |
+| 采集线程发批次 | GUI 线程创建 `data_channel`，生产线程调用 `post`。通过 `set_paused(True)` 冻结读数并继续采样，`set_paused(False)` 追到最新。通过 `status()` 查积压、历史淘汰和批次缺口。`visible_sequence` 表示已应用的批次，实际显示时间需单独测量。通过 `resync_requested` 处理缺号和版本失配。换源后用 `retainedSources` 识别上次留存的画面。 |
+
+[完整代码](CHARTS.md#更新数据)演示整帧替换、局部修订、队列与重连。多视图共享游标和缩放可用 `InstructionX_UIKit.charts.links.ChartLink`，三维相机可通过 `camera.snapshot()` 存档。
 
 界面线程已经持有整个数据窗口时，可直接调用 `chart.set_stream_data(values, series="信号")`。它只替换目标系列的数据，保留其他系列与样式。参数 `series` 接受从 0 开始的渲染器序号或系列名。名称按字符串精确匹配，重名时取第一项，建议使用唯一名称。找不到目标返回 `False`。用名称绑定的采集会话每次提交都会重新定位，系列重排后仍写入同名系列，移除后跳过写入。
 
@@ -4222,7 +4241,9 @@ from InstructionX_UIKit.charts.stream import RingBuffer, FrameCoalescer
 
 `benchmark()` 为兼容旧调用保留返回字段：`cpu_ms` 是 QPainter 参考绘制耗时，`gpu_ms` 当前为 `None`，`gl` 恒为 `False`，`rhi` 报告实际平台后端。`gpu_active` 只表示 RHI 已初始化，不表示存在独立顶点上传；`ok` 只判断参考绘制预算，不能代替真实 FPS。异常几何仍由 `ChartWidget.overload_limited()` 的 400 万点护栏处理，不再引用 `gl_series.GL_MAX_POINTS`。
 
-### 8.5 当前性能瓶颈
+### 8.5 性能测量与历史对照
+
+先记录物理像素、实际后端、输入规模和交互方式。图鉴中的 30 Hz 与 60 Hz 是数据播放目标，`data_status()` 提供已接收版本。需要另查外部呈现事件，确认新画面到达屏幕的时刻。特别是分时行情、叠加等值线的标量场、曲面和体绘制，不能用单层图的结果推断组合性能。下列数字保留早期对照条件。
 
 RHI 负责平台呈现，但不会自动加速 QPainter 的 CPU 路径光栅化。初步分段测量（候选实现 `f8ddfc3`，不是最终性能验收）：
 
@@ -4235,7 +4256,7 @@ RHI 负责平台呈现，但不会自动加速 QPainter 的 CPU 路径光栅化�
 
 普通实线的 `RoundJoin` 与整帧快照是显式 RHI 快照路径的主要成本。上述数值属于该历史路径的测量，不是直接 Canvas 的正式结果。真实 3840×2160、八个 2 万点系列的初步短测中，一张 Chart 约 1.19 FPS，另一张仅 1 帧，Blueprint 约 2.39 FPS，且有多个 286–455ms UI 长任务，**该路径不满足 60 FPS 门槛**。原生几何、渐变描边和改变笔型均产生像素差异；零像素线程分片最快仍约 154ms，独立进程分片约 62ms，均未作为正式加速路径接入。
 
-默认 Canvas 实现已覆盖现有系列、交互与视觉近似检查；所有者允许不同光栅化器存在轻微像素差异，但不能有错图、明显错位或缺失内容。当前双图 Canvas 短测约 62.4 FPS，两个视口 P95 约 18.0–18.5ms、P99 约 30.8–31.2ms，仍因 P95 超过 16.67ms 未达标。该短测不替代 3840×2160、5×60 秒正式结果。
+原有系列在默认 Canvas 的视觉检查允许轻微光栅化差异，不能有错图、明显错位或缺失内容。早期双图 Canvas 短测约 62.4 FPS，两个视口 P95 约 18.0–18.5ms、P99 约 30.8–31.2ms，仍因 P95 超过 16.67ms 未达标。该短测不替代 3840×2160、5×60 秒正式结果。
 
 ### 8.6 RHI、缩放与真实验收
 
@@ -5806,3 +5827,653 @@ SDK 读取要求 `acquisition` 第 1 版、隔离注册与 `IsolatedReader`，�
 #### 帧导航示例中的本地视频
 
 医疗分组的「帧导航」可打开本地单视频轨 MP4、支持的 DICOM 视频和四维 NIfTI。原生解码器按源时间轴请求画面，未对齐的帧不会显示。未提供所需的解码器时页面给出提示。原始视频可以直接打开，逐帧索引为可选项。视频浏览不启用定量探针和空间测量。
+
+## 媒体组件（EXP）
+
+[中文入门与组件选型](MEDIA.md) · [English guide](MEDIA.en.md)
+
+以下 18 个控件可独立嵌入，也可由应用通过帧标识、样本号和编辑回执组合使用。
+控件从 `InstructionX_UIKit.components` 导入，数据与请求类型从 `InstructionX_UIKit.media` 导入。
+示例中的播放时钟、解码、分析数据、历史记录与任务状态均由宿主负责。
+
+### 媒体组合工作台
+
+在手册中选择「媒体组件（EXP）→ 组合示例 → 媒体组合工作台」，点击「打开媒体组合工作台」。
+独立窗口组合八个控件。复制完整示例可取得宿主代码、素材生成函数与独立启动入口。
+
+1. 默认停在第 480 帧。选择「取点」读原片像素和归一坐标。选择「蒙版」调整灯塔轮廓，双击边线或按「+」插入点。用钢笔新建路径时，点首个顶点闭合，再点「提交路径」。开始新路径后，播放、换帧、切换素材和工具会等到提交或点击「取消路径」后才继续。
+2. 点击「切分」再点右箭头「向后一位」。移动后播放头跟随所选镜头，右段继承切分前的变换、蒙版与源采样位置。
+   关闭「关联跟随」再试一次。关闭「连接线」只影响显示。拖动水平分隔线可分配检视器与轨道的高度。
+3. 从素材库拖入主轨或补充镜头。通过「片段属性」修改名称、旋转或原声增益。原声可以分离到音频轨，再收回原镜头。
+4. 「字幕校对」和主轨的字幕共享 ID 与项目帧。修改并保存，再回到剪辑页。撤销和重做覆盖时间线、字幕、路径和属性。
+5. 「输出设置」读取当前工程、循环范围和选区。排队后修改工程，观察已有任务保留的修订号。
+
+`demo/media_project.py` 持有工程快照和最近 64 步历史，`demo/media_workbench.py` 负责信号、预览和模拟输出。
+示例用 960 × 540 的代理表示 3840 × 2160 工程，示波器注明分析代理的尺寸。
+工作台只展示主轨与字幕，补充轨用于编辑连接关系。原声波形来自合成信号，无声卡或真实编码器依赖。
+应用自行选择解码、合成、混音、输出和快捷键方案。原生 4K 性能应另用全尺寸图像测量。
+
+视频和音频控件可直接放入任意 QWidget 布局，无需创建工作区、命令注册表、工程或播放器。所有控件在 GUI 线程调用。生产线程可通过 Qt 排队信号提交拥有稳定存储的帧。示例数据、工程历史和快捷键均由宿主管理。现有 ImageView、Timeline 与 ReplayTimeline 接口保持不变。
+
+### VideoViewer 视频检视器
+
+```python
+from PySide6.QtWidgets import QApplication
+from PySide6.QtGui import QImage
+from InstructionX_UIKit import ThemeManager
+from InstructionX_UIKit.components import VideoViewer
+from InstructionX_UIKit.media import MediaFrame, MediaTime
+
+app = QApplication([])
+ThemeManager.instance().apply(app)
+viewer = VideoViewer()
+viewer.pointer_clicked.connect(lambda hit: print(hit.pixel, hit.uv, hit.frame_id, hit.pts))
+image = QImage("frame.png")
+if not image.isNull():
+    viewer.set_frame(MediaFrame(image, "camera", 756, MediaTime.from_frames(756, 60)))
+viewer.show()
+app.exec()
+```
+
+- 也可以用 `viewer.set_frame(image, source_id=..., frame_id=..., pts=...)`。PTS 以秒为单位，推荐 Fraction 或 MediaTime。QImage 采用隐式共享，包装借用内存时请先复制。每帧必须有独立的帧标识，外部不可原地修改已交付的缓冲。若要严格隔离迟到帧，先用 `set_source(source_id, epoch)` 指定接收条件，换源、重连、定位时递增 epoch。
+- `source_size` 指完整原片，图像可为全幅代理。源裁剪框 `crop=(x,y,w,h)`、非方像素比 sar、顺时针 rotation、mirror_x 和 mirror_y 依次参与变换。`set_view(fit="contain", zoom=1, pan=(0,0))` 支持 cover 和 native。滚轮以指针为锚，中键或 pan 工具平移。native 按屏幕 DPR 调整倍率。跨屏时原大模式保持中心源坐标，左右对比视野分别换算逻辑平移量。屏幕密度变化不触发用户编辑信号。
+- 再次激活当前适配模式会重置手动缩放和平移，素材变换保留。手动调整后的百分比以当前适配模式为基准。用户改变视野时收到 `view_changed(MediaView)`，可读取 `viewer.view_revision` 与新画面的 `MediaHit.view_revision` 核对。用 `set_view` 回填不发出用户操作信号。
+- `viewport()` 返回画面子控件。`map_to_source((x,y))` 以该视口的逻辑像素为输入，返回 MediaHit 或 None。黑边、右下排除边界、无效逆矩阵及定位中均不拾取。按下后换帧、失焦或拖动超过阈值取消点击。`map_from_source` 反向投影。只读叠层通过 add_layer 和 remove_layer 管理，回调接收局部 QPainter 与 MediaMapping。
+- `pointer_moved` 合并连续移动并给出当前显示帧上的 `MediaHit`。进入黑边、离开视口、切换工具、定位、换帧或失活时，已发出的临时读数用一次 `None` 撤销。用 `pointer_clicked` 单独接收确认点。
+- `controls=False` 只显示画面。控件文案可使用 set_translations 的 media.* 键替换。set_frame 与 set_view 回填不触发用户点击。frame_drawn 是绘制通知，不能作为实际呈现统计。隐藏时只保留最新待绘帧。Demo 中的 1280 × 720 编号图用于演示 4K 源坐标映射。
+
+播放时，可用 `add_frame_layer(paint, bounds=area, cache_key=key)` 让字幕、帧号或检测框与单帧在同一次合成中显示。按以下约定注册。
+
+- `paint(painter, mapping)` 只绘制当前帧。读取 `mapping.frame` 获取源与时间戳。使用视口的逻辑坐标，绘制位于调色之后、编辑手柄之前。回调在 GUI 线程执行，应避免解码、阻塞、再次提交画面或保存画笔。双帧比较及离线状态暂停绘制。
+- `area(mapping)` 可选，返回逻辑像素的 QRectF。空矩形不绘制。缺省覆盖整个视口。GPU 只为可见范围的外接矩形分配图层，按真实物理尺寸上传。软件回退用相同的逻辑坐标和裁剪范围。
+- `key(mapping)` 可选，返回可比较的不可变内容版本，例如字幕 ID、文本和样式版本组成的元组。省略或返回 None 时每帧重绘。宿主提供相同版本表示像素可复用。设备、几何或主题变化会重新绘制。停帧时调用 `refresh_frame_layers()` 主动刷新，`remove_frame_layer(paint)` 移除指定回调。
+
+视频视口默认由 QRhiWidget 选择平台图形后端，支持 RGBA8 以及 `NV12(width, height, y, uv, y_stride, uv_stride, limited=True, matrix="bt709")`。宽高为正偶数，两个平面按各自的整行字节跨度提供，色度顺序为 UV。解码器也可以调用 `NV12.from_images(y, uv, limited=True, matrix="bt709")` 传递两张 Qt 持有的图像。Y 使用 `Format_Grayscale8`，UV 使用半宽半高的 `Format_Grayscale16`，相邻两个字节依次存放 U、V，保持原始字节顺序。每次填写下一帧要重新获取 `bits()` 以触发写时复制，禁止持有旧的写入指针或修改已经发布的图。若图像引用外部内存，先用 `copy()` 生成快照。矩阵支持 bt601、bt709 和 bt2020 系数，按 full 或 limited 范围转换，未提供 HDR 显示变换。传 `backend="raster"` 可显式使用软件路径。离屏、设备初始化或上传失败可通过 `render_stats()` 查询 backend、reason、uploads、upload_bytes、submitted 等可用字段。帧提交数不能代表实显帧率。
+
+运行时如遇纹理或设备问题，`backend_changed` 报告切换到 `raster`。可点击“重试 GPU”或在 GUI 线程调用 `retry_backend()` 在原位置重建设备资源。返回 True 只表示已发起，`render_stats()["retrying"]` 表示尚未收到首次提交。以 `backend_changed("rhi")` 确认恢复。显式软件和离屏平台不会尝试升级。
+
+着色器使用锁定的 PySide6 工具离线重建，命令为 `python tools/build_line_shaders.py media`。
+
+#### 直接从宿主的 QRhi 纹理取帧
+
+已在 GUI 线程用 Qt RHI 生成画面的宿主，可传入 `VideoTexture`。每一帧使用独立的描述对象，
+`acquire(device, commands)` 在检视器的绘制线程调用，按需借出与这一帧对应的有效纹理。
+下例中的 `pool` 和 `frame_id` 由应用提供。
+
+```python
+from contextlib import contextmanager
+from InstructionX_UIKit.media import VideoTexture
+
+def show_frame(viewer, pool, frame_id, pts):
+    @contextmanager
+    def acquire(device, commands):
+        with pool.borrow(device, frame_id) as texture:
+            yield texture
+
+    image = VideoTexture(3840, 2160, acquire)
+    viewer.set_frame(image, source_id="preview", frame_id=frame_id, pts=pts)
+```
+
+- 纹理由宿主创建和释放。借出时须已创建、同设备、可作复制源（`QRhiTexture.Flag.UsedAsTransferSource`），
+  单采样、二维、顶行在前、未启用硬件 sRGB 转换。RGBA8 给出一张 `QRhiTexture`。
+  `format="nv12"` 给出 R8 亮度与半宽半高 RG8 色度的二元组，按实际源指定 `matrix` 与 `limited`。
+- 组件把复制命令记入当前队列后退出上下文。退出表示复制命令已经记录，GPU 可能仍在执行。
+  通过同队列继续排入写入命令，或对独占资源调用 Qt 的 `deleteLater()`。复用外部原生内存前，
+  宿主须自行确认 GPU 已完成。不要在上下文中启动另一帧、换源、更新界面或等待解码。
+- 缩放和平移复用组件的设备副本。设备更换后可能重新借用同一帧。提供 `fallback=` 对应尺寸的
+  QImage 或同色彩约定的 NV12 可支持设备重建、软件显示、CPU 比色和缩略图。只有 GPU 数据时，
+  `color_at` 不触发回读，没有可用数值就返回 None。使用 `render_stats()` 查看
+  `texture_copies`（成功排入复制的平面数）、`texture_reason`、`texture_fallbacks` 和 `unavailable`。
+- 暂时无纹理可借用时返回或借出 None。缺少备用画面时，组件暂停取点，发出
+  `texture_requested(side, frame, reason)`。当前侧为 A，对比时区分 A 和 B。
+  在 GUI 线程用 `supply_texture(side, frame, image)` 回填该帧的画面，须使用原请求对象。
+  若已切换画面或移交了新的副本，旧回调返回 False。固定的 A 侧补图不改变 B 侧和锁定状态。
+
+#### VideoInbox 后台送帧
+
+解码线程使用完整 `MediaFrame` 送入单帧入口。Qt 事件队列中至多等待一条唤醒通知。
+入口隐藏时继续合并，在恢复显示时交出最新一帧。允许倒放，按送入顺序决定新旧。
+外部缓冲请先复制，提交后不得修改同一个帧对象。
+
+```python
+# 在界面线程建立一次播放订阅。只把入口交给工作线程。
+inbox = viewer.open_inbox("camera", epoch=7)
+
+# 在解码线程中使用已有的 QImage 或 NV12 和秒时间戳。
+accepted = inbox.push(MediaFrame(image, "camera", frame_id, pts, epoch=7))
+```
+
+- `push` 返回接收状态。素材或世代不符、入口已关闭时返回 False。用 `stats()` 查看合并、取走、拒绝和取消数。调用 `close()` 终止当前入口。
+- 重新打开入口、切换来源、清空、接受直接回填的帧、进入对比或离开 ready 状态都会关闭旧入口。每次定位或重新连接推进世代。宿主在送入前自行排序并过滤过期的异步解码结果。
+- 最终定位结果在界面线程通过 `set_frame` 单独回填。编辑事务、定位回执和音频事件不通过此入口合并。
+
+### VideoViewer 蒙版工具
+
+`set_masks(paths, revision=7)` 接收 MediaMask 数组。节点 MaskNode 保存全幅源像素、两条相对切线与稳定 ID。通过 `set_tool("mask")` 选择节点，拖动调整、双击曲线插点。pen、rectangle 和 ellipse 创建新路径，点击首点闭合钢笔路径。创建草稿须显式 commit_mask，cancel_edit 取消，set_mask_options 可切换可见性与只读。数值输入通过 select_node、request_mask 走相同的请求通道。
+
+切换前先检查 `mask_draft()`。有草稿时，切换到其他工具的 `set_tool(name)` 和进入双帧对比的 `set_pair(a, b)` 返回 False 并保留原路径。重复选择当前工具返回 True。宿主可以继续绘制，或在用户确认后调用 `cancel_edit()` 放弃草稿再切换。保留修改时先闭合路径，调用 `commit_mask()` 并等宿主回填后再切换。换帧与换版本仍使旧草稿失效。
+
+在 `controls=True, inspector=True` 的检视器中，选择任一蒙版工具即可打开属性栏。路径页调整羽化、扩张、反相、不透明度和合成方式。节点页按编号选点，位置以原片像素表示，入、出切线为相对偏移，支持联动、断开、转为角点和曲线中点插入。多次修改先预览，点击提交后仅发一个请求，取消可放弃草稿。拒绝时可以恢复同帧同版本的草稿。使用 `set_controls(True, inspector=False)` 可改由宿主自行提供属性面板。
+
+图层按照 `masks()` 的顺序合成。`move_mask(mask_id, index)` 以零为起点，锁定层不允许改变位置。
+`begin_mask_tracking()` 取得带当前帧与版本的请求凭证。宿主可以异步处理 `request.before`，
+在 GUI 线程调用 `offer_mask_result(request, paths)` 交回原凭证与相同图层 ID 的候选结果。
+只保留最近一次请求。换帧、切源或换版本后旧结果无效。收到建议时，手工草稿继续保留。
+`resolve_mask_result(False)` 丢弃建议，传 True 则放弃手动草稿并发起整组替换。
+换序与应用跟踪都发送 `mask_stack_requested(edit)`，其中 before、after 为整组路径。
+预览期间 `masks()` 始终返回已确认版本。宿主通过 `set_masks(edit.after, revision=edit.base_revision+1,
+operation_id=edit.operation_id)` 接收，或用 `reject_edit` 恢复。组件不执行跟踪推理。
+
+移动仅发 mask_previewed，松手一次发 mask_edit_requested(MediaEdit)。宿主验证操作 ID、目标和 base_revision 后更新工程并记录一次历史，再调用 `set_masks(paths, revision=8, operation_id=edit.operation_id)`。拒绝时使用 reject_edit；撤销也要分配新修订。mask_coverage 按路径顺序执行扩张、盒滤波羽化、反相、透明度和 add、subtract、intersect，返回浮点覆盖率。默认不写文件或修改帧。
+
+### ClipInspector 片段属性检查器
+
+多个 `ClipParameter.group` 会生成可切换分组。`select_parameter(path)` 静默切换分组和属性，用户操作发出 `parameter_selected(path)`。用 `set_key_context(time=..., keys={path: key_id})` 区分无键和已写入的属性。空心菱形添加关键帧，实心菱形打开更新和移除菜单，取消不写入。宿主可将路径同步到 `KeyframeEditor.select_curve`。
+
+`ClipInspector.set_schema([ClipParameter("gain", "增益", -60, 12, 0.5, " dB", 0, True)])` 定义字段。使用 `set_selection(["a","b"])` 及 `set_values({"a":{"gain":2},"b":{"gain":3}}, revision=4)` 选中两个实例。可传 locked 和 limits 指定逐对象锁与范围。拖动标签或 `request_parameter("gain", 1, mode="delta")` 保留原始差异，absolute 统一赋值。parameter_requested 的 before、after 与 targets 一一对应。宿主可回填新版本或 reject_edit。set_key_context 传入已映射的参数时刻和分段 ID，key_requested 只请求变更，由宿主管理动画数据。
+
+### MediaTransport 播放控制条
+
+`set_state(length=1920, frame_rate=60, position=756, loop_span=(720, 1200))` 装载宿主的时间快照。
+帧号从 0 开始，长度不是可定位的最后一帧。`FrameClock` 支持分数帧率及由调用方给出的变帧率 PTS 表。
+控件不接管播放线程、音频设备或全局按键。`set_capabilities` 可分别允许
+`play / pause / stop / step / seek / volume / speed / mode / fullscreen`。未知长度可传 `length=None`。
+设置 `live=True` 并传入 `length=None` 或移除 `seek` 能力即可显示无回看的直播控制条。
+直播有可回看的帧数时传入 `length` 并启用 `seek`，控制条会显示可定位范围与直播标识。
+
+拖动时的 `scrubbed` 是预览帧号，松手才发送定位命令。内联模式暂时显示预览时码，`position()` 和
+`presented_pts()` 始终表示宿主确认的位置。宿主可将自己的取消操作接到 `cancel_scrub()`，手势中断时返回
+`True` 并发出一次 `scrub_cancelled()`，可在这里撤下预览。切页、隐藏、失去鼠标捕获、关闭定位能力和更换
+时钟也会撤回当前手势。此操作不会撤销已经发送给宿主的定位请求。
+
+```python
+from InstructionX_UIKit.components import MediaTransport
+
+transport = MediaTransport()
+transport.set_state(length=1920, frame_rate=60, position=756, playback_id="program")
+transport.set_capabilities({"step", "seek"})
+def handle(cmd):
+    target = cmd.value if cmd.kind == "seek" else transport.position() + cmd.value
+    transport.acknowledge(cmd, frame=target, playing=False)
+transport.command_requested.connect(handle)
+```
+
+使用通用信号或对应的单项信号订阅一次。保存收到的 `MediaCommand`，异步完成后在 GUI 线程原样交给
+`acknowledge`，失败时传 `error`。播放回报用 `set_position(frame, pts=..., epoch=...)`。
+`activity_changed` 供宿主暂停隐藏页面的画面订阅，播放本身由宿主决定。
+
+可在 `MediaTransport.set_state` 和 `MediaTimeline.set_timebase` 传入非空字符串 `playback_id`，
+例如 `"source"` 和 `"program"`。未指定时以独立实例的标识为初值，后续省略沿用当前值。
+连续更新 `set_position` 时也可以传入 `playback_id` 与 `epoch`，不匹配会返回 `False`。
+可用 `widget.playback_id()` 和 `widget.sender_id()` 建立接收方映射。每个 `MediaCommand` 同时携带播放域 `playback_id`、组件实例 `sender_id`、动作类别 `domain` 和请求号。
+即便多个视图共享一个播放域，命令回执也只能交回发出请求的控件。
+回执中的播放状态与画面位置按各自最近一次确认的请求号更新。只确认暂停时可以省略 `frame` 和 `pts`，
+这样保留最后一帧的实际呈现时间。定位中滑块指向请求帧，主时码和 `position()` 保留最近的确认帧。宿主拒绝请求时，滑块跟随最新确认位置。撤销某项控制能力或倍速后，相应未确认命令失效，其他请求仍可确认。
+
+### MediaTimeline 时间标尺与共享视野
+
+```python
+from fractions import Fraction
+from InstructionX_UIKit.components import MediaTimeline
+
+timeline = MediaTimeline()
+timeline.set_timebase(Fraction(30000, 1001), sample_rate=48000)
+timeline.set_bounds(0, 1200)
+timeline.set_window(990, 1020)
+timeline.set_position(30000)
+timeline.display_unit("samples")
+```
+
+`set_bounds` 与 `set_window` 的两个端点都是秒，可以传 `Fraction`。位置、循环端点和数值输入使用帧号。
+`display_unit` 可在 `tc`、`frames` 和 `samples` 之间切换。只改变读数，不移动播放头。
+
+`FrameClock`、`MediaTransport.set_state` 与 `MediaTimeline.set_timebase` 共用 `offset`（整数帧）和
+`drop_frame`（默认关闭）。`offset` 只参与时码编号，帧号、定位、PTS、循环和采样计数保持原值。
+传入精确分数帧率后可显式启用丢帧时码。例如下方的第 1800 帧显示为 `00:01:00;02`，视频没有丢掉画面。
+支持的精确分母为 1001，分子为 30000、60000 或 120000。更换序列帧率时须重新指定计数制式。
+
+```python
+from fractions import Fraction
+from InstructionX_UIKit.media import FrameClock
+
+clock = FrameClock(Fraction(30000, 1001), drop_frame=True)
+assert clock.timecode(1800) == "00:01:00;02"
+assert clock.timecode(17982) == "00:10:00;00"
+```
+
+`window_changed(window, anchor, source, revision)` 传递用户调整的有理时间窗，外部回填不会重复通知。
+
+点击或拖动标尺发出 `seek_requested(cmd)`。宿主用 `set_position(frame, request=cmd, pts=actual_seconds)`
+回报实际帧。循环用 `loop_requested` 与 `set_loop((start, end), request=cmd)` 同步，清除时传 `None`。
+`set_bounds()` 表示没有回看窗口，使用 `live_requested` 订阅回到直播。调整范围时，失去可回看目标的定位和循环请求不再接受回执。
+`TimeSegment` 提供线性、倒速、定格段的源时刻映射，定格的反向查询返回完整时间窗。
+
+#### 剪辑候选与工程版本
+
+```python
+from InstructionX_UIKit.media import (
+    MediaClip, MediaSequence, MediaTrack, MediaMarker, EditPolicy, plan_edit
+)
+
+project = MediaSequence(60, (MediaTrack("main", story=True),),
+                        (MediaClip("shot", "main", 0, 600, source_in=120),))
+policy = EditPolicy(magnetic=True, follow=True, snap=True, tolerance=6)
+cut = plan_edit(project, "split", "shot", frame=420, new_id="tail", policy=policy)
+project = cut.after
+```
+
+`plan_edit` 返回含完整前后快照的 `MediaEdit`，没有变化时返回 `None`。发生 `EditConflict` 时读取
+`code`、`target`，原快照保持原样。宿主按 `operation_id` 去重，确认 `base_revision` 后
+整体提交。撤销时可使用 `edit.before.restored(current.revision + 1)` 恢复数据并提升版本号。
+固定轨保留空行，动态轨 `dynamic=True` 通过 `SequenceIndex` 复用最先空闲的行。
+素材区间、剪辑点、原声、批注及工程编号都由应用持有。
+
+| 操作 | 参数和行为 |
+| --- | --- |
+| `move / nudge` | `delta` 是帧差。磁性主线上的 nudge 按相邻位置换序。可传 `track_id` 选择目标轨 |
+| `split / roll / slip / trim_in / trim_out` | 切分使用 `frame`，其余使用有符号 `delta`。跨切点区间标记需显式 `value="split"` |
+| `insert / update / delete` | 前两项通过 `value` 传入 MediaClip。移除策略选 keep、cascade 或 gap。删除时可指定改挂的 owner |
+| `connect / pack` | 传 `owner`、`pin` 重新连接，不指定父项即解除。pack 的目标为需要收拢的轨道 ID |
+| `marker / marker_remove` | 传入 MediaMarker 或待删 ID。新增可用 `project.marker_for(key, frame, owner=...)` 将项目位置绑定到源帧 |
+| `track / track_order / track_remove` | 传入 MediaTrack、按序排列的 ID 或空轨标识。静音、独奏、隐藏和锁分别保存 |
+
+`EditPolicy()` 默认关闭磁性、跟随和吸附。跟随关闭时，受移动影响的外接项保位并断开连接。
+超出父段的锚点采用 reject、nearest 或 fix。精确调用的容差单位为帧。手势使用逻辑像素换算，
+超出给定距离的相邻帧不会吸附。自由移动时，片段的起点和终点都可以对齐。
+先排除会导致同轨重叠、连接冲突或关联项越界的位置，再按距离、目标类型顺序和标识选择。
+`edit.context["snap_edge"]` 是实际对齐的项目帧。吸附改变起点时，`context["snapped"]` 保留调整后的起点。
+磁性主线仍以严格越过相邻片段中心决定换序。
+
+#### 原生多轨编辑
+
+```python
+from InstructionX_UIKit.components import MediaTimeline
+from InstructionX_UIKit.media import MediaTrack, MediaClip, MediaSequence
+
+view = MediaTimeline(overview=False)
+view.set_magnetic_enabled(True)
+view.set_follow_connections(True)
+view.set_snap_policy(True, pixels=6, targets=("edge", "marker", "head", "start"))
+view.set_conflict_policy(anchor="nearest", remove="keep")
+view.set_sequence(MediaSequence(60, (MediaTrack("v", story=True),), (MediaClip("a", "v", 0, 240),)))
+view.edit_requested.connect(lambda edit: view.set_sequence(edit.after, operation_id=edit.operation_id))
+view.select_clip("a")
+```
+
+拖动片段中部移动，边缘修剪，连接点改挂。工具栏可逐帧修剪、向前向后换序、切分、删除、锁轨和设置目标轨。
+`edit_previewed` 的草稿不进历史。`edit_requested` 只提交一次，宿主可用 `reject_edit(id, reason)` 拒绝。
+`request_edit` 允许用相同的语义动作接入应用自己的菜单。项目切换用 `reset=True`，只读挂载使用
+`readonly=True`。取消手势调用 `cancel_gesture()`。连接线和折叠由
+`set_connections_visible` 和 `set_track_collapsed` 控制，二者不修改片段或音频路由。
+
+#### 标记审阅
+
+`set_review_visible(True)` 打开虚拟化批注列表。通过 `add_marker(title, owner=clip_id)` 在当前帧
+添加源标记，不传 owner 则属于项目。传 `duration` 可以添加区间，也可以在标记带的空白处直接拖出区间。
+`set_marker_filter(done=False, text="...")` 返回筛选后的标识，空参数清除筛选。修改标题、备注、类型、
+完成状态和归属都会触发一次事务。`marker_edit_requested` 是通用 `edit_requested` 的细分通知，
+两者选择其一作为宿主写入口。选中批注仅改变选区，显式调用 `jump_to_marker` 才发出跳转请求。
+
+#### 原声实例与声画同步
+
+`SourceAudio(id, stream_id, channels, sample_rate, lo, hi, source_sample=..., sample_count=...)`
+作为 `MediaClip.audio` 的元素传入。lo、hi 以画面起点为零，允许负入点和延后出点。
+源样本首位置可以是分数，`MediaSequence.audio_spans()` 返回载体 ID、可听的项目帧范围及实际源样本区间。
+同一原声实例不会同时挂在画面和分离轨上。组件不初始化设备，不调用解码器。
+
+```python
+from InstructionX_UIKit.media import AudioChange, plan_edit
+
+def detach(sequence, clip_id, instance_id, audio_track):
+    change = AudioChange("detach", instance_id, track_id=audio_track, linked=True)
+    return plan_edit(sequence, "audio", clip_id, value=change)
+```
+
+`range` 传入两个相对帧边界，`offset` 传有符号同步样本数。`link` 保留现有偏移，
+`resync` 才重新对齐，`collect` 将分离的载体收回父片段。还可单独调整 gain、mute、route。
+带偏移的切分、源余量不足、锁定和重复实例均整笔拒绝，应用可决定如何保留独立音轨后重试。
+
+### AudioWaveform 音频波形
+
+`set_source(source_id, sample_rate=..., channels=..., length=..., stream_id=..., revision=...)`
+指定单声道计数的源，`set_window(a, b)`、`set_selection((a, b))` 使用半开采样范围。
+原始数据通过 `put_peaks(channel, PeakBlock(first, samples))` 传入。摘要还需提供 maximum、
+bucket、low_index、high_index 和最后一个有效样本之后的 end。缺样传 NaN，静音传零。
+当分块重叠时，较细的采样覆盖粗略摘要，同一精度的区间采用最后回填的数据。缺样统计只计算当前
+参考声道的可见区间。过零吸附可跨越相邻的原始样本块，遇到缺口、未加载区或摘要时停止。
+
+按需加载时订阅 `peaks_requested`，在 GUI 线程将原请求以 `request=...` 回传。
+未返回的区域用斜纹表示，整段缺样显示缺样提示。点击「重试」只重新请求当前视窗中含缺样的
+分块，修复之前仍可查看已有波形。如果没有已确认的缺口，重试会重新发起尚未完成的读取。
+`request_cancelled` 通知宿主停止解码。`set_snap_radius(n)` 在参考声道的原始采样上查找过零位置，
+`set_amplitude` 调整显示比例。控件通过 `range_requested(SourceRange)` 返回精确半开区间，
+由宿主决定是否同步到循环或项目，`set_selection` 不会再次发送请求。
+
+拖动期间 `scrubbed(sample, seconds, revision)` 提供可试听的样本、精确秒数和版本。即使拖到末尾，
+试听也只到最后一个有效样本。松手时先发 `scrub_finished()` 撤下试听，再请求确认新范围或位置。
+单击直接发送 `seek_requested`。宿主可以调用 `cancel_scrub()` 取消正在进行的拖动，保留原选区。
+切换声源、丢失鼠标捕获、窗口失活或隐藏时也会中止手势。
+
+### Filmstrip 胶片时间线
+
+`set_source(MediaAsset(...), cuts=..., waveform=...)` 装载源时间范围和可选的镜头边界、波形摘要。
+`set_window(start, end)` 与 `set_selection((start, end))` 都接受源帧号。带时间戳表的素材需传入
+`pts` 和末帧排除端 `end_pts`。窗口按呈现时间分配格宽。`MediaAsset.frame_at(seconds)` 将时刻换回源帧号，包含非零起点，末端返回排除端。内置紧凑、标准、展开三档密度。
+
+订阅 `thumbnail_requested`，按请求中的 `size` 提供物理像素图像。
+`put_thumbnail(request, image, actual_pts=...)` 仅接受当前订阅的结果，图像传 `None` 表示读取失败。
+回填有效图像时，尺寸须与请求的物理尺寸相同，单张上限 32 MiB。尺寸或实际时间戳无效会返回
+`False`，原请求仍可用，宿主可以修正后重新回填。已取消或已完成的请求即使参数相同也不能复用。
+用 `retry_thumbnail(request)` 或右键点击失败格单独重试，重试按钮会处理所有失败格。
+`set_waveform_visible(False)` 仅收起波形，不更改选段中的声道组。
+宿主可订阅 `request_cancelled` 释放工作。`scrubbed(None)` 代表退出掠览，
+`seek_requested` 为精确定位。选段通过 `range_requested` 请求，宿主确认后调用 `set_selection`。
+点击定位或结束取段时会先撤销已显示的掠览，再发对应请求。移动到两端自动滚动时，预览跟随
+当前指针对应的帧。宿主可用 `cancel_scrub()` 同时撤销临时画面、取段草稿和边缘滚动。
+`insert_requested` 返回带素材版本和声道组的 `SourceRange`，不自动写入时间轴。
+
+### MediaBin 素材库
+
+通过 `set_assets(assets, revision=..., folders=...)` 装入 MediaAsset 列表。素材 ID 独立于名称和文件路径。
+`set_selection(ids, primary=...)` 指定有序选区。`set_asset_range(key, first, last)` 接收首帧和最后一帧，
+`asset_range(key)` 返回半开源范围。`set_proxy_state` 指定代理与原片时间映射的可用状态。
+编辑首尾帧时，底栏实时显示选段时长、声道组和两侧可用帧数。插入和拖动均提交可见选段，
+无效输入会阻止本次操作。点击离线角标发出 `relink_requested(key)`，不会切换当前选段。
+`check_relink` 列出源时基、范围和声道组差异，不修改当前引用。
+
+宿主订阅 `browse_requested` 打开自己的文件选择器，或接收用户拖入的路径。拖入时只接受复制，
+指向分箱时高亮该行，其他区域沿用当前分箱。可用 `set_import_filter` 指定路径判定函数，
+控件在每次拖放事件中对本地路径去重，放下时重新确认，不会自行移动或读取文件。`request_import` 发出
+`import_requested(MediaImport)`，`report_import(batch_id, {path: error})` 合并进度，成功项传空错误。
+未完成项只在未筛选的目标分箱和全部素材中显示占位。每次开始新批次会替换旧批次。
+等当前批次的所有结果返回后，`retry_failed()` 仅重新请求失败项。清除筛选保留当前分箱。
+悬停卡片时，`preview_requested` 提供 `(source_id, frame)`，变帧率源按实际显示时间取帧。
+移出、滚动或更换来源时会发出一次 `None`，宿主据此撤销临时画面，不改变项目播放头。
+
+缩略图与 Filmstrip 使用相同的回填协议。插入按钮只发出 `insert_requested(SourceRange)`，
+拖入多轨视图后由 `MediaTimeline.insert_requested(MediaDrop)` 提供目标帧、轨与版本。
+可用 `set_drop_filter` 限制媒体类型，实际创建剪辑实例前仍需由宿主核对源版本与轨锁。
+
+#### 多轨内嵌的胶片与原声
+
+`MediaTimeline.set_sources(assets, waves=...)` 复用素材身份和缩略图协议。waves 是按源 ID 或
+`(source_id, stream_id, channel)` 索引的 PeakBlock 映射。按 `thumbnail_requested` 订阅可见帧，
+用 `put_thumbnail` 回填。调用 `set_audio_expanded(track_id, True)` 展开各声道。
+`reveal_clip(clip_id)` 在绘制时让目标行进入视野，保持选区和播放头不变。设 `horizontal=False` 可锁定当前时间窗。隐藏轨和已折叠的子行返回 `False`。
+拖动波形两端可独立调整原声范围。工具栏中的分离操作需要先选择音频目标轨。
+偏移按样本输入，入出点按帧差输入，增益按 dB 输入。操作仍由宿主统一确认和撤销。
+
+### AudioLevelMeter 多声道电平表
+
+```python
+from InstructionX_UIKit.components import AudioLevelMeter
+from InstructionX_UIKit.media import Channel, ChannelLayout, MeterBlock
+
+meter = AudioLevelMeter()
+meter.set_channels(ChannelLayout(1, (Channel(10, "L"), Channel(20, "R")), "Bus", 48000))
+meter.push_levels(MeterBlock(1, 0, 2, (1.0, .5), (1., .25), (True, False)))
+```
+
+声道按布局顺序给出，稳定整数 ID 不随列位置改变。换布局时递增版本号。第一帧到达前为等待状态，
+若宿主已在运行，可传 `running=True` 开启首包超时。音频回调应由宿主隔离，在工作线程对当前
+`inbox()` 调用 `push(block, monotonic_seconds)`。两个固定缓冲区按峰值取最大、平方和及样本数累加、
+削波位置取最后有效序号。避免从音频回调直接进入 Python 或操作 QWidget。
+
+独立窗口默认自动刷新。需要与视频共用一个时钟时，调用 `meter.set_auto_refresh(False)`。
+生产线程在宿主同一把短锁内发布音频汇总和对应的视频帧。在 GUI 线程持有该锁选取最新帧时，
+对当前输入口调用 `inbox.seal()`，释放锁后再更新画面并调用 `meter.refresh()`。
+这样耗时绘制期间到达的块会留给下一次读取，两个缓冲区继续累加短峰。只有消费线程能划定边界，
+上一次尚未取走时 `seal()` 返回 False。不要把绘制、Qt 信号或解码放在锁内。暂停时停止划分批次，
+断流时仍须定期调用 `refresh()` 检测超时。调用 `set_auto_refresh(True)` 可改回独立刷新。
+
+`set_scale(low, high, warn_db=..., hot_db=...)` 配置显示范围。`set_mode("rms")` 只改变条体，
+`reading(channel_id)` 包含峰值、均方根、峰帽与过载位置。`peak_reset_requested` 发出
+`PeakReset` 后，宿主调用 `reset_through(request, accepted=True)`，只清除截止样本以内的记录。
+`set_paused` 冻结保持时间，`stream_state_changed` 可区分等待、接收、暂停与断流。
+
+### KeyframeEditor 关键帧曲线
+
+用 `select_curve(object_id, path)` 和 `select_keys(ids)` 静默同步检查器的选择，`selected_keys()` 可读取当前 ID。用户切换参数会发出 `curve_changed(object_id, path)`。点击点位浮签后可直接输入时刻和值，`keys_previewed` 发布临时结果。`cancel_edit()` 撤销草稿并通过 `cancelled` 通知宿主恢复画面。
+
+用 `KeyCurve(object_id, parameter, keys, time_domain="clip", origin=...)` 将关键点绑定到
+`ClipParameter` 和对象 ID。project、clip 和 source 三种域分别对应项目帧、片段局部帧和源帧。
+源域按 `source_in`、`speed` 和指定分段定位。`project_at` 与 `local_at` 支持双向换算。
+`Keyframe` 的出侧插值可用 hold、linear 或 bezier，两个柄使用相对帧差和值差。
+
+`set_curves(curves, revision=...)` 确认参数，`set_window(start, end)` 使用项目帧范围。
+`set_domain(low, high)` 仅改变纵轴显示。选中、插入和删除键使用
+`select_keys`、`insert_key` 与界面按钮。拖动过程走 `keys_previewed`，提交走
+`keys_requested`，宿主应用后回填同一 operation_id 和新版本。时间戳重复、控制柄时序反转和越界值都会被拒绝。
+
+#### CaptionCue 与 CaptionTrack 字幕数据
+
+`CaptionTrack(cues, frame_rate, revision=0, policy=CaptionPolicy(...))` 使用项目帧，
+按语言和轨道检查区间，以稳定 ID 定位。可通过 `active(frame)` 和 `visible(start, end)`
+查询播放句与可见句，`issues` 按 ID 提供问题，`problems` 每对重叠只记录一次。
+`trim`、`split`、`merge`、`align_next` 和 `substitute` 生成完整的 `MediaEdit`。
+预览可传 `preview=True` 查看候选和问题。正式请求必须重新校验，宿主验收版本后写回。
+`grapheme_boundaries(text)` 返回 Python 字符串中的字素边界。字幕通过 `pair` 关联不同语言，
+通过 `owner` 和 `pin` 关联父镜头。镜头换序后由宿主调用 `cue.follow(before, after)`，
+在同一次项目变更中回填，缺少父镜头时可选拒绝、固定到项目或就近重连。
+
+### CaptionEditor 字幕轨道与双语校对
+
+`set_cues(cues, frame_rate=..., revision=..., reset=True)` 打开字幕快照。通过 `set_policy` 配置阻断与提示，
+通过 `set_locale(language, second=..., linked=False)` 指定双语配对和是否联动修剪。
+`set_window(start, end)`、`set_playhead(frame)` 与 `set_speech(peaks, start, end, edges=...)`
+都使用项目帧。传入 `set_picture(image, safe=(x,y,w,h))` 设置画面与归一化安全区，画面由宿主选择。
+`set_review_mode(True)` 切换到列表，`set_follow(True)` 仅跟随滚动。使用 `select_cue(id)`
+进行静默定位，监听 `seek_requested(id, frame, origin)` 处理主动定位。宿主处理快捷键时检查 `is_composing()`。
+
+跨镜头移动可在 `set_cues` 传入 `sequence`，连接点越界时根据 `anchor_requested` 选择
+`reanchor(operation_id, anchors)` 重新挂接或固定。普通编辑通过 `cue_previewed` 预览，
+由 `cue_edit_requested` 请求提交。确认使用原 operation_id 和新版本再次调用 `set_cues`，
+拒绝使用 `reject_edit`。保存期间本地草稿独立保留，播放回执不会移动插入点。
+
+批量处理按当前语言、筛选范围和勾选行预览替换。锁定行默认阻止整批提交。
+`set_caption_sources([CaptionSource(id, name, generation, mapping_revision)], kinds=...)`
+指定宿主支持的 transcribe 和 translate 能力。收到 `transcription_requested(job)` 后，
+宿主用 `set_candidates(job, cues)` 回填独立候选。失败用 `error` 说明原因。
+取消、音源重连或项目版本更新都会隔离旧回执。候选需要勾选并确认才产生字幕编辑请求。
+调用 `show_batch_review()` 可直接打开校对窗口。
+
+#### VideoViewer 构图与裁切
+
+`set_tool("crop")` 在画面上编辑源像素框。`MediaTransform(bounds, matrix, pivot_uv)`
+将左闭右开源框、源到项目的仿射变换与框内归一化转轴保存在一起。矩阵支持六个 Qt 系数或按行书写的
+3×3 列向量仿射矩阵。可调用 `around(rotate=..., scale=(...), flip_x=...)` 复合变换。
+`set_constraints(CropConstraints(minimum=(100, 100), size_step=(2, 2), ratio=(16, 9)))`
+启用对齐和比例限制。同路径被其他检查器占用时传 `busy=True`。
+
+设定 `set_transform(value, revision=...)` 或 `set_bounds((x, y, w, h))` 后，用
+`preview_transform(value)` 或拖动调整草稿。`reset_transform()` 只复位当前草稿。
+监听 `transform_previewed` 与 `transform_requested`，在后者回填新修订与原 operation_id。
+离开工具后源图和蒙版都按确认后的框取样，界面缩放、手柄移动不会重新编码原帧。
+
+#### VideoViewer 双帧对比
+
+将 `ComparisonFrame(frame, name, transfer, space, version, transform, project_time)`
+传给 `set_pair(a,b)`。两侧分别携带帧、源到项目映射、处理版本与实际项目时刻。允许单侧缺失。
+某侧纹理暂不可用时，划像与并排仍显示另一侧并接受其取点。缺失侧显示等待状态，差值暂停。
+`texture_requested(side, frame, reason)` 每侧分别请求，可以在回调中通过 `supply_texture` 同步补图。
+如果两侧传入 None（先解除 A 的固定），检视器清除旧取点，后续补图必须仍匹配当前帧。
+`set_mode("wipe")` 使用划像，`set_split(.44)` 控制左侧比例。另有 `side_by_side` 和
+`difference`。差值仅对同一时刻、共同原色空间、受支持传递函数且具有有效交集的区域生效。
+可选 linear、srgb、bt709，其他域请宿主先转换。使用 `linear_difference` 可在显示量化前核对浮点差值。
+划像收窄后可直接切换「仅 A」「仅 B」和「居中」，也可以输入百分比。比例到 0 或 1 时，
+隐藏侧不会透过另一侧的留白，取点也不会命中它。分隔位置的读屏说明给出比例及两侧时间。
+
+`set_locks(time=True, view=True)` 控制时刻校验和视野联动，主动取样发出 `sample_requested(side,hits)`。
+`pin_reference()` 保持 A，解锁发出 `reference_requested(request_id, b, previous_a)`，
+宿主在 `set_pair` 带回 request_id 后更新。失败用 `reference_failed` 反馈。
+`comparison()` 给出已绘制的映射。返回单帧模式用 `set_tool("pick")`。
+
+### VideoScopes 视频示波器
+
+`VideoScopes(compact=True)` 适合停靠在检视器右侧。下拉列表切换亮度、RGB、色度和直方图，保留冻结与帧标识，悬停摘要可查完整分析信息。调用 `set_compact(False)` 恢复区域和原片控件。
+
+`AnalysisKey.for_frame(frame, SignalRange(bits, black, white, center, space, transfer), grade_version=...)`
+记录帧标识、信号范围、区域、采样步长和调色版本。调用 `set_target(key)` 后监听
+`analysis_requested(key)`，宿主可用 `set_scope_frame(ScopeFrame(...))` 回填属于该键的统计，
+也可用 `set_planes(key, luma, cb=cb, cr=cr, rgb=rgb, columns=448, bins=256)` 提供原始整数码值。
+亮度和可选的成对色度平面形状为 (高, 宽)，可选的 RGB 用 (高, 宽, 3)。宿主负责色彩转换。
+提供整幅原片或代理，组件按源像素区域和采样步长取样。只在可见、未冻结且键匹配时接收，
+返回值表示是否接收，缓冲区在返回后即可复用。监听 `scope_frame_changed(frame)` 取得真正就绪的统计。
+原生视口以 QRhi 计算分桶，最多保留最新一项。无计算或回读能力、快照超过 64 MiB 或桶超过
+32 MiB 时在 CPU 按相同规则计算。可用 `analysis_stats()` 查询上次来源、回退原因和是否仍在排队。
+整幅整数平面可用 `ScopeFrame.from_planes` 分块生成参考统计。已有分析服务可直接提供
+逐码直方图、亮度矩阵、方形色度密度图与三分量矩阵。矩阵第 0 行对应最低码值。
+数量不匹配、旧区域或过期版本都无法冒充当前测量。
+
+`attach(viewer)` 让检视器支持源区域框选，`set_region((x,y,w,h))` 使用原片像素。
+`set_mode` 支持 dual、luma、rgb、rgb_overlay、vector 和 histogram。亮度波形按源列统计码值，
+同一源列上分布越密的地方越亮。RGB 并排显示三路相同增益的分量，叠加显示在同一位置合成颜色，
+三路等强时为中性灰白。点击工具栏「波形设置」可切换到这两种显示，并调整迹线亮度。
+`set_trace_gain(gain)` 接受 0.125 至 8 倍，`trace_gain()` 返回当前倍数。默认值为 1。
+缩小窗口时先汇总同一显示格内的计数，指针读数对应汇总后的源列和码值区间。
+调用 `set_envelope(True)` 或勾选「波形设置」中的「峰值轮廓」，可提亮当前画面每个显示列中最高和最低的有效电平。
+每个通道独立标记，不填充空列，不跨帧积累。`envelope()` 返回此开关状态。组件默认关闭，独立教程打开以便观察天空高光。
+叠加模式的 `probe_changed` 字典另含按 R、G、B 排列的 `counts`，`count` 取三者最大值。
+设置增益和排列不改变素材、分析帧或计数，不请求重新解码。
+
+检视器取点时可调用 `set_sample(key, (x, y), luma, rgb=(r, g, b), chroma=(cb, cr))`。传入原片的零基整数像素与同一分析阶段的整数码值。
+RGB 和色度均可省略。标记只落在有样本的波形桶上，信息栏按给定黑白参考换算 IRE。移出画面时调用 `clear_sample()`。
+过期、冻结、隐藏或区域外的取样返回 `False`。改变分析目标会清空旧标记。亮度和 RGB 的 `probe_changed` 字典还提供
+`columns`、`codes` 两个左闭右开区间和 `channel`。已绑定的检视器同步标出这一段源列。不从密度反推行号。
+
+使用 `set_region((0, row, width, 1))` 可检查零基扫描行。与全画面相同，横轴是源列，纵轴是信号电平。
+示例「单行分析」可用滑块、行号或检视器点击定位。界面行号从 1 开始，取消后回到全画面。
+
+`set_hold(True)` 冻结读数，
+保留独立播放时钟。原片复查由 `original_requested` 交给宿主，采样区间和桶计数通过
+`probe_changed` 读取。未知信号范围下只显示原始码值。
+
+#### GradeStack 与 VideoViewer 调色预览
+
+`GradeStack((GradeLayer(...), ...), version)` 按顺序在浮点线性空间处理曝光、对比度、饱和度、
+三段色轮、分段线性亮度曲线、LUT 和混合强度。`sample(rgb, bypass=False)` 返回显示变换前的数值。
+`ColorLut` 使用形状为 [N,3] 或 [蓝,绿,红,3] 的有限浮点表，三个轴均为归一化输入。
+`VideoViewer.set_grade_preview(GradePreview(stack, context))` 启用单帧模式下的构图预览。
+内置转换支持同原色空间的 linear、srgb 和 bt709，其他域由应用转换。GPU 单通道容纳 16 个生效层，
+曲线和 LUT 图集最多 64 MiB，超出时走软件参考。实际显示可通过 `render_stats()` 核对。
+
+### ColorInspector 调色面板
+
+`set_color_context(ColorContext(...))` 指定原色、工作域、传递函数、信号范围与校准状态。
+用 `set_grade(GradeStack(...))` 载入有序层，`set_frame(MediaFrame(...))` 载入画面。
+`grade_previewed` 包含同一操作及逐次草稿编号，释放后 `grade_requested` 发送最终候选。
+宿主调用 `set_grade` 带新版本和原 operation_id 确认，拒绝用 `reject_edit`。
+原片、旁路、对比只影响预览。可用 `preview_changed` 同步独立的检视器。
+
+`set_lut_presets` 提供可选表元数据。响应 `lut_requested` 时，向
+`set_lut(request, values)` 传入原请求及整张表。维度、域、版本或请求不匹配时保留原表。
+用 `set_scope_target(key)` 关联示波来源，监听 `scope_requested`，通过 `set_scope_data`
+回填该帧、区域、旁路状态和处理版本对应的统计。首次设置分析目标也会发出请求。
+通过 `scope_target()` 读取完整的 `AnalysisKey`，用 `grade_preview()` 取得当前参数快照。
+调色和色彩上下文修改时分别递增 `GradeStack.version` 与 `ColorContext.version`。拖动草稿另有
+`draft_id` 和 `draft_version`，取消后重回已确认版本。对比模式分析完整的处理侧，请勿把左右拼合图当作输入。
+外部计算任务合并到最新请求即可，返回时须保留原始请求键。
+
+### EffectBrowser 特效与转场浏览器
+
+用 `set_catalog(presets, favorites=...)` 提供预设和收藏，用 `set_capabilities` 明确插件、可处理的像素格式、声道布局和预览档位。未声明插件或适用轨道的预设可浏览。响应 `cover_requested` 时调用 `put_cover` 回填目标尺寸的图像。将 `preview_requested` 和 `preview_seek_requested` 接到宿主的试用管线，通过 `set_preview(request, frame, progress)` 更新画面和混合位置，收到 `preview_cancelled` 时释放任务资源。试用不创建实例。
+
+`set_target(sequence, target, choices=..., frame=...)` 同时提供目标和可用候选。片段集合按顺序生成独立实例。接缝使用左右 ID 和整数帧 cut。可给出按速率折算后的 `handles=(左尾, 右头)` 和版本，省略时按源长度、入点与变速推算。居中长度 N 的区间为 `[cut-N//2, cut-N//2+N)`。左尾覆盖后段，右头覆盖前段。余量不足须确认缩短。替换时传入 `existing`，检查 `after.dropped` 了解未沿用字段。
+
+```python
+timeline.set_effect_filter(browser.compatible)
+timeline.effect_dropped.connect(browser.select_drop)
+browser.set_kind("transition")
+browser.set_timing(24, "center")
+```
+
+宿主收到 `effect_requested` 或 `transition_requested` 后复核版本、目标和余量。成功时调用 `confirm_effect(operation_id, sequence, target, instance_ids=...)` 返回新快照和实例 ID，检查器可订阅 `instances_created`。失败调用 `reject_edit` 保留旧效果。
+
+### SpatialAudioPanner 空间音频点位
+
+`set_layout(ChannelLayout(...))` 的扬声器按整数 ID 和位置展示，角色 `LFE` 单独列出。`set_objects(objects, revision)` 使用稳定的声对象 ID，并保留名称、版本、锁定、扩散、增益及可选的按帧排序轨迹。坐标向右、向前、向上为正，X 和 Y 为 −1 到 1，Z 为 0 到 1。无扬声器配置时仍可使用坐标编辑。
+
+```python
+from InstructionX_UIKit.components import SpatialAudioPanner
+from InstructionX_UIKit.media import SoundObject
+
+panner = SpatialAudioPanner()
+panner.set_objects([SoundObject("A", (.6, .44, .36), spread=.24, gain_db=-3)], 1)
+panner.select(["A"])
+panner.set_projection("perspective", plane="xy")
+panner.set_automation(180, write=True, window=(0, 360))
+```
+
+俯视 `xy`、正视 `xz` 只更新可见轴。透视中的操作平面为通过主对象的 `xy`、`xz` 或 `yz`。多选后整组使用同一钳制位移。`position_previewed` 用于试听；宿主在 `position_requested` 时根据按下时的布局、版本和时间执行一次操作。应用后通过 `set_objects(..., operation_id=...)` 回填，拒绝时调用 `reject_edit`。未内置音频播放或空间混音。
+
+### SpectrumAnalyzer 频谱与瀑布图
+
+```python
+from InstructionX_UIKit.components import SpectrumAnalyzer
+from InstructionX_UIKit.media import SpectrumFormat
+
+spectrum = SpectrumAnalyzer(history_rows=512)
+spectrum.set_format(SpectrumFormat(1, 48000, 4096, "Hann", 1024, reference=1., corrected=True))
+spectrum.set_axis(20, 20000, "log")
+spectrum.set_mode("waterfall")
+spectrum.push_bins(bins, version=1, serial=0, sample=0)
+```
+
+由宿主给出 N/2+1 个非负频谱值，`quantity` 为 `amplitude` 或 `power`。明确参考值和窗增益修正后才显示绝对 dBFS。按起始样本和步长 H 留出历史缺行。改变格式时递增版本，旧包不会恢复过期图像。历史和冻结各最多占用 64 MiB 的频谱值，`freeze(False)` 直接回到最新一行。后台结果通过排队信号交至 GUI 线程。
+
+`set_probe(hz, row=0)` 和 `probe_changed` 使用频点中心与采集时间。横轴切换保留 Hz。对数轴单列直流。拖选或 `set_band(low, high, closed=False, request=True)` 发出非空的 `band_requested`，默认取左闭右开频带。`set_mode` 还支持 `spectrum` 和 `overlay`。
+
+### LoudnessHistory 响度历史
+
+以 `LoudnessSession(id, bus, start, method, momentary_window, short_window)` 初始化会话，单位为秒。通过 `append_metrics(LoudnessMetrics(...))` 提交带测量时刻和序号的完整快照。五项有效位依次对应 M、S、I、响度范围和最大真峰值，可单独使用 `None` 表示待测。可选 `coverage` 描述本次更新覆盖的半开时间窗，空元组代表断流。只有更高序号能修订相同时刻。历史曲线保留各列峰谷，综合值由测量服务独立提供。
+
+`set_target` 只改变参考线。切换算法请更换会话 ID。调用 `set_probe(seconds)` 可固定对照读数，仍会更新整段结果。拖选或 `select_interval(a, b)` 触发 `interval_selected`，从源信号复测后以原请求和截止到 b 的选区快照调用 `set_interval_result`。确认重置后订阅 `reset_requested`，成功时 `set_session(new_session, operation_id=request.operation_id)`，失败时 `reject_reset` 保留原会话。
+
+### ChannelMatrix 声道路由矩阵
+
+`set_ports(RoutePorts(version, inputs, outputs, gain, allowed_pairs))` 的输入和输出分别按整数 ID 标识。权限传允许的 ID 对集合，或传映射并以空字符串表示允许、非空原因为禁用。未声明能力时只读。增益上下限与步长使用 `GainRange`。设备缺失时用 `offline_inputs`、`offline_outputs` 保留原名。
+
+`set_routes({(input_id, output_id): gain_db}, revision)` 提供实际稀疏连接。缺项代表断开，0 dB 为直通。`edit_routes(pairs, db)` 仅修改草稿，`None` 表示暂时断开。整批通过才写入草稿。用 `changes()` 查看差异，`output_summary(id)` 报告同相相加上界。面板不做自动衰减或监听。
+
+`apply_routes()` 发出一次 `routes_requested`，宿主确认后通过 `set_routes(..., operation_id=...)` 更新实际路由。拒绝用 `reject_routes(operation_id, reason, errors=...)`。端口重排只改变显示顺序，失效的草稿会进入 `conflicts()`，可通过 `reassign` 改接或 `revert` 还原。
+
+### 输出快照与任务边界
+
+`ExportProject` 固定项目 ID、修订、帧率、整段范围、原片引用、入出点、选择区间和语言。范围按半开项目帧计。每个 `ExportSource` 都有版本与影响区间。不同封装、设备、编码和字幕组合由宿主以 `ExportCapability` 声明。音频以角色、总线和有序声道 ID 定义。视频码率和音频码率单位均为 bit/s。
+
+`ExportSpec` 是一份不可变导出快照。调用 `problems` 核对能力与原片状态。输出帧数取区间时长乘以目标帧率向上取整，`estimate_mb` 使用十进制 MB、忽略封装开销，缺少码率时返回空值。宿主仍需核对目录写权限、重名、原版本是否可取和服务状态。原片离线或只提供代理时不得静默替换。
+
+`ExportQueue` 区分预检、等待回执和已分配任务。通过 `ExportJob` 回填真实阶段、进度和结果。仅以宿主终态为准，已完成任务不会被迟到的进度覆盖。失败后的重试沿用旧快照、重新预检并分配新 ID。队列默认最多显示 512 项，宿主完成归档后可 `forget` 已终结任务。
+正在等待预检或任务编号的请求会保留一个名额。重试得到答复前不能归档原任务。
+任务编号和操作编号应在宿主中唯一。组件在队列容量范围内保留最近拒绝的操作及已归档记录，
+屏蔽迟到的回执。永久去重由宿主负责。面板的 `set_jobs` 返回实际接受的条目数，超出容量或已失效
+的回执不会中断同一批其他任务。直接调用 `ExportQueue.put` 时容量不足仍抛出 `EditConflict("capacity")`。
+
+### ExportPanel 导出设置与任务
+
+面板只展示设备能力、预览、配置和任务。宿主负责原片、媒体服务和文件操作。
+
+```python
+from InstructionX_UIKit.components import ExportPanel
+
+panel = ExportPanel()
+panel.set_project(project)
+panel.set_capabilities(capabilities, device=device_id, allow_overwrite=False)
+panel.set_presets(presets)
+panel.set_destination(directory, filename)
+panel.preflight_requested.connect(check_snapshot)
+panel.export_requested.connect(start_export)
+panel.cancel_requested.connect(cancel_export)
+panel.retry_requested.connect(retry_export)
+panel.query_requested.connect(lookup_by_operation_id)
+```
+
+`set_range("sequence" | "marked" | "selection")` 选择项目范围。变更预设保留目标路径。预览请求仅覆盖可见画幅，按 `request.frame` 提供首帧或末帧，使用 `set_preview(request, image)` 回填。字幕策略为 `burn`、`embed`、`sidecar`、`off`。不同语言各自确认。
+
+`submit("now" | "queue")` 先请求预检。收到宿主结论后调用 `set_preflight(request, writable=..., exists=..., available=..., services=...)`。面板只在校验通过后发出真正的请求。由宿主在任务中回填同一个 `operation_id`，通过 `set_jobs` 递增状态版本。超时只查询原请求。若服务拒绝，请调用 `reject_export` 或 `reject_cancel`。重试使用旧任务的原始快照，原项目不可用时应重新创建任务。
+
+`browse_requested`、`relink_requested`、`timeline_requested`、`log_requested` 和 `locate_requested` 是供宿主连接的入口。缺少编码能力或原片时不能生成任务。完成态、路径、重试和取消均由宿主报告。Demo 使用标明模拟状态的队列，不生成媒体文件。
+
+#### 嵌入式媒体控件
+
+`MediaBin(compact=True)` 使用单列素材卡片，隐藏管理工具。可通过 `set_compact(False)` 恢复分箱、搜索、源范围和导入工具。两种显示方式共享选择和源范围。`MediaTransport(inline=True)` 将时间码、定位条、上帧、播放、下帧和总时长排列在一行，适合检视器下方的控制区。播放能力和时钟仍由宿主提供。

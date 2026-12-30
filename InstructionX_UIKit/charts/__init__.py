@@ -1,13 +1,11 @@
 # -*- coding: utf-8 -*-
-"""InstructionX_UIKit.charts：类 ECharts 原生图表引擎（纯 QPainter，CHART_SPEC）。
+"""InstructionX_UIKit.charts 支持直接 Canvas 与 QRhi，保留 QPainter 参考绘制。
 
 包级导出：``ChartWidget`` / ``register_series`` / ``register_component`` /
 注册表 / 协议基类 / 坐标系 / 内置组件。
 
 ``series_cartesian`` / ``series_hierarchy`` / ``components`` / ``interact``
-由后续代理（C2/C3/C4）提供，此处以 try/except 惰性导入：任一模块缺失或
-依赖未就绪时跳过（不影响 core 的使用），并向 stderr 记录一次
-（``_utils.warn_once`` 去重）。
+在导入时注册各自的内置类型。子模块不可用时保留核心渲染器并记录一次诊断。
 """
 
 from .core import (
@@ -67,18 +65,54 @@ __all__ = [
 ]
 
 # ---------------------------------------------------------------------------
-# 惰性导入后续代理模块（导入时完成各自的 register_series / register_component；
-# 失败不影响 core 使用，但至少向 stderr 记录一次——「神秘消失」必须可见）
+# 子模块导入时完成注册，保留既有覆盖顺序。
 # ---------------------------------------------------------------------------
 
 import importlib as _importlib
 
 from ._utils import warn_once
 
-for _mod in ("series_cartesian", "series_hierarchy", "components", "interact"):
+for _mod in ("series_cartesian", "series_hierarchy", "components", "interact",
+             "series_interval", "series_field", "series_flow", "series_distribution",
+             "series_spectrum",
+             "series_volume",
+             "series_quality",
+             "series_events",
+             "series_density",
+             "series_hex",
+             "series_horizon",
+             "series_chord",
+             "series_capacity",
+             "series_swarm",
+             "series_sets",
+             "series_renko",
+             "series_gantt",
+             "series_dendrogram",
+             "series_tensor",
+             "series_particle",
+             "template_layers",
+             "template_path",
+             "quotes",
+             "parallel",
+             "river",
+             "shares",
+             "meter",
+             "compare",
+             "sun",
+             "mosaic",
+             "branch_tree",
+             "ribbon",
+             "directed",
+             "capacity",
+             "projections"):
     try:
         _importlib.import_module(f"{__name__}.{_mod}")
     except Exception as _exc:  # noqa: BLE001 —— 契约要求失败不影响 core
         warn_once(f"import:{_mod}",
                   f"charts 子模块导入失败 {_mod}: {_exc!r}")
 del _importlib, _mod
+
+# 在宿主有机会覆盖注册前按类身份记录原生适配器，不按名字猜测。
+from .extensions import capture_adapters as _capture_adapters
+_capture_adapters()
+del _capture_adapters

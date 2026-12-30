@@ -91,6 +91,8 @@ class _SeriesMarkBase:
             if d is s:
                 idx = i
                 break
+        if idx is not None and chart._option.get("chartStyle"):
+            return next((r for r in chart.series_renderers if r._series_index==idx),None)
         name = str(s.get("name") or (f"series{idx}" if idx is not None else ""))
         for r in chart.series_renderers:
             if r.name == name:
@@ -174,18 +176,35 @@ class MarkPointComponent(_SeriesMarkBase):
         coord = self._coord()
         if coord is None:
             return
-        pts = self._points()
         data = self.opt.get("data")
         if not isinstance(data, list):
             return
+        extended = bool(self.chart._option.get("chartStyle"))
+        source = self._renderer().data_view() if extended else self._renderer().data()
+        points = None
         for item in data:
             if not isinstance(item, dict):
                 continue
-            x = y = None
+            x = y = index = None
             typ = item.get("type")
-            if typ in ("max", "min") and pts:
-                key = (lambda p: p[1])
-                x, y = (max if typ == "max" else min)(pts, key=key)
+            if typ in ("max","min") or extended and typ=="firstAtLeast":
+                if points is None:
+                    points = [(i,x,y) for i,row in enumerate(source)
+                              for x,y in [parse_data_point(row,i)] if y is not None]
+                if not points:
+                    continue
+                if typ=="firstAtLeast":
+                    level = _to_float(item.get("value"),None)
+                    point = next((p for p in points if level is not None and p[2]>=level),None)
+                    if point is None:
+                        continue
+                    index,x,y = point
+                else:
+                    index,x,y = (max if typ=="max" else min)(points,key=lambda p:p[2])
+            elif extended and type(item.get("dataIndex")) is int:
+                index = item["dataIndex"]
+                if 0 <= index < len(source):
+                    x,y = parse_data_point(source[index],index)
             elif isinstance(item.get("coord"), (list, tuple)) \
                     and len(item["coord"]) >= 2:
                 x = item["coord"][0]
@@ -202,7 +221,7 @@ class MarkPointComponent(_SeriesMarkBase):
                 continue
             label = item.get("name")
             if label is None:
-                label = format_value(_to_float(item.get("value"), y))
+                label = format_value(y if typ=="firstAtLeast" else _to_float(item.get("value"), y))
             bounds = coord.plot if isinstance(coord, GridCoord) else rect
             shown, width, height = self._label(str(label), bounds)
             left = max(bounds.left(), min(pos.x() - width / 2, bounds.right() - width))
@@ -217,7 +236,7 @@ class MarkPointComponent(_SeriesMarkBase):
                 continue
             flag = (QPointF(pos.x(), pos.y() + (4.5 if down else -4.5)),
                     QPointF(pos.x(), pos.y() + (14 if down else -14)))
-            self._marks.append({"pos": pos, "text": str(label), "x": x, "y": y,
+            self._marks.append({"pos": pos, "text": str(label), "x": x, "y": y, "dataIndex": index,
                                 "label": shown, "box": box, "flag": flag})
 
     def paint(self, p: QPainter, anim_t: float = 1.0) -> None:
@@ -242,8 +261,11 @@ class MarkPointComponent(_SeriesMarkBase):
             mp = m["pos"]
             if m["box"].contains(pos) or (mp.x() - pos.x()) ** 2 + (mp.y() - pos.y()) ** 2 <= 64:
                 r = self._renderer()
-                return {"name": m["text"], "value": m["y"],
-                        "series": r.name if r is not None else "markPoint"}
+                hit = {"name": m["text"], "value": m["y"], "pos": QPointF(mp), "color": self._color(),
+                       "series": r.name if r is not None else "markPoint"}
+                if self.chart._option.get("chartStyle"):
+                    hit.update(dataIndex=m["dataIndex"],x=m["x"],component="markPoint")
+                return hit
         return None
 
 
@@ -279,7 +301,7 @@ class MarkLineComponent(_SeriesMarkBase):
         coord = self._coord()
         if not isinstance(coord, GridCoord):
             return
-        pts = self._points()
+        pts = None
         data = self.opt.get("data")
         if not isinstance(data, list):
             return
@@ -289,6 +311,8 @@ class MarkLineComponent(_SeriesMarkBase):
             orient = value = None
             default_label = ""
             typ = item.get("type")
+            if typ in _TYPE_LABELS and pts is None:
+                pts = self._points()
             if typ in _TYPE_LABELS and pts:
                 vals = [y for _, y in pts]
                 if typ == "average":
@@ -324,7 +348,7 @@ class MarkLineComponent(_SeriesMarkBase):
                 start, end = QPointF(px, plot.top()), QPointF(px, plot.bottom())
             label, width, height = self._label(text, plot)
             box = self._label_box(plot, start, orient, width, height)
-            self._lines.append({"orient": orient, "value": value, "text": text,
+            self._lines.append({"orient": orient, "value": value, "text": text, "name": name,
                                 "start": start, "end": end, "label": label, "box": box})
 
     def _label_box(self, plot, start, orient, width, height):
@@ -382,7 +406,8 @@ class MarkLineComponent(_SeriesMarkBase):
             band = QRectF(line["start"], line["end"]).adjusted(-4, -4, 4, 4)
             if band.contains(pos) or line["box"].contains(pos):
                 renderer = self._renderer()
-                return {"name": line["text"], "value": line["value"],
+                return {"name": line["text"], "value": line["value"], "label": line["name"],
+                        "orient": line["orient"], "color": self._color(),
                         "series": renderer.name if renderer is not None else "markLine"}
         return None
 
@@ -407,9 +432,11 @@ class MarkAreaComponent(_SeriesMarkBase):
     def __init__(self, chart, opt):
         super().__init__(chart, opt)
         self._areas = []  # [QRectF]
+        self._spans = []
 
     def layout(self, rect: QRectF) -> None:
         self._areas = []
+        self._spans = []
         if not self._visible():
             return
         coord = self._coord()
@@ -444,6 +471,8 @@ class MarkAreaComponent(_SeriesMarkBase):
                               plot.width(), abs(y1 - y0))
             if area is not None and area.intersects(plot):
                 self._areas.append(area.intersected(plot))
+                key = "xAxis" if "xAxis" in a and "xAxis" in b else "yAxis"
+                self._spans.append((str(a.get("name") or b.get("name") or ""), (a[key], b[key])))
 
     def paint(self, p: QPainter, anim_t: float = 1.0) -> None:
         if not self._areas or not self._visible():
@@ -458,10 +487,10 @@ class MarkAreaComponent(_SeriesMarkBase):
         p.restore()
 
     def hit_test(self, pos: QPointF):
-        for area in self._areas:
+        for area, (label, bounds) in zip(reversed(self._areas), reversed(self._spans)):
             if area.contains(pos):
                 r = self._renderer()
-                return {"name": "markArea", "value": None,
+                return {"name": "markArea", "value": None, "label": label, "bounds": bounds,
                         "series": r.name if r is not None else "markArea"}
         return None
 
@@ -659,6 +688,17 @@ class MapSeriesRenderer(SeriesRenderer):
 
     # -- 协议 ------------------------------------------------------------
     def layout(self, rect: QRectF) -> None:
+        from .cartesian_style import enabled
+        if enabled(self):
+            from .cells import regions
+            if not hasattr(self,"_boundaries") or rect!=self._rect:
+                self._layout_regions(rect)
+                self._boundaries = self._polys
+            regions(self)
+        else:
+            self._layout_regions(rect)
+
+    def _layout_regions(self,rect):
         self._rect = QRectF(rect)
         self._polys = []
         regions = self._regions()
@@ -699,7 +739,7 @@ class MapSeriesRenderer(SeriesRenderer):
         return lerp_color(T("color.primary.subtle"), T("color.primary"), frac)
 
     def paint(self, p: QPainter, anim_t: float = 1.0) -> None:
-        if not self._polys:
+        if self._paint_styled(p,anim_t) or not self._polys:
             return
         values = self._value_map()
         vals = [v for v in values.values() if v is not None]
@@ -732,11 +772,18 @@ class MapSeriesRenderer(SeriesRenderer):
         p.restore()
 
     def hit_test(self, pos: QPointF):
+        if hasattr(self,"_region_hits"):
+            for name,poly in reversed(self._polys):
+                if poly.containsPoint(pos, Qt.OddEvenFill):
+                    return dict(self._region_hits[name])
+            return None
         values = self._value_map()
         for name, poly in reversed(self._polys):
             if poly.containsPoint(pos, Qt.OddEvenFill):
-                return {"name": name, "value": values.get(name),
-                        "series": self.name}
+                vals = [v for v in values.values() if v is not None]
+                vm = next((c for c in self.chart.components if callable(getattr(c,"map_color",None))), None)
+                return {"name": name, "value": values.get(name), "series": self.name,
+                        "color": self._fill_color(name,values,min(vals,default=0.),max(vals,default=1.),vm)}
         return None
 
     def value_at_index(self, index: int):

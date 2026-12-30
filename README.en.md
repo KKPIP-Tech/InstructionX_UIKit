@@ -1,7 +1,7 @@
 # <a name="readme-top"></a>![InstructionX UIKit](docs/assets/instructionx-uikit.svg)
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/dynamic/regex?url=https://raw.githubusercontent.com/KKPIP-Tech/InstructionX_UIKit/dev/InstructionX_UIKit/__init__.py&amp;search=__version__%20%3D%20%22%28%5Cw%2B%29-%28v%5B0-9.%5D%2B%29&amp;replace=%241%20%242&amp;label=version" alt="InstructionX UIKit alpha v1.0.5"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/static/v1?label=version&amp;message=alpha%20v1.0.6" alt="InstructionX UIKit alpha v1.0.6"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/python/required-version-toml?tomlFilePath=https://raw.githubusercontent.com/KKPIP-Tech/InstructionX_UIKit/dev/pyproject.toml&amp;logo=python" alt="Python 3.14+"></a>
   <a href="requirements.txt"><img src="https://img.shields.io/badge/dynamic/regex?url=https://raw.githubusercontent.com/KKPIP-Tech/InstructionX_UIKit/dev/requirements.txt&amp;search=PySide6%3D%3D%28%5B0-9.%5D%2B%29&amp;replace=%241&amp;label=PySide6&amp;logo=qt" alt="PySide6 6.12.0"></a>
   <a href="#quick-start"><img src="https://img.shields.io/static/v1?label=platform&amp;message=Windows%20%7C%20macOS%20%7C%20Linux" alt="Windows, macOS, Linux"></a>
@@ -14,7 +14,7 @@
 
 **InstructionX UIKit** is a PySide6 toolkit for desktop apps on Windows, macOS and Linux. Add a single control to an existing Qt window or build a workspace with dockable panels, live charts and a node editor. Widgets handle rendering and interaction. Your application supplies the data, labels and business logic.
 
-`InstructionX_UIKit.components` exports **197 QWidget components**. The project also includes **13 responsive layouts**, **52 animation presets** and a separate medical visualization module. The interactive guide lets you try examples, look up APIs and copy complete Python scripts.
+`InstructionX_UIKit.components` exports **215 QWidget components**. The project also includes **13 responsive layouts**, **52 animation presets** and a separate medical visualization module. The interactive guide lets you try examples, look up APIs and copy complete Python scripts.
 
 <p align="center">
   <a href="#quick-start">Quick start</a> · <a href="#first-widget">First widget</a> · <a href="#gallery">Gallery</a> · <a href="#guides">Guides</a> · <a href="#experimental-features">Experimental features</a> · <a href="#demo-data">Demo data</a> · <a href="#testing-and-validation">Testing</a>
@@ -44,7 +44,7 @@ If uv has already synced this environment, `uv run --no-sync main.py` starts the
 
 </details>
 
-The guide covers **275 topics in 17 categories**. The interface is in Chinese, and search accepts English class, method and signal names. Search for `advanced` to browse [advanced components](docs/USAGE.md#高级组件), including charts, node graphs, editors, composite inputs and task tools.
+The guide covers **294 topics in 18 categories**. The interface is in Chinese, and search accepts English class, method and signal names. Search for `advanced` to browse [advanced components](docs/USAGE.md#高级组件), including charts, node graphs, editors, composite inputs and task tools.
 
 1. Select **快速开始** (Quick start), then **运行示例** (Run example). Click **保存** (Save) to see the button enter and leave its loading state.
 2. Press <kbd>Ctrl</kbd> + <kbd>K</kbd> or <kbd>⌘</kbd> + <kbd>K</kbd> on macOS. Search for `AttachmentComposer.set_tool_widget` and press Enter to see how to replace a toolbar control.
@@ -129,8 +129,8 @@ See the [live instrument overview](docs/screenshots/flight_dark.png) and [multip
 | Customize a hold action | Tune a checkmark animation |
 | --- | --- |
 | [![HoldToButton configured for publishing and deleting](docs/screenshots/hold_to_button_light.png)](docs/screenshots/hold_to_button_light.png) | [![CheckDraw preview, duration slider and generated code](docs/screenshots/anim_painted_light.png)](docs/screenshots/anim_painted_light.png) |
-| **Configure a line chart** | **Inspect the same data in dark mode** |
-| [![Line chart options beside the updated Python code](docs/screenshots/charts_light.png)](docs/screenshots/charts_light.png) | [![The line chart and code in dark mode](docs/screenshots/charts_dark.png)](docs/screenshots/charts_dark.png) |
+| **Try endpoints, smoothing, and threshold colors** | **Rotate a surface and switch projections** |
+| [![Line chart with endpoint labels, threshold colors, and interactive controls](docs/screenshots/chart_atlas_light.png)](docs/screenshots/chart_atlas_light.png) | [![Surface in dark mode with a view navigator and playback controls](docs/screenshots/chart_surface_dark.png)](docs/screenshots/chart_surface_dark.png) |
 | **Connect nodes and pins** | **Edit code and inspect diagnostics** |
 | [![Blueprint canvas, connections and property panel](docs/screenshots/blueprint_light.png)](docs/screenshots/blueprint_light.png) | [![Code editor with line numbers, syntax highlighting and a minimap](docs/screenshots/code_editor_light.png)](docs/screenshots/code_editor_light.png) |
 
@@ -150,16 +150,17 @@ The [API guide](docs/USAGE.md) and design documents are in Chinese. The links be
 ### Data and editors
 
 - **[Tables and tasks](docs/USAGE.md#4-组件用法)** · Connect a model to `DataGrid`, append spans with `TraceWaterfall.append_spans` or update a step with `DotFlow.set_progress`.
-- **[Charts](docs/USAGE.md#71-快速上手)** · Explore 27 examples covering 21 series types. Configure the chart with `set_option` and use [`chart.stream()`](docs/USAGE.md#83-实时数据接入) for continuous input.
+- **[Charts](docs/CHARTS.en.md)** · Pick from 120 examples in 12 categories, adjust the controls below the chart, inspect the data, and copy a runnable Python script with your settings. Try endpoint labels, a five-million-point series, or 16 live charts side by side. The left pane also includes the original 27 examples under 参数示例 and five workbenches under 工作台. [Quick start](docs/USAGE.md#71-快速上手) · [Live data](docs/USAGE.md#83-实时数据接入) · [中文](docs/CHARTS.md)
 - **[Node graphs](docs/USAGE.md#91-核心概念)** · Connect typed pins on a `BlueprintCanvas` and [serialize the graph](docs/USAGE.md#98-序列化).
 - **[Code editing](docs/USAGE.md#104-查找替换)** · Add search and replace, display [diagnostics](docs/USAGE.md#105-诊断断点与折叠) or give a Markdown editor a [live preview](docs/USAGE.md#1010-markdowneditor-源码与预览).
 
 ### Experimental features
 
-Search for `EXP` in the guide to find two experimental categories and SpatialView under **高级组件 → 图形与节点** (Advanced Components → Graphics and Nodes).
+Search for `EXP` in the guide to find three experimental categories and SpatialView under **高级组件 → 图形与节点** (Advanced Components → Graphics and Nodes).
 
 | Guide entry | Try it | Sample data |
 | --- | --- | --- |
+| [Media components (EXP)](docs/MEDIA.en.md) · 18 widgets and a workbench | In the [media workbench](docs/MEDIA.en.md#try-one-shot), adjust a lighthouse mask, split a clip, move its audio and edit captions. Try color controls, video scopes and spatial audio separately. | The demo generates proxy frames, audio analysis and a sample project. No downloads are required. The export queue simulates job updates. |
 | [Flight and marine instruments (EXP)](docs/USAGE.md#44-飞行与航行仪表) · 126 topics | Pause the simulation to compare the six-pack (`B01`) with the primary flight display (`B02`). Try a positioning outage in `B03` or radar targets and measurement tools in `R03` and `R04`. | The demo simulates live inputs and uses [open data for part of San Francisco Bay](THIRD-PARTY.md#6-demo-地理数据). |
 | [Medical data visualization and HIS (EXP)](docs/USAGE.md#medical-demo) · 39 components and one data source page | Search for `PTB-XL` to switch ECG leads and time ranges, or open `VolumeView` to rotate a whole-body shark CT scan. | Follow the [setup guide](#demo-data) to place [medical samples](THIRD-PARTY.md#medical-data) in the appropriate subdirectories of `data/medical/`. |
 | [SpatialView (EXP)](docs/SpatialView.en.md) · Advanced Components | Step through point cloud scans, inspect robot joints and sensors, or select **查看全部** (Show all) in the 3D Gaussian gallery. | Follow the [setup guide](#demo-data) to save [spatial assets](THIRD-PARTY.md#spatial-demo) in `data/spatial/`. |

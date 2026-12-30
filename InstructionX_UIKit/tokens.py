@@ -277,9 +277,21 @@ _SHADOW_DARK = {
 # 色彩（SPEC §2.1，语义令牌，亮 / 暗两套）
 # ---------------------------------------------------------------------------
 
+# 示波器使用独立信号底板。测量颜色不随应用模式、成功色或错误色改变。
+_SCOPE = {
+    "color.media.scope.field": "#111419",
+    "color.media.scope.grid": "#363B44",
+    "color.media.scope.minor": "#262B33",
+    "color.media.scope.luma": "#F3F6FA",
+    "color.media.scope.red": "#FF5252",
+    "color.media.scope.green": "#4AF087",
+    "color.media.scope.blue": "#5599FF",
+}
+
 #: 亮色语义色。色值为经典钢蓝系配色（低饱和度、不发亮）；
 #: canvas / border.subtle / warning.hover 三键为后增键，取值从该色阶推导。
 _COLOR_LIGHT = {
+    **_SCOPE,
     "color.medical.mesh": "#101C2B",
     "color.medical.enamel": "#F4E7D1",
     "color.medical.volumeLow": "#6F4D43",
@@ -350,6 +362,7 @@ _COLOR_LIGHT = {
 }
 
 _COLOR_DARK = {
+    **_SCOPE,
     "color.medical.mesh": "#101C2B",
     "color.medical.enamel": "#F4E7D1",
     "color.medical.volumeLow": "#6F4D43",

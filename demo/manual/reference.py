@@ -9,7 +9,7 @@ import re
 from PySide6.QtCore import Signal
 
 import InstructionX_UIKit as kit
-from InstructionX_UIKit import components, layouts, spatial
+from InstructionX_UIKit import components, layouts, media, spatial
 from InstructionX_UIKit import anim, blueprint, charts, code_editor
 from InstructionX_UIKit.charts import ChartWidget
 from InstructionX_UIKit.charts.line_primitive import LinePrimitiveView
@@ -20,6 +20,33 @@ from .catalog import topics
 
 
 _SUPPORT = {
+    "media_workbench": (components.VideoViewer, components.MediaBin, components.MediaTimeline,
+                        components.MediaTransport, components.ClipInspector, components.CaptionEditor,
+                        components.VideoScopes, components.ExportPanel),
+    "export_panel": (components.ExportPanel, media.ExportVideo, media.ExportAudio, media.ExportPreset, media.ExportCapability, media.ExportProject, media.ExportSource, media.ExportSpec, media.ExportRequest, media.ExportJob, media.ExportPreview, media.ExportQueue,),
+    "channel_matrix": (components.ChannelMatrix, media.RoutePorts, media.GainRange, media.RouteChange, media.OutputSummary, media.RouteMap, media.Channel,),
+    "loudness_history": (components.LoudnessHistory, media.LoudnessSession, media.LoudnessMetrics, media.LoudnessSeries, media.LoudnessRequest,),
+    "spectrum_analyzer": (components.SpectrumAnalyzer, media.SpectrumFormat, media.SpectrumHistory, media.SpectrumBand, media.SpectrumProbe, media.SpectrumAxis, media.SpectrumFrame,),
+    "spatial_audio_panner": (components.SpatialAudioPanner, media.SoundObject, media.SoundProjection, media.ChannelLayout, media.Channel, media.move_sound_objects,),
+    "effect_browser": (components.EffectBrowser, media.EffectPreset, media.EffectCapabilities, media.EffectTarget, media.EffectInstance, media.EffectPreview, media.EffectPlan, media.effect_mime, media.plan_effect,),
+    "color_inspector": (components.ColorInspector, media.ColorContext, media.GradeStack, media.GradeLayer, media.ColorWheel, media.TonePoint, media.LutPreset, media.ColorLut, media.GradePreview, media.LutRequest,),
+    "video_scopes": (components.VideoScopes, media.AnalysisKey, media.SignalRange, media.ScopeFrame, media.scope_region,),
+    "caption_editor": (components.CaptionEditor, media.CaptionCue, media.CaptionTrack, media.CaptionPolicy, media.CaptionSource, media.CaptionTask, media.CaptionProblem, media.grapheme_boundaries,),
+    "keyframe_editor": (components.KeyframeEditor, media.Keyframe, media.KeyCurve, media.ClipParameter,),
+    "audio_level_meter": (components.AudioLevelMeter, media.Channel, media.ChannelLayout, media.MeterBlock, media.LevelInbox, media.LevelReading, media.PeakReset,),
+    "media_bin": (components.MediaBin, media.MediaAsset, media.MediaImport, media.MediaDrop,),
+    "filmstrip": (components.Filmstrip, media.ThumbnailRequest, media.MediaAsset, media.SourceRange,),
+    "audio_waveform": (components.AudioWaveform, media.PeakRequest, media.PeakBlock, media.SourceRange,),
+    "media_timeline": (components.MediaTimeline, media.MediaWindow, media.FrameClock, media.TimeSegment,
+                       media.MediaClip, media.MediaTrack, media.MediaSequence, media.SequenceIndex,
+                       media.EditPolicy, media.MediaMarker, media.EditConflict, media.plan_edit,
+                       media.AudioChange, media.SourceAudio,),
+    "media_transport": (components.MediaTransport, media.FrameClock, media.MediaCommand,),
+    "clip_inspector": (components.ClipInspector, media.ClipParameter, media.MediaEdit,),
+    "video_viewer": (components.VideoViewer, media.ComparisonFrame, media.ComparisonMapping, media.MediaTransform, media.CropConstraints, media.MediaFrame, media.MediaView, media.MediaHit,
+                     media.MediaMapping, media.MediaTime, media.MediaSpan, media.NV12, media.VideoTexture, media.VideoInbox,
+                     media.MediaEdit, media.MediaMask, media.MaskNode, media.mask_coverage, media.mask_combine,
+                     media.linear_difference, media.linear_rgb),
     "tokens": (ThemeManager, T, TokenState, set_font, set_property, kit.Breakpoint,
                kit.DensityManager, kit.DensitySpec, kit.apply_shadow, kit.build_qss,
                kit.set_accessible, kit.accessibility_state),
@@ -230,7 +257,7 @@ def import_line(key: str, owner: str) -> str:
         return f"from InstructionX_UIKit.medical import {owner}"
     if key == "spatial_view" and getattr(spatial, owner, None) is target:
         return f"from InstructionX_UIKit.spatial import {owner}"
-    for module in (components, layouts, spatial, charts, blueprint, code_editor, anim, kit):
+    for module in (components, layouts, media, spatial, charts, blueprint, code_editor, anim, kit):
         if getattr(module, owner, None) is target:
             return f"from {module.__name__} import {owner}"
     return f"from {target.__module__} import {owner}"
@@ -279,8 +306,18 @@ def _clean(text: str) -> str:
     return text.replace("<factory>", "…").replace("``", "").replace("；", "。")
 
 
-def _doc(target, owner: str, name: str) -> tuple[str, str]:
-    from .notes import COMMON, DETAILS, NOTES
+def _is_media(cls):
+    # 声道与医疗信号都有 Channel，必须先看对象来源再按短名称查说明。
+    return cls.__module__.startswith(("InstructionX_UIKit.media.", "InstructionX_UIKit.components.media_"))
+
+
+def _doc(target, cls, name: str) -> tuple[str, str]:
+    from .notes import COMMON
+    if _is_media(cls):
+        from .media_notes import DETAILS, NOTES
+    else:
+        from .notes import DETAILS, NOTES
+    owner = cls.__name__
     custom = NOTES.get(owner, {}).get(name)
     note = DETAILS.get(f"{owner}.{name}")
     text = inspect.getdoc(target) or ""
@@ -348,7 +385,7 @@ def _describe(cls, name, raw) -> Member:
         else:
             kind = "方法"
         signature = _signature(name, raw)
-    summary, detail = _doc(raw, owner, name)
+    summary, detail = _doc(raw, cls, name)
     if getattr(cls, "_title", "") and hasattr(cls, "_fields"):
         from ..instruments.declarations import describe
         detail = "\n\n".join(filter(None, (detail, describe(cls, name))))
@@ -363,13 +400,19 @@ def _data_fields(cls):
 
     signature = inspect.signature(cls)
     owner = cls.__name__
+    if _is_media(cls):
+        from .media_notes import FIELDS
+        notes = FIELDS.get(owner, {})
+    else:
+        notes = None
     for field in fields(cls):
         if field.name.startswith("_") or field.name not in signature.parameters:
             continue
         parameter = signature.parameters[field.name]
         single = signature.replace(parameters=[parameter], return_annotation=inspect.Signature.empty)
         text = single.format(quote_annotation_strings=False)[1:-1].removeprefix("*, ")
-        yield Member(owner, field.name, "数据字段", _clean(text), field_note(owner, field.name))
+        note = field_note(owner, field.name) if notes is None else notes.get(field.name, "")
+        yield Member(owner, field.name, "数据字段", _clean(text), note)
 
 
 @lru_cache(maxsize=256)
@@ -381,7 +424,7 @@ def reference(key: str) -> tuple[Member, ...]:
     result = []
     for i, cls in enumerate(targets(key)):
         name = cls.__name__
-        summary, detail = _doc(cls, name, name)
+        summary, detail = _doc(cls, cls, name)
         kind = "构造器" if inspect.isclass(cls) else "函数"
         signature = _signature(name, cls)
         if cls is blueprint.PinDirection:

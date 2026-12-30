@@ -12,6 +12,7 @@
 - 组件综合：markPoint + markLine + markArea + visualMap +
   dataZoom（slider + inside）+ brush + toolbox + timeline 三帧切换。
 
+主页面以目录浏览交互图。参数区按需创建当前演示卡，同屏对照再加载全组。
 每个系列一张演示卡（``ChartDemoCard``：ChartWidget 最小约 384x264、宽度随
 卡片伸缩 + 下方 ``ParamForm`` 精简参数行，每图 2-4 个有意义参数），参数
 变化即按新参数 ``set_option`` 重建图表。卡片由 ``ResponsiveCardGrid``
@@ -28,6 +29,7 @@ import numpy as np
 from PySide6.QtCore import QEvent, QPoint, QRect, Qt, QThread, QTimer
 from PySide6.QtWidgets import (
     QApplication,
+    QHBoxLayout,
     QFrame,
     QGridLayout,
     QSizePolicy,
@@ -38,8 +40,8 @@ from PySide6.QtWidgets import (
 )
 
 from InstructionX_UIKit.charts import ChartWidget
-from InstructionX_UIKit.components import Button
-from InstructionX_UIKit.theme import set_font, set_property
+from InstructionX_UIKit.components import Button, CheckBox, ComboBox
+from InstructionX_UIKit.theme import T, set_font, set_property
 
 from .common import Section, hint_label, make_page
 from .playground import ParamForm, PlaygroundPanel, ResponsiveCardGrid, add_specs
@@ -132,82 +134,168 @@ class MultiChartWallDemo(QFrame):
     """Demo 提供的 16 图同屏样例。
 
     图表数量、标题和序列均由 Demo 提供。组件库只负责每个
-    ``ChartWidget`` 的渲染和生命周期，首次点击按钮时才创建 16 个视图，
+    ``ChartWidget`` 的渲染和生命周期，首次选择同屏演示时才创建 16 个视图，
     避免普通图表浏览页承担额外初始化成本。
     """
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setFrameShape(QFrame.Shape.StyledPanel)
+        from ..chart_lab.cadence import PlaybackClock
         self.charts: list[ChartWidget] = []
+        self._phase = 0.
+        self._playing = False
+        self._compose_after_show = False
+        self.clock = PlaybackClock(self)
+        self.clock.tick.connect(self._tick)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 8, 10, 10)
-        layout.setSpacing(6)
-        title = QLabel("16 图同屏基准")
-        set_font(title, "font.md", "semibold")
-        layout.addWidget(title)
-        layout.addWidget(hint_label(
-            "点击后由 Demo 创建 4×4 个小型图表，用于观察同屏组合和切页生命周期。"
-            "该入口是功能示例，真实长稳和 4K 性能仍需按验收脚本测量。",
-            role="tertiary"))
-
-        actions = QGridLayout()
-        actions.setContentsMargins(0, 0, 0, 0)
-        actions.setHorizontalSpacing(6)
-        self.load_button = Button("加载 16 图", size="sm")
-        self.clear_button = Button("清空", size="sm")
-        self.status_label = QLabel("尚未加载")
+        x, y = T("space.3"), T("space.2")
+        layout.setContentsMargins(x, y, x, y)
+        layout.setSpacing(T("space.2"))
+        actions = QHBoxLayout()
+        actions.setSpacing(T("layout.inline.gap"))
+        title = QLabel("16 图同屏", self)
+        set_font(title, "title.sm", "semibold")
+        self.load_button = Button("加载 16 图", size="sm", parent=self)
+        self.clear_button = Button("清空", size="sm", parent=self)
+        self.status_label = QLabel("尚未加载", self)
         set_property(self.status_label, "role", "secondary")
         self.load_button.clicked.connect(self.load_charts)
         self.clear_button.clicked.connect(self.clear_charts)
-        actions.addWidget(self.load_button, 0, 0)
-        actions.addWidget(self.clear_button, 0, 1)
-        actions.addWidget(self.status_label, 0, 2, 1, 1)
-        actions.setColumnStretch(2, 1)
+        actions.addWidget(title)
+        actions.addWidget(self.status_label)
+        actions.addStretch(1)
+        self.play_button = Button("播放", size="sm", parent=self)
+        self.play_button.setEnabled(False)
+        self.play_button.clicked.connect(self._toggle)
+        self.rate = ComboBox(["60 Hz", "30 Hz"], size="sm", parent=self)
+        self.rate.setAccessibleName("同屏数据更新频率")
+        self.rate.setToolTip("设置 16 组数据每秒更新的目标次数。实际显示速度取决于设备。")
+        self.rate.currentIndexChanged.connect(self._rate)
+        for button in (self.play_button, self.rate, self.load_button, self.clear_button):
+            actions.addWidget(button)
         layout.addLayout(actions)
-
         self.host = QWidget(self)
         self.grid = QGridLayout(self.host)
         self.grid.setContentsMargins(0, 0, 0, 0)
-        self.grid.setSpacing(6)
-        layout.addWidget(self.host)
+        self.grid.setSpacing(T("space.1"))
+        layout.addWidget(self.host, 1)
+
+
+        styles = QHBoxLayout()
+        styles.setSpacing(T("layout.inline.gap"))
+        self.smooth = CheckBox("平滑", checked=True, size="sm", parent=self)
+        self.fill = CheckBox("面积", checked=True, size="sm", parent=self)
+        self.endpoint = CheckBox("标出末点", size="sm", parent=self)
+        self.shared = CheckBox("统一量程", size="sm", parent=self)
+        for box in (self.smooth, self.fill, self.endpoint, self.shared):
+            styles.addWidget(box)
+            box.toggled.connect(self._style)
+        styles.addStretch()
+        layout.addLayout(styles)
 
     @staticmethod
-    def _option(index: int) -> dict:
-        """生成确定性的 Demo 序列，不把示例数据带入 Kit。"""
-        values = [
-            round(40 + index * 2 + ((step * (index + 3)) % 17), 1)
-            for step in range(48)
-        ]
-        return {
-            "title": {"text": f"监控 {index + 1:02d}"},
-            "grid": {"left": 28, "right": 8, "top": 24, "bottom": 20},
-            "xAxis": {"type": "category", "data": list(range(len(values)))},
-            "yAxis": {"type": "value", "show": False},
-            "series": [{"type": "line", "data": values,
-                        "showSymbol": False, "smooth": True}],
-        }
+    def _values(index, phase):
+        from math import sin
+        return [round(40 + index*2 + 6*sin(step*.28 + index + phase)
+                      + 4*sin(step*.61 + index*2 + phase*1.4)
+                      + (step*(index+3) % 17)/3, 1)
+                for step in range(48)]
+
+    def _option(self, index: int) -> dict:
+        """整屏共用一个数据时钟。固定量程，不随每帧极值伸缩。"""
+        from InstructionX_UIKit.charts.templates import sparkline
+        limits = (28, 88) if self.shared.isChecked() else (28+index*2, 58+index*2)
+        name = f"监控 {index+1:02d}"
+        option = sparkline(self._values(index, self._phase), name=name,
+                           limits=limits, endpoint=self.endpoint.isChecked())
+        option["title"] = {"text": name}
+        series = option["series"][0]
+        series["smooth"] = self.smooth.isChecked()
+        if self.fill.isChecked():
+            series["areaStyle"] = {"opacity": .12}
+        return option
 
     def load_charts(self) -> None:
-        """惰性创建 4×4 图表，重复点击只刷新既有视图。"""
+        """惰性创建 4×4 图表。重复点击只刷新数据，不更换视口。"""
         if self.charts:
-            for index, chart in enumerate(self.charts):
-                chart.set_option(self._option(index))
+            self._tick(.5)
             self.status_label.setText("已刷新 16 图")
             return
+        self._compose_after_show = True
         for index in range(16):
             chart = ChartWidget(self.host)
-            chart.setMinimumSize(180, 120)
+            chart.setMinimumSize(T("space.16")+T("space.10"), T("space.16")+T("space.4"))
             chart.set_option(self._option(index))
             self.grid.addWidget(chart, index // 4, index % 4)
             self.charts.append(chart)
         for column in range(4):
             self.grid.setColumnStretch(column, 1)
+        self.play_button.setEnabled(True)
         self.status_label.setText("已加载 16 图")
+        self.load_button.setText("刷新")
+
+    def _style(self):
+        for index, chart in enumerate(self.charts):
+            chart.set_option(self._option(index))
+
+    def _tick(self, elapsed):
+        self._phase += 2.*elapsed
+        endpoint = self.endpoint.isChecked()
+        for index, chart in enumerate(self.charts):
+            values = self._values(index, self._phase)
+            chart.set_stream_data(values)
+            if endpoint:
+                chart.set_stream_data([[len(values)-1, values[-1]]], series=1)
+
+    def _toggle(self):
+        self._playing = not self._playing
+        self.play_button.setText("暂停" if self._playing else "播放")
+        self._sync()
+
+    def _rate(self, index):
+        self.clock.set_rate((60, 30)[index])
+
+    def _sync(self):
+        if self._playing and self.charts and self.isVisible() and not self.window().isMinimized():
+            self.clock.start()
+        else:
+            self.clock.stop()
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.WindowStateChange and obj is self.window():
+            self._sync()
+        return super().eventFilter(obj, event)
+
+    def showEvent(self, event):
+        self._compose_after_show = True
+        super().showEvent(event)
+        self.window().installEventFilter(self)
+        self._sync()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self._compose_after_show and self.charts:
+            # 从另一组 RHI 视口切页时，第一轮合成可能早于 16 个子纹理就绪。
+            # 仅补一次宿主合成。此时从 showEvent 排队的刷新已可能被首帧合并。
+            self._compose_after_show = False
+            self.update()
+
+    def hideEvent(self, event):
+        self.clock.stop()
+        if not event.spontaneous():
+            self.window().removeEventFilter(self)
+        super().hideEvent(event)
 
     def clear_charts(self) -> None:
         """释放同屏图表，保持重复加载可用。"""
+        self._compose_after_show = False
+        self.clock.stop()
+        self._phase = 0.
+        self._playing = False
+        self.play_button.setEnabled(False)
+        self.play_button.setText("播放")
         while self.grid.count():
             item = self.grid.takeAt(0)
             widget = item.widget()
@@ -215,6 +303,7 @@ class MultiChartWallDemo(QFrame):
                 widget.hide()
                 widget.deleteLater()
         self.charts.clear()
+        self.load_button.setText("加载 16 图")
         self.status_label.setText("已清空")
 
 
@@ -275,6 +364,11 @@ def _build_line(o):
             s["smooth"] = o["smooth"]
         if o["area"]:
             s["areaStyle"] = {"opacity": 0.18}
+        if o.get("stroke", "solid") != "solid" or o.get("width", 2.) != 2.:
+            s["lineStyle"] = {"type": o.get("stroke", "solid"), "width": o.get("width", 2.)}
+        if o.get("endpoints") and name == "上海":
+            s["markPoint"] = {"data": [{"coord": [i, data[i]], "name": f"{data[i]} ℃"}
+                                       for i in (0, len(data)-1)]}
         series.append(s)
     return {
         "tooltip": {"trigger": "axis"},
@@ -522,7 +616,7 @@ def _build_gauge(o):
         series["progress"] = {"show": True, "width": 10}
     if o["segments"]:
         series["axisLine"] = {"lineStyle": {"width": 10, "color": _GAUGE_RAMP}}
-    return {"tooltip": {"show": False}, "series": [series]}
+    return {"tooltip": {"trigger": "item", "valueFormat": {"unit": "%"}}, "series": [series]}
 
 
 def _build_funnel(o):
@@ -688,7 +782,7 @@ def _build_lines(o):
             "lineStyle": {"width": o["width"], "curveness": o["curveness"]},
             "trailEffect": {"show": o["trail"], "period": 4,
                             "symbolSize": 5},
-            "data": [{"coords": [list(city[a]), list(city[b])]}
+            "data": [{"name": f"{a} → {b}", "coords": [list(city[a]), list(city[b])]}
                      for a, b in routes],
         }],
     }
@@ -880,8 +974,11 @@ _CARTESIAN_CARDS = [
      [("bool", "smooth", "平滑", True),
       ("bool", "area", "面积填充", False),
       ("choice", "step", "阶梯", "none", list(_STEP_OPTS)),
-      ("bool", "symbol", "数据点", True)],
-     "smooth / areaStyle / step / showSymbol（阶梯开启时覆盖平滑）"),
+      ("bool", "symbol", "全部数据点", True),
+      ("bool", "endpoints", "标注上海首尾", False),
+      ("choice", "stroke", "线型", "solid", [("实线", "solid"), ("虚线", "dashed"), ("点线", "dotted")]),
+      ("float", "width", "线宽", 2., .5, 5., {"step": .5})],
+     "关闭全部数据点可单看首尾。阶梯开启时覆盖平滑。"),
     ("scatter 散点图 · 气温×湿度", _build_scatter,
      [("int", "n", "样本数", 40, 8, 120),
       ("bool", "zmap", "第三维映射大小", True),
@@ -1285,6 +1382,90 @@ class _ChartReadout(QLabel):
             self.setText(text)
 
 
+class _MassiveControls(QFrame):
+    """点数、常用规模和实时采集参数共用一套控件，切换时只替换当前行。"""
+
+    def __init__(self, demo):
+        super().__init__(demo)
+        from ..manual.primitives import Link, label
+        self.setFrameShape(QFrame.Shape.StyledPanel)
+        layout = QVBoxLayout(self)
+        x, y = T("space.3"), T("space.2")
+        layout.setContentsMargins(x, y, x, y)
+        layout.setSpacing(T("space.2"))
+        modes = QHBoxLayout()
+        modes.setSpacing(T("layout.inline.gap"))
+        self.live = CheckBox("实时滚动流", parent=self)
+        self.threaded = CheckBox("后台线程生成", checked=True, parent=self)
+        self.threaded.setToolTip("启用后，达到 50 万点的曲线由后台线程生成。")
+        modes.addWidget(self.live)
+        modes.addWidget(self.threaded)
+        modes.addStretch()
+        self.reset_button = Button("重置", size="sm", parent=self)
+        modes.addWidget(self.reset_button)
+        layout.addLayout(modes)
+        self.points = ParamForm(self)
+        spin = self.points.add_int("数据点数", demo._n, 50_000, _MASSIVE_MAX_N, demo._on_points,
+                                  key="points", step=50_000)
+        spin.setAccessibleName("数据点数")
+        spin.setGroupSeparatorShown(True)
+        spin.setKeyboardTracking(False)
+        spin.parent().slider.setAccessibleName("数据点数")
+        spin.parent().slider.setSingleStep(50_000)
+        layout.addWidget(self.points)
+        self.presets = QWidget(self)
+        choices = QHBoxLayout(self.presets)
+        choices.setContentsMargins(0, 0, 0, 0)
+        choices.setSpacing(T("layout.inline.gap"))
+        choices.addWidget(label(self.presets, "常用规模", "md", role="secondary"))
+        self.sizes = {}
+        for size in (5, 50, 150, 500):
+            button = Link(f"{size} 万", parent=self.presets, scale="md")
+            button.setAccessibleName(f"显示 {size} 万点")
+            button.clicked.connect(self._choose)
+            choices.addWidget(button)
+            self.sizes[button] = size*10_000
+        choices.addStretch(1)
+        layout.addWidget(self.presets)
+        self.stream = ParamForm(self)
+        window = self.stream.add_choice("滚动窗口", [
+            ("500 点（约 0.5 秒）", 500), ("2,000 点（约 2 秒）", 2_000),
+            ("20,000 点（约 20 秒）", 20_000), ("100,000 点（约 100 秒）", 100_000),
+        ], _LIVE_WINDOW, demo._on_window, key="window")
+        window.setAccessibleName("滚动窗口")
+        layout.addWidget(self.stream)
+        from ..chart_lab.atlas.features.signal import SignalFeatures
+        self.features = SignalFeatures(self)
+        self.features.changed.connect(demo._signal_style)
+        layout.addWidget(self.features)
+        self.controls = {"points": spin, "window": window, "live": self.live, "threaded": self.threaded}
+        self.live.toggled.connect(self._mode)
+        self.live.toggled.connect(demo._on_live)
+        self.threaded.toggled.connect(demo._on_threaded)
+        self.reset_button.clicked.connect(self.reset)
+        self._mode(False)
+
+    def _mode(self, live):
+        self.points.setVisible(not live)
+        self.presets.setVisible(not live)
+        self.threaded.setVisible(not live)
+        self.stream.setVisible(live)
+        self.features.select(live)
+
+    def _choose(self):
+        self.controls["points"].setValue(self.sizes[self.sender()])
+
+    def reset(self):
+        self.features.reset()
+        self.threaded.setChecked(True)
+        self.points.reset()
+        self.live.setChecked(False)
+        self.stream.reset()
+
+
+_STATIC_HINT = "每个像素列保留峰值和谷值。参考耗时只计离屏绘制，屏幕帧率需单独测量。"
+
+
 class MassiveDataDemo(QWidget):
     """巨量数据综合演示：实时滚动流 + 参考光栅化测量 + 后台线程生成。
 
@@ -1302,7 +1483,7 @@ class MassiveDataDemo(QWidget):
     既看不到也点不到，关掉只会让单帧从毫秒级涨到秒级并令窗口失去响应。
     """
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, embedded=False):
         super().__init__(parent)
         self._n = _MASSIVE_DEFAULT_N
         self._ys = None
@@ -1320,17 +1501,13 @@ class MassiveDataDemo(QWidget):
         # -- 读数条 --------------------------------------------------------
         self.readout = _ChartReadout(self)
         lay.addWidget(self.readout)
-        lay.addWidget(hint_label(
-            "长曲线按像素列保留极值。静态数据达到 50 万点时默认在后台生成。"
-            f"实时流由 Demo 模拟，目标每秒 {int(_LIVE_RATE):,} 点，窗口写满后覆盖最旧的点。"
-            "采集按有效运行时间统计，入图频率取最近 60 个成功提交间隔的均值再取倒数。"
-            "绘制耗时只计对应阶段，均不代表屏幕帧率。",
-            role="tertiary"))
+        self.hint = hint_label(_STATIC_HINT, role="tertiary")
+        lay.addWidget(self.hint)
 
         # -- 图表 ----------------------------------------------------------
         # 先保留最终图表的布局尺寸，首份数据到达前不显示空的原生画布。
         self._plot = QStackedWidget(self)
-        self._plot.setMinimumHeight(340)
+        self._plot.setMinimumHeight(T("layout.sidebar.w") if embedded else 340)
         self._plot.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.chart = ChartWidget(self._plot)
         self._loading = hint_label("正在准备曲线…", role="secondary")
@@ -1341,20 +1518,8 @@ class MassiveDataDemo(QWidget):
         lay.addWidget(self._plot, 1)
 
         # -- 参数面板 ------------------------------------------------------
-        panel = PlaygroundPanel("巨量数据参数", width=280)
-        form = panel.form
-        form.add_int("点数", self._n, 50_000, _MASSIVE_MAX_N, self._on_points,
-                     key="points", step=50_000)
-        form.add_bool("实时滚动流", False, self._on_live, key="live")
-        form.add_choice("滚动窗口", [("500 点（约 0.5 秒）", 500),
-                                 ("2,000 点（约 2 秒）", 2_000),
-                                 ("20,000 点（约 20 秒）", 20_000),
-                                 ("100,000 点（约 100 秒）", 100_000)],
-                        _LIVE_WINDOW, self._on_window, key="window")
-        form.add_bool("后台线程生成", True, self._on_threaded, key="threaded")
-        lay.addWidget(panel)
-        self.panel = panel
-        self.form = form
+        self.form = self.panel = _MassiveControls(self)
+        lay.addWidget(self.panel)
 
         # 读数刷新计时器：只负责按节奏刷新读数条（不驱动重绘——重绘由流式
         # 会话在有新数据时发起）。间隔取 _LIVE_READOUT_MS，不能是 0。
@@ -1377,6 +1542,17 @@ class MassiveDataDemo(QWidget):
         QApplication.instance().aboutToQuit.connect(self.stop)
 
     # -- 参数回调 ----------------------------------------------------------
+    def _signal_style(self, _edits):
+        """调节绘制参数不重新生成数据，也不重启采集。"""
+        if self._plot.currentWidget() is not self.chart:
+            return
+        if not self.chart.update_series(0, self.panel.features.style_patch()):
+            return
+        if self._sess is None and self._ys is not None:
+            self.chart.set_view_range(*self.panel.features.interval(len(self._ys)))
+            self._benchmark_pending = True
+            self._schedule_benchmark()
+
     def _on_points(self, value) -> None:
         self._n = int(value)
         self._rebuild()
@@ -1384,8 +1560,10 @@ class MassiveDataDemo(QWidget):
     def _on_live(self, enabled) -> None:
         """切换实时滚动流：开则接上模拟传感器，关则回到巨量静态数据。"""
         if enabled:
+            self.hint.setText(f"模拟采集目标为每秒 {_LIVE_RATE:,} 点，窗口写满后覆盖最旧的点。入图频率按最近 60 次提交间隔计算。")
             self._start_live()
         else:
+            self.hint.setText(_STATIC_HINT)
             self._stop_live()
             self._plot.setCurrentWidget(self._loading)
             self._rebuild()
@@ -1474,12 +1652,9 @@ class MassiveDataDemo(QWidget):
             "type": "line",
             "name": "传感器信号",
             "data": ys,
-            "lineStyle": {"width": 1.2},
-            "showSymbol": False,
+            **self.panel.features.style_patch(),
         }
-        # 采样配置一律走引擎默认（视口像素宽 × 2 的 minmax 下限）：本演示不再
-        # 提供「关闭采样」档位——百万点全分辨率既无可分辨的视觉收益，实测还会
-        # 让单帧从毫秒级涨到秒级并令事件循环失去响应（Windows 判定 AppHang）。
+        # 只调节引擎支持的采样触发阈值，保留像素列极值与原始下标。
         option = {
             "title": {"text": f"巨量数据 · {n:,} 点"},
             # 单系列无需图例：去掉它可为绘图区腾出高度（长信号图更需要纵向空间）
@@ -1492,6 +1667,9 @@ class MassiveDataDemo(QWidget):
         }
         t0 = time.perf_counter()
         self.chart.set_option(option)
+        first, last = self.panel.features.interval(n)
+        if (first, last) != (0, n-1):
+            self.chart.set_view_range(first, last)
         self.chart.anim.stop()
         self.chart.anim.set_progress(1.0)
         set_ms = (time.perf_counter() - t0) * 1000.0
@@ -1606,8 +1784,10 @@ class MassiveDataDemo(QWidget):
         cpu = res["cpu_ms"]
         reference = f"{cpu:.2f} ms" if cpu is not None else "—"
         source = "后台生成" if self._threaded_used else "数据生成"
+        first, last = self.panel.features.interval(n)
+        span = f"   ·   视窗 {first:,}–{last:,}" if last-first+1 < n else ""
         self.readout.set_rows(
-            [(f"数据点数 {n:,}", ""), (f"采样后绘制点数 {res['points']:,}", ""),
+            [(f"数据点数 {n:,}"+span, ""), (f"采样后绘制点数 {res['points']:,}", ""),
              (f"{source} {self._gen_ms:.1f} ms", ""), (f"配置 {self._last_set_ms:.1f} ms", "")],
             [(f"QPainter 参考最短 {reference}", ""),
              (f"参考预算 {res['budget_ms']:.1f} ms", ""),
@@ -1679,7 +1859,7 @@ class MassiveDataDemo(QWidget):
             # ±5 叠加 + 噪声），留一点余量。
             "yAxis": {"type": "value", "min": -58, "max": 58},
             "series": [{"type": "line", "name": "传感器信号", "data": [],
-                        "showSymbol": False, "lineStyle": {"width": 1.2}}],
+                        **self.panel.features.style_patch()}],
         })
         self.chart.anim.stop()
         self.chart.anim.set_progress(1.0)
@@ -1748,16 +1928,15 @@ class MassiveDataDemo(QWidget):
         super().closeEvent(event)
 
 
-def _massive_data_section() -> Section:
-    """巨量数据综合演示（Qt 自动选择平台 RHI 后端）。"""
-    box = Section("巨量数据综合演示（RHI 自动后端 · 150 万点起）")
-    demo = MassiveDataDemo()
-    box.layout().addWidget(demo)
-    box.demo = demo       # 便于测试访问
+def _applications_section():
+    from ..chart_lab.window import Launchers
+    box = Section("应用场景", description="打开工作台查看多图联动，或在独立图鉴窗口逐项播放、修订数据和复制脚本。")
+    box.layout().addWidget(Launchers(box))
     return box
 
 
-def create_page() -> QWidget:
+def create_comparison_page() -> QWidget:
+    """按需并排对照参数示例，巨量曲线和同屏性能演示单独启动。"""
     sec_cart = Section("直角坐标系列（11 种 · grid / 平行 / 日历）")
     sec_cart.layout().addWidget(ResponsiveCardGrid(_make_cards(_CARTESIAN_CARDS)))
 
@@ -1770,18 +1949,16 @@ def create_page() -> QWidget:
     sec_coord = Section("坐标系与地图（4 坐标系 + map 系列）")
     sec_coord.layout().addWidget(ResponsiveCardGrid(_make_cards(_COORD_CARDS)))
 
-    sec_multi = Section("同屏组合与长稳入口")
-    sec_multi.layout().addWidget(MultiChartWallDemo())
+    return make_page(
+        "参数对照", "分别调整各图参数，比较不同表现方式。",
+        [sec_cart, sec_hier, sec_rel, sec_coord, _comprehensive_section()])
 
-    massive = _massive_data_section()
+
+def create_page() -> QWidget:
+    from ..chart_lab.atlas.gallery import Gallery
+    gallery = Gallery()
     page = make_page(
-        "图表",
-        "InstructionX_UIKit.charts 原生图表引擎（QWidget API + RHI 视口，无 WebView）："
-        "ECharts 风格 set_option / update_option API，主题感知实时换肤。"
-        "21 个系列各配演示卡（随页面宽度 1~3 列自适应排布），另设四坐标系、"
-        "map、组件综合与巨量数据演示（大图整行撑满）。参数修改即按新 option "
-        "重建图表。",
-        [sec_cart, sec_hier, sec_rel, sec_coord,
-         _comprehensive_section(), sec_multi, massive])
-    massive.demo._watch_scroll_area(page)
+        "图表", "从左侧选择图表，查看动态预览、参数示例和可运行的 Python 代码。", [gallery])
+    page.gallery = gallery
+    gallery.attach(page)
     return page

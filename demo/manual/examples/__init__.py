@@ -12,7 +12,7 @@ from typing import Callable
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-from . import basics, data, desktop, display, editors, feedback, inputs, layouts, instruments, medical
+from . import basics, data, desktop, display, editors, feedback, inputs, layouts, instruments, media, medical
 
 
 def _frame(content):
@@ -59,6 +59,9 @@ class Lesson:
     def source(self, *, runnable: bool = False, **options) -> str:
         """展示核心逻辑，或在复制完整脚本时补上主题和窗口入口。"""
         source = dedent(getsource(self.build))
+        if self.build is media.media_workbench:
+            # 独立脚本在工厂后附上工作台类和工程模型，代码片段无需导入 Demo。
+            source = source.replace("    from demo.media_workbench import MediaWorkbench\n\n", "")
         if self.build is desktop.showcase_workbench:
             # 可复制脚本在下方附带整个窗口的定义，核心代码与实际构造参数一致。
             source = source.replace("    from demo.workbench.window import ComponentWorkbench\n\n", "")
@@ -81,6 +84,13 @@ class Lesson:
         include_map = import_provider in source
         if include_map:
             source = source.replace(import_provider, "    # 复制完整脚本时一并附上 BayProvider 和湾区局部轮廓。\n")
+        if self.build.__module__ == media.__name__:
+            from textwrap import indent
+            for helper in (media._media_still, media._fit_coast, media._coastal_project,
+                           media._scope_values, media._scope_planes):
+                if helper.__name__ + "(" in source:
+                    code = indent(getsource(helper), "    ")
+                    source = source.replace("    class ", code+"\n\n    class ", 1)
         if self.build is medical.medical_sources:
             from textwrap import indent
             helper = indent(getsource(medical._local_record), "    ")
@@ -93,6 +103,14 @@ class Lesson:
             return dedent("".join(lines[first.lineno - 1:last.lineno - 1])).rstrip()
         code = "".join(lines[:doc.lineno - 1] + lines[first.lineno - 1:]).rstrip()
         imports = "from PySide6.QtWidgets import QApplication\nfrom InstructionX_UIKit.theme import ThemeManager\n"
+        if self.build is media.media_workbench:
+            from ... import media_project, media_workbench
+            # 同一份宿主源码同时用于示例和复制，外部应用只需 UIKit 与约定依赖。
+            helpers = "\n\n".join(getsource(fn) for fn in (media._coastal_project, media._fit_coast, media._media_still))
+            project = getsource(media_project).replace("from demo.manual.examples.media import _coastal_project", helpers)
+            ui = getsource(media_workbench).replace("from demo.manual.examples.media import _fit_coast, _media_still", "")
+            ui = ui.replace("from demo.media_project import _LIGHTHOUSE, _Project, _Shot", "")
+            code += "\n\n\n" + project + "\n\n" + ui
         if self.build is desktop.showcase_workbench:
             from ...workbench.standalone import definitions
             headers, components = definitions()
@@ -208,5 +226,5 @@ def _entries(module: ModuleType):
 @lru_cache(maxsize=1)
 def lessons() -> dict[str, Lesson]:
     """索引不创建窗口。仅在点击运行时实例化示例。"""
-    modules = (basics, data, desktop, display, editors, feedback, inputs, layouts, instruments, medical)
+    modules = (basics, data, desktop, display, editors, feedback, inputs, layouts, instruments, media, medical)
     return {key: entry for module in modules for key, entry in _entries(module)}

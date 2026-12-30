@@ -21,3 +21,12 @@ def validate_option_schema(option: Mapping[str, Any]) -> None:
             "不支持的图表 option schema 版本: "
             f"{raw_version}，当前版本为 {CHART_OPTION_SCHEMA_VERSION}"
         )
+
+
+def preflight(option: Mapping[str, Any]) -> None:
+    """独立的扩展配置预检，不改变已有模型的版本校验职责。"""
+    if not isinstance(option, Mapping):
+        raise TypeError("图表 option 必须是 Mapping")
+    validate_option_schema(option)
+    from .extensions import validate
+    validate(option)

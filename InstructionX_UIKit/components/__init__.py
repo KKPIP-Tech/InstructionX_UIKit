@@ -185,6 +185,24 @@ from .line_edit import LineEdit
 from .list_view import ListItemDelegate, ListWidget
 from .log_viewer import LogViewer
 from .markdown_view import MarkdownView
+from .media_video import VideoViewer
+from .media_panels import ClipInspector
+from .media_transport import MediaTransport
+from .media_timeline import MediaTimeline
+from .media_waveform import AudioWaveform
+from .media_filmstrip import Filmstrip
+from .media_bin import MediaBin
+from .media_meter import AudioLevelMeter
+from .media_curve import KeyframeEditor
+from .media_caption import CaptionEditor
+from .media_scopes import VideoScopes
+from .media_color import ColorInspector
+from .media_effects import EffectBrowser
+from .media_panner import SpatialAudioPanner
+from .media_spectrum import SpectrumAnalyzer
+from .media_loudness import LoudnessHistory
+from .media_matrix import ChannelMatrix
+from .media_export import ExportPanel
 from .message import Message
 from .nav_menu import NavMenu
 from .notification import Notification

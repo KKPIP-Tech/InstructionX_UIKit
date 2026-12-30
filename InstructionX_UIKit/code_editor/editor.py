@@ -14,6 +14,8 @@
 编辑块提交。附加插入点由文本区叠加绘制。
 """
 
+from array import array
+from bisect import bisect_left, bisect_right
 import inspect
 import operator
 import re
@@ -92,6 +94,7 @@ def _python_position(text, position):
 #: 当前文档标识符补全上限；避免大文件把候选列表撑爆。
 _COMPLETION_SYMBOL_LIMIT = 160
 _CURSOR_LIMIT = 4096
+_SEARCH_WINDOW = 512
 
 #: 快捷键动作默认值（action -> QKeySequence 字符串）。
 #: 该表同时是合法 action 名的唯一权威来源，``set_shortcut`` 依其校验。
@@ -396,6 +399,7 @@ class _TextArea(QPlainTextEdit):
         super().resizeEvent(event)
         # 视口尺寸变化会改变可见 block 集合，括号前景色层只覆盖可见区。
         self._editor._update_bracket_colors()
+        self._editor._refresh_search_view()
 
 
 # ---------------------------------------------------------------------------
@@ -439,8 +443,7 @@ class CodeEditor(QWidget):
         self._folded = set()
         self._multi = None         # [(start, end)] 多选区
         self._updating_multi = False
-        self._search_matches = []
-        self._search_index = -1
+        self._reset_search()
         #: 括号层级着色的每块起始深度缓存（None 表示需重建）
         self._bracket_depth_cache = None
         self._unindented_plain_text = False
@@ -516,6 +519,8 @@ class CodeEditor(QWidget):
             lambda _v: self._gutter.update())
         self._gutter.breakpoint_clicked.connect(self.toggle_breakpoint)
         self._gutter.fold_clicked.connect(self._toggle_fold_at)
+        self._text.verticalScrollBar().valueChanged.connect(self._refresh_search_view)
+        self._text.horizontalScrollBar().valueChanged.connect(self._refresh_search_view)
         self._find_bar.close_requested.connect(self.close_find_bar)
         ThemeManager.instance().theme_changed.connect(self._on_theme_changed)
 
@@ -655,6 +660,7 @@ class CodeEditor(QWidget):
         self._gutter.refresh()
         self._minimap.update()
         self._update_bracket_colors()
+        self._refresh_search_view()
 
     def _refresh_text_style(self) -> None:
         """文本区实例级 QSS：主题令牌底色 / 前景 / 字体 / 选区色。
@@ -859,8 +865,7 @@ class CodeEditor(QWidget):
             self._completion.hide()
         self._breakpoints.clear()
         self._multi = None
-        self._search_matches = []
-        self._search_index = -1
+        self._reset_search()
         self._folded.clear()
         self._fold_points = {}
         self._bracket_depth_cache = None
@@ -947,6 +952,7 @@ class CodeEditor(QWidget):
         self._text.setLineWrapMode(
             QPlainTextEdit.WidgetWidth if on else QPlainTextEdit.NoWrap)
         self._update_bracket_colors()
+        self._refresh_search_view()
 
     def set_minimap_visible(self, on: bool) -> None:
         self._minimap.setVisible(bool(on))
@@ -1545,8 +1551,7 @@ class CodeEditor(QWidget):
         """关闭查找替换浮条并清除搜索高亮。"""
         self._search_timer.stop()
         self._find_bar.hide()
-        self._search_matches = []
-        self._search_index = -1
+        self._reset_search()
         self._regions.set_search_matches([], None)
         self._minimap.update()
         self._text.setFocus()
@@ -1566,71 +1571,175 @@ class CodeEditor(QWidget):
         except re.error:
             return None
 
+    def _reset_search(self) -> None:
+        # 完整索引只保存紧凑的 Qt UTF-16 坐标与行号。控件和光标仅用于显示层。
+        self._search_starts = array("I")
+        self._search_ends = array("I")
+        self._search_lines = array("I")
+        self._search_matches = []
+        self._search_index = -1
+        self._search_revision = None
+        self._search_ascii = True
+
     def find_update(self) -> None:
-        """按浮条当前输入重新搜索并高亮全部命中。"""
+        """按浮条输入索引全文的非空命中，并为视口重新生成高亮。"""
         self._search_timer.stop()
+        self._reset_search()
         rx = self._compile_search()
-        matches = []
         if rx is not None:
+            doc = self._text.document()
+            self._search_revision = doc.revision()
             text = self.text()
-            for m in rx.finditer(text):
-                if m.end() > m.start():
-                    matches.append((m.start(), m.end()))
-                if len(matches) >= 20000:
-                    break
-            matches = _qt_ranges(text, matches)
-        self._search_matches = matches
-        if not matches:
-            self._search_index = -1
-            self._regions.set_search_matches([], None)
-            self._find_bar.set_count(0, 0)
-        else:
+            self._search_ascii = text.isascii()
+            wide = not self._search_ascii and _NON_BMP.search(text) is not None
+            previous = extra = next_block = 0
+            for match in rx.finditer(text):
+                start, end = match.span()
+                if start == end:
+                    continue
+                if wide:
+                    extra += len(_NON_BMP.findall(text, previous, start))
+                    left = start + extra
+                    extra += len(_NON_BMP.findall(text, start, end))
+                    previous = end
+                else:
+                    left = start
+                self._search_starts.append(left)
+                self._search_ends.append(end + extra)
+                if left >= next_block:
+                    block = doc.findBlock(left)
+                    self._search_lines.append(block.blockNumber() + 1)
+                    next_block = block.position() + block.length()
+        total = len(self._search_starts)
+        if total:
             pos = self._text.textCursor().position()
-            idx = 0
-            for i, (a, _b) in enumerate(matches):
-                if a >= pos:
-                    idx = i
-                    break
-            self._search_index = idx
-            self._regions.set_search_matches(matches, matches[idx])
-            self._find_bar.set_count(idx + 1, len(matches))
+            self._search_index = bisect_left(self._search_starts, pos) % total
+        self._show_search_matches()
+        self._find_bar.set_count(self._search_index + 1, total)
         self._minimap.update()
 
-    def _goto_match(self, idx: int) -> None:
-        if not self._search_matches:
+    def _ensure_search_current(self) -> None:
+        if self._search_timer.isActive() or (
+            self._search_revision is not None and
+            self._search_revision != self._text.document().revision()
+        ):
+            self.find_update()
+
+    def _match_at(self, i):
+        return self._search_starts[i], self._search_ends[i]
+
+    def _refresh_search_view(self) -> None:
+        if (len(self._search_starts) > _SEARCH_WINDOW and
+                self._search_revision == self._text.document().revision()):
+            self._show_search_matches()
+
+    def _search_slices(self, block, top, lo, hi):
+        """限制特别长的段落。Qt 的最后一块含文末留白，不能拿块底去命中测试。"""
+        layout = block.layout()
+        if hi - lo <= _SEARCH_WINDOW or not layout.lineCount():
+            yield lo, hi
             return
-        self._search_index = idx % len(self._search_matches)
-        a, b = self._search_matches[self._search_index]
+        area = self._text
+        origin = block.position()
+        starts, ends = self._search_starts, self._search_ends
+        if layout.lineCount() > 1:
+            # 自动折行后从首末可见排版行取完整逻辑区间，包含双向文本与跨行命中。
+            lines = range(layout.lineCount())
+            first = bisect_right(lines, -top, key=lambda i: layout.lineAt(i).y()) - 1
+            last = bisect_left(lines, area.viewport().height() - top, key=lambda i: layout.lineAt(i).y())
+            start = layout.lineAt(max(0, first)).textStart()
+            stop = layout.lineAt(last).textStart() if last < len(lines) else block.length()
+            lo = bisect_left(ends, origin + start, lo, hi)
+            hi = bisect_right(starts, origin + stop, lo, hi)
+            yield lo, hi
+            return
+
+        line = layout.lineAt(0)
+        x = -area.contentOffset().x()
+        left = line.xToCursor(x)
+        right = line.xToCursor(x + area.viewport().width())
+        if self._search_ascii:
+            yield (bisect_left(ends, origin + min(left, right), lo, hi),
+                   bisect_right(starts, origin + max(left, right), lo, hi))
+            return
+        # 混排时视觉上的左右端点不一定是逻辑位置的最小值和最大值。
+        # 沿排版顺序收集可见光标，跳过处可能相隔数万字符，不能直接取外包区间。
+        positions = {left, right}
+        pos = left
+        while pos != right:
+            pos = layout.rightCursorPosition(pos)
+            if pos in positions:
+                break
+            positions.add(pos)
+        # 方向切换点可共用一个视觉插入位，两侧各保留一个字符。
+        first = last = None
+        for pos in sorted(positions):
+            if last is not None and pos > last + 1:
+                yield (bisect_left(ends, origin + first - 1, lo, hi),
+                       bisect_right(starts, origin + last + 1, lo, hi))
+                first = None
+            if first is None:
+                first = pos
+            last = pos
+        yield (bisect_left(ends, origin + first - 1, lo, hi),
+               bisect_right(starts, origin + last + 1, lo, hi))
+
+    def _show_search_matches(self) -> None:
+        starts, ends = self._search_starts, self._search_ends
+        if len(starts) <= _SEARCH_WINDOW:
+            ranges = list(zip(starts, ends))
+        else:
+            # 只将可见行交给 Qt。特别长的单行按水平滚动位置再次定位。
+            ranges = []
+            area = self._text
+            for block, top, _height in area._visible_blocks():
+                lo = bisect_right(ends, block.position())
+                hi = bisect_left(starts, block.position() + block.length())
+                for begin, end in self._search_slices(block, top, lo, hi):
+                    for i in range(begin, end):
+                        left, right = self._match_at(i)
+                        if ranges and left <= ranges[-1][1]:
+                            # 仅合并高亮底色，保留独立的定位、替换和当前项。
+                            ranges[-1] = (ranges[-1][0], right)
+                        else:
+                            ranges.append((left, right))
+        self._search_matches = ranges
+        current = self._match_at(self._search_index) if self._search_index >= 0 else None
+        self._regions.set_search_matches(ranges, current)
+
+    def _goto_match(self, idx: int) -> None:
+        count = len(self._search_starts)
+        if not count:
+            return
+        self._search_index = idx % count
+        a, b = self._match_at(self._search_index)
         cur = self._text.textCursor()
         cur.setPosition(a)
         cur.setPosition(b, QTextCursor.KeepAnchor)
         self._text.setTextCursor(cur)
         self._text.centerCursor()
-        self._regions.set_search_matches(
-            self._search_matches, self._search_matches[self._search_index])
-        self._find_bar.set_count(
-            self._search_index + 1, len(self._search_matches))
+        self._show_search_matches()
+        self._find_bar.set_count(self._search_index + 1, count)
         self._minimap.update()
 
     def find_next(self) -> None:
         """跳到下一个命中（回绕）。"""
-        if self._search_matches:
-            self._goto_match(self._search_index + 1)
+        self._ensure_search_current()
+        self._goto_match(self._search_index + 1)
 
     def find_prev(self) -> None:
         """跳到上一个命中（回绕）。"""
-        if self._search_matches:
-            self._goto_match(self._search_index - 1)
+        self._ensure_search_current()
+        self._goto_match(self._search_index - 1)
 
     def replace_current(self) -> None:
         """替换当前命中并重新搜索。"""
         if self._text.isReadOnly():
             return
-        if self._search_timer.isActive():
-            self.find_update()
-        if not self._search_matches or self._search_index < 0:
+        self._ensure_search_current()
+        if self._search_index < 0:
             return
-        a, b = self._search_matches[self._search_index]
+        a, b = self._match_at(self._search_index)
         cur = self._text.textCursor()
         cur.setPosition(a)
         cur.setPosition(b, QTextCursor.KeepAnchor)
@@ -1638,38 +1747,47 @@ class CodeEditor(QWidget):
         self.find_update()
 
     def replace_all(self) -> None:
-        """替换全部命中。"""
+        """按匹配时的文档从后向前替换所有非空命中，整次操作可一次撤销。"""
         if self._text.isReadOnly():
             return
-        if self._search_timer.isActive():
-            self.find_update()
-        if not self._search_matches:
+        self._ensure_search_current()
+        starts, ends = self._search_starts, self._search_ends
+        if not starts:
             return
-        doc = self._text.document()
         repl = self._find_bar.replacement()
-        cur = QTextCursor(doc)
+        # 大量旧光标会随每次修改逐一移动，先释放高亮，提交后按新文档重建。
+        self._regions.set_word_occurrences([])
+        self._regions.set_search_matches([], None)
+        cur = QTextCursor(self._text.document())
         cur.beginEditBlock()
-        for a, b in sorted(self._search_matches, reverse=True):
-            c = QTextCursor(doc)
-            c.setPosition(a)
-            c.setPosition(b, QTextCursor.KeepAnchor)
-            c.insertText(repl)
-        cur.endEditBlock()
+        try:
+            i = len(starts)
+            while i:
+                last = i - 1
+                first = last
+                while first and ends[first-1] == starts[first]:
+                    first -= 1
+                cur.setPosition(starts[first])
+                cur.setPosition(ends[last], QTextCursor.KeepAnchor)
+                cur.insertText(repl * (i - first))
+                i = first
+        finally:
+            cur.endEditBlock()
         self.find_update()
 
     def search_match_lines(self) -> list:
-        """搜索命中所在行（1-based，供小地图刻度）。"""
-        doc = self._text.document()
-        lines = set()
-        for a, _b in self._search_matches[:2000]:
-            block = doc.findBlock(a)
-            if block.isValid():
-                lines.add(block.blockNumber() + 1)
-        return sorted(lines)
+        """搜索命中起始行（1-based，去重且有序）。"""
+        self._ensure_search_current()
+        return list(self._search_lines)
+
+    def _visible_search_lines(self, first: int, last: int):
+        lines = self._search_lines
+        return lines[bisect_left(lines, first):bisect_right(lines, last)]
 
     def find_count(self) -> tuple:
         """``(当前序号 0-based, 总数)``，无匹配时 ``(-1, 0)``。"""
-        return (self._search_index, len(self._search_matches))
+        self._ensure_search_current()
+        return (self._search_index, len(self._search_starts))
 
     # ------------------------------------------------------------------
     # 补全
@@ -1833,6 +1951,7 @@ class CodeEditor(QWidget):
                     b.setVisible(False)
         self._gutter.update()
         self._update_bracket_colors()
+        self._refresh_search_view()
 
     def fold_points(self) -> dict:
         """可折叠起始行 ``{起始行: 结束行}``（1-based，结束行含）。"""
@@ -1896,6 +2015,7 @@ class CodeEditor(QWidget):
         self._gutter.update()
         self._minimap.schedule_refresh()
         self._update_bracket_colors()
+        self._refresh_search_view()
 
     # ------------------------------------------------------------------
     # 缩进选择区（Tab / Shift+Tab）

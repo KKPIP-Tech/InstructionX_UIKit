@@ -167,7 +167,13 @@ class CanvasLineViewport(QCanvasPainterWidget):
         self._points = []
         self._areas = []
         self._dashes = []
-        self._paths = [array_painter_path(*geometry)]
+        if self._renderer is not None and geometry is self._renderer._segmented_geometry:
+            import numpy as np
+            x, y = geometry
+            limits = np.flatnonzero(np.diff(np.isfinite(y), prepend=False, append=False))
+            self._paths = [array_painter_path(x[a:b], y[a:b]) for a,b in limits.reshape(-1,2)]
+        else:
+            self._paths = [array_painter_path(*geometry)]
         self._canvas_dirty = True
         self.update()
 
@@ -358,13 +364,17 @@ class CanvasLineChartViewport(_ViewportMixin, CanvasLineViewport):
         if arrays is None:
             return False
         indices, values, geometry = arrays
-        if renderer._gpu_geometry is None:
+        if renderer._canvas_geometry() is None:
             # 切回数组时释放上一轮点列，让标注和悬停都不会读到旧坐标。
             renderer._prev_points = []
             renderer._points = []
             renderer._entries = []
             renderer._data_indices = None
-        renderer._gpu_geometry = geometry
+        import numpy as np
+        broken = not np.isfinite(values).all()
+        renderer._gpu_geometry = None if broken else geometry
+        renderer._segmented_geometry = geometry if broken else None
+        renderer._data_indices = indices if broken else None
         renderer._gpu_entries = (indices, values)
         return True
 
@@ -378,7 +388,7 @@ class CanvasLineChartViewport(_ViewportMixin, CanvasLineViewport):
             model._visible = model._renderer.visible
             model._plot = QRectF(model._coord.plot) \
                 if isinstance(model._coord, GridCoord) else None
-            geometry = model._renderer._gpu_geometry
+            geometry = model._renderer._canvas_geometry()
             if geometry is not None:
                 if model._screen_geometry is not geometry:
                     model.set_arrays(geometry)

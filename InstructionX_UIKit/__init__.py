@@ -111,7 +111,7 @@ from .desktop import (
     EditorContributionHost,
 )
 
-__version__ = "alpha-v1.0.5"
+__version__ = "alpha-v1.0.6"
 
 __all__ = [
     "__version__",

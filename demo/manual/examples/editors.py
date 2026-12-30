@@ -5,9 +5,9 @@
 def charts():
     """用 ChartWidget 将坐标轴、系列和交互组合在同一张图中。
 
-    将鼠标移到折线上查看数值。试着把系列的 type 改为 bar，比较相同数据的表达。
+    在左侧选择「折线图」，在图下把「标记」设为「仅首尾」，或切换到「全部测点」调整形状。点「特性」可以直接搜索 showSymbol。切换到「脚本」可复制带有当前设置的程序。
 
-    set_option() 建立完整配置。更新时 series 列表整体替换，持续写入同一系列的窗口数据可以用 set_stream_data()。
+    set_option() 建立完整配置。更新时 series 列表整体替换，单系列可用 update_series() 或 set_stream_data()。多条曲线需要同时换数时，用 frameGroup 分组后调用 submit_frame()。通过 data_channel() 持续采集时，可调用通道的 set_paused(True) 定格画面，再用 set_paused(False) 追到最新。
     """
     from InstructionX_UIKit.charts import ChartWidget
 
@@ -70,7 +70,7 @@ def spatial_view():
 
     下载公开数据后重新读取，拖动中键旋转，滚轮定点缩放，切到测距后点击两个可见点。
 
-    通过 CloudBlock.from_xyz 传入米制坐标，set_scene 替换整幅地图。跟随部件时先调用 set_follow_target，再用 set_camera 切到跟随视角。分层索引可用 PagingPolicy 的 prefetch_bytes 预取粗层。同次更新含地图与位姿时可用 inbox.publish(frame, delta=change) 一起入队。未传数据时显示空态，示例代码不访问网络。
+    通过 CloudBlock.from_xyz 传入米制坐标，set_scene 替换整幅地图。跟随部件时先调用 set_follow_target，再用 set_camera 切到跟随视角。分层索引可用 PagingPolicy 的 prefetch_bytes 预取粗层。切换图层后等 diagnostics()["pages"] 中的 plan_pending 变为 False 再读取可见数量。同次更新含地图与位姿时可用 inbox.publish(frame, delta=change) 一起入队。未传数据时显示空态，示例代码不访问网络。
     """
     from InstructionX_UIKit.components import SpatialView
     from InstructionX_UIKit.spatial import CloudBlock, SpatialScene

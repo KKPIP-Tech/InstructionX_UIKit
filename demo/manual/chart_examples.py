@@ -12,7 +12,7 @@ _DATA = {
     "pictorialBar": ("象形柱图", "用一个图形或重复图案表示各城市降雨量。",
                      "为每个类目传入一个数值。用 symbol 选择标记外形，symbolSize 控制尺寸。切换重复堆叠查看同一数值的两种表达。"),
     "line": ("折线图", "比较多组数据随时间变化的趋势。",
-             "每个系列的数据按月份排列。打开面积填充会增加 areaStyle。启用阶梯时由 step 决定转折位置，关闭阶梯后可单独控制 smooth。"),
+             "每个系列的数据按月份排列。用 showSymbol 控制全部测点，markPoint 单独标注上海的首尾气温。用 lineStyle 设置线型和宽度。启用阶梯时由 step 决定转折位置，关闭阶梯后可单独控制 smooth。"),
     "scatter": ("散点图", "用位置和点径同时展示两个或三个维度。",
                 "每个点为 [x, y] 或 [x, y, z]。开启第三维后，symbolSize 的两个值指定点径范围。关闭后只用一个固定点径。"),
     "effectScatter": ("涟漪散点", "用循环扩散的波纹突出旧金山湾六个统计区的示意点位。",
@@ -64,23 +64,29 @@ _DATA = {
 }
 
 
-def entries():
+def definitions():
+    """目录、代码和参数表单共用相同的图名与配置。"""
     groups = (
         ("直角坐标与多维数据", charts._CARTESIAN_CARDS),
         ("层级与占比", charts._HIERARCHY_CARDS),
         ("关系与流向", charts._RELATION_CARDS),
         ("坐标系与地图", charts._COORD_CARDS),
-        ("组合与交互", (("timeline", None, charts._COMP_SPECS, ""),)),
+        ("组合与交互", (("timeline 年度销售总览", charts._build_comprehensive, charts._COMP_SPECS, charts._COMP_KEYS),)),
     )
     for group, records in groups:
-        for label, build, specs, _ in records:
+        for label, build, specs, hint in records:
             name = label.split()[0]
             if build is charts._build_heatmap_calendar:
                 name = "calendarHeatmap"
-            title, summary, detail = _DATA[name]
-            controls = " · ".join(spec[2] for spec in specs)
-            yield group, name, title, summary, "ChartWidget.set_option(option)", (
-                detail + "\n\n可调参数  " + controls)
+            yield group, name, (label, build, specs, hint)
+
+
+def entries():
+    for group, name, (_, _, specs, _) in definitions():
+        title, summary, detail = _DATA[name]
+        controls = " · ".join(spec[2] for spec in specs)
+        yield group, name, title, summary, "ChartWidget.set_option(option)", (
+            detail + "\n\n可调参数  " + controls)
 
 
 def source(card, *, runnable=False):
