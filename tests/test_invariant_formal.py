@@ -29,6 +29,69 @@ APP = QApplication.instance() or QApplication([])
 ThemeManager.instance().apply(APP)
 
 
+def probe_process(name, folder):
+    from threading import current_thread, main_thread
+    from time import monotonic, sleep
+
+    if name == "bad":
+        raise AssertionError("验证异常回传")
+    if name in ("first", "second"):
+        path = folder / name
+        path.touch(exist_ok=False)
+        peer = folder / ("second" if name == "first" else "first")
+        deadline = monotonic() + 20
+        while not peer.is_file():
+            if monotonic() > deadline:
+                raise AssertionError("两个进程没有同时运行")
+            sleep(.01)
+    return name, os.getpid(), current_thread() is main_thread()
+
+
+class ModelJobs(unittest.TestCase):
+    def test_parallel_limits(self):
+        from tests.formal.jobs import workers
+
+        with patch("os.process_cpu_count", return_value=2):
+            self.assertEqual(workers(["a", "b", "c"], None), 2)
+            self.assertEqual(workers(["a"], None), 1)
+            self.assertEqual(workers(["a", "b"], 24), 2)
+        for keys, count in [([], 1), (["a", "a"], 2), (["a"], -2), (["a"], 0)]:
+            with self.assertRaises(ValueError):
+                workers(keys, count)
+
+    def test_cli_jobs(self):
+        from tests import run_discovery
+
+        for runner in (run_lean, run_discovery):
+            with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as stop:
+                runner.main(["--jobs", "0"])
+            self.assertEqual(stop.exception.code, 2)
+
+    def test_spawn_owns_main_thread(self):
+        from tests.formal.jobs import completed
+
+        with TemporaryDirectory() as tmp:
+            names = ["first", "second", "bad", "last"]
+            jobs = list(completed(names, 2, probe_process, Path(tmp)))
+        self.assertCountEqual([k for k, _ in jobs], names)
+        results = dict(jobs)
+        first, second, last = (results[k].result() for k in ("first", "second", "last"))
+        self.assertEqual([row[0] for row in (first, second, last)], ["first", "second", "last"])
+        self.assertTrue(all(row[2] for row in (first, second, last)))
+        self.assertEqual(len({first[1], second[1], os.getpid()}), 3)
+        with self.assertRaisesRegex(AssertionError, "异常回传"):
+            results["bad"].result()
+
+    def test_single_job_preserves_order(self):
+        from tests.formal.jobs import completed
+
+        tasks = list(completed(["a", "bad", "b"], 1, probe_process, None))
+        self.assertEqual([name for name, _ in tasks], ["a", "bad", "b"])
+        self.assertEqual(tasks[-1][1].result(), ("b", os.getpid(), True))
+        with self.assertRaisesRegex(AssertionError, "异常回传"):
+            tasks[1][1].result()
+
+
 class Protocol(unittest.TestCase):
     def test_audit(self):
         prefix = "'N.one' depends on axioms: [propext, Quot.sound]\n'N.two' does not depend on any axioms\n"

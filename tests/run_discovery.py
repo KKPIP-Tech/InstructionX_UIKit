@@ -10,11 +10,13 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import mkdtemp
+from time import monotonic
 import traceback
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from tests.formal.jobs import completed, workers
 from tests.formal.protocol import VERSION, validate
 from tests.run_lean import executable, invoke, revision, write
 
@@ -244,19 +246,29 @@ def run_case(name, driver, lean, folder):
                 violating_samples=sum(any(map(adapter.violates, r["states"])) for r in rows))
 
 
+def _run(name, driver, lean, out):
+    return run_case(name, driver, lean, out / name)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--skill", type=Path, help="可选，改用已审阅的 check-invariants 技能目录")
     parser.add_argument("--lean", help="本机 Lean 4 可执行文件")
     parser.add_argument("--model", choices=SOURCES)
+    parser.add_argument("-j", "--jobs", type=int, help="并发搜索的模型数，默认按可用逻辑核心数")
     args = parser.parse_args(argv)
+    if args.jobs is not None and args.jobs < 1:
+        parser.error("并行数必须为正整数")
     if not __debug__ or os.getenv("PYTHONOPTIMIZE", "0") not in ("", "0"):
         parser.error("真实回放必须开启 Python 断言")
     folder = ROOT / "temp" / "lean-runs"
     folder.mkdir(parents=True, exist_ok=True)
     out = Path(mkdtemp(prefix="discovery-", dir=folder))
     print("证据目录", out, flush=True)
-    info = dict(revision=revision(ROOT), python=sys.version.split()[0], models={}, errors={}, failures={})
+    selection = [args.model] if args.model else list(SOURCES)
+    started = monotonic()
+    info = dict(revision=revision(ROOT), python=sys.version.split()[0], selected=selection,
+                jobs=workers(selection, args.jobs), models={}, errors={}, failures={})
     try:
         driver = engine(args.skill)
         info["engine"] = str(driver)
@@ -269,9 +281,10 @@ def main(argv=None):
         os.environ["QT_QPA_PLATFORM"] = "offscreen"
         if sys.platform == "win32":
             os.environ.setdefault("QT_QPA_FONTDIR", "C:/Windows/Fonts")
-        for name in ([args.model] if args.model else SOURCES):
+        print(f"并行上限 {info['jobs']}，共 {len(selection)} 组独立搜索", flush=True)
+        for name, task in completed(selection, info["jobs"], _run, driver, lean, out):
             try:
-                case = run_case(name, driver, lean, out / name)
+                case = task.result()
                 info["models"][name] = case
                 origin = {"native": "原生诊断", "search": "Lean 搜索"}[case["origin"]]
                 print(f"{name}（{origin}）已修复 {case['events']}。反向核对 {case['samples']} 条，"
@@ -282,11 +295,14 @@ def main(argv=None):
                 (out / f"{name}.error").write_text(traceback.format_exc(), encoding="utf8")
                 print(f"[核查] {name} {exc}", file=sys.stderr)
             write(out / "summary.json", info)
+        if set(info["models"]) | set(info["errors"]) | set(info["failures"]) != set(selection):
+            raise ValueError("搜索结果缺失或超出选择范围")
         if info["revision"] != revision(ROOT):
             raise ValueError("版本或工作区状态发生变化")
-    except (OSError, ValueError, ImportError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, RuntimeError, ImportError, subprocess.SubprocessError) as exc:
         info["errors"]["environment"] = str(exc)
         print(f"[配置] {exc}", file=sys.stderr)
+    info["elapsed_seconds"] = round(monotonic() - started, 3)
     info["exit"] = 2 if info["errors"] else 1 if info["failures"] else 0 if info["models"] else 2
     write(out / "summary.json", info)
     return info["exit"]

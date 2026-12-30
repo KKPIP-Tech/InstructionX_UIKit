@@ -15,6 +15,8 @@ $py = ".venv\Scripts\python.exe"
 
 Linux 改用 `.venv/bin/python`。每条命令创建独立的 `temp/lean-runs/` 子目录。退出码非零时先保留该目录，打开 `summary.json`，再查具体模型的日志。不要在验证途中切换分支或修改受检文件。只运行审阅过的 Python 和 Lean 源码。
 
+三个入口都接受 `-j N` 或 `--jobs N`。默认按可用逻辑核心数并行，最多同时运行所选模型的数量。各模型在独立进程的主线程处理 Qt，单个模型内仍按原来的因果顺序完成观察、证明和回放。使用 `-j 1` 可以按原顺序排查。父进程逐项保存结果，单个模型报错时保留其他模型的证据。`run_lean.py` 和 `run_discovery.py` 的汇总还记录选择范围、并发上限和总耗时。
+
 - 复查部分模型可用 `python tests/run_lean.py --model History --model Editor`。兼容选项 `--allow-known` 不豁免失败。
 - 单独复查主动搜索可用 `python tests/run_discovery.py --model Callbacks`。默认使用[随测试保存的搜索器](../discovery/engine/)。可用 `--skill 路径` 指向另一个已审阅的 check-invariants 目录，比较两份搜索器的结果。无需本机代理配置。
 - 只查一个负对照可用 `python tests/run_lean_controls.py --model Chart`。全量负对照支持 `-j` 指定并行数。

@@ -11,10 +11,12 @@ import shutil
 import subprocess
 import sys
 from tempfile import mkdtemp
+from time import monotonic
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from tests.formal.jobs import completed, workers
 from tests.formal.obligations import LAWS, check_known, check_laws
 from tests.formal.protocol import VERSION, audit, compare, source, validate
 from tests.run_invariants import revision
@@ -50,7 +52,12 @@ def invoke(program, args, evidence, payload=b"", *, timeout=120):
 
 
 def run_model(name, lean, root):
+    from PySide6.QtWidgets import QApplication
+    from InstructionX_UIKit import ThemeManager
     from tests.perf.qt_window_check import checked_callbacks
+
+    app = QApplication.instance() or QApplication([])
+    ThemeManager.instance().apply(app)
 
     adapter = import_module(f"tests.formal.{name.lower()}")
     folder = root / name
@@ -132,7 +139,10 @@ def main(argv=None):
     parser.add_argument("--lean", help="本地 Lean 可执行文件路径")
     parser.add_argument("--model", choices=MODELS, action="append", help="只执行指定模型，可重复")
     parser.add_argument("--allow-known", action="store_true", help="兼容旧命令，已修复的反例一律严格检查")
+    parser.add_argument("-j", "--jobs", type=int, help="并发的模型数，默认按可用逻辑核心数")
     args = parser.parse_args(argv)
+    if args.jobs is not None and args.jobs < 1:
+        parser.error("并行数必须为正整数")
     if not __debug__ or os.getenv("PYTHONOPTIMIZE", "0") not in ("", "0"):
         parser.error("真实回放必须开启 Python 断言")
     selection = args.model or MODELS
@@ -142,7 +152,9 @@ def main(argv=None):
     folder.mkdir(parents=True, exist_ok=True)
     out = Path(mkdtemp(prefix="run-", dir=folder))
     print("证据目录", out, flush=True)
-    info = dict(revision=revision(ROOT), selected=selection, allow_known=args.allow_known,
+    started = monotonic()
+    info = dict(revision=revision(ROOT), selected=selection, jobs=workers(selection, args.jobs),
+                allow_known=args.allow_known,
                 python=sys.version.split()[0], models={}, errors={})
     try:
         lean = executable(args.lean)
@@ -154,22 +166,21 @@ def main(argv=None):
         os.environ["QT_QPA_PLATFORM"] = "offscreen"
         if sys.platform == "win32":
             os.environ.setdefault("QT_QPA_FONTDIR", "C:/Windows/Fonts")
-        from PySide6.QtWidgets import QApplication
-        from InstructionX_UIKit import ThemeManager
-        app = QApplication.instance() or QApplication([])
-        ThemeManager.instance().apply(app)
-        for name in selection:
+        print(f"并行上限 {info['jobs']}，共 {len(selection)} 组模型", flush=True)
+        for name, task in completed(selection, info["jobs"], run_model, lean, out):
             try:
-                info["models"][name] = run_model(name, lean, out)
+                info["models"][name] = task.result()
             except Exception as exc:
                 import traceback
                 (out / f"{name}.error").write_text(traceback.format_exc(), encoding="utf8")
                 info["errors"][name] = f"{type(exc).__name__} {exc}"
                 print(f"[核查] {name} {exc}", file=sys.stderr)
             write(out / "summary.json", info)
+        if set(info["models"]) | set(info["errors"]) != set(selection):
+            raise ValueError("模型结果缺失或超出选择范围")
         if info["revision"] != revision(ROOT):
             raise ValueError("版本或工作区状态发生变化")
-    except (OSError, ValueError, ImportError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, RuntimeError, ImportError, subprocess.SubprocessError) as exc:
         info["errors"]["environment"] = str(exc)
         print(f"[配置] {exc}", file=sys.stderr)
         code = 2
@@ -178,6 +189,7 @@ def main(argv=None):
         if known:
             print("[保留反例]", ", ".join(sorted(known)))
         code = 2 if info["errors"] else int(bool(known))
+    info["elapsed_seconds"] = round(monotonic() - started, 3)
     info["exit"] = code
     write(out / "summary.json", info)
     return code
