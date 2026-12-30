@@ -11,6 +11,7 @@ import json
 import os
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any
 
 from ..i18n import tr
@@ -31,16 +32,23 @@ class LayoutPersistence:
         if target.exists() and target.is_dir():
             raise ValueError("布局路径不能是目录")
         target.parent.mkdir(parents=True, exist_ok=True)
-        temporary = target.with_name(target.name + ".tmp")
         payload = json.dumps(
             layout.to_dict(), ensure_ascii=False, indent=2, sort_keys=True
         )
+        # 同一目标可能同时被多个窗口保存。每次独占同目录的新文件，
+        # 关闭句柄后再替换，成功后不再访问已经让出的文件名。
+        stream = NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=target.parent,
+            prefix=".uik-layout-", suffix=".tmp", delete=False,
+        )
+        temporary = Path(stream.name)
         try:
-            temporary.write_text(payload + "\n", encoding="utf-8")
+            with stream:
+                stream.write(payload + "\n")
             os.replace(temporary, target)
-        finally:
-            if temporary.exists():
-                temporary.unlink()
+        except BaseException:
+            temporary.unlink(missing_ok=True)
+            raise
         return target
 
     @staticmethod
