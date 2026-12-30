@@ -17,7 +17,7 @@ def start (limit : Nat) : State := ⟨limit, 0, 0⟩
 
 def step (s : State) : Event → State
   | .append | .record => ⟨s.cap, min s.cap (s.past + 1), 0⟩
-  | .undo => if s.past = 0 then s else ⟨s.cap, s.past - 1, s.future + 1⟩
+  | .undo => if s.past = 0 then s else ⟨s.cap, s.past - 1, min s.cap (s.future + 1)⟩
   | .redo => if s.future = 0 then s else ⟨s.cap, min s.cap (s.past + 1), s.future - 1⟩
   | .clear => start s.cap
   | .reject => s
@@ -52,7 +52,8 @@ theorem undo_redo (s : State) (h : Bounded s) (hp : 0 < s.past) :
     step (step s .undo) .redo = s := by
   obtain ⟨k, u, v⟩ := s
   simp [Bounded] at h hp
-  simp [step, Nat.ne_of_gt hp]
+  have hv : min k (v+1) = v+1 := by omega
+  simp [step, Nat.ne_of_gt hp, hv]
   omega
 
 theorem redo_undo (s : State) (h : Bounded s) (hf : 0 < s.future) :
@@ -69,23 +70,44 @@ theorem append_discards_future (s : State) :
 
 theorem reject_unchanged (s : State) : step s .reject = s := rfl
 
--- 现有实现缩容时分别截断两栈。缩容本身符合单栈界限，下一次撤销可能越界。
+-- 缩容时分别截断两侧，保留距游标最近的命令。
 theorem resize_each (s : State) (n : Nat) (hn : n > 0) :
     (step s (.resize n)).past ≤ n ∧ (step s (.resize n)).future ≤ n := by
   simp [step, Nat.ne_of_gt hn]
   omega
 
+-- 即使宿主反复缩容、扩容，也要分别保证两栈有界。这里不再要求 NonShrinking。
+def Each (s : State) := 0 < s.cap ∧ s.past ≤ s.cap ∧ s.future ≤ s.cap
+
+theorem each_step (s : State) (e : Event) (h : Each s) : Each (step s e) := by
+  cases e <;> simp [Each, step, start] at *
+  all_goals (try split) <;> (try dsimp) <;> omega
+
+theorem each_trace (s : State) (es : List Event) (h : Each s) :
+    Each (es.foldl step s) := by
+  induction es generalizing s with
+  | nil => exact h
+  | cons e _ ih => exact ih _ (each_step _ e h)
+
+-- 保留旧行为作为对照，避免只证明主路径而排除用户可以执行的缩容。
+def legacy (s : State) : Event → State
+  | .undo => if s.past = 0 then s else ⟨s.cap, s.past - 1, s.future + 1⟩
+  | e => step s e
+
 theorem shrink_overflow (s : State) (n : Nat) (hn : 0 < n)
     (hp : 0 < s.past) (hf : n ≤ s.future) :
-    (step (step s (.resize n)) .undo).future = n + 1 := by
+    (legacy (step s (.resize n)) .undo).future = n + 1 := by
   have ne : min n s.past ≠ 0 := by omega
-  simp [step, Nat.ne_of_gt hn, ne]
+  simp [legacy, step, Nat.ne_of_gt hn, ne]
   omega
 
 def witness : List Event := [.append, .append, .undo, .resize 1, .undo]
 
 theorem reachable_overflow :
-    witness.foldl step (start 3) = ⟨1, 0, 2⟩ := by decide
+    witness.foldl legacy (start 3) = ⟨1, 0, 2⟩ := by decide
+
+theorem repaired_path :
+    witness.foldl step (start 3) = ⟨1, 0, 1⟩ := by decide
 
 -- 外部轨迹的首行是正容量。拒绝未知事件，避免以静默忽略换取一致。
 def parse : List Nat → Option Event
@@ -111,6 +133,9 @@ def replay : List (List Nat) → Option (List (List Nat))
   | _ => none
 
 def cases : List (List (List Nat)) :=
+  ([2,3,5].flatMap fun initial =>
+    [1,2].map fun final =>
+      [[initial],[1],[2],[1],[3],[7,final],[3],[3],[4],[4],[7,initial],[3],[1]]) ++
   [1, 2, 4].flatMap fun cap =>
     ([1,2,3,4,5].flatMap fun a =>
       [1,2,3,4,5].map fun b => [[cap],[a],[b],[3],[4],[7,cap+2],[1],[3]])
@@ -123,6 +148,9 @@ def cases : List (List (List Nat)) :=
 #print axioms append_discards_future
 #print axioms reject_unchanged
 #print axioms resize_each
+#print axioms each_step
+#print axioms each_trace
+#print axioms repaired_path
 #print axioms shrink_overflow
 #print axioms reachable_overflow
 

@@ -6,7 +6,7 @@ from collections import Counter
 
 LAWS = {
     "History": ("init_bound step_bound reachable_bound undo_redo redo_undo append_discards_future "
-                "reject_unchanged resize_each shrink_overflow reachable_overflow"),
+                "reject_unchanged resize_each each_step each_trace repaired_path shrink_overflow reachable_overflow"),
     "Feed": ("init_inv step_inv all_prefixes stale_unchanged only_current_can_replace "
              "switch_discards_pending delivery_progress first_after_switch held_not_resubmitted "
              "no_hold reopen_keeps_still duplicate_policy reverse_frame"),
@@ -70,7 +70,7 @@ def check_laws(name, actual):
 
 
 # 每修复一项必须保留原始输入，且不得再以已知失败为它放行。
-REPAIRED = {"equivalent_shortcuts", "overflow_panel", "boolean_version", "fractional_version", "migration_future", "overflow_version", "adjacent_file", "overlapping_saves"}
+REPAIRED = {"history_limit", "equivalent_shortcuts", "overflow_panel", "boolean_version", "fractional_version", "migration_future", "overflow_version", "adjacent_file", "overlapping_saves"}
 
 
 def check_known(name, cases):

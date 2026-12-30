@@ -23,6 +23,19 @@ class History(unittest.TestCase):
                 with self.subTest(capacity=capacity, events=path):
                     self.replay(capacity, path)
 
+    def test_resize_with_two_sides(self):
+        # 各容量、各撤销游标、各新上限均检查两侧截取及之后的历史移动。
+        for size in range(2, 7):
+            for restored in range(size+1):
+                for limit in range(1, size+2):
+                    for direction in ("撤销", "重做"):
+                        path = (("执行",) * size + ("撤销",) * restored +
+                                (limit,) + (direction,) * (size+1) +
+                                (size+2,) + ("撤销" if direction == "重做" else "重做",) * (size+1) +
+                                ("登记", "撤销", "重做"))
+                        with self.subTest(size=size, restored=restored, limit=limit, direction=direction):
+                            self.replay(size, path)
+
     def replay(self, capacity, path):
         history = UndoRedoManager(limit=capacity)
         document = []
@@ -46,6 +59,9 @@ class History(unittest.TestCase):
                 current = versions[cursor]+(item,)
                 versions = versions[max(0, cursor+1-capacity):cursor+1]+[current]
                 cursor = len(versions)-1
+            elif type(action) is int:
+                capacity = action
+                history.set_limit(capacity)
             elif action == "清空":
                 changed = len(versions) > 1
                 history.clear()
@@ -58,6 +74,10 @@ class History(unittest.TestCase):
                 self.assertIs(result, changed, prefix)
                 if changed:
                     cursor += direction
+            # 用完整版本序列的视窗作为独立参照。缩容后被丢弃的版本不能随扩容复活。
+            left = max(0, cursor-capacity)
+            versions = versions[left:cursor+capacity+1]
+            cursor -= left
             current = versions[cursor]
             available = len(versions)-cursor-1
             self.assertEqual(tuple(document), current, prefix)
