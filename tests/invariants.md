@@ -66,7 +66,13 @@ Linux 可换用 `.venv/bin/python`，按当前环境设置 `QT_QPA_FONTDIR`，�
 | `migration_future`、`overflow_panel` | 迁移回调越过支持的版本须拒绝。单个面板坐标溢出则隔离该面板，保留相邻有效内容。 |
 | `search_lines`、`search_count`、`full_edit_and_undo` | 核对第 2,001 个命中所在行、全文总数、所有替换和单次撤销。另按真实光标定位检查文末留白、折行、双向文字及横移后可见的命中。 |
 
-[主动搜索回放](test_invariant_discovery.py)另查添加快捷键的信号内禁用命令、两个写入者交错清理和断流回调同步恢复。直接运行 `python tests/test_invariant_discovery.py --strict` 还会等待 Qt 的真实定时器。完整搜索、修复证明、双向回放及负对照见 [Lean 模型与反例](formal/README.md)。这三项可以在没有外部数据的环境中执行。
+[主动搜索回放](test_invariant_discovery.py)另查添加快捷键的信号内禁用命令、两个写入者交错清理和断流回调同步恢复。直接运行 `python tests/test_invariant_discovery.py --strict` 还会等待 Qt 的真实定时器。完整搜索、修复证明、双向回放及负对照见 [Lean 模型与反例](formal/README.md)。资源包装退役的回归来自实窗诊断。它也通过 Lean 搜索和实测双向核对，单独统计。四项都可以在没有外部数据的环境中执行。
+
+## 多屏图像对照
+
+- [图表父子视口](test_chart_parent_paint.py)分别核对原始帧缓冲、子视口抓图、父窗口合成和独立矢量绘制。逻辑尺寸乘缩放比例不是整数时，按实际物理范围绘制矢量对照，另按父窗口的逻辑目标矩形核对合成。保留历史字体、原像素文件和既有阈值。
+- [雷达](test_instrument_echo_native.py)在显示后核对目标屏幕、尺寸和大视口条件。[声呐](test_instrument_sonar_native.py)按各屏幕缩放逐像素对照纹理，离屏另测非零原点、单像素与末行末列。[视景](test_instrument_vision_native.py)除整图差异外逐边检查平视显示器，覆盖小窗、隐藏后恢复、主题与设备回退。
+- 同一台机器上的每种屏幕缩放选一块屏幕分别开窗。此项核对窗口所在屏幕及最终像素，跨屏拖动中的连续变化需要额外验证。
 
 ## Windows 实窗补测
 
