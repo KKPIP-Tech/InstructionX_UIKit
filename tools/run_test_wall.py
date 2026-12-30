@@ -124,6 +124,23 @@ def stop_test_process(process: subprocess.Popen) -> None:
     process.wait()
 
 
+def stop_timed_out_test(process: subprocess.Popen) -> str:
+    """保留系统回收失败原因。调用者始终将原脚本记为超时失败。"""
+    try:
+        stop_test_process(process)
+    except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        # 原生工具已尽力回收进程树，不让回收错误越过任务边界丢弃其他结果。
+        detail = f"[清理失败] 测试进程 {process.pid}，{exc}"
+        if process.poll() is None:
+            try:
+                process.kill()
+                process.wait(timeout=10)
+            except (OSError, subprocess.TimeoutExpired) as retry:
+                detail += f"，终止启动器也失败，{retry}"
+        return detail
+    return ""
+
+
 def _output(stream: BinaryIO) -> str:
     # 截止到退出或超时的已写字节。即使其他进程仍持有文件句柄，也不等待管道 EOF。
     size = os.fstat(stream.fileno()).st_size
@@ -137,20 +154,21 @@ def _collect(
 ) -> tuple[TestResult, str]:
     """子进程独立计时，超时后回收进程并保留截止时已经写出的完整日志。"""
     timed_out = False
+    cleanup = ""
     with out, err:
         try:
             remaining = None if timeout is None else max(0.0, timeout - (time.monotonic() - started))
             process.wait(timeout=remaining)
         except subprocess.TimeoutExpired:
             timed_out = True
-            stop_test_process(process)
+            cleanup = stop_timed_out_test(process)
         stdout, stderr = _output(out), _output(err)
     code = 124 if timed_out else process.returncode
     reason = None
     lines = stdout.strip().splitlines()
     if code == 0 and len(lines) == 1 and lines[0].startswith("[跳过] "):
         reason = lines[0].removeprefix("[跳过] ").strip() or None
-    output = "\n".join(s.rstrip("\n") for s in (stdout, stderr) if s)
+    output = "\n".join(s.rstrip("\n") for s in (stdout, stderr, cleanup) if s)
     return TestResult(name, code, time.monotonic() - started, timed_out, reason), output
 
 
