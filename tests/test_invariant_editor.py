@@ -13,7 +13,7 @@ if sys.platform == "win32":
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QInputMethodEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -137,6 +137,64 @@ class EditorContracts(unittest.TestCase):
                 self.assertFalse(self.area.document().isUndoAvailable())
                 self.area.redo()
                 self.assertEqual(self.editor.text(), source.replace("x", "新\U00020001"))
+
+    def test_visible_matches_at_scroll_and_wrap(self):
+        """按 Qt 返回的实际光标抽样。末行没有换行符，文字方向可能在行内反复切换。"""
+        self.editor.resize(748, 416)
+        self.editor.show()
+        self.editor.open_find_bar()
+        self.editor.find_bar().find_edit.setText("x")
+        area = self.area
+        samples = [
+            "x " * 1500,
+            ("אבגד x זחטי " * 5 + " x abc " * 4) * 88,
+            ("x " * 40 + "אבגד x זחטי " * 30 + " x abc " * 20) * 9,
+            "x " * 600 + "אב גד x " * 100 + "x " * 580,
+            "中x " * 780,
+        ]
+
+        def assert_visible(source, wrapped):
+            APP.processEvents()
+            APP.processEvents()
+            box = area.viewport().rect().adjusted(2, 2, -3, -3)
+            ranges = self.editor.region_manager()._search_ranges
+            self.assertEqual(self.editor.find_count()[1], source.count("x"))
+            self.assertTrue(ranges)
+            if not wrapped:
+                self.assertLess(len(ranges), 200)
+            observed = set()
+            # 独立使用 QWidget 屏幕命中及矩形，避开复用搜索器的分桶和文字次序。
+            rows = range(7, box.bottom(), 17) if wrapped else [int(area.fontMetrics().height() / 2) + 4]
+            for y in rows:
+                for x in range(6, box.right(), 6):
+                    cursor = area.cursorForPosition(QPoint(x, y))
+                    pos = cursor.position()
+                    if (pos in observed or pos >= len(source) or source[pos] != "x"
+                            or not box.contains(area.cursorRect(cursor))):
+                        continue
+                    observed.add(pos)
+                    self.assertTrue(any(a <= pos < b for a, b in ranges), (pos, x, y))
+            self.assertTrue(observed)
+
+        for n, source in enumerate(samples):
+            self.editor.set_word_wrap(False)
+            self.editor.set_text(source)
+            self.editor.find_update()
+            APP.processEvents()
+            bar = area.horizontalScrollBar()
+            self.assertGreater(bar.maximum(), 0)
+            for fraction in (0, 0.2, 0.45, 0.7, 1):
+                with self.subTest(sample=n, horizontal=fraction):
+                    bar.setValue(round(fraction * bar.maximum()))
+                    assert_visible(source, False)
+            if n <= 2:
+                self.editor.set_word_wrap(True)
+                APP.processEvents()
+                vertical = area.verticalScrollBar()
+                for fraction in (0, 0.4, 1):
+                    with self.subTest(sample=n, vertical=fraction):
+                        vertical.setValue(round(fraction * vertical.maximum()))
+                        assert_visible(source, True)
 
     def test_interleaved_edit_undo_and_hidden_find(self):
         bar = self.editor.find_bar()
