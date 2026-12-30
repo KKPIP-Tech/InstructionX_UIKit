@@ -158,7 +158,7 @@ class Outstanding(unittest.TestCase):
         self.assertIn(self.actual, (observed, self.expected), "结果与既有反例不同，须重新调查")
 
 
-REPAIRED = {"adjacent_file", "overlapping_saves"}
+REPAIRED = {"boolean_version", "fractional_version", "migration_future", "overflow_version", "adjacent_file", "overlapping_saves"}
 
 
 def add_case(name):

@@ -19,7 +19,7 @@ LAWS = {
     "Store": ("own_content third_path abort_keeps_original missing_source consumed distinct_slots "
               "pending_survives shared_slot occupied_neighbor two_successes"),
     "Layout": ("only_integer numeric_compatible bool_collision fractional_collision "
-               "accepted_progress nonprogress overshoot finite_chain preserve_valid broken_is_local"),
+               "accepted_progress nonprogress overshoot checked_iff reject_future finite_chain preserve_valid broken_is_local"),
     "Binding": "semantic_conflict independent recover disabled safe divergence",
     "Editor": ("exact_until residual conservation more_than_displayed later_line readonly bounded_edit "
                "full_when_covered undo_after_edit capped_edit cached_empty refresh_matches_button"),
@@ -70,7 +70,7 @@ def check_laws(name, actual):
 
 
 # 每修复一项必须保留原始输入，且不得再以已知失败为它放行。
-REPAIRED = {"adjacent_file", "overlapping_saves"}
+REPAIRED = {"boolean_version", "fractional_version", "migration_future", "overflow_version", "adjacent_file", "overlapping_saves"}
 
 
 def check_known(name, cases):

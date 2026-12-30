@@ -1,5 +1,5 @@
 /- 布局导入。数字是 JSON 解码后的输入类别，不把 bool、截断小数和非有限数当整数。
-   allowed 是应当满足的迁移条件。actualStep 独立刻画当前迁移在跳过终点时的行为。
+   allowed 是应当满足的迁移条件。legacyStep 保留曾经错误接纳未来版本的反例。
    回放只观察公开加载结果、诊断、保留面板和越界异常，不把异常认可为预期契约。 -/
 namespace IXLayout
 
@@ -38,24 +38,37 @@ theorem fractional_collision (n : Nat) :
 def allowed (current target next : Nat) :=
   current < next ∧ next ≤ target
 
-def actualStep (current target next : Nat) : Option Nat :=
+def legacyStep (current target next : Nat) : Option Nat :=
   if current < next then some (min next target) else none
 
 theorem accepted_progress (c t n : Nat) (h : allowed c t n) :
-    actualStep c t n = some n ∧ t - n < t - c := by
-  unfold actualStep
+    legacyStep c t n = some n ∧ t - n < t - c := by
+  unfold legacyStep
   unfold allowed at h
   rw [if_pos h.1, Nat.min_eq_left h.2]
   exact ⟨rfl, by omega⟩
 
 theorem nonprogress (c t n : Nat) (h : n ≤ c) :
-    actualStep c t n = none := by simp [actualStep,Nat.not_lt_of_ge h]
+    legacyStep c t n = none := by simp [legacyStep,Nat.not_lt_of_ge h]
 
 theorem overshoot (c t n : Nat) (before : c < t) (beyond : t < n) :
-    actualStep c t n = some t ∧ ¬ allowed c t n := by
-  unfold actualStep allowed
+    legacyStep c t n = some t ∧ ¬ allowed c t n := by
+  unfold legacyStep allowed
   rw [if_pos (Nat.lt_trans before beyond), Nat.min_eq_right (by omega)]
   exact ⟨rfl, by omega⟩
+
+def checkedStep (c t n : Nat) : Option Nat :=
+  if n ≤ c then none else if t < n then none else some n
+
+theorem checked_iff (c t n : Nat) :
+    checkedStep c t n = some n ↔ allowed c t n := by
+  unfold checkedStep allowed
+  split
+  · simp; omega
+  · split <;> simp <;> omega
+
+theorem reject_future (c t n : Nat) (beyond : t < n) :
+    checkedStep c t n = none := by simp [checkedStep,beyond]
 
 -- 不要求每次只进一版。凡合法推进的链，其长度不超过初始到目标的差。
 inductive Migration (target : Nat) : Nat → List Nat → Prop
@@ -84,9 +97,7 @@ theorem broken_is_local (left right : List (Option Nat)) :
 
 -- 结果由版本（0 表示加载失败）、诊断、面板数及是否未捕获溢出组成。
 def load (v : Version) : List Nat :=
-  match v with
-  | .overflow => [0,0,0,1]
-  | _ => if converted v = some 1 then [1,0,0,0] else [0,1,0,0]
+  if strict v = some 1 then [1,0,0,0] else [0,1,0,0]
 
 def query : List Nat → Option (List Nat)
   | [0,n] => some ([0,n] ++ load (.integer n))
@@ -94,7 +105,7 @@ def query : List Nat → Option (List Nat)
   | [1,1] => some ([1,1] ++ load (.flag true))
   | [2,n] => some ([2,n] ++ load (.fraction n))
   | [3,0] => some ([3,0] ++ load .overflow)
-  | [4,n] => some ([4,n] ++ load (.integer ((actualStep 0 1 n).getD 0)))
+  | [4,n] => some ([4,n] ++ load (.integer ((checkedStep 0 1 n).getD 0)))
   | [5,n] => some ([5,n] ++ if n = 0 then [1,1,1,0] else [1,0,2,0])
   | [6,0] => some [6,0,0,0,0,1]
   | [7,0] => some ([7,0] ++ load .other)
@@ -113,6 +124,8 @@ def cases : List (List (List Nat)) :=
 #print axioms accepted_progress
 #print axioms nonprogress
 #print axioms overshoot
+#print axioms checked_iff
+#print axioms reject_future
 #print axioms finite_chain
 #print axioms preserve_valid
 #print axioms broken_is_local

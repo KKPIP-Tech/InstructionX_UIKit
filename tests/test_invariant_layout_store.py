@@ -197,6 +197,50 @@ class AtomicSave(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), original)
         self.check_directory(True)
 
+    def test_versions_and_legacy_fields(self):
+        for key in ("layout_version", "version"):
+            for value in ("1", 1, 1.0, " 1 "):
+                with self.subTest(key=key, value=value):
+                    self.path.write_text(json.dumps({key: value}), encoding="utf8")
+                    restored, notes = LayoutPersistence.load(self.path)
+                    self.assertEqual((restored.layout_version, notes), (1, ()))
+            for value in (True, False, 1.25, 0.5, None, float("nan"), float("inf"), "1.2", [1]):
+                with self.subTest(key=key, value=value):
+                    with self.assertRaises(ValueError):
+                        WorkspaceLayout.from_dict({key: value})
+                    raw = json.dumps({key: value}).encode()
+                    self.path.write_bytes(raw)
+                    called = []
+                    layout, notes = LayoutPersistence.load(self.path, migrations={0: called.append})
+                    self.assertEqual(called, [], "无效版本不应被截断后交给旧版迁移")
+                    self.assertIsNone(layout)
+                    self.assertTrue(notes)
+                    self.assertEqual(self.path.read_bytes(), raw)
+
+    def test_migration_checks_returned_version(self):
+        legacy = b'{"layout_version":0}'
+        self.path.write_bytes(legacy)
+        for value in (True, False, 1.75, None, 0, 2, float("inf"), "3"):
+            with self.subTest(value=value):
+                calls = []
+                def return_version(old):
+                    calls.append(old["layout_version"])
+                    return {"version": value}
+                result, notes = LayoutPersistence.load(self.path, migrations={0: return_version})
+                self.assertEqual(calls, [0])
+                self.assertIsNone(result)
+                self.assertTrue(notes)
+                self.assertEqual(self.path.read_bytes(), legacy)
+
+    def test_decode_limits(self):
+        for value in ("1" * 6000, "[" * 3000 + "]" * 3000):
+            raw = ('{"layout_version":' + value + '}').encode()
+            self.path.write_bytes(raw)
+            restored, notes = LayoutPersistence.load(self.path)
+            self.assertIsNone(restored)
+            self.assertTrue(notes)
+            self.assertEqual(self.path.read_bytes(), raw)
+
     def test_corrupt_entries_are_local(self):
         for damaged in (None, {}, {"panel_id": "one"}, {"panel_id": "broken", "area": "float"},
                         {"panel_id": "broken", "area": "float", "floating_geometry": [0, 2, 0, 0]}):
