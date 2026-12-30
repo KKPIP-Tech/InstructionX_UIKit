@@ -119,8 +119,6 @@ class Chooser(QWidget):
             button.hide()
         tools.addStretch(1)
         route = "group/" + self.article.topic.group
-        if self.article.key == "charts":
-            route += "#examples/charts"
         self.index = Link("按用途查找", route, self,
                           after="nav-arrow-right", scale="md")
         self.index.requested.connect(self.article.navigate_requested)

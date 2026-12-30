@@ -14,7 +14,7 @@ from PySide6.QtGui import (
     QRhiVertexInputLayout, QRhiViewport, QShader,
 )
 from PySide6.QtWidgets import QRhiWidget
-from shiboken6 import isValid
+from shiboken6 import invalidate, isValid
 
 from .._instruments.drawing import ink
 from .._instruments.viewport import SurfaceUpdate
@@ -40,6 +40,16 @@ def features(device):
                           "ReadBackNonUniformBuffer", "Timestamps")})
 
 
+def _retire(resource):
+    """归还自有的 QRhi 资源，同时从绑定层注销仍被引用的旧包装。"""
+    if resource is None or not isValid(resource):
+        return
+    # 帧内由 QRhi 在提交后销毁，帧外可立即销毁。两种情况都不能再借旧包装访问。
+    resource.deleteLater()
+    if isValid(resource):
+        invalidate(resource)
+
+
 class Resources:
     """按逆创建次序归还 QRhi 资源，允许设备先于 Python 对象销毁。"""
 
@@ -56,8 +66,7 @@ class Resources:
 
     def release(self):
         for resource in reversed(self.items):
-            if isValid(resource):
-                resource.deleteLater()
+            _retire(resource)
         self.items.clear()
         self.nbytes = 0
 

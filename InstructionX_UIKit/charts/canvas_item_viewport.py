@@ -4,12 +4,11 @@
 import time
 
 from PySide6.QtCanvasPainter import QCanvasPainterWidget
-from PySide6.QtCore import QCoreApplication, QEvent, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QPaintEvent, QPixmap
-from shiboken6 import isValid
+from PySide6.QtCore import QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QImage, QPixmap
 
 from ..i18n import tr
-from .._viewport_activity import ViewportActivity
+from .composition import ChartActivity
 from ..theme import T, ThemeManager
 from .axes import GridCoord
 from .canvas_components import build_tooltip_scene
@@ -22,85 +21,16 @@ from .viewport import _ViewportMixin
 __all__ = ["CanvasItemLineChartViewport"]
 
 
-class _CanvasActivity(ViewportActivity):
-    """尺寸稳定时，在同窗合成前更新已有的 RHI 纹理。"""
+class _CanvasActivity(ChartActivity):
+    def _active(self, view):
+        return (getattr(view, "_ready", False) and view._view is view
+                and getattr(view._chart, "_ui_active", False))
 
-    def __init__(self, viewport):
-        super().__init__(viewport)
-        self._dispatching = False
-        self.invalidate()
+    def _supported(self, view):
+        return view._prepare_on_paint
 
-    def invalidate(self):
-        self._pending = False
-        self._request_size = None
-        self._target = None
-        self._submitted = False
-
-    def painted(self, view):
-        self._pending = False
-        self._request_size = None
-        self._target = (view.size(), view.devicePixelRatioF())
-        self._submitted = False
-
-    def submitted(self):
-        self._submitted = self._target is not None
-
-    def request(self, view):
-        if self._pending:
-            return
-        window = self._window_ref() if self._window_ref is not None else None
-        if (not self._submitted or not view._prepare_on_paint or self._dispatching
-                or window is None or window is not view.window()):
-            QCanvasPainterWidget.update(view)
-            return
-        # 同窗 UpdateRequest 由 Qt 合并，保留普通控件的真实更新区域。
-        self._pending = True
-        self._request_size = window.size()
-        QCoreApplication.postEvent(window, QEvent(QEvent.UpdateRequest), Qt.LowEventPriority.value)
-
-    def _can_dispatch(self, view, window):
-        handle = window.windowHandle()
-        if (not self._submitted or view._static_scene is None
-                or self._target != (view.size(), view.devicePixelRatioF())
-                or handle is None or not handle.isExposed() or window.isMinimized()
-                or view.nativeParentWidget() is not window or view.testAttribute(Qt.WA_NativeWindow)
-                or window.testAttribute(Qt.WA_DontShowOnScreen)
-                or not view.testAttribute(Qt.WA_OpaquePaintEvent) or view.rhi() is None):
-            return False
-        widget = view
-        while widget is not None:
-            if widget.graphicsEffect() is not None or widget.testAttribute(Qt.WA_WState_InPaintEvent):
-                return False
-            widget = widget.parentWidget()
-        return True
-
-    def eventFilter(self, obj, event):  # noqa: N802
-        # 顶层窗口循环回收时，Qt 可能仍在给已清空 Python 属性的过滤器投递事件。
-        if (getattr(self, "_pending", False) and event.type() == QEvent.UpdateRequest
-                and getattr(self, "_window_ref", None) is not None and obj is self._window_ref()):
-            self._pending = False
-            view = self.parent()
-            if (getattr(view, "_ready", False) and view._view is view and view.isVisible()
-                    and getattr(view._chart, "_ui_active", False) and view.updatesEnabled()):
-                if self._request_size is not None and obj.size() != self._request_size:
-                    # 顶层尺寸已改变，子布局可能还未收到 resizeEvent。让布局
-                    # 先更新纹理。每次最多让出一次，连续缩放也能更新固定视口。
-                    self.request(view)
-                    self._request_size = None
-                elif self._can_dispatch(view, obj):
-                    # 仅更新 QRhiWidget 已有的离屏目标，Qt 随后执行原有的合成和提交。
-                    self._dispatching = True
-                    self.invalidate()
-                    try:
-                        QCoreApplication.sendEvent(view, QPaintEvent(view.rect()))
-                    finally:
-                        self._dispatching = False
-                    # 绘制被外部过滤或目标失效，交还给 Qt 的正常更新流程。
-                    if self._target is None and isValid(view) and view._ready:
-                        QCanvasPainterWidget.update(view)
-                else:
-                    QCanvasPainterWidget.update(view)
-        return super().eventFilter(obj, event)
+    def _scene_ready(self, view):
+        return view._static_scene is not None
 
 
 class _CanvasPaintModel:
@@ -161,6 +91,42 @@ class _CanvasPaintModel:
         self._anim_t = model._anim_t
         self._scene = getattr(model, "_scene", None)
         self._visible = model._visible
+
+
+class _LayerImages:
+    """当前窗口画笔持有纹理。本帧仍要用的图像在提交后才可释放。"""
+
+    def __init__(self):
+        self.painter = None
+        self.images = {}
+        self.used = set()
+
+    def reset(self):
+        self.painter = None
+        self.images.clear()
+        self.used.clear()
+
+    def begin(self, painter):
+        if self.painter is not painter:
+            self.reset()
+            self.painter = painter
+        for key in tuple(self.images):
+            if key not in self.used:
+                painter.removeImage(self.images.pop(key))
+        self.used.clear()
+
+    def draw(self, painter, texture):
+        from PySide6.QtCanvasPainter import QCanvasPainter
+        key = texture.image.cacheKey(), texture.smooth
+        image = self.images.get(key)
+        if image is None:
+            image = (painter.addImage(texture.image) if texture.smooth
+                     else painter.addImage(texture.image, QCanvasPainter.ImageFlag.Nearest))
+            if image.isNull():
+                raise RuntimeError("场图纹理创建失败")
+            self.images[key] = image
+        self.used.add(key)
+        painter.drawImage(image, *texture.rect.getRect())
 
 
 class _CanvasItemRenderer:
@@ -262,6 +228,7 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         self._overlay_scene = None
         self._tooltip_scene = None
         self._canvas_renderer = _CanvasItemRenderer()
+        self._layer_images = _LayerImages()
         self._activity = _CanvasActivity(self)
         self._view = self
         self.sync_times = []
@@ -365,6 +332,7 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
 
     def graphicsResourcesInvalidated(self):  # noqa: N802
         self._activity.invalidate()
+        self._layer_images.reset()
         super().graphicsResourcesInvalidated()
 
     def showEvent(self, event):  # noqa: N802
@@ -431,7 +399,14 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
             painter._uikit_labels = previous
 
     def _draw_canvas(self, painter):
-        self._canvas_renderer.paint(painter)
+        images = self._layer_images
+        images.begin(painter)
+        previous = getattr(painter, "_chart_images", None)
+        painter._chart_images = images
+        try:
+            self._canvas_renderer.paint(painter)
+        finally:
+            painter._chart_images = previous
         # 蓝图也复用这条绘制路径，只有完成图表场景准备后才有配置版本。
         # 命令计时不含图形设备执行及窗口合成。
         if self._prepared_version is not None:
@@ -457,7 +432,7 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         model._visible = renderer.visible
         model._plot = QRectF(model._coord.plot) if isinstance(model._coord, GridCoord) else None
         model._anim_t = self._chart.anim.t
-        geometry = renderer._gpu_geometry
+        geometry = renderer._canvas_geometry()
         if geometry is not None:
             if model._screen_geometry is not geometry:
                 model.set_arrays(geometry)
@@ -551,13 +526,15 @@ class CanvasItemLineChartViewport(_ViewportMixin, QCanvasPainterWidget):
         chart = self._chart
         focused = self.hasFocus()
         chart._viewport = viewport
+        if chart._keyboard:
+            chart._keyboard.attach(viewport)
         self.close()
         self.deleteLater()
         viewport.setGeometry(chart.rect())
         viewport.show()
         viewport.raise_()
         if focused:
-            viewport.setFocus(Qt.OtherFocusReason)
+            (chart if chart._keyboard else viewport).setFocus(Qt.OtherFocusReason)
 
     def mean_sync_ms(self, window=60):
         samples = self.sync_times[-window:]

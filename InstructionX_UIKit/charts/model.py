@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import copy
+import weakref
 from collections.abc import Mapping
 from typing import Any
 
@@ -26,6 +27,25 @@ def _deep_merge(destination: dict[str, Any], source: Mapping[str, Any]) -> None:
             destination[key] = copy.deepcopy(value)
 
 
+def series_change(option, index, patch):
+    """复制目标配置，独立保留其余系列和未改数据的只读引用。"""
+    from .extensions import validate
+    series = list(option["series"])
+    target = series[index]
+    for key, default in (("name", ""), ("type", "line"), ("coordinateSystem", None),
+                         ("xAxisIndex", 0), ("yAxisIndex", 0), ("gridIndex", 0)):
+        if key in patch and patch[key] != target.get(key, default):
+            raise ValueError(f"series[{index}].{key} 变更需要完整配置")
+    item = {k: copy.deepcopy(v) for k, v in target.items() if k != "data"}
+    _deep_merge(item, patch)
+    if "data" in target and "data" not in patch:
+        item["data"] = target["data"]
+    series[index] = item
+    updated = dict(option, series=series)
+    validate(updated)
+    return updated
+
+
 class ChartOptionModel(QObject):
     """可脱离 QWidget 使用的图表 option 模型。
 
@@ -45,6 +65,8 @@ class ChartOptionModel(QObject):
         super().__init__(parent)
         self._option: dict[str, Any] = {}
         self._revision = 0
+        self._views = weakref.WeakSet()
+        self._patch_context = None
         if option is not None:
             self.set_option(option)
 
@@ -82,7 +104,27 @@ class ChartOptionModel(QObject):
         """清空 option 并发出一次变更通知。"""
         self._replace({})
 
-    def _replace(self, option: dict[str, Any]) -> None:
+    def _patch_series(self, index, patch):
+        updated = series_change(self._option, index, patch)
+        # 多个视图可各自持有不同的窗口。全部预检后再发出唯一的模型通知。
+        from shiboken6 import isValid
+        for view in tuple(self._views):
+            if isValid(view):
+                series_change(view._input_option(), index, patch)
+        self._replace(updated, (index, copy.deepcopy(dict(patch))))
+
+    def _replace(self, option: dict[str, Any], context=None) -> None:
+        # 独立模型仍可传递尚未注册或尚未填充的数据。绑定视图时才检查渲染契约。
+        if self._views:
+            from shiboken6 import isValid
+            if any(isValid(view) for view in self._views):
+                from .extensions import validate
+                validate(option)
         self._option = option
         self._revision += 1
-        self.option_changed.emit(self.option())
+        previous = self._patch_context
+        self._patch_context = context
+        try:
+            self.option_changed.emit(self.option())
+        finally:
+            self._patch_context = previous

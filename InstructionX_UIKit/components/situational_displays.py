@@ -3141,6 +3141,20 @@ class SyntheticVisionView(LayeredViewport, ExternalView):
         if isinstance(self._surface, ProjectedScene):
             self._surface = raster_scene(self._surface)
 
+    def _frame_in_foreground(self, face):
+        # 全幅视景已受视口边界限制。叠加标注时只让前景决定留白，避免两层各自取整。
+        return face == QRectF(self.rect()) and not self._foreground.isHidden()
+
+    def _paint_foreground(self, p, region):
+        if (self._viewport is not None and self._projected_scene() is not None
+                and self._frame_in_foreground(self._layout_scene()[0])):
+            area = QRectF(self.rect())
+            frame = QPainterPath()
+            frame.addRect(area)
+            frame.addRect(area.adjusted(2, 2, -2, -2))
+            p.fillPath(frame, ink("bg.base"))
+        super()._paint_foreground(p, region)
+
     def _paint_scene(self, p, face):
         if self._viewport is not None and self._projected_scene() is not None:
             return False

@@ -991,7 +991,8 @@ class SpatialWorkbench(AdaptiveControls, Card):
         if self._turning:
             self._spin_time = monotonic()
             self._turn.start()
-        if self.pages.pending:
+        if self.pages.sequence is not None:
+            # 隐藏时已停表。恢复后即使所有页都在缓存中，也要同步一次可见数量。
             self.pages.timer.start()
         if self._robot_playing and self.robot:
             self._robot_wall = monotonic()

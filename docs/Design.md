@@ -80,6 +80,13 @@
 | `color.medical.volumeLow` | `#6F4D43` | `#6F4D43` | 体绘制低端色阶 |
 | `color.medical.volumeMid` | `#D09C7C` | `#D09C7C` | 体绘制中段色阶 |
 | `color.medical.volumeHigh` | `#FFE6CA` | `#FFE6CA` | 体绘制高端色阶 |
+| `color.media.scope.field` | `#111419` | `#111419` | 视频信号绘图区 |
+| `color.media.scope.grid` | `#363B44` | `#363B44` | 主参考线 |
+| `color.media.scope.minor` | `#262B33` | `#262B33` | 辅助参考线 |
+| `color.media.scope.luma` | `#F3F6FA` | `#F3F6FA` | 中性亮度迹线 |
+| `color.media.scope.red` | `#FF5252` | `#FF5252` | 红分量 |
+| `color.media.scope.green` | `#4AF087` | `#4AF087` | 绿分量 |
+| `color.media.scope.blue` | `#5599FF` | `#5599FF` | 蓝分量 |
 | `color.medical.mesh` | `#101C2B` | `#101C2B` | 口扫视口背景 |
 | `color.medical.enamel` | `#F4E7D1` | `#F4E7D1` | 无着色曲面的基础色 |
 | `color.instrument.sky` | `#316EA3` | `#22669D` | 姿态天空 |

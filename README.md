@@ -1,7 +1,7 @@
 # <a name="readme-top"></a>![InstructionX UIKit](docs/assets/instructionx-uikit.svg)
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/dynamic/regex?url=https://raw.githubusercontent.com/KKPIP-Tech/InstructionX_UIKit/dev/InstructionX_UIKit/__init__.py&amp;search=__version__%20%3D%20%22%28%5Cw%2B%29-%28v%5B0-9.%5D%2B%29&amp;replace=%241%20%242&amp;label=version" alt="InstructionX UIKit alpha v1.0.5"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/static/v1?label=version&amp;message=alpha%20v1.0.6" alt="InstructionX UIKit alpha v1.0.6"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/python/required-version-toml?tomlFilePath=https://raw.githubusercontent.com/KKPIP-Tech/InstructionX_UIKit/dev/pyproject.toml&amp;logo=python" alt="Python 3.14+"></a>
   <a href="requirements.txt"><img src="https://img.shields.io/badge/dynamic/regex?url=https://raw.githubusercontent.com/KKPIP-Tech/InstructionX_UIKit/dev/requirements.txt&amp;search=PySide6%3D%3D%28%5B0-9.%5D%2B%29&amp;replace=%241&amp;label=PySide6&amp;logo=qt" alt="PySide6 6.12.0"></a>
   <a href="#快速上手"><img src="https://img.shields.io/static/v1?label=platform&amp;message=Windows%20%7C%20macOS%20%7C%20Linux" alt="Windows, macOS, Linux"></a>
@@ -14,7 +14,7 @@
 
 **InstructionX UIKit** 是面向 Windows、macOS 和 Linux 的 PySide6 桌面组件库。你可以给已有的 Qt 窗口加一个按钮，也可以搭建带停靠面板、实时图表和节点编辑器的工作台。组件处理显示和交互，应用提供数据、设置文案并执行业务逻辑。
 
-`InstructionX_UIKit.components` 导出 **197 个 QWidget 组件**。项目还提供 **13 个响应式布局预设**、**52 个动画预设**和独立的医疗可视化模块。随附的交互式开发手册支持试用组件、查阅接口和复制完整的 Python 脚本。
+`InstructionX_UIKit.components` 导出 **215 个 QWidget 组件**。项目还提供 **13 个响应式布局预设**、**52 个动画预设**和独立的医疗可视化模块。随附的交互式开发手册支持试用组件、查阅接口和复制完整的 Python 脚本。
 
 <p align="center">
   <a href="#快速上手">快速上手</a> · <a href="#第一个组件">第一个组件</a> · <a href="#界面预览">界面预览</a> · <a href="#开发指南">开发指南</a> · <a href="#实验功能">实验功能</a> · <a href="#demo-示例数据">Demo 数据</a> · <a href="#测试与验证">测试与验证</a>
@@ -44,7 +44,7 @@ python main.py
 
 </details>
 
-手册有 **17 个分类**、**275 个主条目**。可以按类名、方法名或信号名搜索，也可以打开[高级组件](docs/USAGE.md#高级组件)，按用途浏览图表、蓝图、编辑器、复合输入和任务工具。
+手册有 **18 个分类**、**294 个主条目**。可以按类名、方法名或信号名搜索，也可以打开[高级组件](docs/USAGE.md#高级组件)，按用途浏览图表、蓝图、编辑器、复合输入和任务工具。
 
 1. 选择「快速开始 → 运行示例」，点击「保存」，观察按钮进入加载状态并恢复。
 2. 按 <kbd>Ctrl</kbd> + <kbd>K</kbd>，macOS 上用 <kbd>⌘</kbd> + <kbd>K</kbd>。输入 `AttachmentComposer.set_tool_widget` 后按回车，查看如何替换工具栏控件。
@@ -129,8 +129,8 @@ app.exec()
 | 定制长按操作 | 调整对勾绘制时长 |
 | --- | --- |
 | [![同一组件用于发布和删除，按钮颜色和文案均可调整](docs/screenshots/hold_to_button_light.png)](docs/screenshots/hold_to_button_light.png) | [![CheckDraw 预览、时长滑块和示例代码](docs/screenshots/anim_painted_light.png)](docs/screenshots/anim_painted_light.png) |
-| **配置折线图** | **在暗色主题下检查同一组数据** |
-| [![折线图参数与实时更新的 Python 代码](docs/screenshots/charts_light.png)](docs/screenshots/charts_light.png) | [![暗色主题下的折线图和对应代码](docs/screenshots/charts_dark.png)](docs/screenshots/charts_dark.png) |
+| **调整折线端点、平滑与阈值颜色** | **旋转曲面与切换投影** |
+| [![折线图的起止点、分段着色和图下特性栏](docs/screenshots/chart_atlas_light.png)](docs/screenshots/chart_atlas_light.png) | [![三维曲面的暗色预览、视角导航器与播放控件](docs/screenshots/chart_surface_dark.png)](docs/screenshots/chart_surface_dark.png) |
 | **连接节点与引脚** | **编辑代码与查看诊断** |
 | [![蓝图画布、节点连线和属性面板](docs/screenshots/blueprint_light.png)](docs/screenshots/blueprint_light.png) | [![代码编辑器的行号、语法高亮和小地图](docs/screenshots/code_editor_light.png)](docs/screenshots/code_editor_light.png) |
 
@@ -150,16 +150,17 @@ app.exec()
 ### 数据与编辑器
 
 - **[表格与任务](docs/USAGE.md#4-组件用法)** · 给 `DataGrid` 接入模型，用 `TraceWaterfall.append_spans` 追加调用记录，用 `DotFlow.set_progress` 更新步骤进度。
-- **[图表](docs/USAGE.md#71-快速上手)** · 27 个示例覆盖 21 种系列。用 `set_option` 配置图表，再用 [`chart.stream()`](docs/USAGE.md#83-实时数据接入) 接入实时数据。
+- **[图表](docs/CHARTS.md)** · 从 12 类、120 项示例中选一张图，直接在图下调节特性，查看数据并复制当前设置的 Python 脚本。试试折线的首尾标记、500 万点曲线或 16 图同屏。原有 27 项「参数示例」与 5 个工作台也可从左侧进入。[快速上手](docs/USAGE.md#71-快速上手) · [实时数据](docs/USAGE.md#83-实时数据接入) · [English](docs/CHARTS.en.md)
 - **[节点图](docs/USAGE.md#91-核心概念)** · 在 `BlueprintCanvas` 上连接带类型的引脚，再[序列化节点图](docs/USAGE.md#98-序列化)。
 - **[代码编辑](docs/USAGE.md#104-查找替换)** · 接入查找替换和[诊断](docs/USAGE.md#105-诊断断点与折叠)，或在 Markdown 编辑器旁显示[实时预览](docs/USAGE.md#1010-markdowneditor-源码与预览)。
 
 ### 实验功能
 
-在手册里搜索 `EXP`，可找到两个实验分类和「高级组件 → 图形与节点」下的空间视图。
+在手册里搜索 `EXP`，可找到三个实验分类和「高级组件 → 图形与节点」下的空间视图。
 
 | 手册入口 | 可以先试什么 | 示例数据 |
 | --- | --- | --- |
+| [媒体组件（EXP）](docs/MEDIA.md) · 18 个控件和 1 个组合示例 | 打开[媒体组合工作台](docs/MEDIA.md#拿一段镜头试试)，调整灯塔蒙版、切分镜头、移动原声并校对字幕。也可以单独试用调色、示波器和空间声场。 | Demo 生成代理帧、声音分析数据和示例工程，无需下载。输出队列只演示操作和回执。 |
 | [飞行与航行仪表（EXP）](docs/USAGE.md#44-飞行与航行仪表) · 126 个条目 | 搜索 `B01`、`B02`，暂停模拟并对照六联表与主飞行显示。用 `B03` 复现定位断流，用 `R03`、`R04` 试用雷达目标与量测工具。 | Demo 生成实时信号，地图使用[旧金山湾局部公开数据](THIRD-PARTY.md#6-demo-地理数据)。 |
 | [医疗数据可视化与HIS系统（EXP）](docs/USAGE.md#medical-demo) · 39 个组件和 1 个数据来源页 | 搜索 `PTB-XL` 切换心电导联和时间段，或打开 `VolumeView` 旋转查看鲨鱼全身 CT。 | 按[下载指南](#demo-示例数据)将所选[医疗样本](THIRD-PARTY.md#medical-data)放入 `data/medical/` 的对应子目录。 |
 | [SpatialView 空间视图（EXP）](docs/SpatialView.md) · 高级组件 | 逐站回放点云扫描，查看机器人关节与传感器，或在三维高斯展墙中选择「查看全部」。 | 按[下载指南](#demo-示例数据)将[空间样本](THIRD-PARTY.md#spatial-demo)放入 `data/spatial/`。 |

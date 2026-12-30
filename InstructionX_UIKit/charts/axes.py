@@ -31,6 +31,7 @@ from ..theme import T
 from ..tokens import _ui_font
 from ._utils import to_float as _utils_to_float
 from .data import NumericBuffer, _data_sequence, _finite_value, _is_data_row
+from .quote_columns import QuoteRows
 
 try:  # pragma: no cover - 环境相关分支（无 numpy 时走纯 Python 逐点路径）
     import numpy as _np
@@ -232,6 +233,8 @@ _MARKER_AXIS_PAD = 0.03
 
 def _series_extent(data, key):
     """只取目标维度的有限值。标量没有显式 x，由调用方按原始长度补下标。"""
+    if isinstance(data, QuoteRows) and data.ready and data.quantity:
+        return None if key == "x" else data.extent
     if isinstance(data, NumericBuffer):
         if key == "x":
             return None
@@ -275,6 +278,8 @@ def _lines_extent(data, key):
 
 def _financial_extent(data, width):
     """K 线与箱线按完整记录取极值，记录内没有独立的横坐标。"""
+    if width == 4 and isinstance(data, QuoteRows) and data.ready and not data.quantity:
+        return data.extent
     low = high = None
     for item in _data_sequence(data):
         row = item.get("value") if isinstance(item, dict) else item
@@ -289,7 +294,7 @@ def _financial_extent(data, width):
     return (low, high) if low is not None else None
 
 
-def _grid_value_extent(series):
+def _grid_value_extent(series, *, padding=True):
     """在布局任一系列之前合并数值范围，同组柱按原始下标分正负累加。"""
     limits = []
     stacks = {}
@@ -317,7 +322,7 @@ def _grid_value_extent(series):
     if not limits:
         return 0.0, 1.0
     low, high = min(limits), max(limits)
-    if high > low and any(s.get("type") in _MARKER_SERIES for s in series):
+    if padding and high > low and any(s.get("type") in _MARKER_SERIES for s in series):
         pad = (high - low) * _MARKER_AXIS_PAD
         low -= pad
         high += pad
@@ -345,6 +350,7 @@ class AxisModel:
         self._all_categories = list(self.categories)
         self._window_categories = None
         self._window_start = 0
+        self._tick_widths = None
         self.min = opt.get("min")
         self.max = opt.get("max")
         # value 轴：布局前由 set_extent 填充
@@ -565,6 +571,45 @@ def _margin_px(spec, total):
     return total * v / 100.0 if is_pct else v
 
 
+class _LogFrequency(AxisModel):
+    """正频率坐标。对外范围和游标仍使用原始频率，窗口比例按对数距离计算。"""
+
+    logarithmic = True
+
+    def set_extent(self, data_min=None, data_max=None, segments=5):
+        lo = float(self.min if self.min is not None else data_min or 1.)
+        hi = float(self.max if self.max is not None else data_max or 10.)
+        self.vmin = lo if lo>0 and math.isfinite(lo) else 1.
+        self.vmax = hi if hi>self.vmin and math.isfinite(hi) else self.vmin*10
+
+    def ticks(self):
+        lo,hi = self.vmin,self.vmax
+        if not 0 < lo < hi:
+            return []
+        a,b = math.log10(lo),math.log10(hi)
+        if b-a<.65:
+            return [x for x in nice_ticks(lo,hi)[-1] if lo<=x<=hi]
+        factors = (1,2,5) if b-a<2.2 else (1,)
+        stride = max(1,math.ceil((b-a)/8))
+        return [x for k in range(math.floor(a),math.floor(b)+1,stride)
+                for f in factors if lo <= (x:=f*10.**k) <= hi]
+
+    def map(self,value,start,end,*,local=False):
+        x = float(value)
+        if x<=0 or self.vmax<=self.vmin or self.vmin<=0:
+            return start-(end-start)
+        return start+(end-start)*(math.log(x)-math.log(self.vmin))/(math.log(self.vmax)-math.log(self.vmin))
+
+    def invert(self,px,start,end):
+        if end==start or self.vmin<=0:
+            return self.vmin
+        if px==end:
+            return self.vmax
+        if px==start:
+            return self.vmin
+        return math.exp(math.log(self.vmin)+(px-start)/(end-start)*(math.log(self.vmax)-math.log(self.vmin)))
+
+
 class GridCoord(Coord):
     """直角坐标系：grid 边距 + x/y 轴 + 刻度网格线。
 
@@ -580,11 +625,11 @@ class GridCoord(Coord):
     def __init__(self, chart=None, option: dict = None):
         super().__init__(chart, option)
         xopt = dict(self.option.get("xAxis") or {})
-        yopt = dict(self.option.get("yAxis") or {})
         x_default = "category" if len(_data_sequence(xopt.get("data"))) else "value"
-        self.x_axis = AxisModel(xopt, x_default)
+        from .scales import make_axis
+        self.x_axis = make_axis(self.option, "xAxis", x_default)
         self._full_x_range = (self.x_axis.vmin, self.x_axis.vmax)
-        self.y_axis = AxisModel(yopt, "value")
+        self.y_axis = make_axis(self.option, "yAxis", "value")
         self._horizontal_bars = False
         self._stream_y_range = None
         grid = dict(self.option.get("grid") or {})
@@ -612,22 +657,53 @@ class GridCoord(Coord):
                        if isinstance(s, dict)
                        and s.get("coordinateSystem") in (None, "cartesian2d",
                                                         "grid")]
+        from .extensions import adapter, extent_series
+        for entry in grid_series:
+            labels_for = getattr(adapter(entry), "category_labels", None)
+            if labels_for is not None:
+                settings = dict(self.option.get("yAxis") or {})
+                if not len(_data_sequence(settings.get("data"))):
+                    settings["data"] = labels_for(entry)
+                self.y_axis = AxisModel(settings, "category")
+                break
         self._horizontal_bars = self.y_axis.type == "category" and any(
-            s.get("type") in ("bar", "pictorialBar") for s in grid_series)
+            s.get("type") in ("bar", "pictorialBar")
+            or getattr(adapter(s), "horizontal", False) for s in grid_series)
+        # 两轴范围完全由用户给定时，仍需刷新刻度和缩放基准，无需拆解整批输入。
+        x,y = self.x_axis,self.y_axis
+        if (type(x) is AxisModel and type(y) is AxisModel
+                and x.type=="value" and x._fixed_range()
+                and ((y.type=="value" and y._fixed_range())
+                     or (self._horizontal_bars and y.categories))):
+            x.set_extent()
+            y.set_extent()
+            self._full_x_range = x.vmin,x.vmax
+            return
+        grid_series = extent_series(grid_series)
+        value_series = grid_series
+        if self.option.get("chartStyle") and any(s.get("type")=="boxplot" for s in grid_series):
+            from .styles import preset
+            from .extensions import native
+            from .boxes import extent
+            if preset(self.option) and native("boxplot"):
+                extra = [extent(s.get("data",[])) for s in grid_series if s.get("type")=="boxplot"]
+                value_series = grid_series+[dict(type="line",data=list(e)) for e in extra if e]
         value_axis = self.x_axis if self._horizontal_bars else self.y_axis
         if value_axis.type == "value":
             if value_axis._fixed_range():
                 value_axis.set_extent()
+            elif hasattr(value_axis, "label"):
+                value_axis.set_extent(*_grid_value_extent(value_series, padding=False))
             elif self._stream_y_range is not None and value_axis is self.y_axis:
                 low, high = self._stream_y_range
                 value_axis.vmin, value_axis.vmax = low, high
                 _, _, value_axis._ticks = nice_ticks(low, high)
             else:
-                value_axis.set_extent(*_grid_value_extent(grid_series))
+                value_axis.set_extent(*_grid_value_extent(value_series))
         if self._horizontal_bars:
             # 水平条的值在 x 轴，必须在 dataZoom 保存并裁剪完整范围前确定。
             if not self.y_axis.categories:
-                count = max((len(_data_sequence(s.get("data"))) for s in grid_series),
+                count = max((s.get("_extentCount", len(_data_sequence(s.get("data")))) for s in grid_series),
                             default=0)
                 self.y_axis.vmin, self.y_axis.vmax = 0, count
             self._full_x_range = (self.x_axis.vmin, self.x_axis.vmax)
@@ -649,6 +725,8 @@ class GridCoord(Coord):
             # category 类型也是空操作。
             xs = []
             scalar_max = None
+            if getattr(self, "_shared_x_series", None) is not None:
+                grid_series = extent_series(self._shared_x_series)
             for s in grid_series:
                 data = s.get("data")
                 if data is None or not hasattr(data, "__len__"):
@@ -687,7 +765,7 @@ class GridCoord(Coord):
                 self.x_axis.vmin, self.x_axis.vmax = int(low), int(high) + 1
             elif xs:
                 lo_x, hi_x = min(xs), max(xs)
-                if any(s.get("type") in _MARKER_SERIES for s in grid_series) \
+                if not hasattr(self.x_axis, "label") and any(s.get("type") in _MARKER_SERIES for s in grid_series) \
                         and hi_x > lo_x:
                     pad = (hi_x - lo_x) * _MARKER_AXIS_PAD
                     lo_x -= pad
@@ -695,8 +773,9 @@ class GridCoord(Coord):
                 self.x_axis.set_extent(lo_x, hi_x)
                 user_lo = _opt_bound(self.x_axis.min)
                 user_hi = _opt_bound(self.x_axis.max)
-                self.x_axis.vmin = lo_x if user_lo is None else user_lo
-                self.x_axis.vmax = hi_x if user_hi is None else user_hi
+                if not getattr(self.x_axis, "logarithmic", False) and not hasattr(self.x_axis, "label"):
+                    self.x_axis.vmin = lo_x if user_lo is None else user_lo
+                    self.x_axis.vmax = hi_x if user_hi is None else user_hi
             elif self.x_axis.type == "value":
                 self.x_axis.set_extent(0.0, 1.0)
         # 数据更新后保留新的全量范围。缩放只改可视边界，不以旧窗口反推全量。
@@ -722,6 +801,20 @@ class GridCoord(Coord):
             max(10.0, rect.height() - self.m_top - self.m_bottom),
         )
 
+        if hasattr(self.y_axis, "label"):
+            fm = QFontMetricsF(self.y_axis.label_font())
+            width = max((fm.horizontalAdvance(self.y_axis.label(t)) for t in self.y_axis.ticks()), default=0)
+            self.plot.setLeft(min(self.plot.right() - 10, max(self.plot.left(), rect.left() + width + 10)))
+        ratio = (self.option.get("grid") or {}).get("aspect")
+        if ratio and self.option.get("chartStyle") and self.x_axis.type == self.y_axis.type == "value":
+            dx, dy = self.x_axis.vmax-self.x_axis.vmin, self.y_axis.vmax-self.y_axis.vmin
+            if dx > 0 and dy > 0:
+                center = self.plot.center()
+                scale = min(self.plot.width()/(ratio*dx), self.plot.height()/dy)
+                self.plot.setWidth(scale*ratio*dx)
+                self.plot.setHeight(scale*dy)
+                self.plot.moveCenter(center)
+
     def map_point(self, x, y=None) -> QPointF:
         px = self.x_axis.map(x, self.plot.left(), self.plot.right())
         py = self.y_axis.map(_to_float(y), self.plot.bottom(), self.plot.top())
@@ -730,27 +823,84 @@ class GridCoord(Coord):
     def invert_x(self, pos: QPointF):
         return self.x_axis.invert(pos.x(), self.plot.left(), self.plot.right())
 
-    def _y_ticks(self):
+    def _measure_ticks(self, fm, font=None):
+        """共用横轴的主副图只测量一次相同文字。缓存随轴释放，滚动时有界。"""
+        if not isinstance(fm, QFontMetricsF):
+            return fm.horizontalAdvance
+        axis = self.x_axis
+        dpr = self.chart.devicePixelRatioF() if hasattr(self.chart, "devicePixelRatioF") else 1.
+        # 两次按相同属性构造的字体，其 QFontMetricsF 在 Qt 中仍可能不相等。
+        key = (QFont(font), fm.fontDpi()) if font is not None else QFontMetricsF(fm)
+        entry = getattr(axis, "_tick_widths", None)
+        if entry is None or entry[0] != key or entry[1] != dpr:
+            entry = (key, dpr, {})
+            axis._tick_widths = entry
+        widths = entry[2]
+
+        def measure(text):
+            width = widths.get(text)
+            if width is None:
+                width = fm.horizontalAdvance(text)
+                if len(text) <= 256:
+                    if len(widths) >= 1024:
+                        widths.clear()
+                    widths[text] = width
+            return width
+        return measure
+
+    def _category_ticks(self, fm, font=None):
+        """稠密类目共用网格与文字位置。只调整刻度，系列映射和命中仍遍历原始域。"""
+        cats = self.x_axis.categories
+        n, width = len(cats), max(1.,self.plot.width())
+        dense = n * _LABEL_GAP > width
+        if dense:
+            # 窗口平移时避免对每一列做字体排版。测量实际候选文字，步长只增不减。
+            step = max(1, math.ceil(n*(fm.height()+_LABEL_GAP)/width))
+            measure = self._measure_ticks(fm, font)
+            while True:
+                widest = max((measure(str(cats[i])) for i in range(0,n,step)),default=0.)
+                required = math.ceil(n*(widest+_LABEL_GAP)/width)
+                if required <= step:
+                    break
+                step = required
+        else:
+            step = _label_step(cats, width, fm)
+        for i in range(0,n,step if dense else 1):
+            x = self.x_axis.map(i,self.plot.left(),self.plot.right(),local=True)
+            yield x,str(cats[i]) if not i % step else None
+
+    def _y_ticks(self, fm=None):
         """水平条从上到下排布，其余坐标保持从下到上，重复名称按位置区分。"""
         start, end = self.plot.bottom(), self.plot.top()
         if self._horizontal_bars:
             start, end = end, start
-        for i, tick in enumerate(self.y_axis.ticks()):
+        ticks = self.y_axis.categories if self.y_axis.type == "category" else self.y_axis.ticks()
+        stride = 1
+        if fm is not None and self.y_axis.type == "category":
+            stride = max(1,math.ceil(len(ticks)*(fm.height()+_LABEL_GAP)/max(1.,self.plot.height())))
+        for i in range(0,len(ticks),stride):
+            tick = ticks[i]
             value = i if self.y_axis.type == "category" else tick
             yield tick, self.y_axis.map(value, start, end, local=True)
 
     def paint_axes(self, p: QPainter) -> None:
+        if getattr(self, "_right_axis", False):
+            from .panels import paint_right
+            paint_right(p, self)
+            return
         p.save()
         font = self.x_axis.label_font()
         p.setFont(font)
         fm = QFontMetricsF(font)
-        c_grid = QColor(T("color.border"))
+        from .styles import grid_color
+        c_grid = grid_color(self.option)
         c_axis = QColor(T("color.border.strong"))
         c_text = QColor(T("color.text.secondary"))
         c_name = QColor(T("color.text.tertiary"))
 
+        from .scales import label, tick_layout
         # y 轴：水平网格线 + 刻度标签
-        for tv, py in self._y_ticks():
+        for tv, py in self._y_ticks(fm):
             p.setPen(QPen(c_grid, 1))
             p.drawLine(QPointF(self.plot.left(), py), QPointF(self.plot.right(), py))
             p.setPen(c_text)
@@ -758,30 +908,24 @@ class GridCoord(Coord):
                 QRectF(self.rect.left(), py - fm.height() / 2,
                        max(8.0, self.plot.left() - self.rect.left() - 6),
                        fm.height()),
-                Qt.AlignRight | Qt.AlignVCenter, format_value(tv))
+                Qt.AlignRight | Qt.AlignVCenter, label(self.y_axis, tv))
         # x 轴：类别标签 / 数值刻度 + 纵向网格线
         if self.x_axis.type == "category":
-            cats = self.x_axis.categories
-            n = len(cats)
-            step = _label_step(cats, self.plot.width(), fm)
-            for i, cat in enumerate(cats):
-                px = self.x_axis.map(i, self.plot.left(), self.plot.right(),
-                                     local=True)
+            for px, cat in self._category_ticks(fm, font):
                 p.setPen(QPen(c_grid, 1))
                 p.drawLine(QPointF(px, self.plot.top()), QPointF(px, self.plot.bottom()))
-                if i % step:
+                if cat is None:
                     continue
                 p.setPen(c_text)
                 p.drawText(QRectF(px - 40, self.plot.bottom() + 4, 80, fm.height()),
                            Qt.AlignHCenter | Qt.AlignTop, str(cat))
         else:
-            for tv in self.x_axis.ticks():
-                px = self.x_axis.map(tv, self.plot.left(), self.plot.right())
+            for px, rect, text in tick_layout(self, fm):
                 p.setPen(QPen(c_grid, 1))
                 p.drawLine(QPointF(px, self.plot.top()), QPointF(px, self.plot.bottom()))
-                p.setPen(c_text)
-                p.drawText(QRectF(px - 40, self.plot.bottom() + 4, 80, fm.height()),
-                           Qt.AlignHCenter | Qt.AlignTop, format_value(tv))
+                if text is not None:
+                    p.setPen(c_text)
+                    p.drawText(rect, Qt.AlignHCenter | Qt.AlignTop, text)
         # 轴线（下 / 左）
         p.setPen(QPen(c_axis, 1))
         p.drawLine(self.plot.bottomLeft(), self.plot.bottomRight())
